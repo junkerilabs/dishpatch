@@ -1,0 +1,65 @@
+# Contributing
+
+This service follows [Google Java Style](https://google.github.io/styleguide/javaguide.html),
+enforced by Spotless (google-java-format) and Checkstyle (`config/checkstyle/google_checks.xml`).
+`./mvnw verify` must pass before a pull request is opened.
+
+## Toolchain
+
+- Java 21 (Temurin), Maven via `./mvnw`, Spring Boot 3.5.
+- `./mvnw spotless:apply` formats the code. Do not hand-format.
+- `./mvnw verify` runs formatting check, Checkstyle, unit and integration tests, and coverage.
+
+## Package layout
+
+Package by feature, then by layer inside the feature:
+
+```
+dev.manish.dishpatch
+  order/
+    api/          @RestController, request and response records, mappers
+    domain/       entities, value objects, domain services
+    persistence/  Spring Data repositories, JdbcClient queries
+    service/      application services (transaction boundaries)
+  common/         errors, tenancy, security, web config shared by all features
+```
+
+- Controllers are thin: validate input, call one service method, map the result.
+- Services own `@Transactional` boundaries. Controllers and repositories never do.
+- Entities never leave the service layer. APIs use records as DTOs.
+- Use constructor injection only (no field `@Autowired`). Make classes `final` where possible.
+- Configuration goes through typed `@ConfigurationProperties` records, not scattered `@Value`.
+
+## Naming
+
+- Classes `UpperCamelCase`, methods and fields `lowerCamelCase`, constants `UPPER_SNAKE_CASE`.
+- Suffixes by role: `OrderController`, `OrderService`, `OrderRepository`, `CreateOrderRequest`,
+  `OrderResponse`, `OrderNotFoundException`.
+- REST paths are plural nouns in kebab-case: `/api/v1/menu-items/{id}`.
+- JSON fields are `snake_case`. Database tables and columns are `snake_case`.
+
+## Code rules
+
+- Money is `BigDecimal` with an explicit `RoundingMode`. Never `double` or `float`.
+- Times are `Instant` in UTC at the edges and `java.time` types everywhere.
+- Prefer immutability: records, `List.copyOf`, no setters on value types.
+- `Optional` is a return type only, never a field or parameter.
+- No `null` returns from public methods of services; return `Optional` or throw.
+- Throw domain exceptions; map them to HTTP responses in one `@RestControllerAdvice`.
+- Log with SLF4J placeholders, never string concatenation; never log secrets or card data.
+- Public classes and methods outside tests carry Javadoc that says why, not what.
+
+## Testing
+
+- JUnit 5 and AssertJ. Mockito only at boundaries you do not own.
+- Unit tests: `*Test`. Integration tests with Testcontainers PostgreSQL: `*IT`.
+- Test names describe behavior: `createOrder_rejectsEmptyCart`.
+- New code needs tests. The build enforces 80% line and 70% branch coverage, and the
+  SonarCloud quality gate requires 80% coverage on new code.
+
+## Commits and pull requests
+
+- [Conventional Commits](https://www.conventionalcommits.org/): `feat(order): add coupon validation`.
+- Subject in the imperative, 72 characters at most; body explains why.
+- One logical change per pull request; reference the Jira key in the title, e.g. `KAN-42`.
+- Pull requests are squash-merged once CI, SonarCloud and DeepSource checks pass and one review approves.

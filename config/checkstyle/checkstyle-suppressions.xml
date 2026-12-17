@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC
+    "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<suppressions>
+  <!-- Generated sources are not hand-written and are not style-checked. -->
+  <suppress files="[\\/]target[\\/]" checks=".*"/>
+  <suppress files="[\\/]generated-sources[\\/]" checks=".*"/>
+  <!-- Test method names may use underscores, e.g. createOrder_rejectsEmptyCart. -->
+  <suppress files="[\\/]src[\\/]test[\\/]" checks="MethodName"/>
+  <!-- Javadoc is required on public production API, not on test classes. -->
+  <suppress files="[\\/]src[\\/]test[\\/]" checks="MissingJavadoc.*"/>
+</suppressions>
