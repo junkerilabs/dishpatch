@@ -33,6 +33,9 @@
     <sonar.host.url>https://sonarcloud.io</sonar.host.url>
     <sonar.java.source>21</sonar.java.source>
     <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+    <!-- Keep in sync with exclude_patterns in .deepsource.toml. -->
+    <sonar.exclusions>mvnw,mvnw.cmd,.mvn/**,src/main/resources/db/migration/**</sonar.exclusions>
+    <!-- Keep in sync with the jacoco-maven-plugin excludes below. -->
     <sonar.coverage.exclusions>**/*Application.java,**/config/**,**/dto/**</sonar.coverage.exclusions>
   </properties>
 
@@ -144,6 +147,8 @@ org.checkstyle.google.suppressionfilter.config=config/checkstyle/checkstyle-supp
         <configuration>
           <excludes>
             <exclude>**/*Application.class</exclude>
+            <exclude>**/config/**</exclude>
+            <exclude>**/dto/**</exclude>
           </excludes>
         </configuration>
         <executions>

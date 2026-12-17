@@ -49,6 +49,9 @@ jobs:
         if: ${{ env.DEEPSOURCE_DSN != '' }}
         env:
           DEEPSOURCE_DSN: ${{ secrets.DEEPSOURCE_DSN }}
-        run: |
-          curl -sSfL https://deepsource.io/cli | sh
-          ./bin/deepsource report --analyzer test-coverage --key java --value-file target/site/jacoco/jacoco.xml
+        # Pinned to a commit so the uploader cannot change underneath the build.
+        uses: deepsourcelabs/test-coverage-action@4284bb73a04adb39faaa6bfcc2d0e3dd137ffed7 # master
+        with:
+          key: java
+          coverage-file: target/site/jacoco/jacoco.xml
+          dsn: ${{ secrets.DEEPSOURCE_DSN }}

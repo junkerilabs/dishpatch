@@ -57,9 +57,27 @@ dev.manish.dishpatch
 - New code needs tests. The build enforces 80% line and 70% branch coverage, and the
   SonarCloud quality gate requires 80% coverage on new code.
 
+## Code quality tools
+
+Each tool owns one job, so findings do not overlap or contradict each other.
+
+| Tool | Owns | Blocks a merge |
+| --- | --- | --- |
+| Spotless and Checkstyle | Formatting and Google Java Style | Yes, `./mvnw verify` fails |
+| SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
+| DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
+
+- Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree.
+- Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
+  `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
+- Analysis exclusions also live in two places that must match: `sonar.exclusions` in `pom.xml` and
+  `exclude_patterns` in `.deepsource.toml`.
+- Fix a finding in the code wherever possible. When a finding is a false positive, mark it in the
+  tool that raised it, with a short reason.
+
 ## Commits and pull requests
 
 - [Conventional Commits](https://www.conventionalcommits.org/): `feat(order): add coupon validation`.
 - Subject in the imperative, 72 characters at most; body explains why.
 - One logical change per pull request; reference the Jira key in the title, e.g. `KAN-42`.
-- Pull requests are squash-merged once CI, SonarCloud and DeepSource checks pass and one review approves.
+- Pull requests are squash-merged once CI and the SonarCloud quality gate pass and one review approves.

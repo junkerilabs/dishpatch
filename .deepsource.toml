@@ -5,9 +5,12 @@ test_patterns = [
   "src/integrationTest/**",
 ]
 
+# Keep in sync with sonar.exclusions in pom.xml.
 exclude_patterns = [
   "target/**",
   ".mvn/**",
+  "mvnw",
+  "mvnw.cmd",
   "src/main/resources/db/migration/**",
 ]
 
