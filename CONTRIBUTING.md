@@ -36,7 +36,7 @@ dev.manish.dishpatch
 - Suffixes by role: `OrderController`, `OrderService`, `OrderRepository`, `CreateOrderRequest`,
   `OrderResponse`, `OrderNotFoundException`.
 - REST paths are plural nouns in kebab-case: `/api/v1/menu-items/{id}`.
-- JSON fields are `snake_case`. Database tables and columns are `snake_case`.
+- JSON fields are `lowerCamelCase` (the Jackson default). Database tables and columns are `snake_case`.
 
 ## Code rules
 
