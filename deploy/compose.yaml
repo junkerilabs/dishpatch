@@ -36,6 +36,8 @@ services:
       DATABASE_SLOW_QUERY_THRESHOLD: ${DATABASE_SLOW_QUERY_THRESHOLD:-500ms}
       # Must stay under half of stop_grace_period above.
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-30s}
+      # Largest JSON request body in bytes; the default matches application.yml.
+      JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
       API_DOCS_ENABLED: "false"
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
