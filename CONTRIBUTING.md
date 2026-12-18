@@ -12,20 +12,24 @@ enforced by Spotless (google-java-format) and Checkstyle (`config/checkstyle/goo
 
 ## Package layout
 
-Package by feature, then by layer inside the feature:
+Package by module (business area), then by layer inside the module. The modules, their public
+API and the allowed dependencies between them are fixed in
+[ADR 0002](docs/decisions/0002-modular-monolith.md) and checked by ArchUnit on every build.
 
 ```
 dev.manish.dishpatch
-  order/
-    api/          @RestController, request and response records, mappers
-    domain/       entities, value objects, domain services
-    persistence/  Spring Data repositories, JdbcClient queries
-    service/      application services (transaction boundaries)
-  common/         errors, tenancy, security, web config shared by all features
+  order/            public API of the module: interfaces, records, domain events
+    api/            @RestController, request and response records
+    application/    use-case services (transaction boundaries)
+    domain/         entities, value objects, rules
+    infrastructure/ Spring Data repositories, JdbcClient queries, external clients
+  shared/           money, time, errors, tenancy, outbox, security, observability
 ```
 
+- Other modules use only a module's root package, never its sub-packages.
 - Controllers are thin: validate input, call one service method, map the result.
-- Services own `@Transactional` boundaries. Controllers and repositories never do.
+- Application services own `@Transactional` boundaries. Controllers, domain classes and
+  repositories never do.
 - Entities never leave the service layer. APIs use records as DTOs.
 - Use constructor injection only (no field `@Autowired`). Make classes `final` where possible.
 - Configuration goes through typed `@ConfigurationProperties` records, not scattered `@Value`.
