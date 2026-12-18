@@ -264,7 +264,10 @@ the full rules and the reasoning.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A
   repeat with the same key returns the original result.
 - Every request outside `/api/v1/platform/` and `/webhooks/` names its tenant in the `X-Tenant`
-  header (or the storefront's registered domain). There is no fallback tenant.
+  header (or the storefront's registered domain). There is no fallback tenant. `TenantFilter`
+  resolves it and binds it to `TenantContext` for the request, so code reads
+  `TenantContext.require()`. Work outside a request, such as a job, binds its tenant with
+  `try (var scope = TenantContext.open(tenantId))`.
 - Filters are named query parameters; repeating one means any of the values. Ranges use `From`
   and `To` suffixes.
 - A deprecated endpoint sends `Deprecation` and `Sunset` headers and keeps working for at least
