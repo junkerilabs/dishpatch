@@ -63,9 +63,23 @@ class SecurityConfigurationTest {
   @RestController
   static class GuardedController {
 
+    // A path on SecurityConfiguration.PUBLIC_API_PATHS, so anonymous callers reach the handler.
     @PermitAll
-    @GetMapping("/api/v1/guarded/public")
+    @GetMapping("/api/v1/auth/login")
     String open() {
+      return "ok";
+    }
+
+    // Not on the public list, so @PermitAll alone does not let anonymous callers in.
+    @PermitAll
+    @GetMapping("/api/v1/guarded/unlisted")
+    String unlisted() {
+      return "ok";
+    }
+
+    // No rule at all; the build's handler check would refuse this outside a test.
+    @GetMapping("/api/v1/guarded/unannotated")
+    String unannotated() {
       return "ok";
     }
 
@@ -131,8 +145,33 @@ class SecurityConfigurationTest {
   }
 
   @Test
-  void get_permitAllHandler_answersAnonymousCallers() throws Exception {
-    mockMvc.perform(get("/api/v1/guarded/public")).andExpect(status().isOk());
+  void get_permitAllHandlerOnPublicPath_answersAnonymousCallers() throws Exception {
+    mockMvc.perform(get("/api/v1/auth/login")).andExpect(status().isOk());
+  }
+
+  @Test
+  void get_permitAllHandlerOffPublicList_isUnauthorizedForAnonymousCallers() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/guarded/unlisted"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+  }
+
+  @Test
+  void get_permitAllHandlerOffPublicList_answersSignedInCallers() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/guarded/unlisted").header("Authorization", bearer(customerToken())))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void get_handlerWithoutRule_isUnauthorizedForAnonymousCallers() throws Exception {
+    mockMvc.perform(get("/api/v1/guarded/unannotated")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void get_apiPathWithoutHandler_isUnauthorizedForAnonymousCallers() throws Exception {
+    mockMvc.perform(get("/api/v1/menus")).andExpect(status().isUnauthorized());
   }
 
   @Test
