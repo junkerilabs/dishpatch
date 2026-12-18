@@ -34,6 +34,7 @@
     <jjwt.version>0.13.0</jjwt.version>
     <springdoc.version>3.3.0</springdoc.version>
     <archunit.version>1.5.1</archunit.version>
+    <datasource-proxy.version>1.11.2</datasource-proxy.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -78,6 +79,12 @@
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
+    </dependency>
+    <!-- Times every JDBC statement so slow queries are logged, whichever API ran them. -->
+    <dependency>
+      <groupId>net.ttddyy</groupId>
+      <artifactId>datasource-proxy</artifactId>
+      <version>${datasource-proxy.version}</version>
     </dependency>
     <dependency>
       <groupId>io.jsonwebtoken</groupId>

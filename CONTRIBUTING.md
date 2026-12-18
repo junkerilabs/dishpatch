@@ -111,12 +111,23 @@ dev.manish.dishpatch
 ## Transactions and persistence
 
 - `@Transactional` sits on application services, never on controllers, domain classes or
-  repositories (ArchUnit rejects it). Read-only methods use `@Transactional(readOnly = true)`.
+  repositories (ArchUnit rejects it). Read-only methods use `@Transactional(readOnly = true)`;
+  PostgreSQL then rejects any write inside them.
 - No external HTTP calls inside a database transaction. They go through the outbox.
 - JPA for aggregates that are loaded and changed as a whole. `JdbcClient` with plain SQL for
   reports, exports, outbox polling and bulk updates.
 - Fetch plans are explicit; no N+1 queries.
 - `spring.jpa.hibernate.ddl-auto` is `validate` everywhere. Hibernate never changes the schema.
+- Open-session-in-view is off. Load what a response needs inside the application service.
+- The connection pool is the limit on concurrent database work, because virtual threads remove
+  the thread limit. A request waits up to `DATABASE_POOL_ACQUIRE_TIMEOUT_MS` for a connection and
+  then fails; it never queues without bound. Do not hold a connection while waiting on anything
+  else.
+- Every connection carries a statement timeout and a lock timeout (`DATABASE_STATEMENT_TIMEOUT`,
+  `DATABASE_LOCK_TIMEOUT`). A statement that needs longer is a design problem to fix, not a
+  timeout to raise.
+- Statements slower than `DATABASE_SLOW_QUERY_THRESHOLD` are logged as `WARN` with their duration
+  and SQL text, never with parameter values.
 
 ## API conventions
 
