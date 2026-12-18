@@ -195,6 +195,13 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 
 - **Kind:** question
 - **Status:** proposed
+- **Legacy behaviour:** a cancelled order gives its coupon use back. A refund gives it back only
+  once the order's payment is fully refunded, whether by one full refund or by partial refunds
+  that add up to the total. A partial refund that leaves money on the order keeps the use. Giving
+  the use back lowers the coupon's use count, so a one-time or capped coupon can be used again.
+- **Evidence:** `services/order.service.ts` (`releaseCoupon` on cancel),
+  `services/outboxHandlers.ts` (`refund_benefits`), `services/coupon.service.ts`
+  (`releaseForOrder`)
 - **Question:** does a full refund give the coupon use back, and what does a partial refund do?
   Moved here from the legacy review.
 - **Story:** KAN-103, KAN-116
@@ -256,3 +263,58 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** refuse a tip with more than two decimals, or round it?
   The tip scenarios hold only whole-cent tips until this is answered.
 - **Story:** KAN-93, KAN-95; scenarios in KAN-191
+
+### BR-020: Late hours after midnight are judged by the next day's hours
+
+- **Kind:** fix
+- **Status:** proposed
+- **Legacy behaviour:** "open now" looks only at the hours of the current day in the location's
+  time zone. When a day's hours run past midnight, the hours after midnight are judged by the
+  next day's row instead. A location open Friday 18:00 to 02:00 and closed on Saturday shows as
+  closed at 01:00 on Saturday morning. A location closed on Sunday and open Monday 18:00 to 02:00
+  shows as open at 01:00 on Monday morning.
+- **Evidence:** `services/locationHours.service.ts` (`isOpenAt`, `isWithinOpenWindow`)
+- **New behaviour:** the hours after midnight belong to the day the hours started on.
+- **Held scenarios:** the two examples above. The legacy results are closed and open; the fix
+  gives open and closed.
+- **Story:** KAN-75; scenarios in KAN-192
+
+### BR-021: Closing at midnight with a last order time opens nearly all day
+
+- **Kind:** fix
+- **Status:** proposed
+- **Legacy behaviour:** a close time of 00:00 is read as the start of the day. With the default
+  30 minute buffer, the last order time becomes 23:30 and the hours are treated as running past
+  midnight, so a location open 11:00 to 00:00 shows as open at 05:00.
+- **Evidence:** `services/locationHours.service.ts` (`isWithinOpenWindow`)
+- **New behaviour:** a close time of 00:00 means the end of that day, so the location takes
+  orders from 11:00 until 23:30.
+- **Held scenarios:** 11:00 to 00:00 checked at 05:00 (legacy open, fix closed) and at 23:45
+  (legacy open, fix closed).
+- **Story:** KAN-75; scenarios in KAN-192
+
+### BR-022: Closed for today follows the server's date
+
+- **Kind:** fix
+- **Status:** proposed
+- **Legacy behaviour:** "closed for today" and "not accepting orders" apply only when the time
+  checked falls on today's date as the server's own clock sees it, not the location's. Near
+  midnight, when the server and the location are on different dates, a location marked closed
+  for today can show as open, and next opening times can skip or repeat a day.
+- **Evidence:** `services/locationHours.service.ts` (`isOpenAt` uses `toDateString`)
+- **New behaviour:** "today" is the location's date in its own time zone.
+- **Held scenarios:** none yet. The rows in `business-hours/open-now.csv` run with the clock at
+  the time checked, so they hold whichever way the server's time zone is set.
+- **Story:** KAN-75; scenarios in KAN-192
+
+### BR-023: Staff can move an unpaid online order forward
+
+- **Kind:** question
+- **Status:** proposed
+- **Legacy behaviour:** the status rules look only at the order's status and fulfillment type.
+  An online order whose payment is still pending or failed can be confirmed, prepared and
+  delivered by staff like a paid one.
+- **Evidence:** `services/order.service.ts` (`validateStatusTransition`, `updateOrderStatus`)
+- **Question:** should an online order wait for its payment before staff can confirm it?
+  The order state scenarios hold only the status rules until this is answered.
+- **Story:** KAN-98, KAN-112; scenarios in KAN-192
