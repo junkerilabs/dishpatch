@@ -10,6 +10,18 @@ Jira: KAN-
 
 - [ ] `./mvnw verify` passes locally
 
+## Simplicity First
+
+See [CONTRIBUTING](../CONTRIBUTING.md#engineering-rules--simplicity-first).
+
+- [ ] Nothing here is speculative; every part is needed for the Jira story (YAGNI)
+- [ ] Reuses existing code, Java standard library or Spring Boot features before adding anything new
+- [ ] Custom code is only where no mature library or framework feature fits, and the reason is stated above
+- [ ] New or changed dependencies: none, or versions come from a BOM, or the current stable release was checked on Maven Central (version and date stated above)
+- [ ] No duplicated business logic; all affected callers were checked
+- [ ] Validation, error handling and security safeguards are kept; non-trivial logic is tested
+- [ ] Known shortcuts are documented with when to replace them
+
 ## Database migrations
 
 - [ ] No migration in this change
