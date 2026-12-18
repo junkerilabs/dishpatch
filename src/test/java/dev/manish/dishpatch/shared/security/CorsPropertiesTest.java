@@ -61,6 +61,10 @@ class CorsPropertiesTest {
         "app.example.com",
         "http://[::1",
         "http://[::1]/path",
+        "http://[:::]:3000",
+        "https://app.example.com:99999",
+        "https://app.example.com:0",
+        "http://-app.example.com",
         "null"
       })
   void bind_inexactOrigin_stopsStartup(String origin) {

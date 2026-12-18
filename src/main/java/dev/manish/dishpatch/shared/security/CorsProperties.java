@@ -2,6 +2,8 @@ package dev.manish.dishpatch.shared.security;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.List;
 import org.hibernate.validator.constraints.time.DurationMin;
@@ -32,8 +34,35 @@ public record CorsProperties(
             allowedOrigins,
     @NotNull @DurationMin(seconds = 0) @DefaultValue("1h") Duration maxAge) {
 
-  /** Keeps the list immutable once bound. */
+  /** Highest TCP port number. */
+  private static final int MAX_PORT = 65_535;
+
+  /**
+   * Keeps the list immutable once bound, and rejects an origin whose host or port cannot exist,
+   * such as {@code http://[:::]} or port 99999, which the pattern alone lets through.
+   */
   public CorsProperties {
     allowedOrigins = List.copyOf(allowedOrigins);
+    allowedOrigins.forEach(CorsProperties::requireRealHostAndPort);
+  }
+
+  private static void requireRealHostAndPort(String origin) {
+    URI uri;
+    try {
+      uri = new URI(origin);
+    } catch (URISyntaxException e) {
+      throw inexact(origin);
+    }
+    int port = uri.getPort();
+    if (uri.getHost() == null || port == 0 || port > MAX_PORT) {
+      throw inexact(origin);
+    }
+  }
+
+  private static IllegalArgumentException inexact(String origin) {
+    return new IllegalArgumentException(
+        "dishpatch.cors.allowed-origins: '"
+            + origin
+            + "' must be an exact origin such as https://app.example.com");
   }
 }
