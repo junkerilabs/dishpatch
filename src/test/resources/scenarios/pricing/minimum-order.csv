@@ -1,0 +1,9 @@
+scenario,description,verdict,fulfillment,min_order_amount,pickup_min_order_amount,delivery_min_order_amount,subtotal,outcome,source
+minimum-01,shared minimum applies to pickup,keep,pickup,15.00,,,15.00,ACCEPTED,test fulfillmentSettings.test.ts 'keeps existing restaurants' shared values until explicitly changed'
+minimum-02,shared minimum applies to delivery,keep,delivery,15.00,,,15.00,ACCEPTED,test fulfillmentSettings.test.ts 'keeps existing restaurants' shared values until explicitly changed'
+minimum-03,one cent under the shared minimum,keep,pickup,15.00,,,14.99,REJECTED_BELOW_MINIMUM,legacy code utils/fulfillmentSettings.ts assertMinimumOrder
+minimum-04,a zero pickup minimum overrides the shared one,keep,pickup,15.00,0.00,30.00,12.00,ACCEPTED,"test fulfillmentSettings.test.ts 'keeps pickup and delivery independent, including a zero pickup minimum'"
+minimum-05,the delivery minimum is separate from pickup,keep,delivery,15.00,0.00,30.00,12.00,REJECTED_BELOW_MINIMUM,"test fulfillmentSettings.test.ts 'keeps pickup and delivery independent, including a zero pickup minimum'"
+minimum-06,exactly the delivery minimum,keep,delivery,15.00,0.00,30.00,30.00,ACCEPTED,"test fulfillmentSettings.test.ts 'keeps pickup and delivery independent, including a zero pickup minimum'"
+minimum-07,no minimum set anywhere,keep,delivery,,,,0.50,ACCEPTED,legacy code utils/fulfillmentSettings.ts minimum defaults to 0
+minimum-08,a cart under the location minimum is refused,keep,delivery,10.00,,,4.00,REJECTED_BELOW_MINIMUM,test order.service.test.ts 'should throw error if order does not meet minimum order amount'

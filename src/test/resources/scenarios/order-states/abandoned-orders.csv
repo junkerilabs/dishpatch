@@ -1,0 +1,12 @@
+scenario,description,verdict,payment_method,status,payment_status,age_minutes,provider_payment_status,outcome,source
+abandoned-01,an unpaid online order older than the limit is cancelled,keep,online,pending,pending,721,requires_payment_method,CANCELLED,"test order.service.test.ts 'cancels abandoned orders, but marks ones Stripe says succeeded as paid'"
+abandoned-02,the payment succeeded but the order was never updated,keep,online,pending,pending,721,succeeded,PAID_AND_PREPARING,"test order.service.test.ts 'cancels abandoned orders, but marks ones Stripe says succeeded as paid'"
+abandoned-03,a payment still processing is left alone,keep,online,pending,pending,721,processing,UNCHANGED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-04,a payment waiting to be captured is left alone,keep,online,pending,pending,721,requires_capture,UNCHANGED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-05,a failed payment older than the limit is cancelled,keep,online,pending,failed,721,requires_payment_method,CANCELLED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-06,no payment was ever started,keep,online,pending,pending,721,none,CANCELLED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-07,exactly at the limit is not yet abandoned,keep,online,pending,pending,720,requires_payment_method,UNCHANGED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-08,younger than the limit,keep,online,pending,pending,30,requires_payment_method,UNCHANGED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-09,a cash order is never cancelled for non-payment,keep,cash_on_pickup,pending,pending,2000,none,UNCHANGED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-10,a paid order is not abandoned,keep,online,pending,paid,2000,succeeded,UNCHANGED,legacy code services/order.service.ts cancelAbandonedOrders
+abandoned-11,a confirmed order is not abandoned,keep,online,confirmed,pending,2000,requires_payment_method,UNCHANGED,legacy code services/order.service.ts cancelAbandonedOrders

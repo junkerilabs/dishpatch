@@ -7,6 +7,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.manish.dishpatch.shared.logging.LogFields;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.Map;
@@ -134,6 +135,26 @@ class RequestIdFilterTest {
         .containsEntry("status", 201)
         .containsKey("durationMs");
     assertThat(event.toString() + fields).doesNotContain("123\"").doesNotContain("jane@");
+  }
+
+  @Test
+  void completion_namesTheTenantLeftOnTheRequest() throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/menu");
+    UUID tenantId = UUID.randomUUID();
+
+    filter.doFilter(
+        request,
+        new MockHttpServletResponse(),
+        (req, res) -> req.setAttribute(TenantContext.REQUEST_ATTRIBUTE, tenantId));
+
+    assertThat(keyValues(appender.list.getLast())).containsEntry(LogFields.TENANT_ID, tenantId);
+  }
+
+  @Test
+  void completion_withoutTenant_hasNoTenantField() throws Exception {
+    run(new MockHttpServletRequest("GET", "/actuator/health"));
+
+    assertThat(keyValues(appender.list.getLast())).doesNotContainKey(LogFields.TENANT_ID);
   }
 
   @Test
