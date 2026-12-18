@@ -1,0 +1,73 @@
+# Background jobs
+
+Scheduled jobs and side-effect tasks run on [db-scheduler](https://github.com/kagkarlsson/db-scheduler)
+17.3.0 ([ADR 0013](../decisions/0013-db-scheduler.md)). How to write a task is in
+[CONTRIBUTING](../../CONTRIBUTING.md#background-jobs); this page is for running them.
+
+## Where tasks live
+
+Every task, recurring or one-time, is a row in `scheduled_tasks` (migration V40). Instances poll
+the table every 10 seconds and claim due rows with `SELECT ... FOR UPDATE SKIP LOCKED`, so each
+task runs on one instance at a time. A task scheduled for now also starts at once on the instance
+that scheduled it. A row being run is `picked`, with the instance in `picked_by` and a heartbeat
+in `last_heartbeat`; if that instance dies, another one runs the task again once the heartbeat is
+stale.
+
+A recurring task keeps one row: after each run its `execution_time` moves to the next run and
+`last_success` or `last_failure` is set. A one-time task's row is deleted once it succeeds.
+
+Useful queries:
+
+```sql
+-- Tasks that are due but not running: anything old here means the scheduler is not keeping up.
+SELECT task_name, count(*), min(execution_time)
+FROM scheduled_tasks
+WHERE NOT picked AND execution_time < now()
+GROUP BY task_name;
+
+-- Tasks that keep failing.
+SELECT task_name, task_instance, consecutive_failures, last_failure
+FROM scheduled_tasks
+WHERE consecutive_failures > 0
+ORDER BY consecutive_failures DESC;
+```
+
+## Settings
+
+They are under `db-scheduler` in `application.yml`; any of them can be overridden with an
+environment variable such as `DB_SCHEDULER_THREADS`.
+
+| Setting | Value | Why |
+|---|---|---|
+| `threads` | 4 | Tasks running at once per instance, each on a virtual thread. Each may hold a database connection, so it stays well below `DATABASE_POOL_MAX_SIZE`. |
+| `polling-strategy` | `lock-and-fetch` | Claims rows with `SKIP LOCKED`. |
+| `polling-interval` | 10s | Longest a due task waits when it was not started at once. |
+| `shutdown-max-wait` | 15s | Running tasks get 15s on shutdown, are interrupted, and get 15s more: `SHUTDOWN_TIMEOUT` in all. |
+
+Every instance runs the scheduler for now. When the API and worker roles are split (KAN-174), API
+instances set `DB_SCHEDULER_ENABLED=false` and only schedule tasks.
+
+## Logs
+
+Each finished run logs one `Job run finished` line with `task`, `taskInstance`, `outcome`
+(`OK` or `FAILED`) and `durationMs`. A failure's exception is logged separately by db-scheduler.
+A job that processes items also logs an `items` count under the same task name.
+
+## Metrics and alerts
+
+db-scheduler registers these Micrometer metrics, tagged with `task`. They reach the monitoring
+system once metrics export is set up (KAN-169), which also adds the alerts below.
+
+| Metric | Meaning |
+|---|---|
+| `dbscheduler_task_completions{result="ok"\|"failed"}` | Finished runs |
+| `dbscheduler_task_duration` | Run time |
+| `dbscheduler_task_last_run_timestamp_seconds` | When the task last finished |
+| `dbscheduler_task_last_run_duration` | How long the last run took |
+
+Alerts to add with KAN-169:
+
+- **Failed job:** `increase(dbscheduler_task_completions_total{result="failed"}[15m]) > 0`.
+- **Overdue job:** `time() - dbscheduler_task_last_run_timestamp_seconds` above twice the task's
+  interval, per recurring task. The "due but not running" query above catches the same thing from
+  the database.
