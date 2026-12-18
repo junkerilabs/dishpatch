@@ -38,9 +38,8 @@ class CursorTest {
   @ValueSource(strings = {"", "not a cursor", "AA", "AgE", "!!!!"})
   void decode_garbage_isRejected(String encoded) {
     assertThatThrownBy(() -> Cursor.decode(encoded))
-        .isInstanceOf(InvalidPageRequestException.class)
-        .extracting("parameter")
-        .isEqualTo("cursor");
+        .isInstanceOfSatisfying(
+            InvalidPageRequestException.class, e -> assertThat(e.parameter()).isEqualTo("cursor"));
   }
 
   @Test
@@ -88,5 +87,13 @@ class CursorTest {
   void construct_nullValue_isRejected() {
     assertThatThrownBy(() -> new Cursor(Arrays.asList("x", null)))
         .isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void value_returnsTheValueAtThatPosition() {
+    Cursor cursor = Cursor.of("2026-12-18T10:00:00.000Z", "42");
+
+    assertThat(cursor.value(0)).isEqualTo("2026-12-18T10:00:00.000Z");
+    assertThat(cursor.value(1)).isEqualTo("42");
   }
 }

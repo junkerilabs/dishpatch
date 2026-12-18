@@ -128,6 +128,13 @@ class PagingArgumentResolversTest {
         .hasMessageContaining("@SortableBy");
   }
 
+  @Test
+  void offset_inconsistentPageSize_failsAsServerError() {
+    assertThatThrownBy(() -> mockMvc.perform(get("/offset/broken")))
+        .hasRootCauseInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("@PageSize needs");
+  }
+
   @RestController
   static class ListController {
 
@@ -143,6 +150,11 @@ class PagingArgumentResolversTest {
 
     @GetMapping("/offset/large")
     String large(@PageSize(defaultSize = 10, max = 1000) OffsetPageRequest page) {
+      return describe(page);
+    }
+
+    @GetMapping("/offset/broken")
+    String broken(@PageSize(defaultSize = 30, max = 20) OffsetPageRequest page) {
       return describe(page);
     }
 
