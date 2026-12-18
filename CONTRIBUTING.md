@@ -305,7 +305,7 @@ Tests are written with the code, in the same pull request. From most to fewest:
 | Layer | What it proves | Tools | Suffix |
 | --- | --- | --- | --- |
 | Unit | Domain rules: pricing, rounding, coupons, loyalty, state machines | JUnit Jupiter, AssertJ | `*Test` |
-| Golden scenario | Business outcomes match the captured legacy results or an approved change ([ADR 0010](docs/decisions/0010-verification-strategy.md)) | JUnit Jupiter parameterized tests over fixtures in `src/test/resources/scenarios/` | `*ScenarioTest` |
+| Golden scenario | Business outcomes match the legacy results or an approved change ([ADR 0010](docs/decisions/0010-verification-strategy.md)) | JUnit Jupiter `@ParameterizedTest` with `@CsvSource`, `@CsvFileSource` or `@MethodSource` | `*ScenarioTest` |
 | Slice | One layer with Spring, such as a controller with `@WebMvcTest` | Spring Boot test slices | `*Test`, or `*IT` with a database |
 | Integration | Repositories, SQL, migrations, transactions, outbox, messaging | Testcontainers PostgreSQL and MQTT | `*IT` |
 | API and contract | Status codes, payloads and problem responses match the OpenAPI contract | MockMvc | `*IT` |

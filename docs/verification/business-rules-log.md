@@ -100,7 +100,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **New behaviour:** a customer pays for their own orders. Staff may take a payment only for an
   order at a location they manage (admins: any location in the brand), and the payer is the
   order's customer or a guest, never the staff member.
-- **Story:** KAN-111, KAN-113; authorization cases in KAN-119
+- **Story:** KAN-111; authorization cases in KAN-119. Saved payment methods follow it in KAN-113 (deferred)
 
 ### BR-007: Managers can read and cancel orders at locations they do not manage
 
@@ -112,7 +112,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Evidence:** `controllers/order.controller.ts`, `services/order.service.ts`
 - **New behaviour:** managers see and change orders only at locations they manage, in every
   endpoint and in the live feed. Admins see the whole brand.
-- **Story:** KAN-97, KAN-98, KAN-107; authorization matrix in KAN-68 and KAN-109
+- **Story:** KAN-97, KAN-98; authorization matrix in KAN-68 and KAN-109. The live feed follows it in KAN-107 (deferred)
 
 ### BR-008: A missing time zone means America/New_York
 
@@ -192,7 +192,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Status:** proposed
 - **Question:** how does a partial refund take back loyalty points? Moved here from the legacy
   review.
-- **Story:** KAN-124; scenarios in KAN-192
+- **Story:** KAN-124 (deferred with the loyalty epic KAN-12); answered when loyalty is picked up
 
 ### BR-016: Sign-in when the bot check provider is down
 
@@ -204,5 +204,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Evidence:** `services/recaptcha.service.ts`, `services/turnstile.service.ts`
 - **Question:** when the bot check provider is down, should sign-in be allowed (customers can
   still sign in, but bots are not checked) or refused (safer, but nobody can sign in at that
-  location until the provider is back)? Lockout and rate limits apply either way.
+  location until the provider is back)? Lockout and rate limits apply either way. Since the re-plan
+  only Turnstile is built, so the reCAPTCHA behaviour goes away; until this is answered KAN-59
+  keeps Turnstile's refusal.
 - **Story:** KAN-59

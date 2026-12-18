@@ -16,10 +16,16 @@ folder, at legacy commit `4a4a7a74db85da8fa7b82e856b8327274ad956bb`.
   reason, and is written only once the product owner has approved that entry.
 - **drop:** nothing is carried over, because the code under test is not rebuilt or the test
   proves nothing. The reason says which.
+- **deferred:** the rule is kept, but the story that builds it comes after go-live (the deferred
+  features epic KAN-206, or the loyalty epic KAN-12). The row is checked when that story is
+  picked up, not before go-live.
+
+The verdicts follow the Dec 18 re-plan: stories it dropped are no longer named as owners, and
+rows whose story it deferred are marked deferred.
 
 A story named here owns the new tests for its row. Each phase's test story (KAN-68, KAN-84,
-KAN-91, KAN-109, KAN-119, KAN-133, KAN-142, KAN-153 and KAN-165) checks before it closes that
-every row for its phase is covered.
+KAN-91, KAN-109, KAN-119, KAN-142, KAN-153 and KAN-165, and KAN-133 once loyalty is picked up)
+checks before it closes that every row for its phase is covered.
 
 ## Findings about the legacy tests themselves
 
@@ -67,11 +73,11 @@ every row for its phase is covered.
 | `unit/repositories/RefreshTokenRepository.test.ts` | keep | KAN-60 | Found only by hash and only before expiry; expired tokens cleaned up; all of a user's tokens removed together |
 | `unit/repositories/PasswordResetTokenRepository.test.ts` | keep | KAN-62 | Found only by hash and only before expiry; all of a user's tokens removed together |
 | `unit/repositories/UserRepository.test.ts` | keep | KAN-57 | Duplicate email refused; email lookup ignores case and stays in the brand; activation and search; plain CRUD cases not repeated |
-| `integration/recaptchaLogin.integration.test.ts` | keep | KAN-59 | The bot check runs before the password; low scores refused; per-location keys |
-| `unit/services/recaptcha.service.test.ts` | fix | KAN-59 | Checked only once a location uses it, with that location's keys. Sign-in is allowed when Google cannot be reached, unlike Turnstile; BR-016 |
+| `integration/recaptchaLogin.integration.test.ts` | keep | KAN-59 | Kept for Turnstile: the bot check runs before the password, with the location's keys. The reCAPTCHA score cases are dropped, since only Turnstile is built |
+| `unit/services/recaptcha.service.test.ts` | drop | KAN-59 | reCAPTCHA is not built; KAN-59 uses Turnstile only (BR-016) |
 | `unit/services/turnstile.service.test.ts` | keep | KAN-59 | Checked with the location's secret and the caller's address; refused when Cloudflare cannot be reached; a replayed token refused |
 | `unit/middleware/rateLimiter.middleware.test.ts` | drop | KAN-65, KAN-68 | Mocks the library and every limiter is skipped under test, so it proves nothing; KAN-65 tests real limits |
-| `unit/utils/cache.test.ts` | keep | KAN-90 | Every cache key carries the brand; no key outside a brand |
+| `unit/utils/cache.test.ts` | keep | KAN-54 | Every cache key carries the brand; no key outside a brand. KAN-90 was dropped, so a story that adds a Spring Cache follows this rule and its isolation test |
 | `unit/services/emailSender.test.ts` | keep | KAN-61 | Per-location mail server with the platform server as fallback; no sender, no send |
 | `unit/services/email.service.test.ts` | keep | KAN-61, KAN-105, KAN-106 | Templates and recipients for account and order emails |
 
@@ -79,22 +85,22 @@ every row for its phase is covered.
 
 | Legacy test file | Verdict | Story | Reason |
 | --- | --- | --- | --- |
-| `integration/user.integration.test.ts` | keep | KAN-63, KAN-69, KAN-70 | Profile changes ignore fields like role; deactivation blocks sign-in; an email change signs the user out everywhere; admin management, with role checks |
+| `integration/user.integration.test.ts` | keep | KAN-63, KAN-70 | Profile changes ignore fields like role; deactivation blocks sign-in; an email change signs the user out everywhere; admin management, with role checks. Account settings and data export wait for KAN-69 (deferred) |
 | `unit/services/user.service.test.ts` | keep | KAN-63, KAN-70 | Profile updates with a unique email; deactivation removes refresh tokens; admin list and search |
 | `integration/address.integration.test.ts` | keep | KAN-72 | A customer sees and changes only their own addresses; one default address |
 | `unit/services/address.service.test.ts` | keep | KAN-72 | As above |
 | `unit/repositories/UserAddressRepository.test.ts` | keep | KAN-72 | Default address switching; plain CRUD cases not repeated |
-| `integration/location.integration.test.ts` | fix | KAN-74, KAN-76, KAN-77, KAN-81 | Location reads, management, managers and radius search kept; the city and state filter cases follow BR-001 |
-| `integration/admin.integration.test.ts` | fix | KAN-70, KAN-71, KAN-76 | Dashboard, analytics and admin-only location management kept; "filter by city" follows BR-001 |
+| `integration/location.integration.test.ts` | fix | KAN-74, KAN-76, KAN-81 | Location reads, management and radius search kept; the city and state filter cases follow BR-001. Manager assignment cases wait for KAN-77 (deferred) |
+| `integration/admin.integration.test.ts` | fix | KAN-70, KAN-76 | Admin-only location management kept; "filter by city" follows BR-001. The dashboard cases are dropped with KAN-71 |
 | `unit/services/location.service.test.ts` | fix | KAN-74, KAN-76 | Kept: slugs, open-now, settings. The default time zone follows BR-008 |
 | `unit/services/locationHours.service.test.ts` | fix | KAN-75 | Overnight hours, holidays and closing early kept; no-hours case waits on BR-009; time zone BR-008 |
 | `unit/repositories/LocationRepository.test.ts` | keep | KAN-73, KAN-74 | Filters, active locations, radius search, public fields by id or slug; plain CRUD cases not repeated |
 | `unit/repositories/LocationHoursRepository.test.ts` | keep | KAN-73, KAN-75 | One row per day, closed days, time format checked |
-| `unit/repositories/LocationManagerRepository.test.ts` | keep | KAN-77 | No duplicate assignment; whether a manager has access to a location; a manager's locations |
+| `unit/repositories/LocationManagerRepository.test.ts` | deferred | KAN-77 | No duplicate assignment; whether a manager has access to a location; a manager's locations |
 | `unit/utils/reservedSlugs.test.ts` | keep | KAN-76 | A location slug cannot clash with a storefront page |
 | `unit/utils/fulfillmentSettings.test.ts` | keep | KAN-76, KAN-95 | Pickup and delivery minimums are separate; zero is allowed |
 | `unit/validators/restaurantSettings.validator.test.ts` | keep | KAN-76 | Ordering rules, policies, email opt-out, printer and receipt options |
-| `integration/planStatus.integration.test.ts` | keep | KAN-83 | Admins only; shows which locations need attention; billing only warns |
+| `integration/planStatus.integration.test.ts` | keep | KAN-162 | Admins only; shows which locations need attention; billing only warns. KAN-83 was dropped, and plan status is shown by KAN-162 |
 
 ## Phase 4: menu (KAN-9)
 
@@ -112,13 +118,13 @@ every row for its phase is covered.
 | Legacy test file | Verdict | Story | Reason |
 | --- | --- | --- | --- |
 | `integration/order.integration.test.ts` | fix | KAN-97, KAN-193 | Placing, listing and reading orders kept; manager scope follows BR-007 |
-| `unit/services/order.service.test.ts` | fix | KAN-93 to KAN-99, KAN-193 | State transitions, cancel rules, prep times and drivers kept; manager scope BR-007, time zone BR-008; free text BR-012 |
-| `unit/services/orderCalculation.service.test.ts` | keep | KAN-93, KAN-124 | Points and rewards in the order total: applied after the coupon, earned on what is paid, none for guests; source cases for KAN-192 |
+| `unit/services/order.service.test.ts` | fix | KAN-93 to KAN-98, KAN-193 | State transitions and cancel rules kept; manager scope BR-007, time zone BR-008; free text BR-012. Driver and prep-time update cases are dropped with KAN-99 |
+| `unit/services/orderCalculation.service.test.ts` | deferred | KAN-124 | Points and rewards in the order total: applied after the coupon, earned on what is paid, none for guests. Loyalty comes after go-live; until then KAN-93 prices orders without points |
 | `unit/validators/order.validator.test.ts` | keep | KAN-95 | Quantity 1 to 50, tip not negative, driver note up to 500 characters, ids well formed |
-| `unit/controllers/order.controller.test.ts` | keep | KAN-97, KAN-107 | The customer comes from the session, never the body; live feed scoped by role |
+| `unit/controllers/order.controller.test.ts` | keep | KAN-97 | The customer comes from the session, never the body. The live feed cases wait for KAN-107 (deferred) |
 | `unit/repositories/OrderRepository.test.ts` | keep | KAN-92, KAN-98 | Lookup by order number with related data; status and payment status updates |
 | `unit/repositories/OrderItemRepository.test.ts` | keep | KAN-92 | Items and their modifier snapshots |
-| `unit/services/coupon.service.test.ts` | keep | KAN-100 to KAN-103 | Validity, minimums, limits per coupon and customer; rounding waits on BR-011 |
+| `unit/services/coupon.service.test.ts` | keep | KAN-100, KAN-101, KAN-103 | Validity, minimums, limits per coupon and customer; rounding waits on BR-011 |
 | `unit/services/orderEmailSettings.test.ts` | keep | KAN-106 | A location can turn order emails off |
 | `unit/services/paymentValidation.service.test.ts` | keep | KAN-95 | The payment method must be on at the location and fit the fulfillment type: cash on delivery only for delivery, cash on pickup only for pickup |
 | `unit/utils/sanitize.util.test.ts` | drop | KAN-40 | Input is no longer stripped of HTML (BR-012); null-byte refusal is kept in validation |
@@ -127,7 +133,7 @@ every row for its phase is covered.
 
 | Legacy test file | Verdict | Story | Reason |
 | --- | --- | --- | --- |
-| `unit/services/payment.service.test.ts` | fix | KAN-111, KAN-113 | Online-only orders, one intent per order kept; staff payer and manager scope follow BR-006 |
+| `unit/services/payment.service.test.ts` | fix | KAN-111 | Online-only orders, one intent per order kept; staff payer and manager scope follow BR-006. Saved payment method cases wait for KAN-113 (deferred) |
 | `unit/services/stripe.service.test.ts` | keep | KAN-111 | Redirect-based payments return to the brand's storefront |
 | `unit/services/stripeAccounts.test.ts` | keep | KAN-110 | Saved keys used only after a passing connection test; an order reached through the account that took its payment. Orders paid to the environment account are dropped (fresh start) |
 | `unit/controllers/stripe.controller.test.ts` | keep | KAN-114, KAN-115 | The same event twice changes the order once; a failure returns `500` so Stripe retries |
@@ -135,18 +141,18 @@ every row for its phase is covered.
 | `integration/refunds.integration.test.ts` | keep | KAN-117, KAN-118 | Full, partial and item refunds never past the total; keyed replays; pending until the provider confirms; managers only at their own locations |
 | `unit/services/refundCalculation.test.ts` | keep | KAN-116 | Refund amounts; source cases for the refund scenarios in KAN-192 |
 
-## Phase 7: loyalty (KAN-12)
+## Phase 7: loyalty (KAN-12, deferred until after go-live)
 
 | Legacy test file | Verdict | Story | Reason |
 | --- | --- | --- | --- |
-| `unit/services/loyaltyRules.test.ts` | keep | KAN-121 | Tiers, campaigns, whole points rounded down, bonuses, reward prices and expiry dates; source cases for KAN-192 |
-| `unit/services/loyalty.service.test.ts` | keep | KAN-121, KAN-123, KAN-124 | Earning on completion, redeeming, reversal on cancel and refund; partial refund waits on BR-015 |
-| `unit/services/loyaltyQuote.service.test.ts` | keep | KAN-122 | Quotes for guests and members; an invalid reward choice is reported, not thrown |
-| `unit/services/loyaltyAdmin.service.test.ts` | keep | KAN-126, KAN-127, KAN-128 | Member and redemption lists with filters, stats, and CSV exports that cannot run as spreadsheet formulas |
-| `unit/services/loyaltyCatalog.service.test.ts` | keep | KAN-129, KAN-130, KAN-131 | Rewards, tiers and campaigns with archive and restore |
-| `unit/services/loyaltyJobs.service.test.ts` | keep | KAN-132 | Reconciling orders, expiry, tier review and birthday credits, each once, carrying on after a failure |
-| `unit/validators/loyalty.validator.test.ts` | keep | KAN-122, KAN-127, KAN-131 | Quote input, adjustments need a non-zero amount and a reason, known reward fields only, campaign weekdays |
-| `unit/repositories/LoyaltySettingsRepository.test.ts` | keep | KAN-126 | One settings row per brand, with the program off until turned on |
+| `unit/services/loyaltyRules.test.ts` | deferred | KAN-121 | Tiers, campaigns, whole points rounded down, bonuses, reward prices and expiry dates; scenarios are written with loyalty |
+| `unit/services/loyalty.service.test.ts` | deferred | KAN-121, KAN-123, KAN-124 | Earning on completion, redeeming, reversal on cancel and refund; partial refund waits on BR-015 |
+| `unit/services/loyaltyQuote.service.test.ts` | deferred | KAN-122 | Quotes for guests and members; an invalid reward choice is reported, not thrown |
+| `unit/services/loyaltyAdmin.service.test.ts` | deferred | KAN-126, KAN-127, KAN-128 | Member and redemption lists with filters, stats, and CSV exports that cannot run as spreadsheet formulas |
+| `unit/services/loyaltyCatalog.service.test.ts` | deferred | KAN-129, KAN-130, KAN-131 | Rewards, tiers and campaigns with archive and restore |
+| `unit/services/loyaltyJobs.service.test.ts` | deferred | KAN-132 | Reconciling orders, expiry, tier review and birthday credits, each once, carrying on after a failure |
+| `unit/validators/loyalty.validator.test.ts` | deferred | KAN-122, KAN-127, KAN-131 | Quote input, adjustments need a non-zero amount and a reason, known reward fields only, campaign weekdays |
+| `unit/repositories/LoyaltySettingsRepository.test.ts` | deferred | KAN-126 | One settings row per brand, with the program off until turned on |
 
 ## Phase 8: printing (KAN-13)
 
@@ -166,15 +172,15 @@ every row for its phase is covered.
 | Legacy test file | Verdict | Story | Reason |
 | --- | --- | --- | --- |
 | `integration/integrations.integration.test.ts` | keep | KAN-145 | Admins only; save, test and remove a provider without ever returning a secret |
-| `unit/services/integration.service.test.ts` | keep | KAN-145 | As above; the environment fallback cases are dropped (KAN-146) |
+| `unit/services/integration.service.test.ts` | keep | KAN-145 | As above; the environment fallback cases are dropped (fresh start, ADR 0009) |
 | `unit/services/integrationChecks.test.ts` | keep | KAN-145 | Connection tests that never put a secret in an error |
 | `unit/utils/secretBox.test.ts` | keep | KAN-143 | Encrypt and decrypt round trip; tampering is detected |
-| `integration/doordashPerLocation.integration.test.ts` | keep | KAN-149, KAN-151 | Each location's webhooks update only its own deliveries; the shared endpoint cases are dropped |
-| `unit/services/doordash.service.test.ts` | keep | KAN-149, KAN-150, KAN-152 | Per-location client with timeouts and a breaker; driver note and leave-at-door sent; rejected updates reported. Older deliveries on the environment account are dropped |
-| `unit/controllers/doordash.controller.test.ts` | keep | KAN-151 | Per-location webhooks with signature checks; the legacy shared webhook cases are dropped |
+| `integration/doordashPerLocation.integration.test.ts` | deferred | KAN-149, KAN-151 | Each location's webhooks update only its own deliveries; the shared endpoint cases are dropped |
+| `unit/services/doordash.service.test.ts` | deferred | KAN-149, KAN-150 | Per-location client with timeouts (ADR 0014, no breaker); driver note and leave-at-door sent; rejected updates reported. Older deliveries on the environment account are dropped |
+| `unit/controllers/doordash.controller.test.ts` | deferred | KAN-151 | Per-location webhooks with signature checks; the legacy shared webhook cases are dropped |
 | `integration/mapsPerLocation.integration.test.ts` | keep | KAN-147, KAN-148 | Each location uses its own Maps key, for that location's staff only |
 | `unit/services/googleMaps.service.test.ts` | keep | KAN-147, KAN-148 | Geocoding and reviews; a key is never shown; Google down is a `502` |
-| `integration/moveEnvKeys.integration.test.ts` | drop | KAN-146 | Moves environment keys into locations; in a fresh start keys are entered per location |
+| `integration/moveEnvKeys.integration.test.ts` | drop | none | Moves environment keys into locations; in a fresh start keys are entered per location (KAN-146 dropped) |
 
 ## Phase 10: platform administration (KAN-15)
 
@@ -188,7 +194,7 @@ every row for its phase is covered.
 
 | Legacy test file | Verdict | Story | Reason |
 | --- | --- | --- | --- |
-| `integration/durableOperations.integration.test.ts` | keep | KAN-60, KAN-65, KAN-66, KAN-96, KAN-104, KAN-107, KAN-117, KAN-118, KAN-124 | Concurrency guarantees: one order per retried checkout, one job owner, refresh tokens used once, shared rate limits failing closed, outbox jobs rolled back with their transaction, refunds and loyalty spending without double spends, live events fanned out across instances. Each story writes the cases for its own area |
+| `integration/durableOperations.integration.test.ts` | keep | KAN-60, KAN-65, KAN-66, KAN-96, KAN-104, KAN-117, KAN-118 | Concurrency guarantees: one order per retried checkout, one job owner, refresh tokens used once, shared rate limits failing closed, side-effect tasks rolled back with their transaction (db-scheduler, ADR 0013), refunds without double spends. Each story writes the cases for its own area. Loyalty spending (KAN-124) and live events (KAN-107) wait for their deferred stories; go-live runs one instance, so the cross-instance fan-out case is dropped |
 
 ## Legacy test infrastructure
 
@@ -197,4 +203,4 @@ every row for its phase is covered.
 | `setup/testDb.test.ts` | drop | none | Tests the legacy test database helper; Testcontainers replaces it |
 | `db_import_check.test.ts` | drop | KAN-204 | A database connection check for the legacy import, which is parked |
 | `unit/repositories/BaseRepository.test.ts` | drop | none | Tests the legacy generic repository; Spring Data provides this |
-| `unit/utils/circuitBreaker.util.test.ts` | drop | KAN-152 | Tests the hand-written breaker, replaced by Resilience4j |
+| `unit/utils/circuitBreaker.util.test.ts` | drop | none | Tests the hand-written breaker; outbound calls use Spring's built-in timeouts and retry instead (ADR 0014), with no breaker at go-live |

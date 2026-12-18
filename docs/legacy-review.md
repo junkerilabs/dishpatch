@@ -29,7 +29,7 @@ deferred.
 | An optional Redis cache (off by default) and an in-memory tenant cache that other instances never evict | In-process Caffeine cache evicted across instances ([ADR 0006](decisions/0006-in-process-cache.md)) | KAN-90 |
 | A "closed for today" flag cleared by a job every 15 minutes | A `closed_until` time; no reset job | KAN-81 |
 | No audit trail of sensitive actions | Security audit log and an operator view | KAN-176, KAN-163 |
-| Provider keys set per environment rather than per location | Per-location encrypted settings with key rotation | KAN-143, KAN-146 |
+| Provider keys set per environment rather than per location | Per-location encrypted settings with key rotation | KAN-143, KAN-145 |
 
 Improvements that are not needed for go-live are in the future improvements epic, KAN-180.
 Nothing in the go-live plan depends on it.
