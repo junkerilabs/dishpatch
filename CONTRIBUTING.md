@@ -172,6 +172,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
   `placeOrder_emptyCart_throwsEmptyCartException`. For HTTP tests the method is the verb:
   `get_anonymous_isForbidden`.
 - One behaviour per test, arranged as given, when, then.
+- When a story builds an area the legacy backend had, check its rows in the
+  [legacy test triage](docs/verification/legacy-test-triage.md) and write tests for what they
+  keep. A test that expects something other than the legacy behaviour points to its approved
+  entry in the [business-rules decision log](docs/verification/business-rules-log.md).
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
 - Time, randomness and ids are injected so tests repeat. No `Thread.sleep`; use Awaitility.

@@ -50,9 +50,10 @@ tip and a delivery fee, and the subtotal, tax, discount, fee, tip and total it m
   runs the legacy service against a seeded database with no real customer data. It runs outside
   the build, by hand, against a pinned legacy commit that each fixture records.
 - **Classification.** Every rule found while capturing is marked keep, fix (a confirmed bug) or
-  question (a doubtful design choice). Fixes and questions go into a business-rules decision log
-  in the repository, and the product owner decides each one. A question stays in the log, not in
-  a fixture, until it is decided; it then becomes a kept rule or an approved change.
+  question (a doubtful design choice). Fixes and questions go into the
+  [business-rules decision log](../verification/business-rules-log.md), and the product owner
+  decides each one. A question stays in the log, not in a fixture, until it is decided; it then
+  becomes a kept rule or an approved change.
 - **Verdicts in fixtures.** Every fixture carries a verdict: `keep` (new must equal legacy),
   `fix` (legacy is a confirmed bug) or `redesign` (the rule changes on purpose). A `fix` or
   `redesign` fixture holds both the legacy value and the expected one, the reason, and the
