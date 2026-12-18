@@ -107,7 +107,7 @@ public class SecurityConfiguration {
    * endpoints, which a browser calls with the refresh cookie instead of an access token. Every
    * other API path needs a valid access token before its handler's own rule is even checked.
    */
-  static final String[] PUBLIC_API_PATHS = {
+  private static final String[] PUBLIC_API_PATHS = {
     "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"
   };
 
