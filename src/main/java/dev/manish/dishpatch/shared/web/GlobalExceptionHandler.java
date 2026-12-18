@@ -13,12 +13,14 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterErrors;
 import org.springframework.validation.method.ParameterValidationResult;
@@ -34,6 +36,7 @@ import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.core.exc.StreamConstraintsException;
 
 /**
  * Turns every exception that leaves a controller into an RFC 9457 problem document.
@@ -86,6 +89,36 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         new HttpHeaders(),
         code.status(),
         request);
+  }
+
+  /**
+   * Answers a JSON body over Jackson's document length limit ({@code
+   * spring.jackson.factory.constraints.read.max-document-length}) with a 413; any other body that
+   * cannot be read keeps Spring's 400.
+   *
+   * @param exception the read failure
+   * @param headers headers for the response
+   * @param status the status Spring chose (400)
+   * @param request the current request
+   * @return the 413 problem response, or Spring's 400 for any other unreadable body
+   */
+  @Override
+  protected ResponseEntity<Object> handleHttpMessageNotReadable(
+      HttpMessageNotReadableException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    if (NestedExceptionUtils.getMostSpecificCause(exception)
+        instanceof StreamConstraintsException) {
+      PlatformErrorCode code = PlatformErrorCode.PAYLOAD_TOO_LARGE;
+      return handleExceptionInternal(
+          exception,
+          code.toProblem("The request body is larger than this endpoint accepts."),
+          headers,
+          code.status(),
+          request);
+    }
+    return super.handleHttpMessageNotReadable(exception, headers, status, request);
   }
 
   /**

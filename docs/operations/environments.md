@@ -36,6 +36,9 @@ Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already ser
    `chmod 600 .env`. Use a different database password for each environment.
 3. Point the reverse proxy at `127.0.0.1:<APP_PORT>` for the API's domain, with TLS and
    HTTPS-only access. Keep the proxy's request body limit and timeouts in line with the API.
+   The API itself caps JSON bodies (`JSON_MAX_DOCUMENT_LENGTH`, 100 KiB), headers (16 KB) and
+   uploads (5 MB a file, 10 MB a request). Webhook bodies are read as raw bytes and are bounded
+   only by the proxy's body limit, so keep that limit set (1 MB is plenty).
 4. Start it: `docker compose -f compose.yaml up -d`.
 
 ## Deploying a new version
