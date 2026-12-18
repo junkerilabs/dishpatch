@@ -1,6 +1,6 @@
 package dev.manish.dishpatch.identity.domain;
 
-import dev.manish.dishpatch.shared.persistence.AuditedEntity;
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -16,22 +16,17 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import org.hibernate.annotations.OptimisticLock;
 
 /**
  * A person who signs in to one tenant: a customer or a member of staff. The same email in another
  * tenant is another user.
  *
- * <p>The tenant is a plain column until automatic tenant filtering (KAN-51) marks it as the tenant
- * id. Not final: Hibernate subclasses it for lazy references.
+ * <p>Not final: Hibernate subclasses it for lazy references.
  */
 @Entity
 @Table(name = "users")
-public class User extends AuditedEntity {
-
-  @Column(nullable = false, updatable = false)
-  private UUID tenantId;
+public class User extends TenantOwnedEntity {
 
   @Column(nullable = false)
   private String email;
@@ -59,9 +54,8 @@ public class User extends AuditedEntity {
   protected User() {}
 
   /**
-   * A new, active user with an unverified email.
+   * A new, active user with an unverified email, in the current tenant.
    *
-   * @param tenantId the tenant the user signs in to
    * @param email the email address, in any case; it is stored normalized
    * @param passwordHash the encoded password, with its scheme prefix
    * @param name the name people read
@@ -70,8 +64,7 @@ public class User extends AuditedEntity {
   // The first role row keeps a reference to this user for Hibernate and reads nothing from it
   // before the constructor finishes.
   @SuppressWarnings("this-escape")
-  public User(UUID tenantId, String email, String passwordHash, String name, Role role) {
-    this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
+  public User(String email, String passwordHash, String name, Role role) {
     this.email = normalizeEmail(email);
     this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
     this.name = Objects.requireNonNull(name, "name");
@@ -88,15 +81,6 @@ public class User extends AuditedEntity {
    */
   public static String normalizeEmail(String email) {
     return Objects.requireNonNull(email, "email").strip().toLowerCase(Locale.ROOT);
-  }
-
-  /**
-   * The tenant the user signs in to.
-   *
-   * @return the tenant id
-   */
-  public UUID getTenantId() {
-    return tenantId;
   }
 
   /**
