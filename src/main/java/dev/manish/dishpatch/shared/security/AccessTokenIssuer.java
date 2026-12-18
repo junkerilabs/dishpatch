@@ -1,0 +1,122 @@
+package dev.manish.dishpatch.shared.security;
+
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+
+/**
+ * Signs short-lived access tokens. Signing and verification are Spring Security's Nimbus support;
+ * this class only decides what goes into a token.
+ *
+ * <p>A token holds who the caller is ({@code sub}), which audience it is for ({@code aud}, with a
+ * matching {@code iss}), the caller's roles and, for customers and staff, the tenant it belongs to.
+ * It is signed with the newest key of its audience and names that key in its header.
+ */
+public final class AccessTokenIssuer {
+
+  /** The token type in the JOSE header, as RFC 9068 recommends for JWT access tokens. */
+  public static final String TOKEN_TYPE = "at+jwt";
+
+  /** The claim that holds the tenant id of a customer or staff token. */
+  public static final String TENANT_CLAIM = "tenant";
+
+  /** The claim that holds the caller's roles. */
+  public static final String ROLES_CLAIM = "roles";
+
+  private final AccessTokenProperties properties;
+  private final Clock clock;
+  private final Map<TokenAudience, JwtEncoder> encoders = new EnumMap<>(TokenAudience.class);
+
+  /**
+   * Creates an issuer that signs with the newest key of each audience.
+   *
+   * @param properties the issuer, lifetime and signing keys
+   * @param clock the clock that sets {@code iat} and {@code exp}
+   */
+  public AccessTokenIssuer(AccessTokenProperties properties, Clock clock) {
+    this.properties = Objects.requireNonNull(properties, "properties");
+    this.clock = Objects.requireNonNull(clock, "clock");
+    for (TokenAudience audience : TokenAudience.values()) {
+      JWKSet signingKey = new JWKSet(AccessTokenKeys.of(properties, audience).getFirst());
+      encoders.put(audience, new NimbusJwtEncoder(new ImmutableJWKSet<>(signingKey)));
+    }
+  }
+
+  /**
+   * Issues a token for a customer or a member of staff.
+   *
+   * @param audience {@link TokenAudience#CUSTOMER} or {@link TokenAudience#STAFF}
+   * @param userId the signed-in user
+   * @param tenantId the tenant the user signed in to
+   * @param roles the user's roles in that tenant
+   * @return the signed token
+   * @throws IllegalArgumentException if the audience is {@link TokenAudience#OPERATOR}
+   */
+  public IssuedAccessToken issueForTenant(
+      TokenAudience audience, UUID userId, UUID tenantId, Collection<String> roles) {
+    if (!audience.isTenantScoped()) {
+      throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
+    }
+    Objects.requireNonNull(tenantId, "tenantId");
+    return issue(audience, userId, tenantId, roles);
+  }
+
+  /**
+   * Issues a token for a platform operator. It carries no tenant and is accepted only on platform
+   * routes.
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(UUID operatorId, Collection<String> roles) {
+    return issue(TokenAudience.OPERATOR, operatorId, null, roles);
+  }
+
+  /**
+   * Builds the claims and signs them with the audience's newest key.
+   *
+   * @param audience the audience
+   * @param subject the signed-in user or operator
+   * @param tenantId the tenant, or {@code null} for an operator
+   * @param roles the roles
+   * @return the signed token
+   */
+  private IssuedAccessToken issue(
+      TokenAudience audience, UUID subject, UUID tenantId, Collection<String> roles) {
+    Objects.requireNonNull(subject, "subject");
+    Instant issuedAt = clock.instant();
+    Instant expiresAt = issuedAt.plus(properties.timeToLive());
+    JwtClaimsSet.Builder claims =
+        JwtClaimsSet.builder()
+            .issuer(audience.issuer(properties.issuer()))
+            .audience(List.of(audience.claimValue()))
+            .subject(subject.toString())
+            .issuedAt(issuedAt)
+            .expiresAt(expiresAt)
+            .claim(ROLES_CLAIM, List.copyOf(roles));
+    if (tenantId != null) {
+      claims.claim(TENANT_CLAIM, tenantId.toString());
+    }
+    JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(TOKEN_TYPE).build();
+    String value =
+        encoders
+            .get(audience)
+            .encode(JwtEncoderParameters.from(header, claims.build()))
+            .getTokenValue();
+    return new IssuedAccessToken(value, expiresAt);
+  }
+}

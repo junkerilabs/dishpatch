@@ -49,7 +49,7 @@ class StructuredLoggingIT {
     assertThat(line.path("level").asString()).isEqualTo("INFO");
     assertThat(line.path("logger_name").asString()).isEqualTo(RequestIdFilter.class.getName());
     assertThat(line.path("method").asString()).isEqualTo("GET");
-    assertThat(line.path("status").asInt()).isEqualTo(403);
+    assertThat(line.path("status").asInt()).isEqualTo(401);
     assertThat(line.path("durationMs").isNumber()).isTrue();
   }
 
