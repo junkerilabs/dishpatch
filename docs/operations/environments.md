@@ -49,6 +49,25 @@ The deploy pipeline (KAN-197) automates these steps for staging. Going back to t
 digest is only safe while no forward-only migration has changed the schema in a way the older
 version can't read (see ADR 0009).
 
+## Health checks
+
+The app answers these without credentials. Each returns only a status, never component names,
+versions or connection details.
+
+| Path | Answers 200 when | Used by |
+|---|---|---|
+| `/livez` | the process is working | an orchestrator's restart check, if one is added later |
+| `/readyz` | the app has finished starting, is not shutting down and can reach the database | the container health check and any load balancer |
+| `/actuator/health` | everything above is up | a quick look by hand |
+
+Otherwise they answer 503. A database outage makes `/readyz` fail but leaves `/livez` up, so the
+app is taken out of rotation instead of being restarted while the database is the problem.
+
+`docker compose -f compose.yaml ps` shows the app as `healthy` once `/readyz` answers 200. The
+image has no shell or HTTP client, so the check starts a small JVM that calls `/readyz` and exits
+0 or 1. Every other actuator endpoint is switched off. Metrics come later, with the observability
+stories.
+
 ## Database extensions
 
 PostGIS ships in the image, and the server preloads `pg_stat_statements`. Both extensions are
@@ -69,8 +88,6 @@ KAN-202 sets up and tests the backup and restore, and KAN-203 turns it into a ru
 
 ## Still to add
 
-- A container health check for the app, once the readiness endpoint exists (KAN-41). The base
-  image has no shell or HTTP client, so the check mechanism is decided with that endpoint.
 - The API's custom domain on the reverse proxy, once the domain is chosen.
 
 ## Monthly cost
