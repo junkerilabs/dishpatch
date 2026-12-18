@@ -1,36 +1,46 @@
 name: PR review
 
-# PR-Agent reviews each pull request and posts its findings as a comment. It is advisory, not a
+# PR-Agent reviews each pull request when it opens or is marked ready, and posts its findings as a
+# comment. A maintainer can ask for another review after new commits by commenting "/review". It is advisory, not a
 # required check: CI and the SonarCloud quality gate decide whether a change can merge. Review
 # behaviour lives in .pr_agent.toml; see CONTRIBUTING.md, "Code quality tools".
 #
 # Model and provider:
 #   - The model comes from the repository variables PR_AGENT_MODEL and PR_AGENT_FALLBACK_MODELS
 #     (Settings > Secrets and variables > Actions > Variables), so it can change without a commit.
-#     Model names use LiteLLM's "provider/model" form. Without the variables, DeepSeek is used.
+#     Model names use LiteLLM's "provider/model" form. Without the variables, DeepSeek's Flash
+#     model is used with no fallback, which keeps a review to a few cents at most.
 #   - The DeepSeek API key comes from the repository secret DEEPSEEK_API_KEY. Switching to another
 #     provider means adding that provider's key secret and its environment entry below, as listed
 #     in PR-Agent's "Changing a model" guide.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
 
 permissions: {}
 
 concurrency:
-  group: pr-review-${{ github.event.pull_request.number }}
+  group: pr-review-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
   review:
     name: Review pull request
     # Pull requests from forks and from Dependabot do not receive repository secrets, and drafts
-    # are reviewed once they are marked ready.
+    # are reviewed once they are marked ready. A "/review" comment counts only from the owner or a
+    # collaborator, so other accounts cannot run up the provider bill.
     if: >-
-      github.event.pull_request.draft == false
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && github.actor != 'dependabot[bot]'
+      (github.event_name == 'pull_request'
+        && github.event.pull_request.draft == false
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.actor != 'dependabot[bot]')
+      || (github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && startsWith(github.event.comment.body, '/review')
+        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -53,12 +63,16 @@ jobs:
           # PR-Agent reads the key from its [deepseek] setting; LiteLLM reads DEEPSEEK_API_KEY.
           DEEPSEEK.KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          CONFIG.MODEL: ${{ vars.PR_AGENT_MODEL || 'deepseek/deepseek-v4-pro' }}
-          CONFIG.FALLBACK_MODELS: ${{ vars.PR_AGENT_FALLBACK_MODELS || '["deepseek/deepseek-v4-flash"]' }}
+          CONFIG.MODEL: ${{ vars.PR_AGENT_MODEL || 'deepseek/deepseek-flash' }}
+          CONFIG.FALLBACK_MODELS: ${{ vars.PR_AGENT_FALLBACK_MODELS || '[]' }}
+          # Caps the prompt at 32k tokens; a larger diff is trimmed. The same value serves as the
+          # limit for models PR-Agent has no built-in limit for.
+          CONFIG.MAX_MODEL_TOKENS: "32000"
+          CONFIG.CUSTOM_MODEL_MAX_TOKENS: "32000"
           # Review only. Describe would rewrite the pull request description, and improve would
           # add a second comment for the same changes.
           GITHUB_ACTION_CONFIG.AUTO_REVIEW: "true"
           GITHUB_ACTION_CONFIG.AUTO_DESCRIBE: "false"
           GITHUB_ACTION_CONFIG.AUTO_IMPROVE: "false"
-          # Review again when new commits are pushed, not only when the pull request opens.
-          GITHUB_ACTION_CONFIG.PR_ACTIONS: '["opened", "reopened", "ready_for_review", "review_requested", "synchronize"]'
+          # Pushes do not trigger a review, to keep the cost down; comment "/review" instead.
+          GITHUB_ACTION_CONFIG.PR_ACTIONS: '["opened", "reopened", "ready_for_review"]'

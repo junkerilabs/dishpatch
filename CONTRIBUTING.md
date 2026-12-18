@@ -205,7 +205,9 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 - PR-Agent runs in `.github/workflows/pr-agent.yml` with the provider key from the
   `DEEPSEEK_API_KEY` repository secret. The `PR_AGENT_MODEL` and `PR_AGENT_FALLBACK_MODELS`
   repository variables choose the model without a commit; another provider also needs its key
-  secret added to the workflow. Without the key the workflow skips the review.
+  secret added to the workflow. Without the key the workflow skips the review. It reviews when a
+  pull request opens or is marked ready, not on every push; the owner or a collaborator comments
+  `/review` to review again after new commits.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
 - Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
