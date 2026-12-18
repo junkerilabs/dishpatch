@@ -8,7 +8,12 @@ enforced by Spotless (google-java-format) and Checkstyle (`config/checkstyle/goo
 
 - Java 21 (Temurin), Maven via `./mvnw`, Spring Boot 3.5.
 - `./mvnw spotless:apply` formats the code. Do not hand-format.
-- `./mvnw verify` runs formatting check, Checkstyle, unit and integration tests, and coverage.
+- `./mvnw verify` runs formatting check, Checkstyle, Error Prone, unit and integration tests,
+  architecture tests, and coverage.
+- Main sources compile with `-Werror`: fix a compiler or Error Prone warning, do not suppress it.
+  If a check is wrong for this codebase, disable it in `pom.xml` with a comment giving the reason.
+- Error Prone needs access to internal javac packages; `.mvn/jvm.config` grants it, so always
+  build through `./mvnw`.
 
 ## Package layout
 
@@ -68,6 +73,8 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | Tool | Owns | Blocks a merge |
 | --- | --- | --- |
 | Spotless and Checkstyle | Formatting and Google Java Style | Yes, `./mvnw verify` fails |
+| Error Prone | Common Java bug patterns, at compile time | Yes, compilation fails |
+| ArchUnit | Module boundaries and layering ([ADR 0002](docs/decisions/0002-modular-monolith.md)) | Yes, `./mvnw verify` fails |
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
 

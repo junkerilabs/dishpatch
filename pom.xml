@@ -25,6 +25,7 @@
     <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
     <checkstyle.version>14.5.0</checkstyle.version>
     <jacoco.version>0.8.16</jacoco.version>
+    <error-prone.version>2.54.0</error-prone.version>
     <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
 
     <!-- Libraries not managed by the Spring Boot parent -->
@@ -132,6 +133,45 @@
 
   <build>
     <plugins>
+      <!--
+        Compiler: Error Prone runs inside javac on every compile. ERROR-level findings always fail
+        the build. Main sources also compile with -Werror, so javac lint warnings and Error Prone
+        WARNING-level findings fail too. Test sources keep warnings as warnings.
+        All default Error Prone checks are enabled; none is disabled. To disable one, add
+        -Xep:CheckName:OFF to the Error Prone argument below with a comment giving the reason.
+        Error Prone needs internal javac packages: see .mvn/jvm.config.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration>
+          <showWarnings>true</showWarnings>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+            <arg>-XDcompilePolicy=simple</arg>
+            <arg>-XDaddTypeAnnotationsToSymbol=true</arg>
+            <arg>--should-stop=ifError=FLOW</arg>
+            <arg>-Xplugin:ErrorProne</arg>
+          </compilerArgs>
+          <annotationProcessorPaths>
+            <path>
+              <groupId>com.google.errorprone</groupId>
+              <artifactId>error_prone_core</artifactId>
+              <version>${error-prone.version}</version>
+            </path>
+          </annotationProcessorPaths>
+        </configuration>
+        <executions>
+          <execution>
+            <id>default-compile</id>
+            <configuration>
+              <compilerArgs combine.children="append">
+                <arg>-Werror</arg>
+              </compilerArgs>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-dependency-plugin</artifactId>

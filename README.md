@@ -22,7 +22,7 @@ the table below lists the current plan.
 | Build | Maven, through the included wrapper (`./mvnw`) |
 | Database | PostgreSQL, with Flyway migrations |
 | Testing | JUnit 5, AssertJ, Mockito, Testcontainers |
-| Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), JaCoCo, SonarCloud, DeepSource |
+| Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource |
 | CI | GitHub Actions |
 
 ## Getting started
@@ -40,7 +40,7 @@ Maven does not need to be installed; the wrapper downloads the pinned version.
 ./mvnw verify
 ```
 
-This checks formatting, runs Checkstyle, runs the tests and enforces the coverage floor
+This checks formatting, runs Checkstyle and Error Prone, runs the tests and enforces the coverage floor
 (80% lines, 70% branches).
 
 ### Format code
