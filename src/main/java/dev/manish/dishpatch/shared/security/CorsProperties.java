@@ -12,10 +12,10 @@ import org.springframework.validation.annotation.Validated;
 /**
  * Which browser origins may call the API from another site.
  *
- * <p>Origins are exact: a scheme, a host in lower case and an optional port, with no path and no
- * wildcard. Requests carry credentials (the refresh-token cookie), and a wildcard with credentials
- * would let any site act for a signed-in user. With no origins configured, no other site can call
- * the API from a browser.
+ * <p>Origins are exact: a scheme, a host in lower case (a name, an IPv4 address or a bracketed IPv6
+ * address) and an optional port, with no path and no wildcard. Requests carry credentials (the
+ * refresh-token cookie), and a wildcard with credentials would let any site act for a signed-in
+ * user. With no origins configured, no other site can call the API from a browser.
  *
  * @param allowedOrigins the exact origins allowed, for example {@code https://app.example.com}
  * @param maxAge how long a browser may cache a preflight answer
@@ -26,7 +26,7 @@ public record CorsProperties(
     @DefaultValue
         List<
                 @Pattern(
-                    regexp = "https?://[a-z0-9.-]+(:[0-9]{1,5})?",
+                    regexp = "https?://([a-z0-9.-]+|\\[[0-9a-f:.]+\\])(:[0-9]{1,5})?",
                     message = "must be an exact origin such as https://app.example.com")
                 String>
             allowedOrigins,

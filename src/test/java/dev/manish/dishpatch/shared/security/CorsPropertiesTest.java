@@ -39,10 +39,15 @@ class CorsPropertiesTest {
   void bind_commaSeparatedOrigins_keepsEach() {
     runner
         .withPropertyValues(
-            "dishpatch.cors.allowed-origins=https://app.example.com,http://localhost:3000")
+            "dishpatch.cors.allowed-origins=https://app.example.com,http://localhost:3000,"
+                + "http://[::1]:3000,http://127.0.0.1:8080")
         .run(context ->
             assertThat(origins(context))
-                .containsExactly("https://app.example.com", "http://localhost:3000"));
+                .containsExactly(
+                    "https://app.example.com",
+                    "http://localhost:3000",
+                    "http://[::1]:3000",
+                    "http://127.0.0.1:8080"));
   }
 
   @ParameterizedTest
@@ -54,6 +59,8 @@ class CorsPropertiesTest {
         "https://app.example.com/path",
         "HTTPS://APP.EXAMPLE.COM",
         "app.example.com",
+        "http://[::1",
+        "http://[::1]/path",
         "null"
       })
   void bind_inexactOrigin_stopsStartup(String origin) {
