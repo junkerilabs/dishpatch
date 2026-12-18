@@ -34,6 +34,11 @@ public final class SortAllowlist {
 
   private final SortedSet<String> allowed;
 
+  /**
+   * Creates the allow-list from an already sorted, unmodifiable set; use {@link #of(String...)}.
+   *
+   * @param allowed the properties that may be sorted by, id included
+   */
   private SortAllowlist(SortedSet<String> allowed) {
     this.allowed = allowed;
   }

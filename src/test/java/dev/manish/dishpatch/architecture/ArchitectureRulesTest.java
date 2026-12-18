@@ -45,6 +45,7 @@ class ArchitectureRulesTest {
         violation("repository", ArchitectureRules::repositoriesLiveInTheInfrastructureLayer),
         violation("unboundedcrud", ArchitectureRules::repositoryQueriesAreBounded),
         violation("unboundedquery", ArchitectureRules::repositoryQueriesAreBounded),
+        violation("unboundedfilter", ArchitectureRules::repositoryQueriesAreBounded),
         violation("unboundedstore", ArchitectureRules::repositoryQueriesAreBounded),
         violation("transaction", ArchitectureRules::transactionsStartInTheApplicationLayer));
   }

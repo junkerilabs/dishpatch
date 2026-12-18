@@ -20,6 +20,7 @@ public interface MenuItemRepository extends Repository<Object, Long> {
 
   Window<Object> findByStatus(String status, ScrollPosition position, Limit limit);
 
+  @BoundedResult("callers pass at most 100 ids")
   List<Object> findAllByIdIn(List<Long> ids);
 
   @BoundedResult("at most seven rows, one per weekday")

@@ -160,9 +160,9 @@ the full rules and the reasoning.
 - Lists that grow without limit (orders, events) read with Spring Data `Window` and
   `ScrollPosition` in the repository. The web cursor format is added with the first endpoint that
   needs it, not before.
-- A repository method that returns a collection takes a `Pageable`, `Limit`, `ScrollPosition` or
-  a collection of keys. A result that is small by nature, such as one row per weekday, is marked
-  `@BoundedResult("why")`. The architecture tests enforce this, so repositories extend Spring
+- A repository method that returns a collection takes a `Pageable`, `Limit` or `ScrollPosition`.
+  A result that is small by nature, such as one row per weekday or a lookup by a capped list of
+  ids, is marked `@BoundedResult("why")`; a list of filter values does not count as a cap. The architecture tests enforce this, so repositories extend Spring
   Data's `Repository` rather than `ListCrudRepository`, whose `findAll()` is unbounded.
 - Editable resources return an `ETag`; updates require `If-Match`, with 428 when it is missing
   and 412 when it is stale.

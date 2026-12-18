@@ -27,7 +27,6 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.ScrollPosition;
 import org.springframework.data.repository.Repository;
-import org.springframework.data.util.Streamable;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,10 +39,6 @@ import org.springframework.web.bind.annotation.RestController;
  * the first controller exists, and the fixture tests show the rule fails when it should.
  */
 final class ArchitectureRules {
-
-  /** Parameter types that cap how many rows a query returns. */
-  private static final List<Class<?>> BOUNDING_PARAMETERS =
-      List.of(Pageable.class, Limit.class, ScrollPosition.class);
 
   private ArchitectureRules() {}
 
@@ -261,13 +256,15 @@ final class ArchitectureRules {
         && method.getRawParameterTypes().stream().noneMatch(ArchitectureRules::boundsTheResult);
   }
 
+  /**
+   * Whether a parameter caps how many rows the query returns. A collection parameter does not: its
+   * values may be filters that match the whole table, so a lookup by a list of ids states its cap
+   * with {@link BoundedResult}.
+   */
   private static boolean boundsTheResult(JavaClass parameter) {
-    if (BOUNDING_PARAMETERS.stream().anyMatch(parameter::isAssignableTo)) {
-      return true;
-    }
-    // A collection of keys caps the result at its size. Spring Data's Sort is iterable too, but it
-    // only orders rows and caps nothing.
-    return parameter.isAssignableTo(Iterable.class) && !parameter.isAssignableTo(Streamable.class);
+    return parameter.isAssignableTo(Pageable.class)
+        || parameter.isAssignableTo(Limit.class)
+        || parameter.isAssignableTo(ScrollPosition.class);
   }
 
   static ArchRule transactionsStartInTheApplicationLayer(String root) {
