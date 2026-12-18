@@ -50,6 +50,15 @@ public class TenantRepositoryGuard implements BeanPostProcessor {
     return bean;
   }
 
+  /**
+   * Lets a repository call through only when a tenant is bound and, inside a transaction, the
+   * Hibernate session was opened for that same tenant.
+   *
+   * @param invocation the repository method call
+   * @return the repository method's result
+   * @throws Throwable whatever the repository method throws
+   * @throws IllegalStateException if no tenant is bound or the session belongs to another tenant
+   */
   private Object checkTenant(MethodInvocation invocation) throws Throwable {
     UUID tenantId =
         TenantContext.current()
