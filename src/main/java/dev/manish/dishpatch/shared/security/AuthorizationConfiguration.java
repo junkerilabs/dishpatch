@@ -1,0 +1,66 @@
+package dev.manish.dishpatch.shared.security;
+
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.authorization.AuthorizationEventPublisher;
+import org.springframework.security.authorization.SpringAuthorizationEventPublisher;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+
+/**
+ * Who may call each endpoint: every handler states it with {@code @PreAuthorize},
+ * {@code @RolesAllowed}, {@code @PermitAll} or {@code @DenyAll}, and a test fails the build for a
+ * handler that does not.
+ *
+ * <p>Roles come from the access token's {@code roles} claim. Tenant users hold {@code CUSTOMER},
+ * {@code STAFF}, {@code MANAGER} or {@code OWNER}; platform operators hold {@code OPERATOR}. The
+ * staff roles form a ladder, so an owner may do whatever a manager may, and a manager whatever
+ * staff may. Customer and operator stand alone. Which locations a manager may act on is checked by
+ * one authorization bean once locations exist (KAN-73).
+ *
+ * <p>Every refusal is published as an {@code AuthorizationDeniedEvent} and logged by {@link
+ * AuthorizationDeniedLogger}; the security audit log (KAN-176) will store them.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableMethodSecurity(jsr250Enabled = true)
+class AuthorizationConfiguration {
+
+  /**
+   * The staff role ladder, used by URL rules and method security alike. Static, as Spring Security
+   * advises, so method security can read it before this configuration is created.
+   *
+   * @return owner above manager above staff
+   */
+  @Bean
+  static RoleHierarchy roleHierarchy() {
+    return RoleHierarchyImpl.withDefaultRolePrefix()
+        .role("OWNER")
+        .implies("MANAGER")
+        .role("MANAGER")
+        .implies("STAFF")
+        .build();
+  }
+
+  /**
+   * Publishes every refused request and method call as an application event.
+   *
+   * @param publisher the application's event publisher
+   * @return the publisher Spring Security's authorization filter and method security use
+   */
+  @Bean
+  AuthorizationEventPublisher authorizationEventPublisher(ApplicationEventPublisher publisher) {
+    return new SpringAuthorizationEventPublisher(publisher);
+  }
+
+  /**
+   * Logs every refusal.
+   *
+   * @return the listener
+   */
+  @Bean
+  AuthorizationDeniedLogger authorizationDeniedLogger() {
+    return new AuthorizationDeniedLogger();
+  }
+}

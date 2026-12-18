@@ -6,9 +6,15 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.shared.web.GlobalExceptionHandler;
+import jakarta.annotation.security.DenyAll;
+import jakarta.annotation.security.PermitAll;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.UUID;
@@ -17,8 +23,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(
     excludeAutoConfiguration = UserDetailsServiceAutoConfiguration.class,
@@ -26,7 +39,14 @@ import org.springframework.test.web.servlet.MvcResult;
     properties =
         "dishpatch.cors.allowed-origins="
             + SecurityConfigurationTest.FRONTEND) // skipcq: JAVA-W1060
-@Import({SecurityConfiguration.class, AccessTokenConfiguration.class})
+@Import({
+  SecurityConfiguration.class,
+  AccessTokenConfiguration.class,
+  AuthorizationConfiguration.class,
+  GlobalExceptionHandler.class,
+  SecurityConfigurationTest.GuardedController.class
+})
+@RecordApplicationEvents
 class SecurityConfigurationTest {
 
   static final String FRONTEND = "https://app.example.com";
@@ -37,6 +57,48 @@ class SecurityConfigurationTest {
 
   @Autowired private MockMvc mockMvc;
   @Autowired private AccessTokenIssuer accessTokens;
+  @Autowired private ApplicationEvents events;
+
+  /** One handler per kind of rule, to check that each is enforced. */
+  @RestController
+  static class GuardedController {
+
+    @PermitAll
+    @GetMapping("/api/v1/guarded/public")
+    String open() {
+      return "ok";
+    }
+
+    @PreAuthorize("hasRole('STAFF')")
+    @GetMapping("/api/v1/guarded/staff")
+    String staff() {
+      return "ok";
+    }
+
+    @RolesAllowed("MANAGER")
+    @GetMapping("/api/v1/guarded/manager")
+    String manager() {
+      return "ok";
+    }
+
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @GetMapping("/api/v1/guarded/customer")
+    String customer() {
+      return "ok";
+    }
+
+    @DenyAll
+    @GetMapping("/api/v1/guarded/closed")
+    String closed() {
+      return "ok";
+    }
+
+    @PreAuthorize("hasRole('OPERATOR')")
+    @GetMapping("/api/v1/platform/guarded")
+    String platform() {
+      return "ok";
+    }
+  }
 
   @Test
   void get_anonymous_isUnauthorizedWithBearerChallenge() throws Exception {
@@ -55,17 +117,100 @@ class SecurityConfigurationTest {
   }
 
   @Test
-  void get_validCustomerTokenWithoutRule_isForbidden() throws Exception {
+  void get_validTokenOnApiPathWithoutHandler_isNotFound() throws Exception {
     mockMvc
         .perform(get("/api/v1/menus").header("Authorization", bearer(customerToken())))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void get_validTokenOutsideApi_isForbidden() throws Exception {
+    mockMvc
+        .perform(get("/anything").header("Authorization", bearer(customerToken())))
         .andExpect(status().isForbidden());
   }
 
   @Test
-  void get_validOperatorTokenOnPlatformRouteWithoutRule_isForbidden() throws Exception {
+  void get_permitAllHandler_answersAnonymousCallers() throws Exception {
+    mockMvc.perform(get("/api/v1/guarded/public")).andExpect(status().isOk());
+  }
+
+  @Test
+  void get_roleHandlerAnonymous_isUnauthorizedProblem() throws Exception {
     mockMvc
-        .perform(get("/api/v1/platform/tenants").header("Authorization", bearer(operatorToken())))
+        .perform(get("/api/v1/guarded/staff"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", containsString("Bearer")))
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(401))
+        .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+        .andExpect(jsonPath("$.type").value("/problems/unauthenticated"))
+        .andExpect(jsonPath("$.instance").value("/api/v1/guarded/staff"));
+  }
+
+  @Test
+  void get_roleHandlerWrongRole_isForbiddenProblemAndPublishesDenial() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/guarded/staff").header("Authorization", bearer(customerToken())))
+        .andExpect(status().isForbidden())
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(403))
+        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"))
+        .andExpect(jsonPath("$.instance").value("/api/v1/guarded/staff"));
+
+    assertThat(events.stream(AuthorizationDeniedEvent.class)).isNotEmpty();
+  }
+
+  @Test
+  void get_roleHandlerRightRole_isAllowed() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/guarded/staff").header("Authorization", bearer(staffToken("STAFF"))))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void get_roleHandlerHigherRole_isAllowedThroughTheHierarchy() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/guarded/staff").header("Authorization", bearer(staffToken("OWNER"))))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void get_rolesAllowedHandlerLowerRole_isForbidden() throws Exception {
+    mockMvc
+        .perform(
+            get("/api/v1/guarded/manager").header("Authorization", bearer(staffToken("STAFF"))))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void get_rolesAllowedHandlerHigherRole_isAllowedThroughTheHierarchy() throws Exception {
+    mockMvc
+        .perform(
+            get("/api/v1/guarded/manager").header("Authorization", bearer(staffToken("OWNER"))))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void get_denyAllHandler_refusesEvenTheOwner() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/guarded/closed").header("Authorization", bearer(staffToken("OWNER"))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void get_customerRole_doesNotReachStaffThroughTheHierarchy() throws Exception {
+    mockMvc
+        .perform(
+            get("/api/v1/guarded/customer").header("Authorization", bearer(staffToken("OWNER"))))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void get_operatorHandlerWithOperatorToken_isAllowed() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/platform/guarded").header("Authorization", bearer(operatorToken())))
+        .andExpect(status().isOk());
   }
 
   @Test
@@ -110,12 +255,16 @@ class SecurityConfigurationTest {
 
   private String customerToken() {
     return accessTokens
-        .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer"))
+        .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("CUSTOMER"))
         .value();
   }
 
+  private String staffToken(String role) {
+    return accessTokens.issueForTenant(TokenAudience.STAFF, USER, TENANT, List.of(role)).value();
+  }
+
   private String operatorToken() {
-    return accessTokens.issueForOperator(USER, List.of("platform_operator")).value();
+    return accessTokens.issueForOperator(USER, List.of("OPERATOR")).value();
   }
 
   private static String bearer(String token) {

@@ -25,6 +25,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterErrors;
 import org.springframework.validation.method.ParameterValidationResult;
@@ -56,7 +58,7 @@ import tools.jackson.core.exc.StreamConstraintsException;
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   /** Problem property that carries the correlation id of the request. */
-  static final String REQUEST_ID = "requestId";
+  public static final String REQUEST_ID = "requestId";
 
   /** Problem property that lists the invalid values of a validation problem. */
   static final String ERRORS = "errors";
@@ -73,6 +75,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
           RequestHeader.class,
           CookieValue.class,
           MatrixVariable.class);
+
+  /**
+   * Hands authentication and authorization failures back to Spring Security, which answers 401 for
+   * a caller without a valid token and 403 for one without the role. Without this, a refusal by
+   * {@code @PreAuthorize} would reach {@link #handleUnexpected} and become a 500.
+   *
+   * @param exception the refusal from method security or the security context
+   * @throws Exception always, the same exception
+   */
+  @ExceptionHandler({AccessDeniedException.class, AuthenticationException.class})
+  void rethrowSecurityFailure(Exception exception) throws Exception {
+    throw exception;
+  }
 
   /**
    * Answers any exception nothing else handles with a generic 500. The exception and its stack
