@@ -293,6 +293,12 @@ the full rules and the reasoning.
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The API's
   content security policy allows nothing (`default-src 'none'`). Only the API docs pages, when
   they are switched on, get a policy that lets them load their own scripts and styles.
+- CSRF uses Spring Security's single-page-app setup. Responses set a readable `XSRF-TOKEN` cookie,
+  and every unsafe request without a bearer token, sign-up and sign-in included, must send the
+  cookie's value back in the `X-XSRF-TOKEN` header, or it gets 403. A browser app calls
+  `GET /api/v1/auth/csrf` once when it starts to get the cookie. Its page scripts must be able to
+  read that cookie, so serve the UI from the API's own host, or set the cookie's domain to a
+  parent domain both share. Requests with a bearer token skip the check.
 - CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
   and a preflight cached for an hour. An origin is a scheme, host and optional port, with no
   wildcard, path or trailing slash; anything else stops the application at startup. A new request
