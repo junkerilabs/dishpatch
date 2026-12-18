@@ -142,12 +142,14 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
-  void missingParameter_returnsMalformedRequest() throws Exception {
+  void missingParameter_returnsValidationProblemNamingIt() throws Exception {
     mockMvc
         .perform(get("/probe/param"))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
-        .andExpect(jsonPath("$.type").value("/problems/malformed-request"));
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+        .andExpect(jsonPath("$.type").value("/problems/validation-failed"))
+        .andExpect(jsonPath("$.errors[0].field").value("count"))
+        .andExpect(jsonPath("$.errors[0].code").value("NotNull"));
   }
 
   @Test

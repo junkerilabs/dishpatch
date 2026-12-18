@@ -101,6 +101,28 @@ dev.manish.dishpatch
 - Do not catch an exception unless you handle it. No empty catch blocks, and no catch that only
   logs and rethrows.
 
+## Validation
+
+- Request DTOs are records in the module's `api` package, named `...Request`, validated with Bean
+  Validation: `@Valid @RequestBody` on the body, constraint annotations on query, path and header
+  parameters. Nested objects and list elements need `@Valid` too.
+- Shared rules live in `shared.validation`: `@Slug`, `@PhoneNumber` (E.164), `@MoneyAmount`
+  (`BigDecimal`, at most 10 whole digits and 2 decimals, not negative unless `allowNegative`) and
+  `@TimeRange` on a type that implements `RangeBounds`. Write a new shared constraint there
+  rather than repeating a pattern in several modules.
+- Every string field of a request DTO has an upper length: `@Size(max = ...)`, or a constraint
+  marked `@BoundedLength` such as `@Slug` (ArchUnit checks this).
+- Strings are trimmed on the way in: JSON body strings by a Jackson module, query, path and header
+  values by a binder. Mark a body field `@KeepWhitespace` only when the spaces matter, such as a
+  password. Nothing else is changed: free text is stored as sent and escaped where it is shown,
+  never sanitised on input.
+- A failure is a 400 `VALIDATION_FAILED` problem with an `errors` list. Each entry has `field`
+  (`lines[0].quantity`, or the parameter name), `code` (the constraint's simple name, such as
+  `NotBlank`, plus `TypeMismatch` for an unconvertible value and `NotNull` for a missing
+  parameter) and `message`. Entries are sorted by field and never repeat the rejected value.
+- Validation messages are the constraint's English default. Clients show their own text per code
+  where they need to.
+
 ## Logging
 
 - SLF4J with placeholders, never string concatenation. No `System.out` or `java.util.logging`
@@ -150,7 +172,7 @@ reasoning.
   rejected. Ids are UUID strings, enums are `UPPER_SNAKE_CASE` strings, money is
   `{"amount": "12.50", "currency": "USD"}`, times are ISO 8601 UTC with milliseconds.
 - Errors are problem details with `type`, `title`, `status`, `detail`, `instance`, a stable `code`
-  and, for validation, an `errors` list of field and message.
+  and, for validation, an `errors` list of field, code and message (see Validation).
 - Lists that grow (orders, events) use cursor pagination: `?limit=50&cursor=...` with `nextCursor`
   in the response. Offset pagination only for small admin lists. Sorting uses `sort=createdAt,desc`
   from an allow-list.

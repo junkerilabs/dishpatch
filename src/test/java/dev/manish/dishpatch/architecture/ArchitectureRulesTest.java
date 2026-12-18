@@ -47,7 +47,8 @@ class ArchitectureRulesTest {
         violation("unboundedquery", ArchitectureRules::repositoryQueriesAreBounded),
         violation("unboundedstore", ArchitectureRules::repositoryQueriesAreBounded),
         violation("transaction", ArchitectureRules::transactionsStartInTheApplicationLayer),
-        violation("responsestatus", ArchitectureRules::errorsCarryAnErrorCode));
+        violation("responsestatus", ArchitectureRules::errorsCarryAnErrorCode),
+        violation("unboundedstring", ArchitectureRules::requestStringsHaveMaximumLength));
   }
 
   @ParameterizedTest(name = "{0} breaks the rule")

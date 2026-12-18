@@ -34,7 +34,20 @@ class ErrorCatalogOpenApiCustomizerTest {
     List<String> codes = code.getEnum().stream().map(String::valueOf).toList();
     assertThat(codes)
         .hasSize(PlatformErrorCode.values().length)
-        .contains("INTERNAL_ERROR", "NOT_FOUND");
+        .contains("INTERNAL_ERROR", "NOT_FOUND", "VALIDATION_FAILED");
+  }
+
+  @Test
+  void customise_emptyDocument_describesTheValidationErrorsList() {
+    OpenAPI openApi = new OpenAPI();
+
+    customizer.customise(openApi);
+
+    Schema<?> problem = openApi.getComponents().getSchemas().get("Problem");
+    Schema<?> errors = problem.getProperties().get("errors");
+    assertThat(errors.getType()).isEqualTo("array");
+    assertThat(errors.getItems().getProperties()).containsOnlyKeys("field", "code", "message");
+    assertThat(errors.getItems().getRequired()).containsExactlyInAnyOrder("code", "message");
   }
 
   @Test

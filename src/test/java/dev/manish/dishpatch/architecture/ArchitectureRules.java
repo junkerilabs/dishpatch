@@ -3,6 +3,7 @@ package dev.manish.dishpatch.architecture;
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
@@ -21,6 +22,8 @@ import com.tngtech.archunit.library.GeneralCodingRules;
 import dev.manish.dishpatch.shared.paging.BoundedResult;
 import dev.manish.dishpatch.shared.paging.CursorPageRequest;
 import dev.manish.dishpatch.shared.paging.OffsetPageRequest;
+import dev.manish.dishpatch.shared.validation.BoundedLength;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.BaseStream;
@@ -69,7 +72,8 @@ final class ArchitectureRules {
         repositoriesLiveInTheInfrastructureLayer(root),
         repositoryQueriesAreBounded(root),
         transactionsStartInTheApplicationLayer(root),
-        errorsCarryAnErrorCode(root));
+        errorsCarryAnErrorCode(root),
+        requestStringsHaveMaximumLength(root));
   }
 
   /** General coding rules that apply to every class. */
@@ -217,6 +221,28 @@ final class ArchitectureRules {
         .because(
             "a status on the exception bypasses the problem details; extend DomainException with"
                 + " an error code instead");
+  }
+
+  static ArchRule requestStringsHaveMaximumLength(String root) {
+    return fields()
+        .that()
+        .haveRawType(String.class)
+        .and()
+        .areNotStatic()
+        .and()
+        .areDeclaredInClassesThat()
+        .resideInAPackage(root + ".*.api..")
+        .and()
+        .areDeclaredInClassesThat()
+        .haveSimpleNameEndingWith("Request")
+        .should()
+        .beAnnotatedWith(Size.class)
+        .orShould()
+        .beMetaAnnotatedWith(BoundedLength.class)
+        .allowEmptyShould(true)
+        .because(
+            "every string a client sends needs an upper length; use @Size or a shared constraint"
+                + " such as @Slug");
   }
 
   static ArchRule repositoriesLiveInTheInfrastructureLayer(String root) {

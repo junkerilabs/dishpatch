@@ -6,11 +6,14 @@ import org.springframework.http.HttpStatusCode;
 /** Error codes the platform itself returns, independent of any business module. */
 public enum PlatformErrorCode implements ErrorCode {
 
-  /** The request could not be read: a malformed body, a missing or unconvertible parameter. */
+  /** The request could not be read, for example a body that is not valid JSON. */
   MALFORMED_REQUEST(HttpStatus.BAD_REQUEST, "Malformed request"),
 
   /** A paging or sorting query parameter cannot be used. */
   INVALID_PAGE_REQUEST(HttpStatus.BAD_REQUEST, "Invalid paging or sorting parameter"),
+
+  /** One or more request values break a validation rule; the problem lists each one. */
+  VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Request validation failed"),
 
   /** The caller may not perform this request. */
   ACCESS_DENIED(HttpStatus.FORBIDDEN, "Access denied"),

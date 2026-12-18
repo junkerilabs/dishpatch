@@ -5,6 +5,7 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.Problems;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
@@ -74,9 +75,33 @@ public class ErrorCatalogOpenApiCustomizer implements OpenApiCustomizer {
     problem.addProperty(
         Problems.REQUEST_ID,
         new StringSchema().description("The correlation id, also sent as X-Request-Id."));
+    problem.addProperty(Problems.ERRORS, fieldErrors());
     problem.setRequired(List.of("type", "title", "status", Problems.CODE));
     problem.addExtension(CATALOGUE_EXTENSION, catalogue());
     return problem;
+  }
+
+  /**
+   * The {@code errors} list of a validation problem.
+   *
+   * @return the array schema of field, code and message entries
+   */
+  private static Schema<?> fieldErrors() {
+    Schema<Object> entry = new ObjectSchema();
+    entry.addProperty(
+        "field",
+        new StringSchema()
+            .description(
+                "Path of the rejected value, such as lines[0].quantity, or the parameter name."
+                    + " Absent when the rule covers the whole request."));
+    entry.addProperty(
+        "code", new StringSchema().description("The rule that failed, such as NotBlank or Size."));
+    entry.addProperty("message", new StringSchema().description("What is wrong with the value."));
+    entry.setRequired(List.of("code", "message"));
+    ArraySchema errors = new ArraySchema();
+    errors.setItems(entry);
+    errors.setDescription("Each rejected value; present on VALIDATION_FAILED problems only.");
+    return errors;
   }
 
   /**

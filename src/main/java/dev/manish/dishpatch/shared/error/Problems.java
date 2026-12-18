@@ -21,6 +21,9 @@ public final class Problems {
   /** Problem member holding the stable error code. */
   public static final String CODE = "code";
 
+  /** Problem member listing each rejected value of a validation problem. */
+  public static final String ERRORS = "errors";
+
   /** Problem member holding the request's correlation id. */
   public static final String REQUEST_ID = "requestId";
 

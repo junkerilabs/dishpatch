@@ -2,13 +2,16 @@ package dev.manish.dishpatch.shared.api;
 
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
+import dev.manish.dishpatch.shared.error.FieldViolation;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.error.Problems;
 import jakarta.servlet.http.HttpServletRequest;
 import java.sql.SQLTransientConnectionException;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -16,20 +19,27 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
  * Turns every exception a controller throws into an RFC 9457 problem.
  *
- * <p>{@link DomainException}s carry their own code and detail. Spring MVC's own exceptions (unknown
- * route, wrong method, unreadable body and so on) keep the status Spring chose and get the platform
- * code for it. Anything else is unexpected: it is logged with its stack trace and the caller gets a
- * generic 500 with the request id only. When the database has no free connection the caller gets
- * 503 with {@code Retry-After} instead, because trying again shortly will usually work.
+ * <p>{@link DomainException}s carry their own code and detail. Validation failures, from
+ * {@code @Valid} bodies, constrained parameters, unconvertible values and missing parameters, are
+ * 400 {@code VALIDATION_FAILED} problems with an {@code errors} list of field, code and message.
+ * Spring MVC's own exceptions (unknown route, wrong method, unreadable body and so on) keep the
+ * status Spring chose and get the platform code for it. Anything else is unexpected: it is logged
+ * with its stack trace and the caller gets a generic 500 with the request id only. When the
+ * database has no free connection the caller gets 503 with {@code Retry-After} instead, because
+ * trying again shortly will usually work.
  *
  * <p>Security exceptions are passed back to Spring Security, which decides between 401 and 403.
  */
@@ -41,6 +51,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   /** Detail for unknown routes; Spring's own wording mentions static resources. */
   static final String NOT_FOUND_DETAIL = "No endpoint matches this path.";
+
+  /** Detail for a validation problem; the {@code errors} member says what is wrong. */
+  static final String VALIDATION_DETAIL = "Some request values are invalid. See errors.";
 
   /** Detail for a 503. */
   static final String UNAVAILABLE_DETAIL = "The service is busy. Try again shortly.";
@@ -91,6 +104,113 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             ? HttpStatus.SERVICE_UNAVAILABLE
             : HttpStatus.INTERNAL_SERVER_ERROR;
     return handleExceptionInternal(exception, null, new HttpHeaders(), status, request);
+  }
+
+  /**
+   * Answers a request body or bound object that failed {@code @Valid}.
+   *
+   * @param exception the failure
+   * @param headers headers Spring asked for
+   * @param status the status Spring chose
+   * @param request the failed request
+   * @return a validation problem listing each rejected field
+   */
+  @Override
+  protected @Nullable ResponseEntity<Object> handleMethodArgumentNotValid(
+      MethodArgumentNotValidException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    return validationProblem(
+        exception, ValidationErrors.of(exception.getBindingResult()), headers, request);
+  }
+
+  /**
+   * Answers controller parameters that failed their constraints: query and path parameters,
+   * headers, and list elements of a request body.
+   *
+   * @param exception the failure
+   * @param headers headers Spring asked for
+   * @param status the status Spring chose
+   * @param request the failed request
+   * @return a validation problem listing each rejected value
+   */
+  @Override
+  protected @Nullable ResponseEntity<Object> handleHandlerMethodValidationException(
+      HandlerMethodValidationException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    return validationProblem(exception, ValidationErrors.of(exception), headers, request);
+  }
+
+  /**
+   * Answers a parameter value that cannot be converted to its type, such as {@code size=ten}.
+   *
+   * @param exception the failure
+   * @param headers headers Spring asked for
+   * @param status the status Spring chose
+   * @param request the failed request
+   * @return a validation problem naming the parameter
+   */
+  @Override
+  protected @Nullable ResponseEntity<Object> handleTypeMismatch(
+      TypeMismatchException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    String name =
+        exception instanceof MethodArgumentTypeMismatchException argument
+            ? argument.getName()
+            : exception.getPropertyName();
+    if (name == null) {
+      return super.handleTypeMismatch(exception, headers, status, request);
+    }
+    return validationProblem(
+        exception, List.of(ValidationErrors.typeMismatch(name, exception)), headers, request);
+  }
+
+  /**
+   * Answers a missing required query parameter.
+   *
+   * @param exception the failure
+   * @param headers headers Spring asked for
+   * @param status the status Spring chose
+   * @param request the failed request
+   * @return a validation problem naming the parameter
+   */
+  @Override
+  protected @Nullable ResponseEntity<Object> handleMissingServletRequestParameter(
+      MissingServletRequestParameterException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    return validationProblem(
+        exception,
+        List.of(ValidationErrors.missing(exception.getParameterName())),
+        headers,
+        request);
+  }
+
+  /**
+   * Builds a 400 validation problem with its {@code errors} list.
+   *
+   * @param exception the failure being answered
+   * @param violations each rejected value
+   * @param headers headers Spring asked for
+   * @param request the failed request
+   * @return the response, or {@code null} if the response was already committed
+   */
+  private @Nullable ResponseEntity<Object> validationProblem(
+      Exception exception,
+      List<FieldViolation> violations,
+      HttpHeaders headers,
+      WebRequest request) {
+    PlatformErrorCode code = PlatformErrorCode.VALIDATION_FAILED;
+    ProblemDetail problem =
+        Problems.create(code, code.status(), VALIDATION_DETAIL, servletRequest(request));
+    problem.setProperty(Problems.ERRORS, violations);
+    return respond(exception, problem, headers, code.status(), request);
   }
 
   /**
