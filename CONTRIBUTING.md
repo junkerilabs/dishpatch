@@ -146,8 +146,8 @@ reasoning.
 
 ## Database conventions
 
-These rules apply to every migration. The database conventions ADR in `docs/decisions/` records
-the reasoning.
+These rules apply to every migration. [ADR 0011](docs/decisions/0011-database-conventions.md)
+records the reasoning, and `SchemaConventionsIT` checks the rules a query can check.
 
 - Flyway SQL files in `src/main/resources/db/migration`, named `V<number>__<description>.sql`.
 - Forward-only: no down migrations, and never edit a migration that has been applied anywhere. A
@@ -161,8 +161,11 @@ the reasoning.
   and an index that starts with `tenant_id`.
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
+- States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. Every foreign key says
+  `ON DELETE RESTRICT`, or `CASCADE` for true child rows; never into financial records.
 - Money columns are `numeric(12,2)` unless a different scale is stated. Times are `timestamptz`.
-  Every table has `created_at` and `updated_at`; aggregates edited concurrently have a `version` column.
+  Every table has `created_at` and `updated_at`, kept by the shared `set_updated_at()` trigger;
+  aggregates edited concurrently have a `version` column.
 - Index every foreign key and every column used to filter or sort a large query. Long index builds
   use `CREATE INDEX CONCURRENTLY` in their own migration.
 

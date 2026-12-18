@@ -16,6 +16,6 @@ from the [template](template.md).
 | [0008](0008-rate-limits-on-postgres.md) | Rate limiting with Bucket4j on PostgreSQL | Accepted |
 | [0009](0009-fresh-start-instead-of-side-by-side.md) | Launch fresh instead of running old and new side by side; import parked | Accepted |
 | [0010](0010-verification-strategy.md) | Verify business behaviour with golden scenarios, contract tests and data reconciliation | Accepted |
+| [0011](0011-database-conventions.md) | Database conventions: keys, tenancy, types, delete rules and migrations, checked by a schema test | Accepted |
 
-Decisions still to be written in their own stories: database conventions (KAN-35) and API
-conventions (KAN-42).
+Decisions still to be written in their own stories: API conventions (KAN-42).
