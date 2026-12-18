@@ -1,6 +1,6 @@
-# Accepted Gitleaks findings. Each entry is a fingerprint from the scan report with the reason it
-# is not a secret (docs/operations/security-scanning.md).
+# Reviewed false positives for the secret scan. Each entry names the finding by its fingerprint
+# (commit:file:rule:line) and gives the reason it is not a secret. Never add a real credential here;
+# rotate it and remove it from history instead.
 
-# Made-up test input for the log masker in an earlier commit of the KAN-43 change, not a key. The
-# test now uses a value that does not look like one.
+# Test fixture: a made-up "api_key" value that the log masker test checks is replaced.
 69c68ad6f969ae0eda8271d6b5297b46b7978650:src/test/java/dev/manish/dishpatch/shared/logging/SensitiveDataMaskerTest.java:generic-api-key:20
