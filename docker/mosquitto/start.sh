@@ -4,6 +4,8 @@
 set -eu
 
 : "${MQTT_WORKER_USERNAME:?MQTT_WORKER_USERNAME is required}"
+# This line only checks that the variable is set; it holds no credential.
+# skipcq: SCT-A000
 : "${MQTT_WORKER_PASSWORD:?MQTT_WORKER_PASSWORD is required}"
 
 mkdir -p /mosquitto/auth

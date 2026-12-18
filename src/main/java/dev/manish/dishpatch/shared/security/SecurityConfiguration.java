@@ -6,15 +6,19 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 
 /**
  * Baseline web security: stateless and deny by default.
  *
  * <p>No endpoint is reachable until a later story grants access to it explicitly. The only
  * exception is the OpenAPI document and its browser UI, which exist only when API documentation is
- * switched on (local development); otherwise those paths have no handler. Sessions, form login,
- * HTTP basic and CSRF tokens are off because the API is stateless and authenticates every request
- * with a bearer token.
+ * switched on (local development); otherwise those paths have no handler. Sessions, form login and
+ * HTTP basic are off because the API is stateless and authenticates requests with a bearer token.
+ *
+ * <p>CSRF protection stays on. Bearer-token requests are not exposed to CSRF, but the refresh token
+ * travels in a cookie, so the sign-in story (KAN-55) narrows the protection to the
+ * cookie-authenticated endpoints instead of switching it off everywhere.
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfiguration {
@@ -34,7 +38,7 @@ public class SecurityConfiguration {
   SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
     return http.sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(AbstractHttpConfigurer::disable)
+        .csrf(csrf -> csrf.csrfTokenRepository(new CookieCsrfTokenRepository()))
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)

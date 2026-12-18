@@ -18,6 +18,8 @@ class ApiDocsAccessIT {
   @SpringBootTest(properties = "API_DOCS_ENABLED=true")
   @AutoConfigureMockMvc
   @Import(PostgresContainerConfiguration.class)
+  // JUnit runs @Nested tests only in non-static inner classes, so this cannot be static.
+  // skipcq: JAVA-W1019
   class WhenEnabled {
 
     @Autowired private MockMvc mockMvc;
@@ -32,6 +34,8 @@ class ApiDocsAccessIT {
   @SpringBootTest
   @AutoConfigureMockMvc
   @Import(PostgresContainerConfiguration.class)
+  // JUnit runs @Nested tests only in non-static inner classes, so this cannot be static.
+  // skipcq: JAVA-W1019
   class WhenDisabledByDefault {
 
     @Autowired private MockMvc mockMvc;
