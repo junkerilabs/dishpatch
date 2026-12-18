@@ -1,2 +1,5 @@
-/** Identity wiring to Spring Security: password hashing and the leaked-password checks. */
+/**
+ * Identity infrastructure: the user and token repositories, password hashing and the
+ * leaked-password checks.
+ */
 package dev.manish.dishpatch.identity.infrastructure;
