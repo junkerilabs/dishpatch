@@ -18,6 +18,12 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+dishpatch:
+  paging:
+    # Every list is paged (ADR 0012). An endpoint can narrow these with @PageSize, never raise them.
+    default-size: 50
+    max-size: 100
+
 springdoc:
   # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true (local only).
   api-docs:
