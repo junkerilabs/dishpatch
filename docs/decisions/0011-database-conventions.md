@@ -33,7 +33,7 @@ below apply to every migration, and a test checks the ones that can be checked m
 - Forward-only. No down migrations, and a migration that has been applied anywhere is never
   edited; a mistake is fixed by a new migration.
 - Small: one concern per migration, normally the tables of one story. Each is reviewed like code,
-  including by CodeRabbit.
+  including by the review bot.
 - Changes that the running version would break on use expand and contract: add, write both,
   backfill, switch reads, then drop in a later release.
 - Long index builds on large tables use `CREATE INDEX CONCURRENTLY` in a migration of their own,
