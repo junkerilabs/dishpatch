@@ -311,6 +311,9 @@ Tests are written with the code, in the same pull request. From most to fewest:
 | API and contract | Status codes, payloads and problem responses match the OpenAPI contract | MockMvc | `*IT` |
 | Architecture | Module boundaries, layering, coding rules | ArchUnit | `*Test` |
 
+- Every controller test ends with `.andExpect(matchesContract())` from `OpenApiContract`. It fails
+  when the route, method or status is missing from `docs/api/openapi.json`, or when the body does
+  not match the documented schema.
 - Test method names follow `methodName_condition_expectedResult`, for example
   `placeOrder_emptyCart_throwsEmptyCartException`. For HTTP tests the method is the verb:
   `get_anonymous_isForbidden`.

@@ -38,6 +38,7 @@
     <libphonenumber.version>9.0.46</libphonenumber.version>
     <archunit.version>1.5.1</archunit.version>
     <datasource-proxy.version>1.11.2</datasource-proxy.version>
+    <json-schema-validator.version>3.0.9</json-schema-validator.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -112,6 +113,13 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Checks MockMvc responses against the OpenAPI 3.1 schemas in docs/api/openapi.json. -->
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+      <version>${json-schema-validator.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
