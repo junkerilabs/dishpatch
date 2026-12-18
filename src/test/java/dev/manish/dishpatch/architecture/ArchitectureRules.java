@@ -1,14 +1,20 @@
 package dev.manish.dishpatch.architecture;
 
 import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameStartingWith;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.Dependency;
+import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
@@ -22,16 +28,28 @@ import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.persistence.GlobalEntity;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.NamedNativeQueries;
+import jakarta.persistence.NamedNativeQuery;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.BaseStream;
+import javax.sql.DataSource;
+import org.hibernate.query.QueryProducer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.ScrollPosition;
+import org.springframework.data.jpa.repository.NativeQuery;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -62,7 +80,9 @@ final class ArchitectureRules {
         repositoriesLiveInTheInfrastructureLayer(root),
         repositoryQueriesAreBounded(root),
         transactionsStartInTheApplicationLayer(root),
-        entitiesAreTenantOwnedOrGlobal(root));
+        entitiesAreTenantOwnedOrGlobal(root),
+        rawSqlGoesThroughTenantJdbc(root),
+        nativeQueriesGoThroughTenantJdbc(root));
   }
 
   /** General coding rules that apply to every class. */
@@ -312,6 +332,72 @@ final class ArchitectureRules {
         .beAnnotatedWith(GlobalEntity.class)
         .allowEmptyShould(true)
         .because("tenant isolation is automatic only for entities that extend TenantOwnedEntity");
+  }
+
+  static ArchRule rawSqlGoesThroughTenantJdbc(String root) {
+    return noClasses()
+        .that()
+        .resideInAPackage(root + "..")
+        .and()
+        .resideOutsideOfPackage(root + ".shared..")
+        .should()
+        .dependOnClassesThat()
+        .areAssignableTo(JdbcClient.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(JdbcOperations.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(NamedParameterJdbcOperations.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(DataSource.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(Connection.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(Statement.class)
+        .orShould()
+        .callMethodWhere(
+            target(nameStartingWith("createNative"))
+                .and(
+                    target(
+                        owner(
+                            assignableTo(EntityManager.class)
+                                .or(assignableTo(QueryProducer.class))))))
+        .orShould()
+        .beAnnotatedWith(NamedNativeQuery.class)
+        .orShould()
+        .beAnnotatedWith(NamedNativeQueries.class)
+        .orShould()
+        .beAnnotatedWith(org.hibernate.annotations.NamedNativeQuery.class)
+        .because("raw SQL in a module runs through TenantJdbc, which binds the tenant (KAN-52)");
+  }
+
+  /**
+   * Hibernate's tenant filter does not reach native SQL, so repositories in a module declare no
+   * native queries; raw SQL goes through {@link dev.manish.dishpatch.shared.tenancy.TenantJdbc}.
+   */
+  static ArchRule nativeQueriesGoThroughTenantJdbc(String root) {
+    return noMethods()
+        .that()
+        .areDeclaredInClassesThat()
+        .resideInAPackage(root + "..")
+        .and()
+        .areDeclaredInClassesThat()
+        .resideOutsideOfPackage(root + ".shared..")
+        .should()
+        .beAnnotatedWith(NativeQuery.class)
+        .orShould()
+        .beAnnotatedWith(
+            DescribedPredicate.describe(
+                "@Query(nativeQuery = true)",
+                (JavaAnnotation<?> annotation) ->
+                    annotation.getRawType().isEquivalentTo(Query.class)
+                        && Boolean.TRUE.equals(annotation.get("nativeQuery").orElse(false))))
+        .allowEmptyShould(true)
+        .because("Hibernate does not filter native SQL by tenant (KAN-52)");
   }
 
   static ArchRule transactionsStartInTheApplicationLayer(String root) {

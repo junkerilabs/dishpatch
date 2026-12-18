@@ -324,11 +324,21 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   save) and the read-only `created_at` and `updated_at` columns. Tenant-owned entities extend
   `TenantOwnedEntity` instead: Hibernate stamps `tenant_id` from `TenantContext` on insert, adds
   it to every HQL, JPQL and Criteria query, and refuses to change it. Native SQL is not filtered
-  by Hibernate (raw SQL rules: KAN-52). An entity that belongs to no tenant says why with
+  by Hibernate, so it goes through `TenantJdbc` (below). An entity that belongs to no tenant says why with
   `@GlobalEntity("...")`; an ArchUnit rule fails the build for an entity that does neither.
 - Tenant-owned data needs a bound tenant before its transaction starts, because Hibernate fixes a
   session's tenant when the session opens. A repository call with no tenant, or inside a
   transaction started for another tenant, throws.
+- Raw SQL in a module goes through `TenantJdbc`, never `JdbcClient` or `JdbcTemplate` (an ArchUnit
+  rule checks it). The SQL compares `tenant_id = :tenantId`, which the helper binds to the current
+  tenant, and passes every other value as a named parameter; binding `:tenantId` yourself throws.
+  Keep any `OR` inside parentheses, never write `tenant_id`, and give each raw query a cross-tenant
+  test, because the helper checks that the predicate is present, not how it is combined. Native
+  queries in a module (`@NativeQuery`, `@Query(nativeQuery = true)`, `@NamedNativeQuery`,
+  `createNative...`) and direct `DataSource` or `java.sql` use fail the same rules, because
+  Hibernate does not add the tenant to them. System work that belongs to no tenant, such as a
+  nightly cleanup of expired rows, uses `TenantJdbc.acrossTenants(...)`, which runs only while no
+  tenant is bound; keep it to rows no tenant can still use, and test it.
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
 - States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. The stored values are the Java enum's
