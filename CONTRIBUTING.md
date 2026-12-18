@@ -194,16 +194,24 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
 | CodeRabbit | Review comments on pull requests: design, correctness and the rules in this guide | No |
+| PR-Agent | The same review, run as a GitHub Actions workflow with the model set in repository variables | No |
 
 - Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
-  and `.coderabbit.yaml` tells CodeRabbit not to comment on formatting or style.
-- CodeRabbit is advisory. Answer or resolve its comments like any other review comment, since
-  conversation resolution is required before merge; it never decides whether a change can merge.
+  and `.coderabbit.yaml` and `.pr_agent.toml` tell the review tools not to comment on formatting
+  or style.
+- CodeRabbit and PR-Agent are advisory. Answer or resolve their comments like any other review
+  comment, since conversation resolution is required before merge; they never decide whether a
+  change can merge.
+- PR-Agent runs in `.github/workflows/pr-agent.yml` with the provider key from the
+  `DEEPSEEK_API_KEY` repository secret. The `PR_AGENT_MODEL` and `PR_AGENT_FALLBACK_MODELS`
+  repository variables choose the model without a commit; another provider also needs its key
+  secret added to the workflow. Without the key the workflow skips the review.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
 - Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
-  `.deepsource.toml` and `path_filters` in `.coderabbit.yaml`, and must match, with two exceptions.
-  CodeRabbit still reviews Flyway migrations, because the static analyzers cannot parse them.
+  `.deepsource.toml`, `path_filters` in `.coderabbit.yaml` and `[ignore]` in `.pr_agent.toml`, and
+  must match, with two exceptions. CodeRabbit and PR-Agent still review Flyway migrations, because
+  the static analyzers cannot parse them.
   `sonar.exclusions` leaves out `target/**`, because the SonarCloud Maven scanner only reads the
   source directories and never build output.
 - Fix a finding in the code wherever possible. When a finding is a false positive, mark it in the

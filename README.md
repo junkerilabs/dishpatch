@@ -22,7 +22,7 @@ the table below lists the current plan.
 | Build | Maven, through the included wrapper (`./mvnw`) |
 | Database | PostgreSQL 17 with PostGIS, Flyway migrations |
 | Testing | JUnit Jupiter 6, AssertJ, Mockito, Testcontainers 2, ArchUnit |
-| Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource, CodeRabbit |
+| Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource, CodeRabbit, PR-Agent |
 | CI | GitHub Actions |
 
 ## Getting started
@@ -115,7 +115,7 @@ Dockerfile                           production container image
 
 Every pull request must pass the `Build, test and analyze` and `Build and scan container image`
 CI jobs and the SonarCloud quality gate before it can be squash-merged into `main`. DeepSource reviews pull requests and scans for
-secrets, and CodeRabbit adds advisory review comments. See [CONTRIBUTING.md](CONTRIBUTING.md#code-quality-tools) for which tool owns which check.
+secrets, and CodeRabbit and PR-Agent add advisory review comments. See [CONTRIBUTING.md](CONTRIBUTING.md#code-quality-tools) for which tool owns which check.
 
 ## Contributing
 
