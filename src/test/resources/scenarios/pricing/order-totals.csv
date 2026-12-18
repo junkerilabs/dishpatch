@@ -1,0 +1,9 @@
+scenario,description,verdict,subtotal,tax,service_fee,delivery_fee,discount,tip,expected_total,source
+total-01,every part of a delivery order,keep,30.00,2.40,2.50,5.00,0.00,5.00,44.90,test order.service.test.ts 'should correctly calculate order total'
+total-02,a discount comes off the total,keep,30.00,2.40,2.50,5.00,5.00,5.00,39.90,test order.service.test.ts 'should correctly calculate order total with discount'
+total-03,pickup with no tip,keep,30.00,2.40,2.50,0.00,0.00,0.00,34.90,test order.service.test.ts 'should correctly calculate order total without delivery fee'
+total-04,two items with delivery and a tip,keep,40.00,3.20,2.50,5.00,0.00,5.00,55.70,test order.service.test.ts 'should correctly calculate order totals with multiple items'
+total-05,a location with no service fee and no tax,keep,25.00,0.00,0.00,0.00,0.00,0.00,25.00,legacy code services/order.service.ts calculateOrderTotal
+total-06,a discount as large as the subtotal leaves the other parts,keep,20.00,1.60,2.50,3.99,20.00,2.00,10.09,legacy code services/order.service.ts calculateOrderTotal
+total-07,odd cents in every part,keep,17.43,1.39,0.99,2.49,1.74,3.33,23.89,legacy code services/order.service.ts calculateOrderTotal
+total-08,a large order,keep,2499.50,199.96,2.50,5.00,50.00,100.00,2756.96,legacy code services/order.service.ts calculateOrderTotal
