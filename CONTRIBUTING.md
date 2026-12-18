@@ -143,8 +143,11 @@ the full rules and the reasoning.
 - Status codes: 400 invalid request, 401 not signed in, 403 not allowed, 404 not found (also for
   another tenant's resource), 409 conflict or stale version, 422 business rule refused, 429 rate limited.
 - JSON is camelCase with no envelope around successful responses. Unknown request properties are
-  rejected. Ids are UUID strings, enums are `UPPER_SNAKE_CASE` strings, money is
-  `{"amount": "12.50", "currency": "USD"}`, times are ISO 8601 UTC with milliseconds.
+  rejected and null properties are left out of responses. Ids are UUID strings, enums are
+  `UPPER_SNAKE_CASE` strings, money is the shared `Money` type, written as
+  `{"amount": "12.50", "currency": "USD"}`, other decimals are plain strings, and instants are
+  ISO 8601 UTC with milliseconds. Local dates and times (`2026-12-18`, `09:30:00`) come with the
+  IANA time zone in a separate property. `JsonConventionsTest` pins each rule.
 - Errors are problem details with `type`, `title`, `status`, `detail`, `instance`, a stable `code`
   and, for validation, an `errors` list of field and message.
 - Lists that grow (orders, events) use cursor pagination: `?limit=50&cursor=...` with `nextCursor`
