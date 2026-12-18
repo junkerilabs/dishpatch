@@ -19,6 +19,9 @@ import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.GeneralCodingRules;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import dev.manish.dishpatch.shared.persistence.GlobalEntity;
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.Entity;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.BaseStream;
@@ -58,7 +61,8 @@ final class ArchitectureRules {
         controllersLiveInTheApiLayer(root),
         repositoriesLiveInTheInfrastructureLayer(root),
         repositoryQueriesAreBounded(root),
-        transactionsStartInTheApplicationLayer(root));
+        transactionsStartInTheApplicationLayer(root),
+        entitiesAreTenantOwnedOrGlobal(root));
   }
 
   /** General coding rules that apply to every class. */
@@ -290,6 +294,24 @@ final class ArchitectureRules {
     return parameter.isAssignableTo(Pageable.class)
         || parameter.isAssignableTo(Limit.class)
         || parameter.isAssignableTo(ScrollPosition.class);
+  }
+
+  /**
+   * Every entity is filtered by tenant through {@link TenantOwnedEntity}, or says with {@link
+   * GlobalEntity} why it is not, so tenant isolation cannot be forgotten on a new entity.
+   */
+  static ArchRule entitiesAreTenantOwnedOrGlobal(String root) {
+    return classes()
+        .that()
+        .areAnnotatedWith(Entity.class)
+        .and()
+        .resideInAPackage(root + "..")
+        .should()
+        .beAssignableTo(TenantOwnedEntity.class)
+        .orShould()
+        .beAnnotatedWith(GlobalEntity.class)
+        .allowEmptyShould(true)
+        .because("tenant isolation is automatic only for entities that extend TenantOwnedEntity");
   }
 
   static ArchRule transactionsStartInTheApplicationLayer(String root) {
