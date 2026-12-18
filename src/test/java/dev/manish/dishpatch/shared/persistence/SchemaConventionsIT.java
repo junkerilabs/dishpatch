@@ -26,7 +26,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainerConfiguration.class)
 class SchemaConventionsIT {
 
-  /** Tables owned by tools rather than by our migrations. */
+  /**
+   * Tables whose layout a tool dictates rather than our conventions: Flyway's history, PostGIS's
+   * reference systems and db-scheduler's task table (V40, ADR 0013).
+   */
   private static final String OWN_TABLES =
       """
       select c.oid, c.relname
@@ -34,7 +37,7 @@ class SchemaConventionsIT {
         join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = 'public'
          and c.relkind in ('r', 'p')
-         and c.relname not in ('flyway_schema_history', 'spatial_ref_sys')
+         and c.relname not in ('flyway_schema_history', 'spatial_ref_sys', 'scheduled_tasks')
       """;
 
   /**
@@ -85,7 +88,7 @@ class SchemaConventionsIT {
             .query(String.class)
             .list();
 
-    assertThat(tables).contains("outbox_events", "tenants");
+    assertThat(tables).contains("tenants").doesNotContain("outbox_events");
   }
 
   @Test
