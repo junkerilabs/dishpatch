@@ -255,6 +255,24 @@ the full rules and the reasoning.
   shared 500; add each other error it can return with the `Problem` schema
   (`@Schema(implementation = ProblemSchema.class)`, media type `application/problem+json`).
 
+## HTTP edge
+
+`SecurityConfiguration` sets these for every response, so endpoints don't add them one by one.
+
+- Security headers: HSTS for a year with subdomains (sent only over HTTPS), `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The API's
+  content security policy allows nothing (`default-src 'none'`). Only the API docs pages, when
+  they are switched on, get a policy that lets them load their own scripts and styles.
+- CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
+  and a preflight cached for an hour. An origin is a scheme, host and optional port, with no
+  wildcard, path or trailing slash; anything else stops the application at startup. A new request
+  or response header that the frontend needs must be added to the lists in
+  `SecurityConfiguration`.
+- The application believes `X-Forwarded-For` and `X-Forwarded-Proto` only from the addresses in
+  `TRUSTED_PROXIES`. From anywhere else, those headers are ignored, so a client can't fake its
+  address or pretend a plain HTTP request arrived over HTTPS.
+- Responses name no server or framework version.
+
 ## Database conventions
 
 These rules apply to every migration. [ADR 0011](docs/decisions/0011-database-conventions.md)
