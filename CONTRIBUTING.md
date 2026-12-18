@@ -179,6 +179,20 @@ dev.manish.dishpatch
 - Statements slower than `DATABASE_SLOW_QUERY_THRESHOLD` are logged as `WARN` with their duration
   and SQL text, never with parameter values.
 
+## Concurrency and shutdown
+
+- Requests, `@Async` methods and scheduled jobs run on virtual threads. Write plain blocking code;
+  do not add reactive types, `CompletableFuture` chains or thread pools for request work.
+- No `synchronized` methods or blocks (Checkstyle rejects them). On Java 21 a virtual thread that
+  blocks inside `synchronized` pins its carrier thread. Use `ReentrantLock` or a concurrent
+  collection, and keep blocking calls (database, HTTP, MQTT) outside any lock.
+- Limit concurrency against a scarce resource with a `Semaphore` or the connection pool, not with
+  the thread count: virtual threads are not a pool and never run out.
+- Shutdown is graceful: the server stops accepting connections, in-flight requests get
+  `SHUTDOWN_TIMEOUT` (30s by default) to finish, and then running tasks get it again. Background work that loops (the outbox
+  dispatcher, schedulers) stops taking new batches when the context closes and finishes the current
+  one. The container's stop grace period stays above twice `SHUTDOWN_TIMEOUT`.
+
 ## API conventions
 
 These rules apply to every endpoint. [ADR 0012](docs/decisions/0012-api-conventions.md) records

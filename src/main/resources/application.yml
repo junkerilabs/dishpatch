@@ -2,8 +2,23 @@ spring:
   application:
     name: dishpatch
   threads:
+    # Requests, @Async work and scheduled jobs run on virtual threads (CONTRIBUTING, Concurrency).
     virtual:
       enabled: true
+  lifecycle:
+    # On shutdown the web server gets this long for in-flight requests; the task executor and
+    # scheduler then get their own await period below. The container's stop grace period must be
+    # above the two together (deploy/compose.yaml).
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:30s}
+  task:
+    execution:
+      shutdown:
+        await-termination: true
+        await-termination-period: ${SHUTDOWN_TIMEOUT:30s}
+    scheduling:
+      shutdown:
+        await-termination: true
+        await-termination-period: ${SHUTDOWN_TIMEOUT:30s}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     username: ${DATABASE_USERNAME:dishpatch}
@@ -66,6 +81,10 @@ logging:
       customizer: dev.manish.dishpatch.shared.logging.MaskingJsonMembersCustomizer
       stacktrace:
         max-length: 8192
+
+server:
+  # Stop accepting connections on shutdown and let in-flight requests finish.
+  shutdown: graceful
 
 springdoc:
   # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true (local only).
