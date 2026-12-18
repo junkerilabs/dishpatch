@@ -1,12 +1,27 @@
 package dev.manish.dishpatch.shared.security;
 
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Baseline web security: stateless and deny by default.
@@ -19,9 +34,41 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
  * <p>CSRF protection stays on. Bearer-token requests are not exposed to CSRF, but the refresh token
  * travels in a cookie, so the sign-in story (KAN-55) narrows the protection to the
  * cookie-authenticated endpoints instead of switching it off everywhere.
+ *
+ * <p>Every response carries the security headers: HSTS on HTTPS requests, no content sniffing, no
+ * framing, no referrer and a Content-Security-Policy that lets a JSON response load nothing. The
+ * browser UI for the API documentation gets a policy that allows only its own files. Cross-origin
+ * browser calls are allowed only from the exact origins in {@link CorsProperties}.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(CorsProperties.class)
 public class SecurityConfiguration {
+
+  /** Content-Security-Policy for API responses, which are data and never a page. */
+  static final String API_CONTENT_SECURITY_POLICY =
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+  /**
+   * Content-Security-Policy for the documentation UI: its own scripts, styles and images only. Its
+   * components set inline style attributes, so inline styles are allowed; inline scripts are not.
+   */
+  static final String DOCS_CONTENT_SECURITY_POLICY =
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';"
+          + " img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+  /** How long browsers keep using HTTPS only after seeing the HSTS header. */
+  static final Duration HSTS_MAX_AGE = Duration.ofDays(365);
+
+  /** Methods the API uses; anything else is refused in a preflight. */
+  static final List<String> CORS_METHODS = List.of("GET", "POST", "PUT", "PATCH", "DELETE");
+
+  /** Request headers a browser may send cross-origin. */
+  static final List<String> CORS_REQUEST_HEADERS =
+      List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id", "X-XSRF-TOKEN");
+
+  /** Response headers a browser script may read cross-origin. */
+  static final List<String> CORS_EXPOSED_HEADERS =
+      List.of("Location", "Retry-After", "X-Request-Id");
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -31,12 +78,26 @@ public class SecurityConfiguration {
    * Builds the filter chain that rejects every request it does not explicitly allow.
    *
    * @param http the security builder supplied by Spring Security
+   * @param cors the cross-origin rules
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
   @Bean
-  SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-    return http.sessionManagement(
+  SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfigurationSource cors)
+      throws Exception {
+    RequestMatcher docs = docsRequests();
+    return http.cors(configurer -> configurer.configurationSource(cors))
+        .headers(headers ->
+            headers
+                .httpStrictTransportSecurity(
+                    hsts -> hsts.maxAgeInSeconds(HSTS_MAX_AGE.toSeconds()).includeSubDomains(true))
+                .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+                .addHeaderWriter(contentSecurityPolicy(docs, DOCS_CONTENT_SECURITY_POLICY))
+                .addHeaderWriter(
+                    contentSecurityPolicy(
+                        new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
+        .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .csrf(csrf -> csrf.csrfTokenRepository(new CookieCsrfTokenRepository()))
         .formLogin(AbstractHttpConfigurer::disable)
@@ -46,5 +107,49 @@ public class SecurityConfiguration {
         .authorizeHttpRequests(
             requests -> requests.requestMatchers(API_DOCS_PATHS).permitAll().anyRequest().denyAll())
         .build();
+  }
+
+  /**
+   * Cross-origin rules: exact origins from configuration, credentials allowed, preflight cached.
+   *
+   * @param properties the configured origins and preflight cache time
+   * @return the rules for every path
+   */
+  @Bean
+  CorsConfigurationSource corsConfigurationSource(CorsProperties properties) {
+    CorsConfiguration configuration = new CorsConfiguration();
+    configuration.setAllowedOrigins(properties.allowedOrigins());
+    configuration.setAllowedMethods(CORS_METHODS);
+    configuration.setAllowedHeaders(CORS_REQUEST_HEADERS);
+    configuration.setExposedHeaders(CORS_EXPOSED_HEADERS);
+    configuration.setAllowCredentials(true);
+    configuration.setMaxAge(properties.maxAge());
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+    source.registerCorsConfiguration("/**", configuration);
+    return source;
+  }
+
+  /**
+   * Requests for the documentation UI and the OpenAPI document.
+   *
+   * @return a matcher for the documentation paths
+   */
+  private static RequestMatcher docsRequests() {
+    PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+    return new OrRequestMatcher(
+        Arrays.stream(API_DOCS_PATHS).<RequestMatcher>map(paths::matcher).toList());
+  }
+
+  /**
+   * Writes a Content-Security-Policy header on the requests the matcher selects.
+   *
+   * @param requests which requests get this policy
+   * @param policy the policy
+   * @return the header writer
+   */
+  private static DelegatingRequestMatcherHeaderWriter contentSecurityPolicy(
+      RequestMatcher requests, String policy) {
+    return new DelegatingRequestMatcherHeaderWriter(
+        requests, new StaticHeadersWriter("Content-Security-Policy", policy));
   }
 }
