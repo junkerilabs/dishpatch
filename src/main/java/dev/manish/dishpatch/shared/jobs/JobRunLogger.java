@@ -21,7 +21,7 @@ public final class JobRunLogger extends AbstractSchedulerListener {
   @Override
   public void onExecutionComplete(ExecutionComplete executionComplete) {
     var instance = executionComplete.getExecution().taskInstance;
-    RequestIdExecutionInterceptor.withRequestIdOf(instance, () -> log(instance, executionComplete));
+    TaskContextInterceptor.withContextOf(instance, () -> log(instance, executionComplete));
   }
 
   /**

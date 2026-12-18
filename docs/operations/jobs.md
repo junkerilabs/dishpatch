@@ -82,6 +82,13 @@ Each finished run logs one `Job run finished` line with `task`, `taskInstance`, 
 (`OK` or `FAILED`) and `durationMs`. A failure's exception is logged separately by db-scheduler.
 A job that processes items also logs an `items` count under the same task name.
 
+Lines from a task for one tenant carry `tenantId`, and lines from a task scheduled during a
+request carry that request's `requestId`. A job that runs for every tenant logs `Tenant job
+failed for one tenant; continuing with the next` at `ERROR`, with the tenant and the exception,
+for each tenant that failed, then one `Tenant job finished` line with `succeeded` and `failed`
+counts. A task for one tenant whose data has no tenant fails with `has no tenant id`; that is a
+programming error in the code that scheduled it.
+
 ## Metrics and alerts
 
 db-scheduler registers these Micrometer metrics, tagged with `task`. They reach the monitoring
