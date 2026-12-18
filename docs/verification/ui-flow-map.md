@@ -31,6 +31,10 @@ deferred until after go-live), 8 kitchen printing (KAN-13), 9 integrations (KAN-
 console (KAN-15). "Deferred" means the story is in KAN-206 or KAN-12 and comes after go-live;
 "dropped" means the re-plan removed it (KAN-207) and the UI does without it.
 
+A flow is complete in its target phase except for steps that name a later phase or are deferred.
+Those steps are checked against staging in their own phase, so the storefront closes in phase 6
+without its Reviews step, which closes with KAN-148 in phase 9.
+
 ## Flows
 
 | Flow | Owner | Target phase (flow complete) | Who uses it |
@@ -88,7 +92,7 @@ console (KAN-15). "Deferred" means the story is in KAN-206 or KAN-12 and comes a
 | A customer's addresses | `GET /v1/users/:id/addresses` | none | gap |
 | Bulk status change and user export | `PUT /v1/admin/users/bulk-status`, `GET /v1/admin/users/export` | KAN-71 | dropped |
 | Dashboard and user analytics | `GET /v1/admin/dashboard/stats`, `/analytics/users` | KAN-71 | dropped |
-| System health | `GET /v1/admin/system/health` | KAN-41 (Actuator) | built |
+| System health | built: `GET /actuator/health` (also `/livez`, `/readyz`); legacy `GET /v1/admin/system/health` | KAN-41 (Actuator) | built |
 | Plan status | `GET /v1/admin/plan-status` | KAN-162 | 3 |
 | Locations: list, create, edit, archive, open or closed | `GET /v1/locations/management/all`, `POST /v1/locations`, `PUT`, `DELETE /v1/locations/:id`, `PATCH /v1/locations/:id/status` | KAN-76 | 3 |
 | Location settings: hours, payment methods, accepting orders, delivery provider | `PUT /v1/locations/:id/hours`, `PATCH /v1/locations/:id/payment-methods`, `/accepting-orders`, `/delivery-provider` | KAN-75, KAN-76 | 3 |
