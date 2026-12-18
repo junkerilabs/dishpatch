@@ -109,7 +109,15 @@ dev.manish.dishpatch
 - Controllers mark the body `@Valid` and put constraints straight on path and query parameters.
   A failure returns 400 `VALIDATION_FAILED` with an `errors` list of `field`, `code` (the
   constraint's name, such as `NotBlank`) and `message`, built by `GlobalExceptionHandler`.
-- Configuration goes through typed `@ConfigurationProperties` records, not scattered `@Value`.
+- Configuration goes through typed `@ConfigurationProperties` records annotated `@Validated`,
+  with Bean Validation on each value (`@NotBlank`, `@Positive`, `@DurationMin`, `@Size(min = 32)`
+  for signing keys), so a missing or malformed setting stops the application at startup through
+  Spring Boot's own failure report. `@Value` is not used. ArchUnit enforces both.
+- Every environment variable the application reads is listed in `.env.example` with a comment;
+  `EnvironmentExampleTest` fails the build when one is missing.
+- Profiles: `local` for development, `test` for tests that need one, `prod` for staging and
+  production (the container image turns it on). Under `prod`, secrets have no defaults, so a
+  missing value fails binding.
 - Public classes and methods outside tests carry Javadoc that says why, not what.
 
 ## Money and time

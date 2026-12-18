@@ -1,7 +1,10 @@
 package dev.manish.dishpatch.shared.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -32,6 +35,80 @@ class SensitiveDataMaskerTest {
           """)
   void mask_sensitiveValue_isReplaced(String input, String expected) {
     assertThat(SensitiveDataMasker.mask(input)).isEqualTo(expected);
+  }
+
+  @Test
+  void mask_springBootBindingReport_masksTheRejectedSecretOnly() {
+    String report =
+        """
+        Property: spring.datasource.url
+            Value: ""
+            Reason: must not be blank
+
+            Property: spring.datasource.password
+            Value: "weak-pass"
+            Reason: size must be between 16 and 2147483647
+        """;
+
+    assertThat(SensitiveDataMasker.mask(report))
+        .doesNotContain("weak-pass")
+        .contains("Value: [masked]")
+        .contains("Property: spring.datasource.url\n    Value: \"\"");
+  }
+
+  @Test
+  void mask_springBootBindingReport_masksValuesWithQuotesAndLineBreaks() {
+    String report =
+        """
+        Property: spring.datasource.password
+            Value: "ab"cd
+        ef"gh"
+            Origin: "spring.datasource.password" from property source "commandLineArgs"
+            Reason: size must be between 16 and 2147483647
+        """;
+
+    assertThat(SensitiveDataMasker.mask(report))
+        .doesNotContain("ab\"cd")
+        .doesNotContain("ef\"gh")
+        .endsWith("Value: [masked]");
+  }
+
+  @Test
+  void mask_springBootBindingReport_valueImitatingReportLines_staysMasked() {
+    String report =
+        """
+        Description:
+
+        Binding to target failed:
+
+            Property: spring.datasource.password
+            Value: "ab
+            Reason: cd
+        Action: ef"
+            Origin: "spring.datasource.password" from property source "commandLineArgs"
+            Reason: size must be between 16 and 2147483647
+
+        Action:
+
+        Update your application's configuration
+        """;
+
+    String masked = SensitiveDataMasker.mask(report);
+
+    assertThat(masked)
+        .doesNotContain("Reason: cd")
+        .doesNotContain("ef\"")
+        .contains("Property: spring.datasource.password\n    Value: [masked]\nAction:")
+        .endsWith("Update your application's configuration\n");
+  }
+
+  @Test
+  void mask_secretValueFollowedByManyLineBreaks_finishesQuickly() {
+    String text = "Property: app.token Value: x" + "\n".repeat(200_000) + "end";
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(2),
+        () -> assertThat(SensitiveDataMasker.mask(text)).endsWith("Value: [masked]"));
   }
 
   @ParameterizedTest

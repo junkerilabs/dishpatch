@@ -79,6 +79,15 @@ PostGIS ships in the image, and the server preloads `pg_stat_statements`. Both e
 created by the first Flyway migration (KAN-35), so every environment, including Testcontainers,
 gets them the same way.
 
+## Configuration checks
+
+The container image runs the `prod` profile. Under it the application refuses to start, before it
+opens a database connection or runs a migration, when `DATABASE_URL`, `DATABASE_USERNAME` or
+`DATABASE_PASSWORD` is missing or blank, or the password is shorter than 16 characters. Generate
+one with `openssl rand -base64 32`. Spring Boot's startup report lists every rejected setting at
+once; the log masks the values of secret settings. The API documentation is switched off under
+`prod`. Settings added by later stories are validated the same way.
+
 ## Secrets
 
 - Secrets live only in `deploy/.env` on the host, readable by its owner. Git ignores it, and it
