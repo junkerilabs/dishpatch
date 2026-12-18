@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.web;
 
 import dev.manish.dishpatch.shared.logging.LogFields;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,6 +12,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerMapping;
 
@@ -20,8 +22,8 @@ import org.springframework.web.servlet.HandlerMapping;
  * <p>The id is the caller's {@code X-Request-Id} when it has the allowed form, otherwise a new one.
  * It is returned in the same header on every response and set in the MDC, so every log line of the
  * request carries it. The completion line has the method, the matched route (the pattern, not the
- * raw path, which can hold ids), the status and the duration. Bodies, query strings and headers are
- * never logged.
+ * raw path, which can hold ids), the status, the duration and, once tenancy has resolved one, the
+ * tenant. Bodies, query strings and headers are never logged.
  *
  * <p>The filter runs first, before security, so rejected requests are correlated and logged too.
  */
@@ -76,11 +78,17 @@ public class RequestIdFilter extends OncePerRequestFilter {
       return;
     }
     Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
-    LOG.atInfo()
-        .addKeyValue("method", request.getMethod())
-        .addKeyValue("route", route == null ? "unmatched" : route)
-        .addKeyValue("status", response.getStatus())
-        .addKeyValue("durationMs", durationMillis)
-        .log("Request completed");
+    LoggingEventBuilder line =
+        LOG.atInfo()
+            .addKeyValue("method", request.getMethod())
+            .addKeyValue("route", route == null ? "unmatched" : route)
+            .addKeyValue("status", response.getStatus())
+            .addKeyValue("durationMs", durationMillis);
+    // The tenant scope has closed by now, so the tenant comes from the request, not the MDC.
+    Object tenantId = request.getAttribute(TenantContext.REQUEST_ATTRIBUTE);
+    if (tenantId != null) {
+      line = line.addKeyValue(LogFields.TENANT_ID, tenantId);
+    }
+    line.log("Request completed");
   }
 }

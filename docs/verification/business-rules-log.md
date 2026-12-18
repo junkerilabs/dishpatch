@@ -157,6 +157,8 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Evidence:** `services/coupon.service.ts`
 - **Question:** keep rounding down, or round half up? Tax rounding is still open (BR-013). The
   golden pricing scenarios pin whichever is chosen.
+- **Held scenario:** 15 percent off 23.99 gives 3.59 in legacy (3.5985 rounded down); round half
+  up would give 3.60. The coupon scenarios keep this row out until this is answered.
 - **Story:** KAN-100; scenarios in KAN-191
 
 ### BR-012: Free text is stripped of HTML on input
@@ -177,12 +179,29 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Kind:** question
 - **Status:** proposed
 - **Question:** which rounding mode does tax use? Moved here from the legacy review.
+- **Legacy behaviour:** tax is worked out unrounded (subtotal times tax rate) and the total is
+  added up from that unrounded tax. Each amount is rounded only when it is saved, by the
+  database's two-decimal column, which rounds half away from zero. Tax and total are rounded
+  separately, so the saved parts of an order can differ from its saved total by a cent. Stripe
+  is charged the saved total in cents.
+- **Evidence:** `services/OrderCalculationService.ts`, `models/Order.model.ts` (`DECIMAL(10, 2)`),
+  `services/stripe.service.ts` (`dollarsToCents`)
+- **Held scenarios:** 7 percent of 12.50 is 0.875 (legacy saves 0.88); 8 percent of 23.99 is
+  1.9192 (legacy saves 1.92). The tax scenarios hold only rates and subtotals that come to whole
+  cents until this is answered.
 - **Story:** KAN-93; scenarios in KAN-191
 
 ### BR-014: Coupon use after a refund
 
 - **Kind:** question
 - **Status:** proposed
+- **Legacy behaviour:** a cancelled order gives its coupon use back. A refund gives it back only
+  once the order's payment is fully refunded, whether by one full refund or by partial refunds
+  that add up to the total. A partial refund that leaves money on the order keeps the use. Giving
+  the use back lowers the coupon's use count, so a one-time or capped coupon can be used again.
+- **Evidence:** `services/order.service.ts` (`releaseCoupon` on cancel),
+  `services/outboxHandlers.ts` (`refund_benefits`), `services/coupon.service.ts`
+  (`releaseForOrder`)
 - **Question:** does a full refund give the coupon use back, and what does a partial refund do?
   Moved here from the legacy review.
 - **Story:** KAN-103, KAN-116
@@ -209,3 +228,93 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
   only Turnstile is built, so the reCAPTCHA behaviour goes away; until this is answered KAN-59
   keeps Turnstile's refusal.
 - **Story:** KAN-59
+
+### BR-017: Tax is charged on the subtotal before the coupon
+
+- **Kind:** question
+- **Status:** proposed
+- **Legacy behaviour:** tax is the subtotal times the tax rate, before any coupon comes off. A
+  100.00 order with a 20.00 coupon at 8 percent pays 8.00 tax, not 6.40 (the legacy test "applies
+  points after the coupon" adds 8 tax to a 100 order with a 20 coupon). In many US states a
+  store's own coupon lowers the taxable amount.
+- **Evidence:** `services/OrderCalculationService.ts`
+- **Question:** keep tax on the subtotal before the coupon, or tax what is left after the coupon?
+  Until this is answered, no scenario combines a coupon with tax.
+- **Story:** KAN-93, KAN-100; scenarios in KAN-191
+
+### BR-018: Prices never include tax
+
+- **Kind:** question
+- **Status:** proposed
+- **Legacy behaviour:** menu prices are always before tax, and tax is added on top at checkout.
+  There is no setting for prices that already include tax.
+- **Evidence:** `services/OrderCalculationService.ts`
+- **Question:** does any brand need prices that include tax? If not, the new backend keeps tax
+  added on top and the tax scenarios cover only that.
+- **Story:** KAN-93; scenarios in KAN-191
+
+### BR-019: Tips with fractions of a cent
+
+- **Kind:** question
+- **Status:** proposed
+- **Legacy behaviour:** the order form accepts any tip of zero or more, including one such as
+  5.555. The total is added up with the tip as sent, and both are rounded only when saved.
+- **Evidence:** `validators/order.validator.ts`, `services/order.service.ts`
+- **Question:** refuse a tip with more than two decimals, or round it?
+  The tip scenarios hold only whole-cent tips until this is answered.
+- **Story:** KAN-93, KAN-95; scenarios in KAN-191
+
+### BR-020: Late hours after midnight are judged by the next day's hours
+
+- **Kind:** fix
+- **Status:** proposed
+- **Legacy behaviour:** "open now" looks only at the hours of the current day in the location's
+  time zone. When a day's hours run past midnight, the hours after midnight are judged by the
+  next day's row instead. A location open Friday 18:00 to 02:00 and closed on Saturday shows as
+  closed at 01:00 on Saturday morning. A location closed on Sunday and open Monday 18:00 to 02:00
+  shows as open at 01:00 on Monday morning.
+- **Evidence:** `services/locationHours.service.ts` (`isOpenAt`, `isWithinOpenWindow`)
+- **New behaviour:** the hours after midnight belong to the day the hours started on.
+- **Held scenarios:** the two examples above. The legacy results are closed and open; the fix
+  gives open and closed.
+- **Story:** KAN-75; scenarios in KAN-192
+
+### BR-021: Closing at midnight with a last order time opens nearly all day
+
+- **Kind:** fix
+- **Status:** proposed
+- **Legacy behaviour:** a close time of 00:00 is read as the start of the day. With the default
+  30 minute buffer, the last order time becomes 23:30 and the hours are treated as running past
+  midnight, so a location open 11:00 to 00:00 shows as open at 05:00.
+- **Evidence:** `services/locationHours.service.ts` (`isWithinOpenWindow`)
+- **New behaviour:** a close time of 00:00 means the end of that day, so the location takes
+  orders from 11:00 until 23:30.
+- **Held scenarios:** 11:00 to 00:00 checked at 05:00 (legacy open, fix closed) and at 23:45
+  (legacy open, fix closed).
+- **Story:** KAN-75; scenarios in KAN-192
+
+### BR-022: Closed for today follows the server's date
+
+- **Kind:** fix
+- **Status:** proposed
+- **Legacy behaviour:** "closed for today" and "not accepting orders" apply only when the time
+  checked falls on today's date as the server's own clock sees it, not the location's. Near
+  midnight, when the server and the location are on different dates, a location marked closed
+  for today can show as open, and next opening times can skip or repeat a day.
+- **Evidence:** `services/locationHours.service.ts` (`isOpenAt` uses `toDateString`)
+- **New behaviour:** "today" is the location's date in its own time zone.
+- **Held scenarios:** none yet. The rows in `business-hours/open-now.csv` run with the clock at
+  the time checked, so they hold whichever way the server's time zone is set.
+- **Story:** KAN-75; scenarios in KAN-192
+
+### BR-023: Staff can move an unpaid online order forward
+
+- **Kind:** question
+- **Status:** proposed
+- **Legacy behaviour:** the status rules look only at the order's status and fulfillment type.
+  An online order whose payment is still pending or failed can be confirmed, prepared and
+  delivered by staff like a paid one.
+- **Evidence:** `services/order.service.ts` (`validateStatusTransition`, `updateOrderStatus`)
+- **Question:** should an online order wait for its payment before staff can confirm it?
+  The order state scenarios hold only the status rules until this is answered.
+- **Story:** KAN-98, KAN-112; scenarios in KAN-192
