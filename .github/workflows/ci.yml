@@ -80,3 +80,30 @@ jobs:
           key: java
           coverage-file: target/site/jacoco/jacoco.xml
           dsn: ${{ secrets.DEEPSOURCE_DSN }}
+
+  image:
+    name: Build and scan container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # SOURCE_DATE_EPOCH and rewrite-timestamp make the image byte-for-byte reproducible from the
+      # commit. The image is only loaded locally here; publishing it belongs to the deploy pipeline.
+      - name: Build image
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          docker buildx build --output type=docker,name=dishpatch:ci,rewrite-timestamp=true .
+
+      # Trivy runs from its image, pinned by digest. The build fails on high or critical
+      # vulnerabilities that have a fix available. Ones with no fix yet cannot be acted on in a pull
+      # request, so they do not block it.
+      - name: Scan image for vulnerabilities
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro
+          aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+          dishpatch:ci

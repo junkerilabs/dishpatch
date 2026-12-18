@@ -1,0 +1,8 @@
+# Allow-list: the image build only needs the wrapper, the build file, lint config and sources.
+# Everything else (build output, git history, .env files, local notes) stays out of the context.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!config/
+!src/main/

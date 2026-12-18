@@ -190,6 +190,7 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | Spotless and Checkstyle | Formatting and Google Java Style | Yes, `./mvnw verify` fails |
 | Error Prone | Common Java bug patterns, at compile time | Yes, compilation fails |
 | ArchUnit | Module boundaries and layering ([ADR 0002](docs/decisions/0002-modular-monolith.md)) | Yes, `./mvnw verify` fails |
+| Trivy | Known vulnerabilities with a fix available in the container image | Yes, CI job fails |
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
 

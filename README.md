@@ -79,6 +79,16 @@ Every supported environment variable is listed, without real values, in
 [`.env.example`](.env.example). `.env` and `application-local.yml` are ignored by Git. Never
 commit credentials.
 
+## Container image
+
+```sh
+docker build -t dishpatch:local .
+```
+
+The image runs as a non-root user and works with a read-only root filesystem. See
+[docs/operations/container-image.md](docs/operations/container-image.md) for how to run it,
+memory settings, reproducible builds and vulnerability scanning.
+
 ## Project layout
 
 ```
@@ -87,14 +97,15 @@ src/test/java/dev/manish/dishpatch   unit tests (*Test) and integration tests (*
 config/checkstyle                    Checkstyle rules and suppressions
 docker                               configuration for the local services in docker-compose.yml
 docs/decisions                       architecture decision records
-docs/operations                      runbooks: branch protection, dependency scanning, tokens
+docs/operations                      runbooks: branch protection, container image, scanning, tokens
+Dockerfile                           production container image
 .github/workflows                    CI pipeline
 ```
 
 ## Quality gates
 
-Every pull request must pass the `Build, test and analyze` CI job and the SonarCloud quality
-gate before it can be squash-merged into `main`. DeepSource reviews pull requests and scans for
+Every pull request must pass the `Build, test and analyze` and `Build and scan container image`
+CI jobs and the SonarCloud quality gate before it can be squash-merged into `main`. DeepSource reviews pull requests and scans for
 secrets. See [CONTRIBUTING.md](CONTRIBUTING.md#code-quality-tools) for which tool owns which check.
 
 ## Contributing

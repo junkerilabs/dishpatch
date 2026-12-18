@@ -18,6 +18,8 @@
   <properties>
     <java.version>21</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Fixed entry timestamps make the jar, and so the container image, reproducible. -->
+    <project.build.outputTimestamp>2026-12-18T00:00:00Z</project.build.outputTimestamp>
 
     <!-- Quality tooling -->
     <spotless.version>3.12.0</spotless.version>
