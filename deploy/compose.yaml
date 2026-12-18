@@ -28,6 +28,12 @@ services:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       DATABASE_USERNAME: ${POSTGRES_USER}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      # Pool, timeouts and slow-query logging. The defaults match application.yml.
+      DATABASE_POOL_MAX_SIZE: ${DATABASE_POOL_MAX_SIZE:-10}
+      DATABASE_POOL_ACQUIRE_TIMEOUT_MS: ${DATABASE_POOL_ACQUIRE_TIMEOUT_MS:-5000}
+      DATABASE_STATEMENT_TIMEOUT: ${DATABASE_STATEMENT_TIMEOUT:-30s}
+      DATABASE_LOCK_TIMEOUT: ${DATABASE_LOCK_TIMEOUT:-5s}
+      DATABASE_SLOW_QUERY_THRESHOLD: ${DATABASE_SLOW_QUERY_THRESHOLD:-500ms}
       API_DOCS_ENABLED: "false"
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
