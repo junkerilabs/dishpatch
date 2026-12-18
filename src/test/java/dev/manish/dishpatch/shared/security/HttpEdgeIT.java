@@ -89,7 +89,7 @@ class HttpEdgeIT {
     void responses_nameNoServerOrFramework() throws Exception {
       HttpResponse<String> response = send(port, "/api/v1/anything");
 
-      assertThat(response.statusCode()).isEqualTo(403);
+      assertThat(response.statusCode()).isEqualTo(401);
       assertThat(response.headers().map())
           .doesNotContainKeys("server", "x-powered-by", "x-application-context");
     }
