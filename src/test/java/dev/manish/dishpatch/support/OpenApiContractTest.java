@@ -41,6 +41,7 @@ class OpenApiContractTest {
         case "2" -> json(HttpStatus.OK, "{\"id\":\"two\",\"name\":\"Lunch\"}");
         case "3" -> json(HttpStatus.OK, "{\"id\":3,\"name\":\"Lunch\",\"secret\":\"x\"}");
         case "4" -> ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("Lunch");
+        case "5" -> ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).build();
         default ->
             ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .contentType(PROBLEM_JSON)
@@ -62,7 +63,7 @@ class OpenApiContractTest {
 
     @GetMapping("/greetings")
     ResponseEntity<String> greeting() {
-      return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("\"hello\"");
+      return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("hello");
     }
 
     @GetMapping("/undocumented")
@@ -108,12 +109,19 @@ class OpenApiContractTest {
   }
 
   @Test
+  void get_emptyBodyWhereOneIsDocumented_fails() {
+    assertThatThrownBy(() -> expectMatch(get("/menus/5")))
+        .isInstanceOf(AssertionError.class)
+        .hasMessage("Status 200 of GET /menus/{id} documents a body, but the response is empty");
+  }
+
+  @Test
   void get_statusCoveredByDefault_matchesTheDefaultSchema() {
     assertThatNoException().isThrownBy(() -> expectMatch(get("/menus/404")));
   }
 
   @Test
-  void get_wildcardMediaType_matchesAnyContentType() {
+  void get_wildcardMediaType_checksPlainTextAsString() {
     assertThatNoException().isThrownBy(() -> expectMatch(get("/greetings")));
   }
 

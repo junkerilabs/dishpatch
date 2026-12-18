@@ -26,8 +26,10 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>The route comes from the handler mapping that served the request, so {@code /menus/42} is
  * looked up as {@code /menus/{id}}. The response status must be documented for that operation (or
- * covered by {@code default}), and a response with a body must match the schema documented for its
- * media type. Schema references resolve against the whole document.
+ * covered by {@code default}). A response with a body must match the schema documented for its
+ * media type, and an empty response passes only when no body is documented or the request was
+ * {@code HEAD}. JSON bodies are checked as JSON and other bodies as strings. Schema references
+ * resolve against the whole document.
  *
  * <pre>{@code
  * mvc.perform(get("/menus/42")).andExpect(status().isOk()).andExpect(matchesContract());
@@ -115,11 +117,16 @@ public final class OpenApiContract {
     }
 
     String body = response.getContentAsString();
+    JsonNode content = documented.path("content");
     if (body.isEmpty()) {
-      return;
+      // HEAD responses never carry a body, and a response documented without content has none.
+      if ("head".equals(method) || content.isEmpty()) {
+        return;
+      }
+      throw new AssertionError(
+          "Status " + status + " of " + operation + " documents a body, but the response is empty");
     }
     String mediaType = mediaType(response);
-    JsonNode content = documented.path("content");
     String mediaKey = content.has(mediaType) ? mediaType : WILDCARD_MEDIA_TYPE;
     if (content.path(mediaKey).path("schema").isMissingNode()) {
       throw new AssertionError(
@@ -137,7 +144,9 @@ public final class OpenApiContract {
                 .append("content")
                 .append(mediaKey)
                 .append("schema"));
-    var errors = schema.validate(body, InputFormat.JSON);
+    // A JSON body is checked as JSON; any other body is checked as the string it is.
+    String instance = isJson(mediaType) ? body : JsonMapper.shared().writeValueAsString(body);
+    var errors = schema.validate(instance, InputFormat.JSON);
     if (!errors.isEmpty()) {
       throw new AssertionError(
           "Status "
@@ -147,6 +156,12 @@ public final class OpenApiContract {
               + " does not match the OpenAPI document:\n"
               + errors.stream().map(Object::toString).collect(Collectors.joining("\n")));
     }
+  }
+
+  private static boolean isJson(String mediaType) {
+    return WILDCARD_MEDIA_TYPE.equals(mediaType)
+        || mediaType.endsWith("/json")
+        || mediaType.endsWith("+json");
   }
 
   private static String mediaType(MockHttpServletResponse response) {
