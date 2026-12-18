@@ -131,6 +131,23 @@ class JsonConventionsTest {
   }
 
   @Test
+  void read_moneyWithNumericAmount_isRejected() {
+    assertThatExceptionOfType(JacksonException.class)
+        .isThrownBy(() ->
+            mapper.readValue(
+                "{\"total\":{\"amount\":12.5,\"currency\":\"USD\"}}", TotalRequest.class));
+  }
+
+  @Test
+  void read_moneyWithNonNumericAmountString_isRejected() {
+    assertThatExceptionOfType(JacksonException.class)
+        .isThrownBy(() ->
+            mapper.readValue(
+                "{\"total\":{\"amount\":\"twelve\",\"currency\":\"USD\"}}", TotalRequest.class))
+        .withMessageContaining("not a decimal number");
+  }
+
+  @Test
   void read_moneyWithTooManyDecimals_isRejected() {
     assertThatExceptionOfType(JacksonException.class)
         .isThrownBy(() ->

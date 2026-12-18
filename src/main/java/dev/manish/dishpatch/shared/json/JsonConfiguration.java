@@ -12,10 +12,10 @@ import tools.jackson.databind.module.SimpleModule;
 /**
  * JSON conventions for the API that Spring Boot's {@code spring.jackson} properties cannot set.
  *
- * <p>Decimals are written as plain strings, never as JSON numbers or in exponent form, so clients
- * do not lose precision. Instants are written in UTC with millisecond precision. The rest of the
- * conventions (unknown properties rejected, nulls left out, numbers refused for enums) are in
- * {@code application.yml}. ADR 0012 lists them all.
+ * <p>Decimals are written as plain strings, never as JSON numbers or in exponent form, and are read
+ * only from strings, so neither side loses precision. Instants are written in UTC with millisecond
+ * precision. The rest of the conventions (unknown properties rejected, nulls left out, numbers
+ * refused for enums) are in {@code application.yml}. ADR 0012 lists them all.
  */
 @Configuration(proxyBeanMethods = false)
 public class JsonConfiguration {
@@ -23,8 +23,8 @@ public class JsonConfiguration {
   /**
    * Applies the decimal and instant formats to the mapper that Spring Boot builds.
    *
-   * @return a customizer that writes decimals as plain strings and instants in UTC with millisecond
-   *     precision
+   * @return a customizer that writes decimals as plain strings, reads them only from strings, and
+   *     writes instants in UTC with millisecond precision
    */
   @Bean
   JsonMapperBuilderCustomizer apiJsonConventions() {
@@ -36,6 +36,7 @@ public class JsonConfiguration {
             .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
             .addModule(
                 new SimpleModule("dishpatch-json-conventions")
-                    .addSerializer(Instant.class, new UtcInstantSerializer()));
+                    .addSerializer(Instant.class, new UtcInstantSerializer())
+                    .addDeserializer(BigDecimal.class, new StringDecimalDeserializer()));
   }
 }
