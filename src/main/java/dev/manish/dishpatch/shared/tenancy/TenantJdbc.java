@@ -27,6 +27,10 @@ import org.springframework.stereotype.Component;
  * each raw query a cross-tenant test. PostgreSQL row-level security would close this fully; replace
  * the check with it if raw SQL becomes common.
  *
+ * <p>System work that belongs to no tenant, such as a nightly cleanup, uses {@link
+ * #acrossTenants(String)} instead. It runs only while no tenant is bound, so request handling,
+ * which always has one, cannot reach it.
+ *
  * <pre>{@code
  * tenantJdbc.sql("select count(*) from orders where tenant_id = :tenantId and status = :status")
  *     .param("status", "OPEN")
@@ -71,6 +75,23 @@ public class TenantJdbc {
           "SQL on tenant-owned tables must compare tenant_id with :" + TENANT_PARAMETER);
     }
     return refusingTenantOverride(jdbc.sql(sql).param(TENANT_PARAMETER, TenantContext.require()));
+  }
+
+  /**
+   * Starts a statement for system work that spans every tenant, such as removing expired rows. Keep
+   * it to rows no tenant can still use, and give each statement a test.
+   *
+   * @param sql the SQL, with every value passed as a parameter
+   * @return the statement; bind the parameters and run it
+   * @throws IllegalStateException if a tenant is bound, since tenant work goes through {@link
+   *     #sql(String)}
+   */
+  public JdbcClient.StatementSpec acrossTenants(String sql) {
+    if (TenantContext.current().isPresent()) {
+      throw new IllegalStateException(
+          "Cross-tenant SQL runs only with no tenant bound; use sql() for tenant work");
+    }
+    return jdbc.sql(sql);
   }
 
   // Spring's StatementSpec lets a later param() replace an earlier one, so the tenant is guarded

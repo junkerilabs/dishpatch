@@ -150,4 +150,22 @@ class TenantJdbcIT {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("No tenant is bound");
   }
+
+  @Test
+  void acrossTenants_reachesEveryTenant_onlyWithNoTenantBound() {
+    assertThat(
+            tenantJdbc
+                .acrossTenants("select name from tenancy_probes where name <> :skip order by name")
+                .param("skip", "lasagna")
+                .query(String.class)
+                .list())
+        .contains("al pastor", "carbonara")
+        .doesNotContain("lasagna");
+
+    try (TenantContext.Scope scope = TenantContext.open(pasta)) {
+      assertThatThrownBy(() -> tenantJdbc.acrossTenants("select name from tenancy_probes"))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("no tenant bound");
+    }
+  }
 }
