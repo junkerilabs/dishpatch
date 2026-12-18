@@ -45,7 +45,9 @@ Nothing in the go-live plan depends on it.
 
 Rules are captured from the legacy code as scenarios in KAN-191 and KAN-192, and each one is
 classified as keep, fix or question. Changes and open questions go to the product owner for
-approval before they are built.
+approval before they are built, and are recorded in the
+[business-rules decision log](verification/business-rules-log.md). The legacy tests are triaged
+in [legacy test triage](verification/legacy-test-triage.md).
 
 ### Kept
 
@@ -73,8 +75,9 @@ approval before they are built.
 - Response shapes kept only for the old UI: the API is redesigned for the new UI (KAN-42,
   KAN-47), with camelCase JSON.
 
-### Open questions for the product owner
+### Fixes and open questions
 
-- The rounding mode for tax.
-- Whether a full refund releases the coupon use, and what a partial refund does.
-- How a partial refund reverses loyalty points.
+Legacy bugs to fix, deliberate changes and open questions, such as the rounding mode for tax and
+what a refund does to coupons and loyalty points, are in the
+[business-rules decision log](verification/business-rules-log.md), each with the story that
+builds it.
