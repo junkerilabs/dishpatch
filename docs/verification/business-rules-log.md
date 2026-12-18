@@ -21,8 +21,44 @@ triaged in [legacy test triage](legacy-test-triage.md).
 - **Evidence.** The legacy file that shows the behaviour, at legacy commit
   `4a4a7a74db85da8fa7b82e856b8327274ad956bb`. Test titles are quoted where a test asserts it.
 - **Story.** The story that builds the new behaviour and adds the test that pins it.
+- **Recommendation.** Our proposal for the product owner, read against the legacy code:
+  `Keep` (the new backend behaves like legacy), `Fix` (legacy is wrong; the line says what is
+  right) or `Drop` (no longer needed), with the legacy lines it rests on. A recommendation is not a
+  decision; the status changes only when the product owner decides.
 
 An entry is never deleted. When a decision changes, the entry gets a new status line.
+
+## Recommendations at a glance
+
+Read against legacy commit `4a4a7a7` on 2026-12-18: 17 Fix, 5 Keep, 1 Defer. Each entry below gives the reason
+and the legacy lines. Points that need the product owner's own judgement are BR-003 (minimum
+length), BR-010, BR-011 and BR-017.
+
+| Entry | Recommendation |
+| --- | --- |
+| BR-001 | Fix |
+| BR-002 | Fix |
+| BR-003 | Fix |
+| BR-004 | Fix |
+| BR-005 | Fix |
+| BR-006 | Fix |
+| BR-007 | Fix |
+| BR-008 | Fix |
+| BR-009 | Fix |
+| BR-010 | Keep |
+| BR-011 | Keep |
+| BR-012 | Fix |
+| BR-013 | Fix |
+| BR-014 | Keep |
+| BR-015 | Defer |
+| BR-016 | Keep |
+| BR-017 | Fix |
+| BR-018 | Keep |
+| BR-019 | Fix |
+| BR-020 | Fix |
+| BR-021 | Fix |
+| BR-022 | Fix |
+| BR-023 | Fix |
 
 ## Entries
 
@@ -38,6 +74,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **New behaviour:** the filters narrow the list, or the endpoint does not accept them. A filter
   the API accepts must work.
 - **Story:** KAN-74
+- **Recommendation (2026-12-18):** Fix: the new list endpoint takes no city or state filter, because no screen in the UI flow map uses one; a filter is added with the screen that needs it. Legacy reads no query at all: `controllers/location.controller.ts:18-30` calls `getAllLocations()` (`services/location.service.ts:119-123`), which returns every active location.
 
 ### BR-002: Menu reads for an unknown location return an empty menu
 
@@ -50,6 +87,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **New behaviour:** `404` problem details for an unknown or inactive location, the same as the
   location endpoints. An existing location with no items still returns an empty list.
 - **Story:** KAN-86
+- **Recommendation (2026-12-18):** Fix: answer `404` for an unknown or inactive location, as the entry says. Legacy returns an empty list on purpose (`services/menu.service.ts:71-75`), and the category list does no location check at all (`services/menu.service.ts:144-146`).
 
 ### BR-003: Password rules
 
@@ -65,6 +103,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
   character is allowed. The encoder refuses an empty password. The exact limits are part of the
   approval.
 - **Story:** KAN-56, KAN-58, KAN-62
+- **Recommendation (2026-12-18):** Fix: approve what KAN-56 already built on main (#38): at least 8 characters, at most 72 UTF-8 bytes, any character, and leaked passwords refused. Legacy composition rules are `validators/auth.validator.ts:11-19` (repeated at 89-97 and 107-115) and `utils/password.util.ts:50`. Open point: NIST SP 800-63B-4 section 3.1.1.2 asks for at least 15 characters when a password is the only sign-in factor, and 8 only with a second factor.
 
 ### BR-004: An invalid token lifetime setting silently becomes 15 minutes
 
@@ -76,6 +115,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **New behaviour:** an invalid lifetime stops the application at startup with a message naming
   the setting, like every other invalid setting (KAN-46).
 - **Story:** KAN-55
+- **Recommendation (2026-12-18):** Fix: approve what KAN-55 already built on main (#37): the access token lifetime is a validated setting (1 minute to 1 hour, default 15 minutes) and a bad value stops startup. Legacy falls back silently at `utils/jwt.util.ts:112-114`.
 
 ### BR-005: Sign-up accepts a role field and ignores it
 
@@ -88,6 +128,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **New behaviour:** sign-up has no role field; an unknown field is refused with `400`, which
   is the general JSON rule from KAN-37.
 - **Story:** KAN-58
+- **Recommendation (2026-12-18):** Fix: sign-up has no role field, and unknown JSON fields are already refused on main (`fail-on-unknown-properties: true` in `application.yml`). Legacy accepts `role` at `validators/auth.validator.ts:41-44` and always creates a customer at `services/auth.service.ts:74`.
 
 ### BR-006: Any manager or admin can create a payment for any order in the brand
 
@@ -102,6 +143,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
   order at a location they manage (admins: any location in the brand), and the payer is the
   order's customer or a guest, never the staff member.
 - **Story:** KAN-111; authorization cases in KAN-119. Saved payment methods follow it in KAN-113 (deferred)
+- **Recommendation (2026-12-18):** Fix: a security bug. Legacy lets any brand manager or admin pay for any order (`services/payment.service.ts:63-68`) and makes the staff member the payer, so the staff member's saved Stripe customer is attached (`services/payment.service.ts:181-182`).
 
 ### BR-007: Managers can read and cancel orders at locations they do not manage
 
@@ -114,6 +156,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **New behaviour:** managers see and change orders only at locations they manage, in every
   endpoint and in the live feed. Admins see the whole brand.
 - **Story:** KAN-97, KAN-98; authorization matrix in KAN-68 and KAN-109. The live feed follows it in KAN-107 (deferred)
+- **Recommendation (2026-12-18):** Fix: a security bug. Legacy passes a user id only for customers (`controllers/order.controller.ts:156-159`), while the live feed already limits managers to their locations (`controllers/order.controller.ts:410-417`).
 
 ### BR-008: A missing time zone means America/New_York
 
@@ -126,6 +169,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **New behaviour:** a location's time zone is required and stored as an IANA zone id. There is
   no default zone anywhere in the code.
 - **Story:** KAN-73, KAN-75
+- **Recommendation (2026-12-18):** Fix: a required IANA zone and no default. Legacy falls back to America/New_York in five places: `services/location.service.ts:533` and `:571`, `services/locationHours.service.ts:217` and `:247`, `services/order.service.ts:1777`.
 
 ### BR-009: A location with no hours is open all the time
 
@@ -137,6 +181,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** should a location with no hours be open all the time, or closed until hours are
   set? Closed is the safer default for a new location.
 - **Story:** KAN-75
+- **Recommendation (2026-12-18):** Fix: answer the question with closed: a day with no hours row is closed, and a location with no hours takes no orders until hours are set. Legacy is open all day whenever the current day has no row (`services/locationHours.service.ts:223`), so a location with hours only on weekdays is open all of Saturday, not only a brand-new location.
 
 ### BR-010: Menu categories with no location
 
@@ -147,6 +192,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Evidence:** `repositories/CategoryRepository.ts`
 - **Question:** keep brand-wide categories, or make every category belong to one location?
 - **Story:** KAN-85
+- **Recommendation (2026-12-18):** Keep: brand-wide categories stay. Admins create them on purpose (`location_id` is optional in `validators/menu.validator.ts:13` and nullable in `models/Category.model.ts:56-58`), and a chain can share categories such as Drinks across locations (`repositories/CategoryRepository.ts:23`). Each item still belongs to one location.
 
 ### BR-011: Percentage coupons round down to the cent
 
@@ -160,6 +206,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Held scenario:** 15 percent off 23.99 gives 3.59 in legacy (3.5985 rounded down); round half
   up would give 3.60. The coupon scenarios keep this row out until this is answered.
 - **Story:** KAN-100; scenarios in KAN-191
+- **Recommendation (2026-12-18):** Keep: round percentage discounts down to the cent. It is deliberate and tested in legacy (`services/coupon.service.ts:827-829`), it never gives more than the advertised percent, and the gap is under a cent. The held 23.99 at 15 percent row can then go in at 3.59.
 
 ### BR-012: Free text is stripped of HTML on input
 
@@ -173,6 +220,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
   email templates, receipts and the UI. Null bytes and control characters are still refused at
   validation. This keeps what customers typed and protects every output rather than one input.
 - **Story:** KAN-40, KAN-61, KAN-135
+- **Recommendation (2026-12-18):** Fix: save text as typed and escape it where it is shown, as the entry says. Legacy strips anything between `<` and `>` (`utils/sanitize.util.ts:13`) from guest details and notes (`services/order.service.ts:215-229`), which loses what customers typed and protects only one input.
 
 ### BR-013: Tax rounding mode
 
@@ -190,6 +238,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
   1.9192 (legacy saves 1.92). The tax scenarios hold only rates and subtotals that come to whole
   cents until this is answered.
 - **Story:** KAN-93; scenarios in KAN-191
+- **Recommendation (2026-12-18):** Fix: round tax once to the cent, half up (the same result as the legacy database column for positive amounts), and add the total up from the rounded parts, so the saved parts always add to the saved total and to the Stripe charge. Legacy adds the total from unrounded tax (`services/OrderCalculationService.ts:152-162`) and rounds each column separately on save (`models/Order.model.ts:300-316`). The held rows then become 0.88 and 1.92.
 
 ### BR-014: Coupon use after a refund
 
@@ -205,6 +254,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** does a full refund give the coupon use back, and what does a partial refund do?
   Moved here from the legacy review.
 - **Story:** KAN-103, KAN-116
+- **Recommendation (2026-12-18):** Keep: a cancel or a full refund gives the coupon use back; a partial refund keeps it, because the customer still has a paid order that used the coupon. Legacy: cancel at `services/order.service.ts:882` and `:985-987`, full refund only at `services/outboxHandlers.ts:39-40`, release at `services/coupon.service.ts:465`.
 
 ### BR-015: Loyalty points after a partial refund
 
@@ -213,6 +263,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** how does a partial refund take back loyalty points? Moved here from the legacy
   review.
 - **Story:** KAN-124 (deferred with the loyalty epic KAN-12); answered when loyalty is picked up
+- **Recommendation (2026-12-18):** Defer: no recommendation until the loyalty epic (KAN-12) is picked up. Legacy takes points back for partial refunds in `services/loyalty.service.ts:873-888`, which is the starting point then.
 
 ### BR-016: Sign-in when the bot check provider is down
 
@@ -228,6 +279,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
   only Turnstile is built, so the reCAPTCHA behaviour goes away; until this is answered KAN-59
   keeps Turnstile's refusal.
 - **Story:** KAN-59
+- **Recommendation (2026-12-18):** Keep: Turnstile's refusal when Cloudflare cannot be reached (`services/turnstile.service.ts:72-73`). Only Turnstile is built since the re-plan, so reCAPTCHA's opposite behaviour (`services/recaptcha.service.ts:76-77`) goes away with it, and lockout and rate limits still apply.
 
 ### BR-017: Tax is charged on the subtotal before the coupon
 
@@ -241,6 +293,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** keep tax on the subtotal before the coupon, or tax what is left after the coupon?
   Until this is answered, no scenario combines a coupon with tax.
 - **Story:** KAN-93, KAN-100; scenarios in KAN-191
+- **Recommendation (2026-12-18):** Fix: tax what is left after the store's own coupon, which is how most US states treat a retailer's coupon. Legacy already works out the after-coupon amount (`services/OrderCalculationService.ts:133`) but taxes the full subtotal (`:152-153`). The 100.00 order with a 20.00 coupon at 8 percent then pays 6.40 tax. Worth confirming for the states the brands sell in.
 
 ### BR-018: Prices never include tax
 
@@ -252,6 +305,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** does any brand need prices that include tax? If not, the new backend keeps tax
   added on top and the tax scenarios cover only that.
 - **Story:** KAN-93; scenarios in KAN-191
+- **Recommendation (2026-12-18):** Keep: prices before tax, tax added at checkout, no tax-inclusive setting. That is how US menus are priced (`services/OrderCalculationService.ts:152-156`), and no brand needs anything else today; a setting would be built only when one does.
 
 ### BR-019: Tips with fractions of a cent
 
@@ -263,6 +317,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** refuse a tip with more than two decimals, or round it?
   The tip scenarios hold only whole-cent tips until this is answered.
 - **Story:** KAN-93, KAN-95; scenarios in KAN-191
+- **Recommendation (2026-12-18):** Fix: refuse a tip with more than two decimals with `400`, like any other malformed amount. Legacy accepts any non-negative number (`validators/order.validator.ts:76-79`).
 
 ### BR-020: Late hours after midnight are judged by the next day's hours
 
@@ -278,6 +333,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Held scenarios:** the two examples above. The legacy results are closed and open; the fix
   gives open and closed.
 - **Story:** KAN-75; scenarios in KAN-192
+- **Recommendation (2026-12-18):** Fix: hours after midnight belong to the day they started on, as the entry says. Legacy looks only at today's row (`services/locationHours.service.ts:221-231`).
 
 ### BR-021: Closing at midnight with a last order time opens nearly all day
 
@@ -292,6 +348,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Held scenarios:** 11:00 to 00:00 checked at 05:00 (legacy open, fix closed) and at 23:45
   (legacy open, fix closed).
 - **Story:** KAN-75; scenarios in KAN-192
+- **Recommendation (2026-12-18):** Fix: a close time of 00:00 means the end of that day, as the entry says. Legacy reads it as minute 0 and treats the hours as running past midnight (`services/locationHours.service.ts:313-325`).
 
 ### BR-022: Closed for today follows the server's date
 
@@ -306,6 +363,7 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Held scenarios:** none yet. The rows in `business-hours/open-now.csv` run with the clock at
   the time checked, so they hold whichever way the server's time zone is set.
 - **Story:** KAN-75; scenarios in KAN-192
+- **Recommendation (2026-12-18):** Fix: today is the location's date in its own zone, as the entry says. Legacy compares against the server's date (`services/locationHours.service.ts:182-183` and `:213-215`).
 
 ### BR-023: Staff can move an unpaid online order forward
 
@@ -318,3 +376,4 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Question:** should an online order wait for its payment before staff can confirm it?
   The order state scenarios hold only the status rules until this is answered.
 - **Story:** KAN-98, KAN-112; scenarios in KAN-192
+- **Recommendation (2026-12-18):** Fix: answer the question with yes: an online order whose payment is not paid can only wait or be cancelled. Legacy starts it as pending (`services/order.service.ts:167-173`), and pending allows confirm, prepare, ready and out for delivery (`services/order.service.ts:1670-1677`).
