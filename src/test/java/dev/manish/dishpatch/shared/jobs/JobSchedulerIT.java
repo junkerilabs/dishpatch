@@ -1,12 +1,14 @@
 package dev.manish.dishpatch.shared.jobs;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.TaskDescriptor;
 import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -47,7 +49,18 @@ class JobSchedulerIT {
     assertThat(run.message()).isEqualTo("hello");
     assertThat(run.virtualThread()).isTrue();
     assertThat(run.threadName()).startsWith("job-");
-    awaitCompletionCount();
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() ->
+            assertThat(
+                    meterRegistry
+                        .find("dbscheduler_task_completions")
+                        .tag("task", "test-greeting")
+                        .tag("result", "ok")
+                        .counter())
+                .isNotNull()
+                .extracting(Counter::count)
+                .isEqualTo(1.0));
     assertThat(output)
         .contains("Job run finished")
         .contains("test-greeting")
@@ -70,23 +83,6 @@ class JobSchedulerIT {
             .single();
 
     assertThat(stored).isEqualTo("{\"message\":\"later\"}");
-  }
-
-  private void awaitCompletionCount() throws InterruptedException {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    while (System.nanoTime() < deadline) {
-      var counter =
-          meterRegistry
-              .find("dbscheduler_task_completions")
-              .tag("task", "test-greeting")
-              .tag("result", "ok")
-              .counter();
-      if (counter != null && counter.count() >= 1) {
-        return;
-      }
-      Thread.sleep(50);
-    }
-    throw new AssertionError("No completion metric for test-greeting");
   }
 
   record Greeting(String message) {}
