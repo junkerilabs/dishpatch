@@ -31,9 +31,10 @@
     <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
 
     <!-- Libraries not managed by the Spring Boot parent -->
-    <jjwt.version>0.13.0</jjwt.version>
     <springdoc.version>3.3.0</springdoc.version>
+    <libphonenumber.version>9.0.46</libphonenumber.version>
     <archunit.version>1.5.1</archunit.version>
+    <datasource-proxy.version>1.11.2</datasource-proxy.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -83,16 +84,16 @@
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
     </dependency>
+    <!-- Times every JDBC statement so slow queries are logged, whichever API ran them. -->
     <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-api</artifactId>
-      <version>${jjwt.version}</version>
+      <groupId>net.ttddyy</groupId>
+      <artifactId>datasource-proxy</artifactId>
+      <version>${datasource-proxy.version}</version>
     </dependency>
     <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-impl</artifactId>
-      <version>${jjwt.version}</version>
-      <scope>runtime</scope>
+      <groupId>com.googlecode.libphonenumber</groupId>
+      <artifactId>libphonenumber</artifactId>
+      <version>${libphonenumber.version}</version>
     </dependency>
     <dependency>
       <groupId>org.springdoc</groupId>
