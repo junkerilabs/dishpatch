@@ -39,6 +39,7 @@ public enum PlatformErrorCode implements ErrorCode {
   private final HttpStatus status;
   private final String title;
 
+  /** Binds each code to the status it is sent with and the title people read. */
   PlatformErrorCode(HttpStatus status, String title) {
     this.status = status;
     this.title = title;
