@@ -48,7 +48,8 @@ class ArchitectureRulesTest {
         violation("unboundedfilter", ArchitectureRules::repositoryQueriesAreBounded),
         violation("unboundedstore", ArchitectureRules::repositoryQueriesAreBounded),
         violation("transaction", ArchitectureRules::transactionsStartInTheApplicationLayer),
-        violation("untenanted", ArchitectureRules::entitiesAreTenantOwnedOrGlobal));
+        violation("untenanted", ArchitectureRules::entitiesAreTenantOwnedOrGlobal),
+        violation("rawsql", ArchitectureRules::rawSqlGoesThroughTenantJdbc));
   }
 
   @ParameterizedTest(name = "{0} breaks the rule")

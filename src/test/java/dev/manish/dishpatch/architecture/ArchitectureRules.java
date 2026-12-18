@@ -32,6 +32,9 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.ScrollPosition;
 import org.springframework.data.repository.Repository;
+import org.springframework.jdbc.core.JdbcOperations;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -62,7 +65,8 @@ final class ArchitectureRules {
         repositoriesLiveInTheInfrastructureLayer(root),
         repositoryQueriesAreBounded(root),
         transactionsStartInTheApplicationLayer(root),
-        entitiesAreTenantOwnedOrGlobal(root));
+        entitiesAreTenantOwnedOrGlobal(root),
+        rawSqlGoesThroughTenantJdbc(root));
   }
 
   /** General coding rules that apply to every class. */
@@ -323,6 +327,24 @@ final class ArchitectureRules {
         .beAnnotatedWith(GlobalEntity.class)
         .allowEmptyShould(true)
         .because("tenant isolation is automatic only for entities that extend TenantOwnedEntity");
+  }
+
+  static ArchRule rawSqlGoesThroughTenantJdbc(String root) {
+    return noClasses()
+        .that()
+        .resideInAPackage(root + "..")
+        .and()
+        .resideOutsideOfPackage(root + ".shared..")
+        .should()
+        .dependOnClassesThat()
+        .areAssignableTo(JdbcClient.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(JdbcOperations.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(NamedParameterJdbcOperations.class)
+        .because("raw SQL in a module runs through TenantJdbc, which binds the tenant (KAN-52)");
   }
 
   static ArchRule transactionsStartInTheApplicationLayer(String root) {

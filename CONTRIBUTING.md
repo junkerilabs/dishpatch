@@ -324,6 +324,9 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
 - Tenant-owned data needs a bound tenant before its transaction starts, because Hibernate fixes a
   session's tenant when the session opens. A repository call with no tenant, or inside a
   transaction started for another tenant, throws.
+- Raw SQL in a module goes through `TenantJdbc`, never `JdbcClient` or `JdbcTemplate` (an ArchUnit
+  rule checks it). The SQL compares `tenant_id = :tenantId`, which the helper binds to the current
+  tenant, and passes every other value as a named parameter.
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
 - States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. The stored values are the Java enum's
