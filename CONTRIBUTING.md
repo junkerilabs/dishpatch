@@ -8,6 +8,45 @@ Boot practice. `./mvnw verify` must pass before a pull request is opened.
 When a rule here and the code disagree, fix the code or change the rule in the same pull request.
 A rule that cannot be checked by a tool is checked in review.
 
+## Engineering Rules — Simplicity First
+
+Choose the simplest reliable solution in this order:
+
+1. Skip unnecessary features (YAGNI).
+2. Reuse existing code and project conventions.
+3. Prefer Java standard libraries and Spring Boot capabilities.
+4. Prefer mature, battle-tested Maven dependencies over custom implementations.
+5. Write custom code only when existing solutions cannot adequately meet requirements.
+
+**Implementation rules:**
+
+- Follow established architecture and Java/Spring Boot coding standards.
+- Prefer actively maintained, secure, well-documented libraries with proven production adoption.
+- Manage dependency versions centrally through Maven BOMs where available.
+- Avoid redundant dependencies, premature abstractions, boilerplate, and speculative code.
+- Build reusable functionality once; never duplicate business logic.
+- Fix root causes and inspect all affected callers.
+- Keep changes small, readable, and complete.
+- Preserve validation, error handling, and security safeguards.
+- Test all non-trivial logic and reuse existing test infrastructure.
+- Comment only non-obvious decisions.
+- Document known shortcuts and when to replace them.
+
+**Never compromise:** security, correctness, data integrity, accessibility, or explicit requirements.
+
+**Core principle:** Reuse before building. Prefer proven solutions over custom code. Minimize complexity without sacrificing engineering quality.
+
+### Choosing a library and its version
+
+- Before a library or version goes into a Jira card, `pom.xml` or a pull request, check its
+  current stable release on Maven Central or the project's release page. Use the version the
+  Spring Boot BOM manages when there is one; otherwise use the latest stable release that supports
+  Spring Boot 4.2 and Java 21.
+- Say in the pull request which version was checked and where.
+- Skip libraries with no release in about two years unless nothing maintained exists, and say so.
+- Custom code that a library could replace needs a sentence in the pull request on why the library
+  does not fit.
+
 ## Toolchain
 
 - Java 21 (Temurin), Maven via `./mvnw`, Spring Boot 4.2 ([ADR 0003](docs/decisions/0003-spring-boot-4.md)).
@@ -18,8 +57,9 @@ A rule that cannot be checked by a tool is checked in review.
   If a check is wrong for this codebase, disable it in `pom.xml` with a comment giving the reason.
 - Error Prone needs access to internal javac packages; `.mvn/jvm.config` grants it, so always
   build through `./mvnw`.
-- No Lombok, WebFlux, Redis or Kafka. The Maven Enforcer plugin rejects them. Add a dependency
-  only when the platform or an existing dependency cannot do the job, and say why in the pull request.
+- No Lombok, WebFlux, Redis or Kafka. The Maven Enforcer plugin rejects them. Pick any other
+  dependency by the order in [Simplicity First](#engineering-rules--simplicity-first), and say in
+  the pull request why it is needed and which version was checked.
 
 ## Package layout
 
@@ -280,15 +320,16 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 
 ## Branches, commits and pull requests
 
-- Branches: `feature/KAN-123-short-name`, `fix/KAN-123-short-name`, `chore/KAN-123-short-name`.
+- Branches: `feat/KAN-123-short-name`, `fix/KAN-123-short-name`, `chore/KAN-123-short-name`,
+  `docs/KAN-123-short-name`.
   Lowercase, hyphen-separated, always with the Jira key.
 - [Conventional Commits](https://www.conventionalcommits.org/): `feat(order): add coupon validation`.
   Types: `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`.
 - Subject in the imperative, 72 characters at most; body explains why.
 - One logical change per pull request, ideally under 400 changed lines; reference the Jira key in
   the title, e.g. `KAN-42`.
-- Fill in the pull request template: summary, Jira key, how it was tested, and the migration,
-  security and API checklists. Tick the box that applies in each checklist.
+- Fill in the pull request template: summary, Jira key, how it was tested, and the Simplicity First,
+  migration, security and API checklists. Tick the box that applies in each checklist.
 - Pull requests are squash-merged once CI and the SonarCloud quality gate pass and the review rules in
   [branch protection](docs/operations/branch-protection.md) are met. `.github/CODEOWNERS` names the
   reviewers.
