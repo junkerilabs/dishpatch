@@ -32,7 +32,7 @@ class ModuleArchitectureTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("rules")
-  void productionCode_followsRule(ArchRule rule) {
+  void productionCode_eachRule_passes(ArchRule rule) {
     rule.check(productionClasses);
   }
 }

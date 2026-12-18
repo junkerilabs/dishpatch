@@ -18,7 +18,7 @@ class ArchitectureRulesTest {
   private static final String FIXTURES = "dev.manish.architecturefixtures";
 
   @Test
-  void legalModuleLayout_passesEveryRule() {
+  void moduleRules_legalLayout_allPass() {
     String root = FIXTURES + ".valid";
     JavaClasses classes = importScenario("valid");
 
@@ -48,7 +48,8 @@ class ArchitectureRulesTest {
 
   @ParameterizedTest(name = "{0} breaks the rule")
   @MethodSource("violations")
-  void violatingScenario_failsItsRule(String scenario, Function<String, ArchRule> rule) {
+  void moduleRules_violatingScenario_failsItsRule(
+      String scenario, Function<String, ArchRule> rule) {
     JavaClasses classes = importScenario(scenario);
 
     assertThat(classes).isNotEmpty();
@@ -56,7 +57,7 @@ class ArchitectureRulesTest {
   }
 
   @Test
-  void fieldInjection_failsCodingRules() {
+  void codingRules_fieldInjection_fails() {
     JavaClasses classes = importScenario("coding");
 
     boolean anyViolation =
@@ -67,9 +68,13 @@ class ArchitectureRulesTest {
   }
 
   @Test
-  void moduleOf_findsTheFirstSegmentBelowTheRoot() {
+  void moduleOf_packageBelowRoot_returnsFirstSegment() {
     assertThat(ArchitectureRules.moduleOf("a.b", "a.b.menu.domain")).contains("menu");
     assertThat(ArchitectureRules.moduleOf("a.b", "a.b.menu")).contains("menu");
+  }
+
+  @Test
+  void moduleOf_rootOrOutsidePackage_returnsEmpty() {
     assertThat(ArchitectureRules.moduleOf("a.b", "a.b")).isEmpty();
     assertThat(ArchitectureRules.moduleOf("a.b", "java.lang")).isEmpty();
   }

@@ -20,22 +20,22 @@ class SecurityConfigurationTest {
   @Autowired private MockMvc mockMvc;
 
   @Test
-  void anonymousRequest_isRejected() throws Exception {
+  void get_anonymous_isForbidden() throws Exception {
     mockMvc.perform(get("/anything")).andExpect(status().isForbidden());
   }
 
   @Test
-  void authenticatedRequest_isStillDeniedByDefault() throws Exception {
+  void get_authenticatedWithoutRule_isForbidden() throws Exception {
     mockMvc.perform(get("/anything").with(user("someone"))).andExpect(status().isForbidden());
   }
 
   @Test
-  void postWithoutCsrfToken_isDeniedByRuleNotByCsrf() throws Exception {
+  void post_authenticatedWithoutCsrfToken_isForbiddenByDefaultRule() throws Exception {
     mockMvc.perform(post("/anything").with(user("someone"))).andExpect(status().isForbidden());
   }
 
   @Test
-  void response_createsNoSession() throws Exception {
+  void get_anyRequest_setsNoSessionCookie() throws Exception {
     mockMvc
         .perform(get("/anything"))
         .andExpect(status().isForbidden())

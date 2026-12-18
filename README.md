@@ -21,7 +21,7 @@ the table below lists the current plan.
 | Framework | Spring Boot 4.2 (Spring Framework 7, Spring MVC on virtual threads) |
 | Build | Maven, through the included wrapper (`./mvnw`) |
 | Database | PostgreSQL, with Flyway migrations |
-| Testing | JUnit 5, AssertJ, Mockito, Testcontainers |
+| Testing | JUnit Jupiter 6, AssertJ, Mockito, Testcontainers 2, ArchUnit |
 | Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource |
 | CI | GitHub Actions |
 

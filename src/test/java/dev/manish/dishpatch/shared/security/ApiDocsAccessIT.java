@@ -23,7 +23,7 @@ class ApiDocsAccessIT {
     @Autowired private MockMvc mockMvc;
 
     @Test
-    void openApiDocument_isServedWithoutSignIn() throws Exception {
+    void getOpenApiDocument_docsEnabledAndAnonymous_returnsOk() throws Exception {
       mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
     }
   }
@@ -37,12 +37,12 @@ class ApiDocsAccessIT {
     @Autowired private MockMvc mockMvc;
 
     @Test
-    void openApiDocument_isNotServed() throws Exception {
+    void getOpenApiDocument_docsDisabled_returnsNotFound() throws Exception {
       mockMvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
     }
 
     @Test
-    void unknownPath_isStillDenied() throws Exception {
+    void getApiPath_docsDisabled_isForbidden() throws Exception {
       mockMvc.perform(get("/api/v1/anything")).andExpect(status().isForbidden());
     }
   }

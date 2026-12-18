@@ -22,7 +22,7 @@ class DishpatchApplicationIT {
   @Autowired private Flyway flyway;
 
   @Test
-  void contextLoads_againstPostgres17() {
+  void contextLoads_withTestcontainersDatabase_connectsToPostgres17() {
     String version =
         JdbcClient.create(dataSource).sql("show server_version").query(String.class).single();
 
@@ -30,7 +30,7 @@ class DishpatchApplicationIT {
   }
 
   @Test
-  void flyway_migratesEmptyDatabaseWithPostgis() {
+  void migrate_emptyDatabase_leavesNothingPendingAndEnablesPostgis() {
     assertThat(flyway.info().pending()).isEmpty();
     String postgis =
         JdbcClient.create(dataSource)
@@ -42,7 +42,7 @@ class DishpatchApplicationIT {
   }
 
   @Test
-  void noDefaultInMemoryUserIsCreated() {
+  void contextLoads_withSecurityStarter_createsNoInMemoryUser() {
     assertThat(context.getBeanNamesForType(UserDetailsService.class)).isEmpty();
   }
 }
