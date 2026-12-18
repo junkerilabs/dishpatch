@@ -64,8 +64,8 @@ class HealthEndpointsIT {
     }
 
     @Test
-    void healthComponent_anonymous_isForbidden() throws Exception {
-      assertThat(get(port, "/actuator/health/db").statusCode()).isEqualTo(403);
+    void healthComponent_anonymous_isUnauthorized() throws Exception {
+      assertThat(get(port, "/actuator/health/db").statusCode()).isEqualTo(401);
     }
 
     @Test

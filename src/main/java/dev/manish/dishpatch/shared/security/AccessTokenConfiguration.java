@@ -1,0 +1,145 @@
+package dev.manish.dishpatch.shared.security;
+
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationManagerResolver;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.authentication.JwtIssuerAuthenticationManagerResolver;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+/**
+ * Wires Spring Security's resource-server support to the access tokens {@link AccessTokenIssuer}
+ * signs.
+ *
+ * <p>Each audience gets its own verifier that holds only that audience's keys and checks its
+ * issuer, audience, token type, expiry, subject and (for customers and staff) tenant. Spring's
+ * {@link JwtIssuerAuthenticationManagerResolver} reads the token's issuer and hands it to the
+ * matching verifier, so a token for one audience is never checked with another audience's keys.
+ * Operator tokens are accepted only under {@value #PLATFORM_PATHS}; customer and staff tokens only
+ * outside it. Whether the tenant in the token matches the tenant the request names is checked by
+ * the tenancy filter (KAN-50).
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(AccessTokenProperties.class)
+public class AccessTokenConfiguration {
+
+  /** The routes for platform operators (ADR 0012). */
+  static final String PLATFORM_PATHS = "/api/v1/platform/**";
+
+  /**
+   * Signs access tokens for the sign-in flows.
+   *
+   * @param properties the issuer, lifetime and signing keys
+   * @return the issuer
+   */
+  @Bean
+  AccessTokenIssuer accessTokenIssuer(AccessTokenProperties properties) {
+    return new AccessTokenIssuer(properties, Clock.systemUTC());
+  }
+
+  /**
+   * Picks the verifier for a bearer token from the route and the token's issuer.
+   *
+   * @param properties the issuer and signing keys
+   * @return the resolver the resource-server filter uses
+   */
+  @Bean
+  AuthenticationManagerResolver<HttpServletRequest> accessTokenAuthenticationManagerResolver(
+      AccessTokenProperties properties) {
+    Map<String, AuthenticationManager> tenantManagers = new HashMap<>();
+    Map<String, AuthenticationManager> platformManagers = new HashMap<>();
+    for (TokenAudience audience : TokenAudience.values()) {
+      AuthenticationManager manager =
+          new ProviderManager(
+              new JwtAuthenticationProvider(decoder(properties, audience, Clock.systemUTC())));
+      (audience.isTenantScoped() ? tenantManagers : platformManagers)
+          .put(audience.issuer(properties.issuer()), manager);
+    }
+    var tenantRoutes = new JwtIssuerAuthenticationManagerResolver(tenantManagers::get);
+    var platformRoutes = new JwtIssuerAuthenticationManagerResolver(platformManagers::get);
+    RequestMatcher platform = PathPatternRequestMatcher.withDefaults().matcher(PLATFORM_PATHS);
+    return request ->
+        platform.matches(request) ? platformRoutes.resolve(request) : tenantRoutes.resolve(request);
+  }
+
+  /**
+   * Builds the verifier for one audience.
+   *
+   * @param properties the issuer and signing keys
+   * @param audience the audience
+   * @param clock the clock expiry is checked against
+   * @return a decoder that accepts only valid tokens for that audience
+   */
+  static JwtDecoder decoder(AccessTokenProperties properties, TokenAudience audience, Clock clock) {
+    JWKSource<SecurityContext> keys =
+        new ImmutableJWKSet<>(new JWKSet(AccessTokenKeys.of(properties, audience)));
+    NimbusJwtDecoder decoder =
+        NimbusJwtDecoder.withJwkSource(keys)
+            .jwtProcessorCustomizer(processor ->
+                processor.setJWSKeySelector(
+                    new JWSVerificationKeySelector<>(AccessTokenKeys.ALGORITHM, keys)))
+            .build();
+    decoder.setJwtValidator(validator(properties, audience, clock));
+    return decoder;
+  }
+
+  private static OAuth2TokenValidator<Jwt> validator(
+      AccessTokenProperties properties, TokenAudience audience, Clock clock) {
+    JwtTimestampValidator timestamps = new JwtTimestampValidator();
+    timestamps.setClock(clock);
+    timestamps.setAllowEmptyExpiryClaim(false);
+    Collection<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
+    validators.add(new JwtTypeValidator(AccessTokenIssuer.TOKEN_TYPE));
+    validators.add(timestamps);
+    validators.add(new JwtIssuerValidator(audience.issuer(properties.issuer())));
+    validators.add(new JwtAudienceValidator(audience.claimValue()));
+    validators.add(new JwtClaimValidator<>(JwtClaimNames.SUB, AccessTokenConfiguration::isUuid));
+    validators.add(
+        new JwtClaimValidator<Object>(AccessTokenIssuer.ROLES_CLAIM, List.class::isInstance));
+    if (audience.isTenantScoped()) {
+      validators.add(
+          new JwtClaimValidator<>(
+              AccessTokenIssuer.TENANT_CLAIM, AccessTokenConfiguration::isUuid));
+    }
+    return new DelegatingOAuth2TokenValidator<>(validators);
+  }
+
+  private static boolean isUuid(Object value) {
+    if (!(value instanceof String text)) {
+      return false;
+    }
+    try {
+      return UUID.fromString(text).toString().equals(text);
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+  }
+}
