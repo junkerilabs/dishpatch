@@ -121,6 +121,17 @@ springdoc:
     enabled: ${API_DOCS_ENABLED:false}
   swagger-ui:
     enabled: ${API_DOCS_ENABLED:false}
+  # Stable, readable output, so the committed docs/api/openapi.json diffs cleanly.
+  writer-with-default-pretty-printer: true
+  writer-with-order-by-keys: true
+  open-api:
+    info:
+      title: Dishpatch API
+      version: "@project.version@"
+      description: Online ordering, menus and kitchen printing for restaurants.
+    # Relative to wherever the API is served, so the document is the same in every environment.
+    servers:
+      - url: /
 
 ---
 # Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` reads the same

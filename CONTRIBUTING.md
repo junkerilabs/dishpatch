@@ -248,6 +248,12 @@ the full rules and the reasoning.
 - A deprecated endpoint sends `Deprecation` and `Sunset` headers and keeps working for at least
   90 days.
 - New endpoints are denied by default and open only to the roles that need them.
+- The OpenAPI document in `docs/api/openapi.json` is the contract for the UI. `./mvnw verify`
+  regenerates it from the running application, and CI fails when the committed copy is out of
+  date, so commit it with the code that changes it. Describe each endpoint with `@Operation`,
+  `@ApiResponse`, `@Schema` examples and `@SecurityRequirement`. Every operation already lists the
+  shared 500; add each other error it can return with the `Problem` schema
+  (`@Schema(implementation = ProblemSchema.class)`, media type `application/problem+json`).
 
 ## Database conventions
 
