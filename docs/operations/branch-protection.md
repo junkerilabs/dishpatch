@@ -34,6 +34,13 @@ SonarCloud is the merge gate (see `CONTRIBUTING.md`, "Code quality tools").
 - **Settings > Advanced Security:** Dependabot alerts on (see `dependency-scanning.md`), and
   secret scanning with push protection on.
 
+## Secrets for Dependabot pull requests
+
+`SonarCloud Code Analysis` is a required check, so it has to run on Dependabot pull requests
+too. Dependabot workflows read only the Dependabot secrets, so `SONAR_TOKEN` and
+`DEEPSOURCE_DSN` are stored under both **Settings > Secrets and variables > Actions** and
+**Settings > Secrets and variables > Dependabot**. See `sonarcloud-token.md` for rotation.
+
 ## Changing the check names
 
 If the CI job name in `.github/workflows/ci.yml` changes, update the required check in the
