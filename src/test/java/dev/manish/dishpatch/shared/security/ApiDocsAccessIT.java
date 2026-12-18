@@ -118,8 +118,8 @@ class ApiDocsAccessIT {
     }
 
     @Test
-    void getApiPath_docsDisabled_isUnauthorized() throws Exception {
-      mockMvc.perform(get("/api/v1/anything")).andExpect(status().isUnauthorized());
+    void getPathOutsideTheApi_docsDisabled_isUnauthorized() throws Exception {
+      mockMvc.perform(get("/anything")).andExpect(status().isUnauthorized());
     }
   }
 }
