@@ -31,6 +31,8 @@ class DeploymentDatabaseSettingsTest {
                 .web(WebApplicationType.NONE)
                 .run(
                     "--spring.profiles.active=prod",
+                    // Set empty here so a DATABASE_URL exported in the shell cannot fill it.
+                    "--spring.datasource.url=",
                     "--spring.datasource.username=dishpatch",
                     "--spring.datasource.password=weakpass1")
                 .close())
