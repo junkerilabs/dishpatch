@@ -6,7 +6,7 @@ name: dishpatch
 services:
   postgres:
     # Same major version as production (PostgreSQL 17) and as the Testcontainers image.
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:17-3.7
     # pg_stat_statements only collects statistics when the server preloads it, as on the Docker
     # host deployment (deploy/compose.yaml).
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
