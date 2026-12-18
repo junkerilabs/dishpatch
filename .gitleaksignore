@@ -1,0 +1,6 @@
+# Reviewed false positives for the secret scan. Each entry names the finding by its fingerprint
+# (commit:file:rule:line) and gives the reason it is not a secret. Never add a real credential here;
+# rotate it and remove it from history instead.
+
+# Test fixture: a made-up "api_key" value that the log masker test checks is replaced.
+69c68ad6f969ae0eda8271d6b5297b46b7978650:src/test/java/dev/manish/dishpatch/shared/logging/SensitiveDataMaskerTest.java:generic-api-key:20
