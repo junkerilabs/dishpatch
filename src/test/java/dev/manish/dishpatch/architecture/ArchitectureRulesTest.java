@@ -87,6 +87,24 @@ class ArchitectureRulesTest {
     return Arguments.of(scenario, rule);
   }
 
+  @Test
+  void settingsDoNotUseValueInjection_valueAnnotation_fails() {
+    JavaClasses classes = importScenario("valueinjection");
+
+    assertThat(classes).isNotEmpty();
+    assertThat(ArchitectureRules.settingsDoNotUseValueInjection().evaluate(classes).hasViolation())
+        .isTrue();
+  }
+
+  @Test
+  void settingsClassesAreValidated_unvalidatedProperties_fails() {
+    JavaClasses classes = importScenario("unvalidatedsettings");
+
+    assertThat(classes).isNotEmpty();
+    assertThat(ArchitectureRules.settingsClassesAreValidated().evaluate(classes).hasViolation())
+        .isTrue();
+  }
+
   private static JavaClasses importScenario(String scenario) {
     return new ClassFileImporter().importPackages(FIXTURES + "." + scenario);
   }

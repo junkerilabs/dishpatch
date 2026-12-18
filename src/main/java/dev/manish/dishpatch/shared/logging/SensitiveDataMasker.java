@@ -22,6 +22,13 @@ public final class SensitiveDataMasker {
           "(?i)\\b(password|passwd|pwd|secret|token|access_token|refresh_token|api[_-]?key"
               + "|authorization|client_secret)(\"?\\s*[=:]\\s*\"?)"
               + "((?:(?:bearer|basic)\\s+)?[^\\s\",;&]+)");
+  // Spring Boot's report for a setting that failed validation prints the value raw, quotes and
+  // line breaks included, between the property name and its "Origin:" and "Reason:" lines. Those
+  // lines can be faked from inside the value, so the mask runs from the value to the report's
+  // "Action:" section, which Boot prints after every value, or to the end of the text.
+  private static final Pattern REJECTED_SECRET =
+      Pattern.compile("(?i)Property:[ \\t]*\\S*(?:password|secret|token|key)\\S*\\s+Value:[ \\t]*");
+  private static final Pattern REPORT_ACTION = Pattern.compile("(?m)^[ \\t]*Action:");
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]+");
   private static final Pattern JWT =
@@ -48,14 +55,42 @@ public final class SensitiveDataMasker {
     if (text == null || text.isEmpty()) {
       return text;
     }
-    String masked =
-        SECRET_ASSIGNMENT.matcher(text).replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
+    String masked = maskRejectedSecret(text);
+    masked =
+        SECRET_ASSIGNMENT
+            .matcher(masked)
+            .replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
     masked = BEARER.matcher(masked).replaceAll("$1 " + Matcher.quoteReplacement(REPLACEMENT));
     masked = JWT.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
     masked = EMAIL.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
     masked = maskCards(masked);
     masked = INTERNATIONAL_PHONE.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
     return NORTH_AMERICAN_PHONE.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
+  }
+
+  /**
+   * Masks a secret setting in Spring Boot's startup failure report, from its value to the report's
+   * {@code Action:} section. Its reason, and any settings listed after it, are masked too, because
+   * the value can imitate those lines; settings listed before it stay visible.
+   *
+   * @param text the text to scan
+   * @return the text with the rejected secret masked
+   */
+  private static String maskRejectedSecret(String text) {
+    Matcher secret = REJECTED_SECRET.matcher(text);
+    if (!secret.find()) {
+      return text;
+    }
+    int end = text.length();
+    Matcher action = REPORT_ACTION.matcher(text);
+    int from = secret.end();
+    while (action.find(from)) {
+      // The last Action: heading is Boot's own; an earlier one can only come from the value.
+      end = action.start();
+      from = action.end();
+    }
+    String tail = end < text.length() ? System.lineSeparator() + text.substring(end) : "";
+    return text.substring(0, secret.end()) + REPLACEMENT + tail;
   }
 
   /**
