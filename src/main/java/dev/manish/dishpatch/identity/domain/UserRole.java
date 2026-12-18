@@ -1,6 +1,6 @@
 package dev.manish.dishpatch.identity.domain;
 
-import dev.manish.dishpatch.shared.persistence.AuditedEntity;
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -9,16 +9,13 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import java.util.UUID;
 
-/** One role held by one user. Created and removed only through {@link User}. */
+/**
+ * One role held by one user, in the user's tenant. Created and removed only through {@link User}.
+ */
 @Entity
 @Table(name = "user_roles")
-public class UserRole extends AuditedEntity {
-
-  // Mapped next to the user so the composite (tenant_id, user_id) key is written as a whole.
-  @Column(nullable = false, updatable = false)
-  private UUID tenantId;
+public class UserRole extends TenantOwnedEntity {
 
   // Owns the user_id column for Hibernate; the domain reads roles through User.
   @SuppressWarnings("UnusedVariable")
@@ -40,7 +37,6 @@ public class UserRole extends AuditedEntity {
    * @param role the role
    */
   UserRole(User user, Role role) {
-    this.tenantId = user.getTenantId();
     this.user = user;
     this.role = role;
   }
