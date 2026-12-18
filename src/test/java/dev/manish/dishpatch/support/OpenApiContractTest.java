@@ -40,6 +40,7 @@ class OpenApiContractTest {
         case "1" -> json(HttpStatus.OK, "{\"id\":1,\"name\":\"Lunch\",\"note\":null}");
         case "2" -> json(HttpStatus.OK, "{\"id\":\"two\",\"name\":\"Lunch\"}");
         case "3" -> json(HttpStatus.OK, "{\"id\":3,\"name\":\"Lunch\",\"secret\":\"x\"}");
+        case "4" -> ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body("Lunch");
         default ->
             ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .contentType(PROBLEM_JSON)
@@ -97,6 +98,13 @@ class OpenApiContractTest {
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("does not match the OpenAPI document")
         .hasMessageContaining("secret");
+  }
+
+  @Test
+  void get_undocumentedMediaType_fails() {
+    assertThatThrownBy(() -> expectMatch(get("/menus/4")))
+        .isInstanceOf(AssertionError.class)
+        .hasMessage("No text/plain schema for status 200 of GET /menus/{id}");
   }
 
   @Test
