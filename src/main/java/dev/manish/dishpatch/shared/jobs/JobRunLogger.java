@@ -24,6 +24,12 @@ public final class JobRunLogger extends AbstractSchedulerListener {
     RequestIdExecutionInterceptor.withRequestIdOf(instance, () -> log(instance, executionComplete));
   }
 
+  /**
+   * Writes the per-run line.
+   *
+   * @param instance the task that ran
+   * @param executionComplete the run's outcome and duration
+   */
   private static void log(TaskInstance<?> instance, ExecutionComplete executionComplete) {
     LOG.atInfo()
         .setMessage("Job run finished")

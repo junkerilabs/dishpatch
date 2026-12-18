@@ -50,6 +50,11 @@ public final class SideEffectRetries {
             SideEffectRetries::logGaveUp);
   }
 
+  /**
+   * Logs, with the task's request id, that a task ran out of retries and is kept.
+   *
+   * @param complete the last failed run
+   */
   private static void logGaveUp(ExecutionComplete complete) {
     var instance = complete.getExecution().taskInstance;
     RequestIdExecutionInterceptor.withRequestIdOf(
