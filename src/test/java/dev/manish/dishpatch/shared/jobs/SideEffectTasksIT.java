@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.jobs;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.TaskDescriptor;
@@ -13,8 +14,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.MDC;
@@ -56,8 +55,7 @@ class SideEffectTasksIT {
   }
 
   @Test
-  void task_scheduledInCommittedTransaction_runsWithRequestIdOfScheduler(CapturedOutput output)
-      throws Exception {
+  void task_scheduledInCommittedTransaction_runsWithRequestIdOfScheduler(CapturedOutput output) {
     MDC.put(LogFields.REQUEST_ID, "req-123");
     try {
       transactionTemplate.executeWithoutResult(status -> schedule("committed", Instant.now()));
@@ -65,10 +63,14 @@ class SideEffectTasksIT {
       MDC.remove(LogFields.REQUEST_ID);
     }
 
-    await(() -> outcomes.requestIds.containsKey("committed"));
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .until(() -> outcomes.requestIds.containsKey("committed"));
     assertThat(outcomes.requestIds).containsEntry("committed", "req-123");
-    await(() -> row("committed").isEmpty());
-    await(() -> output.toString().contains("\"taskInstance\":\"committed\""));
+    await().atMost(Duration.ofSeconds(15)).until(() -> row("committed").isEmpty());
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .until(() -> output.toString().contains("\"taskInstance\":\"committed\""));
     assertThat(
             output
                 .toString()
@@ -78,13 +80,15 @@ class SideEffectTasksIT {
   }
 
   @Test
-  void failedTask_isRetriedWithBackoff() throws Exception {
+  void failedTask_isRetriedWithBackoff() {
     outcomes.failing.put("retried", true);
     Instant before = Instant.now();
 
     schedule("retried", Instant.now());
 
-    await(() -> row("retried").map(r -> r.consecutiveFailures() == 1).orElse(false));
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .until(() -> row("retried").map(r -> r.consecutiveFailures() == 1).orElse(false));
     Row row = row("retried").orElseThrow();
     assertThat(row.executionTime())
         .isAfter(before.plus(SideEffectRetries.FIRST_RETRY_DELAY).minusSeconds(1))
@@ -92,7 +96,7 @@ class SideEffectTasksIT {
   }
 
   @Test
-  void taskOutOfRetries_isKeptAsFailed_andCanBeRunAgain(CapturedOutput output) throws Exception {
+  void taskOutOfRetries_isKeptAsFailed_andCanBeRunAgain(CapturedOutput output) {
     outcomes.failing.put("kept", true);
     schedule("kept", Instant.now().plus(Duration.ofHours(1)));
     jdbc.sql(
@@ -101,16 +105,22 @@ class SideEffectTasksIT {
         .param("failures", SideEffectRetries.MAX_RETRIES)
         .update();
 
-    await(() ->
-        row("kept").map(r -> r.executionTime().equals(SideEffectRetries.KEPT_UNTIL)).orElse(false));
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .until(() ->
+            row("kept")
+                .map(r -> r.executionTime().equals(SideEffectRetries.KEPT_UNTIL))
+                .orElse(false));
     assertThat(row("kept").orElseThrow().consecutiveFailures())
         .isEqualTo(SideEffectRetries.MAX_RETRIES + 1);
-    await(() -> output.toString().contains("kept for a manual retry"));
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .until(() -> output.toString().contains("kept for a manual retry"));
 
     outcomes.failing.put("kept", false);
     schedulerClient.reschedule(TaskInstanceId.of(EFFECT.getTaskName(), "kept"), Instant.now());
 
-    await(() -> row("kept").isEmpty());
+    await().atMost(Duration.ofSeconds(15)).until(() -> row("kept").isEmpty());
   }
 
   private void schedule(String id, Instant when) {
@@ -131,16 +141,6 @@ class SideEffectTasksIT {
                 rs.getObject("execution_time", java.time.OffsetDateTime.class).toInstant(),
                 rs.getInt("consecutive_failures")))
         .optional();
-  }
-
-  private static void await(BooleanSupplier condition) throws InterruptedException {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
-    while (!condition.getAsBoolean()) {
-      if (System.nanoTime() > deadline) {
-        throw new AssertionError("Condition not met within 15s");
-      }
-      Thread.sleep(50);
-    }
   }
 
   record Effect(String requestId) implements RequestIdTaskData {}
