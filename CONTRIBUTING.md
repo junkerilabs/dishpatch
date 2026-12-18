@@ -180,6 +180,7 @@ Tests are written with the code, in the same pull request. From most to fewest:
 | Layer | What it proves | Tools | Suffix |
 | --- | --- | --- | --- |
 | Unit | Domain rules: pricing, rounding, coupons, loyalty, state machines | JUnit Jupiter, AssertJ | `*Test` |
+| Golden scenario | Business outcomes match the captured legacy results or an approved change ([ADR 0010](docs/decisions/0010-verification-strategy.md)) | JUnit Jupiter parameterized tests over fixtures in `src/test/resources/scenarios/` | `*ScenarioTest` |
 | Slice | One layer with Spring, such as a controller with `@WebMvcTest` | Spring Boot test slices | `*Test`, or `*IT` with a database |
 | Integration | Repositories, SQL, migrations, transactions, outbox, messaging | Testcontainers PostgreSQL and MQTT | `*IT` |
 | API and contract | Status codes, payloads and problem responses match the OpenAPI contract | MockMvc | `*IT` |
@@ -193,6 +194,8 @@ Tests are written with the code, in the same pull request. From most to fewest:
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
 - Time, randomness and ids are injected so tests repeat. No `Thread.sleep`; use Awaitility.
 - Every bug fix starts with a failing test.
+- A golden scenario's expected value changes only through the business-rules decision log, never
+  to make a test pass.
 - Never skip, disable or weaken a test to get a green build. A flaky test is fixed, or quarantined
   with a Jira ticket the same day.
 - The build enforces 80% line and 70% branch coverage overall and 90% line coverage for the
