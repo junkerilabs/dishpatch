@@ -131,8 +131,8 @@ dev.manish.dishpatch
 
 ## API conventions
 
-These rules apply to every endpoint. The API conventions ADR in `docs/decisions/` records the
-reasoning.
+These rules apply to every endpoint. [ADR 0012](docs/decisions/0012-api-conventions.md) records
+the full rules and the reasoning.
 
 - Everything under `/api/v1`. A breaking change gets `/api/v2` for the affected resources;
   additive changes stay in v1. Webhooks live under `/webhooks/{provider}`.
@@ -150,9 +150,16 @@ reasoning.
 - Lists that grow (orders, events) use cursor pagination: `?limit=50&cursor=...` with `nextCursor`
   in the response. Offset pagination only for small admin lists. Sorting uses `sort=createdAt,desc`
   from an allow-list.
-- Editable resources return an `ETag`; updates require `If-Match` and return 412 when stale.
+- Editable resources return an `ETag`; updates require `If-Match`, with 428 when it is missing
+  and 412 when it is stale.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A
   repeat with the same key returns the original result.
+- Every request outside `/api/v1/platform/` and `/webhooks/` names its tenant in the `X-Tenant`
+  header (or the storefront's registered domain). There is no fallback tenant.
+- Filters are named query parameters; repeating one means any of the values. Ranges use `From`
+  and `To` suffixes.
+- A deprecated endpoint sends `Deprecation` and `Sunset` headers and keeps working for at least
+  90 days.
 - New endpoints are denied by default and open only to the roles that need them.
 
 ## Database conventions
