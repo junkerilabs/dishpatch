@@ -74,7 +74,7 @@ dev.manish.dishpatch
     application/    use-case services (transaction boundaries)
     domain/         entities, value objects, rules
     infrastructure/ Spring Data repositories, JdbcClient queries, external clients
-  shared/           money, time, errors, tenancy, outbox, security, observability
+  shared/           money, time, errors, tenancy, jobs, security, observability
 ```
 
 - Other modules use only a module's root package, never its sub-packages.
@@ -155,9 +155,9 @@ dev.manish.dishpatch
   digits, `.`, `_` or `-`) is kept, anything else is replaced with a new UUID. The id is echoed
   in the response header and carried in every log line as `requestId`. `tenantId` and `userId`
   are added by the tenancy and security filters once they exist.
-- Background jobs (db-scheduler, KAN-66) store the request id with the job and put it back in the
-  MDC as `requestId` while the job runs, so its logs join the request that started it. That code
-  arrives with the first job.
+- Background tasks (db-scheduler) store the request id with the task and put it back in the MDC
+  as `requestId` while the task runs, so its logs join the request that started it. That code
+  arrives with the first side-effect task (KAN-104).
 - Never log secrets, tokens, passwords, card data or personal data (names, emails, phone numbers,
   addresses). Log an id instead. `SensitiveDataMasker` masks recognisable secrets, cards, emails
   and phone numbers in every string value as a safety net; it is not a licence to log them.
@@ -171,9 +171,10 @@ dev.manish.dishpatch
 - `@Transactional` sits on application services, never on controllers, domain classes or
   repositories (ArchUnit rejects it). Read-only methods use `@Transactional(readOnly = true)`;
   PostgreSQL then rejects any write inside them.
-- No external HTTP calls inside a database transaction. They go through the outbox.
+- No external HTTP calls inside a database transaction. Schedule a db-scheduler task in the same
+  transaction instead, and make the call when the task runs (ADR 0013).
 - JPA for aggregates that are loaded and changed as a whole. `JdbcClient` with plain SQL for
-  reports, exports, outbox polling and bulk updates.
+  reports, exports and bulk updates.
 - Fetch plans are explicit; no N+1 queries.
 - `spring.jpa.hibernate.ddl-auto` is `validate` everywhere. Hibernate never changes the schema.
 - Open-session-in-view is off. Load what a response needs inside the application service.
@@ -197,9 +198,30 @@ dev.manish.dishpatch
 - Limit concurrency against a scarce resource with a `Semaphore` or the connection pool, not with
   the thread count: virtual threads are not a pool and never run out.
 - Shutdown is graceful: the server stops accepting connections, in-flight requests get
-  `SHUTDOWN_TIMEOUT` (30s by default) to finish, and then running tasks get it again. Background work that loops (the outbox
-  dispatcher, schedulers) stops taking new batches when the context closes and finishes the current
-  one. The container's stop grace period stays above twice `SHUTDOWN_TIMEOUT`.
+  `SHUTDOWN_TIMEOUT` (30s by default) to finish, and then running tasks get it again. db-scheduler
+  stops picking up tasks, gives running ones 15s, interrupts them and waits 15s more; a task cut
+  off runs again later. The container's stop grace period stays above twice `SHUTDOWN_TIMEOUT`.
+
+## Background jobs
+
+Scheduled jobs and side-effect tasks run on db-scheduler ([ADR 0013](docs/decisions/0013-db-scheduler.md)),
+configured under `db-scheduler` in `application.yml`. Due tasks are claimed with `SKIP LOCKED`, so
+each runs once across all instances. Operations: [docs/operations/jobs.md](docs/operations/jobs.md).
+
+- Define a task as a Spring bean in the owning module's `infrastructure` package, with
+  db-scheduler's `Tasks.recurring(...)` or `Tasks.oneTime(...)`. Do not write scheduler, lock or
+  retry code, and do not use `@Scheduled` for work that must run once across instances.
+- A recurring schedule comes from configuration as a cron expression with an explicit zone:
+  `Schedules.cron(properties.cron(), ZoneId.of(...))`. A job that follows a tenant's local time
+  reads the zone from the tenant.
+- Every task is safe to run twice: a run cut off by a crash or shutdown is run again. Key the work
+  on the task instance id or on state the task checks first.
+- A job works in bounded batches (a `LIMIT` per query, a transaction per batch) and logs the number
+  of items it processed with `addKeyValue("items", n)`. One `Job run finished` line per run, with
+  task, instance, outcome and duration, is logged for every task.
+- Task data is a small record of ids, stored as JSON. Never put entities or personal data in it.
+  Renaming a task or a field of its data record breaks the tasks already stored, so add a new
+  task name instead and let the old one drain.
 
 ## API conventions
 
@@ -307,7 +329,7 @@ Tests are written with the code, in the same pull request. From most to fewest:
 | Unit | Domain rules: pricing, rounding, coupons, loyalty, state machines | JUnit Jupiter, AssertJ | `*Test` |
 | Golden scenario | Business outcomes match the captured legacy results or an approved change ([ADR 0010](docs/decisions/0010-verification-strategy.md)) | JUnit Jupiter parameterized tests over fixtures in `src/test/resources/scenarios/` | `*ScenarioTest` |
 | Slice | One layer with Spring, such as a controller with `@WebMvcTest` | Spring Boot test slices | `*Test`, or `*IT` with a database |
-| Integration | Repositories, SQL, migrations, transactions, outbox, messaging | Testcontainers PostgreSQL and MQTT | `*IT` |
+| Integration | Repositories, SQL, migrations, transactions, background tasks, messaging | Testcontainers PostgreSQL and MQTT | `*IT` |
 | API and contract | Status codes, payloads and problem responses match the OpenAPI contract | MockMvc | `*IT` |
 | Architecture | Module boundaries, layering, coding rules | ArchUnit | `*Test` |
 
