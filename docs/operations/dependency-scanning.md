@@ -14,7 +14,8 @@ In **GitHub > dishpatch > Settings > Advanced Security**:
    blocked.
 
 `.github/dependabot.yml` also schedules weekly version-update pull requests for Maven, GitHub
-Actions, the base images in the `Dockerfile` and the local services in `docker-compose.yml`,
+Actions, the base images in the `Dockerfile` and the services in `docker-compose.yml` and
+`deploy/compose.yaml`,
 grouped so they arrive as one pull request per ecosystem. For images, only minor, patch and digest
 updates are proposed; a new major version (Java, PostgreSQL, Mosquitto) is planned as its own
 story. Container images are also scanned in CI (see `container-image.md`).

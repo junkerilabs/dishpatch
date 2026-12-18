@@ -89,16 +89,24 @@ The image runs as a non-root user and works with a read-only root filesystem. Se
 [docs/operations/container-image.md](docs/operations/container-image.md) for how to run it,
 memory settings, reproducible builds and vulnerability scanning.
 
+## Environments
+
+Staging runs the same image on our own Docker host with `deploy/compose.yaml`; production will
+run it the same way once its host is chosen. See
+[docs/operations/environments.md](docs/operations/environments.md) for setup, deploys, secrets
+and cost.
+
 ## Project layout
 
 ```
 src/main/java/dev/manish/dishpatch   application code, packaged by feature
 src/test/java/dev/manish/dishpatch   unit tests (*Test) and integration tests (*IT)
 config/checkstyle                    Checkstyle rules and suppressions
+deploy                               Compose file and settings template for staging and production
 docker                               configuration for the local services in docker-compose.yml
 docs/decisions                       architecture decision records
 docs/legacy-review.md                what the legacy review found and which story fixes it
-docs/operations                      runbooks: branch protection, container image, scanning, tokens
+docs/operations                      runbooks: environments, branch protection, container image, scanning, tokens
 Dockerfile                           production container image
 .github/workflows                    CI pipeline
 ```

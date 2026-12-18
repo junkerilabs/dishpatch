@@ -43,7 +43,8 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker-compose
-    directory: /
+    # Local development services and the Docker host deployment use the same images.
+    directories: ["/", "/deploy"]
     schedule:
       interval: weekly
       day: monday
@@ -53,5 +54,5 @@ updates:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
     groups:
-      local-services:
+      compose-services:
         patterns: ["*"]
