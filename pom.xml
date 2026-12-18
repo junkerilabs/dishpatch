@@ -241,13 +241,33 @@
         </executions>
       </plugin>
 
-      <!-- Unit tests (*Test) run in the test phase. -->
+      <!-- Unit tests (*Test) run in the test phase. Golden scenarios whose expected value differs
+           from legacy (tag corrected-expectation, ADR 0010) run in their own execution with their
+           own reports, so CI shows them as a separate group. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
         </configuration>
+        <executions>
+          <execution>
+            <id>default-test</id>
+            <configuration>
+              <excludedGroups>corrected-expectation</excludedGroups>
+            </configuration>
+          </execution>
+          <execution>
+            <id>corrected-scenarios</id>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <configuration>
+              <groups>corrected-expectation</groups>
+              <reportsDirectory>${project.build.directory}/surefire-reports/corrected</reportsDirectory>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
 
       <!-- Integration tests (*IT) run against Testcontainers in the integration-test phase. -->
