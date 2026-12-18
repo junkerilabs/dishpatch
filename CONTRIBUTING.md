@@ -155,9 +155,9 @@ dev.manish.dishpatch
   digits, `.`, `_` or `-`) is kept, anything else is replaced with a new UUID. The id is echoed
   in the response header and carried in every log line as `requestId`. `tenantId` and `userId`
   are added by the tenancy and security filters once they exist.
-- Background tasks (db-scheduler) store the request id with the task and put it back in the MDC
-  as `requestId` while the task runs, so its logs join the request that started it. That code
-  arrives with the first side-effect task (KAN-104).
+- Background tasks (db-scheduler) whose data implements `RequestIdTaskData` carry the request id
+  that scheduled them, and it is put back in the MDC as `requestId` while they run, so their logs
+  join the request that started them.
 - Never log secrets, tokens, passwords, card data or personal data (names, emails, phone numbers,
   addresses). Log an id instead. `SensitiveDataMasker` masks recognisable secrets, cards, emails
   and phone numbers in every string value as a safety net; it is not a licence to log them.
@@ -214,6 +214,11 @@ each runs once across all instances. Operations: [docs/operations/jobs.md](docs/
 - A recurring schedule comes from configuration as a cron expression with an explicit zone:
   `Schedules.cron(properties.cron(), ZoneId.of(...))`. A job that follows a tenant's local time
   reads the zone from the tenant.
+- A side effect (email, print job, refund, call to another service) is a one-time task scheduled
+  with `SchedulerClient` inside the business transaction: if the transaction rolls back, nothing
+  is scheduled. Give it `onFailure(SideEffectRetries.retryThenKeep())`, which retries with
+  backoff for about two hours and then keeps the task as failed for a manual retry. Use the
+  business id (order id, refund id) as the task instance id, so scheduling twice is a no-op.
 - Every task is safe to run twice: a run cut off by a crash or shutdown is run again. Key the work
   on the task instance id or on state the task checks first.
 - A job works in bounded batches (a `LIMIT` per query, a transaction per batch) and logs the number
