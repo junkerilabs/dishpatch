@@ -237,6 +237,24 @@ each runs once across all instances. Operations: [docs/operations/jobs.md](docs/
   Renaming a task or a field of its data record breaks the tasks already stored, so add a new
   task name instead and let the old one drain.
 
+## Email
+
+Email goes through `Mailer` in the `notification` module, on Spring's `JavaMailSender` and
+Thymeleaf templates. A restaurant can save its own SMTP account (`TenantMailSettingsService`);
+mail for that tenant is sent through it and from its address. Without one, or outside a tenant,
+the platform account from `MAIL_*` is used. A failure on the restaurant's account is not retried
+on the platform account, so a bad setting shows up instead of mail quietly changing sender.
+
+- Send mail from a side-effect task, never inside a request or a business transaction. Schedule a
+  one-time task with ids only (order id, tenant via `TenantTaskData`) and
+  `SideEffectRetries.retryThenKeep()`; the task loads what it needs and calls
+  `Mailer.send(new MailMessage(to, subject, template, variables))`.
+- A template is `src/main/resources/templates/mail/<name>.html` plus a plain-text
+  `<name>.txt`. The HTML uses the `mail/layout :: email(title, content)` fragment. Variables are
+  escaped by Thymeleaf; never use `th:utext` with data from users. `brandName` is always set.
+- A restaurant's SMTP password is stored encrypted and never returned, logged or put in task
+  data. Its server must use TLS and may not be on a private network outside local development.
+
 ## API conventions
 
 These rules apply to every endpoint. [ADR 0012](docs/decisions/0012-api-conventions.md) records

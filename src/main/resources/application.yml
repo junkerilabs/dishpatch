@@ -70,6 +70,24 @@ spring:
         read:
           # A JSON body longer than this (100 KiB) gets a 413 problem response.
           max-document-length: ${JSON_MAX_DOCUMENT_LENGTH:102400}
+  mail:
+    # The platform's own SMTP account: platform mail, and mail for restaurants that set none
+    # (KAN-61). Locally this is Mailpit from docker-compose.yml.
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_SMTP_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+    ssl:
+      # TLS from the first byte (usually port 465). Otherwise MAIL_STARTTLS upgrades the connection.
+      enabled: ${MAIL_IMPLICIT_TLS:false}
+    properties:
+      "[mail.smtp.starttls.enable]": ${MAIL_STARTTLS:false}
+      "[mail.smtp.starttls.required]": ${MAIL_STARTTLS:false}
+      # Timeouts in milliseconds (ADR 0014). Restaurants' accounts get the same ones.
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 10000
+      "[mail.smtp.writetimeout]": 10000
   servlet:
     multipart:
       # File uploads, such as menu images.
@@ -94,6 +112,18 @@ dishpatch:
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
       staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
       operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
+
+  mail:
+    # Sender of platform mail and of restaurants without their own SMTP account.
+    from-address: ${MAIL_FROM_ADDRESS:no-reply@dishpatch.localhost}
+    from-name: ${MAIL_FROM_NAME:Dishpatch}
+    # Encrypt restaurants' SMTP passwords at rest. No defaults: the application does not start
+    # without them. Tests set throwaway values in src/test/resources/config.
+    settings-encryption-key: ${MAIL_SETTINGS_ENCRYPTION_KEY:}
+    settings-encryption-salt: ${MAIL_SETTINGS_ENCRYPTION_SALT:}
+    # Lets a restaurant's account send unencrypted or to a private network address, such as
+    # Mailpit on localhost. Local development only; always off under the prod profile.
+    allow-unsafe-tenant-servers: ${MAIL_ALLOW_UNSAFE_TENANT_SERVERS:false}
 
 db-scheduler:
   # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs
@@ -146,6 +176,10 @@ server:
     max-swallow-size: 2MB
 
 management:
+  health:
+    mail:
+      # An SMTP outage must not mark the application down: email is sent by retried tasks.
+      enabled: false
   endpoints:
     # Only health and info exist. Every other actuator endpoint is switched off rather than hidden,
     # so nothing else can be exposed by mistake.
@@ -213,11 +247,22 @@ spring:
     url: ${DATABASE_URL:}
     username: ${DATABASE_USERNAME:}
     password: ${DATABASE_PASSWORD:}
+  mail:
+    # No development defaults: an unset MAIL_HOST stops the application (MailConfiguration), and
+    # an unset MAIL_FROM_ADDRESS fails validation. STARTTLS is required unless switched off.
+    host: ${MAIL_HOST:}
+    port: ${MAIL_SMTP_PORT:587}
+    properties:
+      "[mail.smtp.starttls.enable]": ${MAIL_STARTTLS:true}
+      "[mail.smtp.starttls.required]": ${MAIL_STARTTLS:true}
 
 dishpatch:
   security:
     access-tokens:
       issuer: ${ACCESS_TOKEN_ISSUER:}
+  mail:
+    from-address: ${MAIL_FROM_ADDRESS:}
+    allow-unsafe-tenant-servers: false
 
 springdoc:
   api-docs:

@@ -6,3 +6,6 @@ dishpatch:
       customer-keys: test-only-customer-signing-key-0000000000
       staff-keys: test-only-staff-signing-key-000000000000000
       operator-keys: test-only-operator-signing-key-0000000000
+  mail:
+    settings-encryption-key: test-only-mail-settings-key-000000000000
+    settings-encryption-salt: 0123456789abcdef

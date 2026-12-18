@@ -1,0 +1,297 @@
+package dev.manish.dishpatch.notification.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import com.github.kagkarlsson.scheduler.SchedulerClient;
+import com.github.kagkarlsson.scheduler.task.TaskDescriptor;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
+import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
+import com.github.kagkarlsson.scheduler.task.helper.Tasks;
+import com.icegreen.greenmail.configuration.GreenMailConfiguration;
+import com.icegreen.greenmail.junit5.GreenMailExtension;
+import com.icegreen.greenmail.util.ServerSetupTest;
+import dev.manish.dishpatch.notification.domain.TlsMode;
+import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
+import dev.manish.dishpatch.shared.jobs.TenantTaskData;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import jakarta.mail.BodyPart;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
+import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mail.MailException;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * Sends real messages to two in-process SMTP servers: one stands in for the platform's system
+ * account, the other for a restaurant's own account, which needs a sign-in.
+ */
+@SpringBootTest(
+    properties = {
+      "dishpatch.mail.allow-unsafe-tenant-servers=true",
+      "db-scheduler.polling-interval=200ms"
+    })
+@Import({PostgresContainerConfiguration.class, MailerIT.TestTasks.class})
+class MailerIT {
+
+  private static final String TENANT_USER = "pasta-smtp";
+  private static final String TENANT_PASSWORD = "pasta-secret-123";
+  private static final TaskDescriptor<WelcomeMail> WELCOME =
+      TaskDescriptor.of("test-welcome-mail", WelcomeMail.class);
+
+  @RegisterExtension
+  static final GreenMailExtension SYSTEM_SMTP =
+      new GreenMailExtension(ServerSetupTest.SMTP.dynamicPort())
+          .withConfiguration(GreenMailConfiguration.aConfig().withDisabledAuthentication())
+          .withPerMethodLifecycle(false);
+
+  @RegisterExtension
+  static final GreenMailExtension TENANT_SMTP =
+      new GreenMailExtension(ServerSetupTest.SMTP.dynamicPort())
+          .withConfiguration(
+              GreenMailConfiguration.aConfig()
+                  .withUser("orders@pasta.test", TENANT_USER, TENANT_PASSWORD))
+          .withPerMethodLifecycle(false);
+
+  @Autowired private Mailer mailer;
+  @Autowired private TenantMailSettingsService settingsService;
+  @Autowired private SchedulerClient schedulerClient;
+  @Autowired private JdbcClient jdbc;
+
+  @DynamicPropertySource
+  static void systemSmtp(DynamicPropertyRegistry registry) {
+    registry.add("spring.mail.host", () -> "127.0.0.1");
+    registry.add("spring.mail.port", () -> SYSTEM_SMTP.getSmtp().getPort());
+  }
+
+  @BeforeEach
+  void emptyMailboxes() throws Exception {
+    SYSTEM_SMTP.purgeEmailFromAllMailboxes();
+    TENANT_SMTP.purgeEmailFromAllMailboxes();
+  }
+
+  @Test
+  void send_withoutTenant_goesThroughSystemAccountWithEscapedHtmlAndTextParts() throws Exception {
+    mailer.send(greeting("ann@example.test", "<b>Ann</b>"));
+
+    MimeMessage received = onlyMessage(SYSTEM_SMTP);
+    assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+    assertThat((InternetAddress) received.getFrom()[0])
+        .isEqualTo(new InternetAddress("no-reply@dishpatch.localhost", "Dishpatch"));
+    assertThat(received.getSubject()).isEqualTo("Hello");
+    String html = part(received, "text/html");
+    assertThat(html).contains("Hello &lt;b&gt;Ann&lt;/b&gt;").contains("Sent by Dishpatch");
+    assertThat(html).doesNotContain("<b>Ann</b>");
+    assertThat(part(received, "text/plain")).contains("Hello <b>Ann</b>").contains("Dishpatch");
+  }
+
+  // The scope is only closed, never read, which javac's "try" lint reports.
+  @SuppressWarnings("try")
+  @Test
+  void send_tenantWithoutOwnAccount_fallsBackToSystemAccount() throws Exception {
+    try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      mailer.send(greeting("ann@example.test", "Ann"));
+    }
+
+    assertThat(onlyMessage(SYSTEM_SMTP).getFrom()[0].toString()).contains("no-reply@");
+    assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void send_tenantWithOwnAccount_signsInThereAndSendsAsTheRestaurant() throws Exception {
+    try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
+      mailer.send(greeting("ann@example.test", "Ann"));
+    }
+
+    MimeMessage received = onlyMessage(TENANT_SMTP);
+    assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
+    assertThat((InternetAddress) received.getFrom()[0])
+        .isEqualTo(new InternetAddress("orders@pasta.test", "Pasta Place"));
+    assertThat(part(received, "text/html")).contains("Pasta Place");
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void send_tenantWithWrongPassword_failsInsteadOfFallingBack() {
+    try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), "wrong-password"));
+      MailMessage message = greeting("ann@example.test", "Ann");
+
+      assertThatThrownBy(() -> mailer.send(message)).isInstanceOf(MailException.class);
+    }
+
+    assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
+    assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void save_storesPasswordEncryptedAndNeverShowsItBack() {
+    UUID tenantId = newTenant();
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      MailSettingsView saved = settingsService.save(settings(2525, TENANT_PASSWORD));
+      assertThat(saved.passwordSet()).isTrue();
+      assertThat(saved.toString()).doesNotContain(TENANT_PASSWORD);
+
+      // An empty password keeps the stored one.
+      settingsService.save(settings(2526, ""));
+      assertThat(settingsService.currentAccount().orElseThrow().password())
+          .isEqualTo(TENANT_PASSWORD);
+      assertThat(settingsService.find().orElseThrow().port()).isEqualTo(2526);
+    }
+
+    String stored =
+        jdbc.sql("SELECT password_encrypted FROM tenant_mail_settings WHERE tenant_id = :id")
+            .param("id", tenantId)
+            .query(String.class)
+            .single();
+    assertThat(stored).doesNotContain(TENANT_PASSWORD).matches("[0-9a-f]+");
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void save_userNameWithoutAnyPassword_isRefused() {
+    try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      SaveMailSettings command = settings(2525, "");
+
+      assertThatThrownBy(() -> settingsService.save(command))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void remove_sendsThroughSystemAccountAgain() throws Exception {
+    try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
+      settingsService.remove();
+      assertThat(settingsService.find()).isEmpty();
+      mailer.send(greeting("ann@example.test", "Ann"));
+    }
+
+    onlyMessage(SYSTEM_SMTP);
+    assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void task_failsWhileServerIsDown_thenSendsWhenRetried() throws Exception {
+    UUID tenantId = newTenant();
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      settingsService.save(settings(closedPort(), TENANT_PASSWORD));
+      schedulerClient.scheduleIfNotExists(
+          WELCOME
+              .instance("welcome-1")
+              .data(new WelcomeMail(TenantTaskData.currentTenantId()))
+              .scheduledTo(Instant.now()));
+    }
+
+    await().atMost(Duration.ofSeconds(20)).until(() -> consecutiveFailures("welcome-1") == 1);
+    assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), ""));
+    }
+    schedulerClient.reschedule(
+        TaskInstanceId.of(WELCOME.getTaskName(), "welcome-1"), Instant.now());
+
+    assertThat(TENANT_SMTP.waitForIncomingEmail(20_000, 1)).isTrue();
+    assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  private UUID newTenant() {
+    UUID id = UUID.randomUUID();
+    jdbc.sql("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, 'Pasta Place')")
+        .param("id", id)
+        .param("slug", "pasta-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private int consecutiveFailures(String id) {
+    return jdbc.sql(
+            "SELECT consecutive_failures FROM scheduled_tasks"
+                + " WHERE task_name = 'test-welcome-mail' AND task_instance = :id")
+        .param("id", id)
+        .query(Integer.class)
+        .optional()
+        .orElse(0);
+  }
+
+  private static SaveMailSettings settings(int port, String password) {
+    return new SaveMailSettings(
+        "127.0.0.1", port, TlsMode.NONE, TENANT_USER, password, "orders@pasta.test", "Pasta Place");
+  }
+
+  static MailMessage greeting(String to, String name) {
+    Map<String, Object> variables = new HashMap<>();
+    variables.put("name", name);
+    return new MailMessage(to, "Hello", "test-greeting", variables);
+  }
+
+  private static MimeMessage onlyMessage(GreenMailExtension server) {
+    assertThat(server.waitForIncomingEmail(10_000, 1)).isTrue();
+    assertThat(server.getReceivedMessages()).hasSize(1);
+    return server.getReceivedMessages()[0];
+  }
+
+  /** The decoded content of the first part with this content type, searched depth first. */
+  private static String part(Part part, String contentType) throws Exception {
+    if (part.isMimeType(contentType)) {
+      return (String) part.getContent();
+    }
+    if (part.getContent() instanceof Multipart multipart) {
+      for (int i = 0; i < multipart.getCount(); i++) {
+        BodyPart child = multipart.getBodyPart(i);
+        String found = part(child, contentType);
+        if (!found.isEmpty()) {
+          return found;
+        }
+      }
+    }
+    return "";
+  }
+
+  /** A local port with nothing listening, so connecting to it fails at once. */
+  private static int closedPort() throws IOException {
+    try (ServerSocket socket = new ServerSocket(0)) {
+      return socket.getLocalPort();
+    }
+  }
+
+  record WelcomeMail(UUID tenantId) implements TenantTaskData {}
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class TestTasks {
+
+    @Bean
+    OneTimeTask<WelcomeMail> welcomeMailTask(Mailer mailer) {
+      return Tasks.oneTime(WELCOME)
+          .onFailure(SideEffectRetries.retryThenKeep())
+          .execute(
+              (instance, context) -> mailer.send(greeting("new-customer@example.test", "friend")));
+    }
+  }
+}
