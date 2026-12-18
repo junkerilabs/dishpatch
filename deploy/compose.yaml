@@ -43,6 +43,12 @@ services:
       # only address whose forwarded headers are trusted (see networks below).
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:?Set TRUSTED_PROXIES in deploy/.env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS in deploy/.env}
+      # Access tokens: the API's public URL as issuer, and each audience's own signing secrets.
+      ACCESS_TOKEN_ISSUER: ${ACCESS_TOKEN_ISSUER:?Set ACCESS_TOKEN_ISSUER in deploy/.env}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      ACCESS_TOKEN_CUSTOMER_KEYS: ${ACCESS_TOKEN_CUSTOMER_KEYS:?Set ACCESS_TOKEN_CUSTOMER_KEYS in deploy/.env}
+      ACCESS_TOKEN_STAFF_KEYS: ${ACCESS_TOKEN_STAFF_KEYS:?Set ACCESS_TOKEN_STAFF_KEYS in deploy/.env}
+      ACCESS_TOKEN_OPERATOR_KEYS: ${ACCESS_TOKEN_OPERATOR_KEYS:?Set ACCESS_TOKEN_OPERATOR_KEYS in deploy/.env}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:

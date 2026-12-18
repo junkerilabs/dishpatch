@@ -1,11 +1,13 @@
 package dev.manish.dishpatch.shared.security;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
@@ -31,11 +33,12 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  * credentials and which reveal only a status, and the OpenAPI document and its browser UI, which
  * exist only when API documentation is switched on (local development); otherwise those paths have
  * no handler. Sessions, form login and HTTP basic are off because the API is stateless and
- * authenticates requests with a bearer token.
+ * authenticates requests with a bearer access token ({@link AccessTokenConfiguration}). A request
+ * without a valid token gets 401.
  *
- * <p>CSRF protection stays on. Bearer-token requests are not exposed to CSRF, but the refresh token
- * travels in a cookie, so the sign-in story (KAN-55) narrows the protection to the
- * cookie-authenticated endpoints instead of switching it off everywhere.
+ * <p>CSRF protection stays on. Spring's resource-server support skips the check for requests that
+ * carry a bearer token, because a browser never adds one by itself; requests authenticated by a
+ * cookie, such as refreshing a session, still need the CSRF token.
  *
  * <p>Every response carries the security headers: HSTS on HTTPS requests, no content sniffing, no
  * framing, no referrer and a Content-Security-Policy that lets a JSON response load nothing. The
@@ -94,11 +97,15 @@ public class SecurityConfiguration {
    *
    * @param http the security builder supplied by Spring Security
    * @param cors the cross-origin rules
+   * @param accessTokens picks the access-token verifier for a request
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
   @Bean
-  SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfigurationSource cors)
+  SecurityFilterChain securityFilterChain(
+      HttpSecurity http,
+      CorsConfigurationSource cors,
+      AuthenticationManagerResolver<HttpServletRequest> accessTokens)
       throws Exception {
     RequestMatcher docs = docsRequests();
     return http.cors(configurer -> configurer.configurationSource(cors))
@@ -119,6 +126,8 @@ public class SecurityConfiguration {
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
         .requestCache(AbstractHttpConfigurer::disable)
+        .oauth2ResourceServer(
+            resourceServer -> resourceServer.authenticationManagerResolver(accessTokens))
         .authorizeHttpRequests(requests ->
             requests
                 .requestMatchers(HEALTH_PATHS)

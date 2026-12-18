@@ -83,6 +83,17 @@ dishpatch:
   cors:
     # Exact browser origins allowed to call the API, comma separated. Empty means none.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  security:
+    access-tokens:
+      # The issuer access tokens name, normally the API's public URL. Each audience adds a suffix.
+      issuer: ${ACCESS_TOKEN_ISSUER:http://localhost:8080}
+      # How long an access token is valid (1m to 1h).
+      time-to-live: ${ACCESS_TOKEN_TTL:15m}
+      # Signing secrets per audience, newest first, comma separated. No defaults: the application
+      # does not start without them. Tests set throwaway values in src/test/resources/config.
+      customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
+      staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
+      operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
 
 db-scheduler:
   # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs
@@ -202,6 +213,11 @@ spring:
     url: ${DATABASE_URL:}
     username: ${DATABASE_USERNAME:}
     password: ${DATABASE_PASSWORD:}
+
+dishpatch:
+  security:
+    access-tokens:
+      issuer: ${ACCESS_TOKEN_ISSUER:}
 
 springdoc:
   api-docs:

@@ -9,6 +9,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
@@ -23,17 +26,100 @@ import org.springframework.test.web.servlet.MvcResult;
     properties =
         "dishpatch.cors.allowed-origins="
             + SecurityConfigurationTest.FRONTEND) // skipcq: JAVA-W1060
-@Import(SecurityConfiguration.class)
+@Import({SecurityConfiguration.class, AccessTokenConfiguration.class})
 class SecurityConfigurationTest {
 
   static final String FRONTEND = "https://app.example.com";
   private static final String OTHER_SITE = "https://evil.example.net";
 
+  private static final UUID USER = UUID.fromString("0b1f4c7e-3c2a-4f1e-9d7a-5a8e2c6b1d40");
+  private static final UUID TENANT = UUID.fromString("7d2e9a10-6b4c-4c3f-8e21-9f0a1b2c3d4e");
+
   @Autowired private MockMvc mockMvc;
+  @Autowired private AccessTokenIssuer accessTokens;
 
   @Test
-  void get_anonymous_isForbidden() throws Exception {
-    mockMvc.perform(get("/anything")).andExpect(status().isForbidden());
+  void get_anonymous_isUnauthorizedWithBearerChallenge() throws Exception {
+    mockMvc
+        .perform(get("/anything"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", containsString("Bearer")));
+  }
+
+  @Test
+  void get_invalidToken_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(get("/anything").header("Authorization", "Bearer not-a-token"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", containsString("invalid_token")));
+  }
+
+  @Test
+  void get_validCustomerTokenWithoutRule_isForbidden() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/menus").header("Authorization", bearer(customerToken())))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void get_validOperatorTokenOnPlatformRouteWithoutRule_isForbidden() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/platform/tenants").header("Authorization", bearer(operatorToken())))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void get_operatorTokenOutsidePlatformRoutes_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/menus").header("Authorization", bearer(operatorToken())))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void get_customerTokenOnPlatformRoute_isUnauthorized() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/platform/tenants").header("Authorization", bearer(customerToken())))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void post_bearerTokenWithoutCsrfToken_skipsTheCsrfCheck() throws Exception {
+    // An invalid token gets 401 from the token check; a CSRF rejection would have been 403.
+    mockMvc
+        .perform(post("/anything").header("Authorization", "Bearer not-a-token"))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void post_cookieRequestWithoutCsrfToken_isForbidden() throws Exception {
+    mockMvc
+        .perform(post("/anything").cookie(new Cookie("refresh_token", "anything")))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void get_withToken_createsNoSession() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(get("/api/v1/menus").header("Authorization", bearer(customerToken())))
+            .andExpect(header().doesNotExist("Set-Cookie"))
+            .andReturn();
+
+    assertThat(result.getRequest().getSession(false)).isNull();
+  }
+
+  private String customerToken() {
+    return accessTokens
+        .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer"))
+        .value();
+  }
+
+  private String operatorToken() {
+    return accessTokens.issueForOperator(USER, List.of("platform_operator")).value();
+  }
+
+  private static String bearer(String token) {
+    return "Bearer " + token;
   }
 
   @Test
@@ -50,7 +136,7 @@ class SecurityConfigurationTest {
   void get_anyRequest_setsNoSessionCookie() throws Exception {
     mockMvc
         .perform(get("/anything"))
-        .andExpect(status().isForbidden())
+        .andExpect(status().isUnauthorized())
         .andExpect(header().doesNotExist("Set-Cookie"));
   }
 
