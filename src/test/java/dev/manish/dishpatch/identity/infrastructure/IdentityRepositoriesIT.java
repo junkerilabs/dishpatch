@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
 import dev.manish.dishpatch.identity.domain.RefreshToken;
@@ -10,6 +11,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import jakarta.persistence.EntityManager;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -43,6 +45,7 @@ class IdentityRepositoriesIT {
   @Autowired private PasswordResetTokenRepository resetTokens;
   @Autowired private EntityManager entityManager;
   @Autowired private DataSource dataSource;
+  @Autowired private ExpiredTokenCleanup.ExpiredTokens expiredTokens;
 
   private JdbcClient jdbc;
   private UUID tenantId;
@@ -224,7 +227,7 @@ class IdentityRepositoriesIT {
   }
 
   @Test
-  void deleteExpiredBefore_removesOnlyExpiredTokens() {
+  void expiredTokens_removesOnlyExpiredTokensOfBothKinds() {
     User user = users.save(new User(tenantId, "ana@example.com", HASH, "Ana", Role.CUSTOMER));
     UUID family = UUID.randomUUID();
     refreshTokens.save(new RefreshToken(tenantId, user.getId(), family, hash('1'), NOW));
@@ -233,12 +236,23 @@ class IdentityRepositoriesIT {
     resetTokens.save(new PasswordResetToken(tenantId, user.getId(), hash('4'), later()));
     entityManager.flush();
 
-    Instant cutoff = NOW.plusSeconds(1);
-    assertThat(refreshTokens.deleteExpiredBefore(cutoff)).isEqualTo(1);
-    assertThat(resetTokens.deleteExpiredBefore(cutoff)).isEqualTo(1);
+    assertThat(expiredTokens.removeExpiredBefore(NOW.plusSeconds(1))).isEqualTo(2);
 
     assertThat(hashes("refresh_tokens")).containsExactly(hash('2'));
     assertThat(hashes("password_reset_tokens")).containsExactly(hash('4'));
+  }
+
+  @Test
+  void expiredTokenCleanup_isScheduledNightly() {
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql("SELECT count(*) FROM scheduled_tasks WHERE task_name = ?")
+                        .param(ExpiredTokenCleanup.TASK_NAME)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(1L));
   }
 
   @Test
