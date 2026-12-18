@@ -1,0 +1,91 @@
+scenario,description,verdict,fulfillment,from_status,to_status,outcome,source
+state-001,delivery pending to pending,keep,delivery,pending,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-002,delivery pending to confirmed,keep,delivery,pending,confirmed,ALLOWED,test order.service.test.ts 'should allow valid status transition for delivery orders'
+state-003,delivery pending to preparing,keep,delivery,pending,preparing,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-004,delivery pending to ready,keep,delivery,pending,ready,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-005,delivery pending to out_for_delivery,keep,delivery,pending,out_for_delivery,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-006,delivery pending to delivered,keep,delivery,pending,delivered,REJECTED,test order.service.test.ts 'should reject invalid status transition for delivery orders'
+state-007,delivery pending to cancelled,keep,delivery,pending,cancelled,ALLOWED,test order.service.test.ts 'should allow cancellation from PENDING status'
+state-008,delivery confirmed to pending,keep,delivery,confirmed,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-009,delivery confirmed to confirmed,keep,delivery,confirmed,confirmed,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-010,delivery confirmed to preparing,keep,delivery,confirmed,preparing,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-011,delivery confirmed to ready,keep,delivery,confirmed,ready,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-012,delivery confirmed to out_for_delivery,keep,delivery,confirmed,out_for_delivery,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-013,delivery confirmed to delivered,keep,delivery,confirmed,delivered,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-014,delivery confirmed to cancelled,keep,delivery,confirmed,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-015,delivery preparing to pending,keep,delivery,preparing,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-016,delivery preparing to confirmed,keep,delivery,preparing,confirmed,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-017,delivery preparing to preparing,keep,delivery,preparing,preparing,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-018,delivery preparing to ready,keep,delivery,preparing,ready,ALLOWED,test order.service.test.ts 'should let delivery orders go PREPARING -> READY -> OUT_FOR_DELIVERY'
+state-019,delivery preparing to out_for_delivery,keep,delivery,preparing,out_for_delivery,ALLOWED,test order.service.test.ts 'should allow valid status transition from PREPARING to OUT_FOR_DELIVERY'
+state-020,delivery preparing to delivered,keep,delivery,preparing,delivered,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-021,delivery preparing to cancelled,keep,delivery,preparing,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-022,delivery ready to pending,keep,delivery,ready,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-023,delivery ready to confirmed,keep,delivery,ready,confirmed,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-024,delivery ready to preparing,keep,delivery,ready,preparing,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-025,delivery ready to ready,keep,delivery,ready,ready,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-026,delivery ready to out_for_delivery,keep,delivery,ready,out_for_delivery,ALLOWED,test order.service.test.ts 'should let delivery orders go PREPARING -> READY -> OUT_FOR_DELIVERY'
+state-027,delivery ready to delivered,keep,delivery,ready,delivered,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-028,delivery ready to cancelled,keep,delivery,ready,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-029,delivery out_for_delivery to pending,keep,delivery,out_for_delivery,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-030,delivery out_for_delivery to confirmed,keep,delivery,out_for_delivery,confirmed,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-031,delivery out_for_delivery to preparing,keep,delivery,out_for_delivery,preparing,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-032,delivery out_for_delivery to ready,keep,delivery,out_for_delivery,ready,REJECTED,test order.service.test.ts 'should not let a delivery order move back from OUT_FOR_DELIVERY to READY'
+state-033,delivery out_for_delivery to out_for_delivery,keep,delivery,out_for_delivery,out_for_delivery,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-034,delivery out_for_delivery to delivered,keep,delivery,out_for_delivery,delivered,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-035,delivery out_for_delivery to cancelled,keep,delivery,out_for_delivery,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-036,delivery delivered to pending,keep,delivery,delivered,pending,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-037,delivery delivered to confirmed,keep,delivery,delivered,confirmed,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-038,delivery delivered to preparing,keep,delivery,delivered,preparing,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-039,delivery delivered to ready,keep,delivery,delivered,ready,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-040,delivery delivered to out_for_delivery,keep,delivery,delivered,out_for_delivery,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-041,delivery delivered to delivered,keep,delivery,delivered,delivered,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-042,delivery delivered to cancelled,keep,delivery,delivered,cancelled,REJECTED,test order.service.test.ts 'should not allow transitions from terminal states'
+state-043,delivery cancelled to pending,keep,delivery,cancelled,pending,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-044,delivery cancelled to confirmed,keep,delivery,cancelled,confirmed,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-045,delivery cancelled to preparing,keep,delivery,cancelled,preparing,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-046,delivery cancelled to ready,keep,delivery,cancelled,ready,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-047,delivery cancelled to out_for_delivery,keep,delivery,cancelled,out_for_delivery,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-048,delivery cancelled to delivered,keep,delivery,cancelled,delivered,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-049,delivery cancelled to cancelled,keep,delivery,cancelled,cancelled,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-050,pickup pending to pending,keep,pickup,pending,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-051,pickup pending to confirmed,keep,pickup,pending,confirmed,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-052,pickup pending to preparing,keep,pickup,pending,preparing,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-053,pickup pending to ready_for_pickup,keep,pickup,pending,ready_for_pickup,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-054,pickup pending to picked_up,keep,pickup,pending,picked_up,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-055,pickup pending to cancelled,keep,pickup,pending,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-056,pickup confirmed to pending,keep,pickup,confirmed,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-057,pickup confirmed to confirmed,keep,pickup,confirmed,confirmed,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-058,pickup confirmed to preparing,keep,pickup,confirmed,preparing,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-059,pickup confirmed to ready_for_pickup,keep,pickup,confirmed,ready_for_pickup,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-060,pickup confirmed to picked_up,keep,pickup,confirmed,picked_up,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-061,pickup confirmed to cancelled,keep,pickup,confirmed,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-062,pickup preparing to pending,keep,pickup,preparing,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-063,pickup preparing to confirmed,keep,pickup,preparing,confirmed,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-064,pickup preparing to preparing,keep,pickup,preparing,preparing,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-065,pickup preparing to ready_for_pickup,keep,pickup,preparing,ready_for_pickup,ALLOWED,test order.service.test.ts 'should allow valid status transition for pickup orders'
+state-066,pickup preparing to picked_up,keep,pickup,preparing,picked_up,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-067,pickup preparing to cancelled,keep,pickup,preparing,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-068,pickup ready_for_pickup to pending,keep,pickup,ready_for_pickup,pending,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-069,pickup ready_for_pickup to confirmed,keep,pickup,ready_for_pickup,confirmed,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-070,pickup ready_for_pickup to preparing,keep,pickup,ready_for_pickup,preparing,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-071,pickup ready_for_pickup to ready_for_pickup,keep,pickup,ready_for_pickup,ready_for_pickup,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-072,pickup ready_for_pickup to picked_up,keep,pickup,ready_for_pickup,picked_up,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-073,pickup ready_for_pickup to cancelled,keep,pickup,ready_for_pickup,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition
+state-074,pickup picked_up to pending,keep,pickup,picked_up,pending,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-075,pickup picked_up to confirmed,keep,pickup,picked_up,confirmed,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-076,pickup picked_up to preparing,keep,pickup,picked_up,preparing,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-077,pickup picked_up to ready_for_pickup,keep,pickup,picked_up,ready_for_pickup,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-078,pickup picked_up to picked_up,keep,pickup,picked_up,picked_up,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-079,pickup picked_up to cancelled,keep,pickup,picked_up,cancelled,REJECTED,test order.service.test.ts 'should treat DELIVERED and PICKED_UP as terminal'
+state-080,pickup cancelled to pending,keep,pickup,cancelled,pending,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-081,pickup cancelled to confirmed,keep,pickup,cancelled,confirmed,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-082,pickup cancelled to preparing,keep,pickup,cancelled,preparing,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-083,pickup cancelled to ready_for_pickup,keep,pickup,cancelled,ready_for_pickup,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-084,pickup cancelled to picked_up,keep,pickup,cancelled,picked_up,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-085,pickup cancelled to cancelled,keep,pickup,cancelled,cancelled,REJECTED,test order.service.test.ts 'should never allow a cancelled order to be resurrected'
+state-086,"pickup pending to out_for_delivery, a status of the other fulfillment type",keep,pickup,pending,out_for_delivery,REJECTED,test order.service.test.ts 'should reject invalid status transition for pickup orders'
+state-087,"pickup preparing to ready, a status of the other fulfillment type",keep,pickup,preparing,ready,REJECTED,test order.service.test.ts 'should still reject READY for pickup orders'
+state-088,"delivery preparing to ready_for_pickup, a status of the other fulfillment type",keep,delivery,preparing,ready_for_pickup,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-089,"delivery out_for_delivery to picked_up, a status of the other fulfillment type",keep,delivery,out_for_delivery,picked_up,REJECTED,legacy code services/order.service.ts validateStatusTransition
+state-090,"pickup ready_for_pickup to delivered, a status of the other fulfillment type",keep,pickup,ready_for_pickup,delivered,REJECTED,legacy code services/order.service.ts validateStatusTransition
