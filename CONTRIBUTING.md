@@ -157,8 +157,8 @@ reasoning.
 
 ## Database conventions
 
-These rules apply to every migration. The database conventions ADR in `docs/decisions/` records
-the reasoning.
+These rules apply to every migration. [ADR 0011](docs/decisions/0011-database-conventions.md)
+records the reasoning, and `SchemaConventionsIT` checks the rules a query can check.
 
 - Flyway SQL files in `src/main/resources/db/migration`, named `V<number>__<description>.sql`.
 - Forward-only: no down migrations, and never edit a migration that has been applied anywhere. A
@@ -172,8 +172,11 @@ the reasoning.
   and an index that starts with `tenant_id`.
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
+- States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. Every foreign key says
+  `ON DELETE RESTRICT`, or `CASCADE` for true child rows; never into financial records.
 - Money columns are `numeric(12,2)` unless a different scale is stated. Times are `timestamptz`.
-  Every table has `created_at` and `updated_at`; aggregates edited concurrently have a `version` column.
+  Every table has `created_at` and `updated_at`, kept by the shared `set_updated_at()` trigger;
+  aggregates edited concurrently have a `version` column.
 - Index every foreign key and every column used to filter or sort a large query. Long index builds
   use `CREATE INDEX CONCURRENTLY` in their own migration.
 
@@ -219,16 +222,27 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
 | CodeRabbit | Review comments on pull requests: design, correctness and the rules in this guide | No |
+| Greptile | The same review, as a second reviewer that runs on each push | No |
+| PR-Agent | Fallback review on request, when CodeRabbit and Greptile do not review | No |
 
 - Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
-  and `.coderabbit.yaml` tells CodeRabbit not to comment on formatting or style.
-- CodeRabbit is advisory. Answer or resolve its comments like any other review comment, since
-  conversation resolution is required before merge; it never decides whether a change can merge.
+  and `.coderabbit.yaml` and `.pr_agent.toml` tell the review tools not to comment on formatting
+  or style.
+- CodeRabbit, Greptile and PR-Agent are advisory. Answer or resolve their comments like any other review
+  comment, since conversation resolution is required before merge; they never decide whether a
+  change can merge.
+- PR-Agent runs in `.github/workflows/pr-agent.yml` with the provider key from the
+  `DEEPSEEK_API_KEY` repository secret. The `PR_AGENT_MODEL` and `PR_AGENT_FALLBACK_MODELS`
+  repository variables choose the model without a commit; another provider also needs its key
+  secret added to the workflow. PR-Agent never runs on its own: the owner or a collaborator
+  comments `/review` on the pull request, or runs the workflow with the pull request number, when
+  CodeRabbit and Greptile have not reviewed it.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
 - Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
-  `.deepsource.toml` and `path_filters` in `.coderabbit.yaml`, and must match, with two exceptions.
-  CodeRabbit still reviews Flyway migrations, because the static analyzers cannot parse them.
+  `.deepsource.toml`, `path_filters` in `.coderabbit.yaml` and `[ignore]` in `.pr_agent.toml`, and
+  must match, with two exceptions. CodeRabbit and PR-Agent still review Flyway migrations, because
+  the static analyzers cannot parse them.
   `sonar.exclusions` leaves out `target/**`, because the SonarCloud Maven scanner only reads the
   source directories and never build output.
 - Fix a finding in the code wherever possible. When a finding is a false positive, mark it in the
