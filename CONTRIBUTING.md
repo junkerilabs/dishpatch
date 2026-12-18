@@ -221,6 +221,15 @@ each runs once across all instances. Operations: [docs/operations/jobs.md](docs/
   business id (order id, refund id) as the task instance id, so scheduling twice is a no-op.
 - Every task is safe to run twice: a run cut off by a crash or shutdown is run again. Key the work
   on the task instance id or on state the task checks first.
+- A task for one tenant has data that implements `TenantTaskData`, built with
+  `TenantTaskData.currentTenantId()` where it is scheduled. The task then runs with that tenant
+  bound to `TenantContext` and in its log lines; data with no tenant is refused. Data that
+  implements `RequestIdTaskData` carries the scheduling request's id into the task's logs the same
+  way.
+- A job for every tenant calls `TenantJobs.forEachActiveTenant(job, work)`. It reads active
+  tenants in pages, runs the work for one tenant at a time with that tenant bound, and logs and
+  skips a tenant whose work fails. When each tenant's work needs its own retries, schedule one
+  tenant task per tenant from there instead of doing the work inline.
 - A job works in bounded batches (a `LIMIT` per query, a transaction per batch) and logs the number
   of items it processed with `addKeyValue("items", n)`. One `Job run finished` line per run, with
   task, instance, outcome and duration, is logged for every task.

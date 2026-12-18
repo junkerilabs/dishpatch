@@ -7,9 +7,9 @@ import org.slf4j.MDC;
 /**
  * Task data that carries the id of the request that scheduled the task.
  *
- * <p>While such a task runs, {@link RequestIdExecutionInterceptor} puts the id back in the MDC as
- * {@code requestId}, so the task's log lines join the request that started it. Build the data with
- * {@link #currentRequestId()} inside the request:
+ * <p>While such a task runs, {@link TaskContextInterceptor} puts the id back in the MDC as {@code
+ * requestId}, so the task's log lines join the request that started it. Build the data with {@link
+ * #currentRequestId()} inside the request:
  *
  * <pre>{@code
  * record OrderConfirmation(UUID orderId, String requestId) implements RequestIdTaskData {}
