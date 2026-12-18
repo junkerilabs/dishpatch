@@ -41,7 +41,8 @@ Maven does not need to be installed; the wrapper downloads the pinned version.
 ```
 
 This checks formatting, runs Checkstyle and Error Prone, runs the tests and enforces the coverage floor
-(80% lines, 70% branches).
+(80% lines and 70% branches overall, and 90% lines in the pricing, payment, loyalty and
+order domain packages). Reports are written to `target/site/jacoco/` (HTML and `jacoco.xml`).
 
 ### Format code
 

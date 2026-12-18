@@ -42,7 +42,7 @@
     <!-- Keep in sync with exclude_patterns in .deepsource.toml. -->
     <sonar.exclusions>mvnw,mvnw.cmd,.mvn/**,src/main/resources/db/migration/**</sonar.exclusions>
     <!-- Keep in sync with the jacoco-maven-plugin excludes below. -->
-    <sonar.coverage.exclusions>**/*Application.java,**/config/**,**/dto/**</sonar.coverage.exclusions>
+    <sonar.coverage.exclusions>**/*Application.java,**/*Configuration.java,**/config/**,**/api/**/*Request.java,**/api/**/*Response.java</sonar.coverage.exclusions>
   </properties>
 
   <dependencies>
@@ -320,10 +320,18 @@ org.checkstyle.google.suppressionfilter.config=config/checkstyle/checkstyle-supp
         <artifactId>jacoco-maven-plugin</artifactId>
         <version>${jacoco.version}</version>
         <configuration>
+          <!--
+            Not measured: the application entry point, Spring configuration classes (named
+            *Configuration or placed in a config package) and API request/response records.
+            Code marked @Generated is skipped by JaCoCo automatically.
+            Keep in sync with sonar.coverage.exclusions above.
+          -->
           <excludes>
             <exclude>**/*Application.class</exclude>
+            <exclude>**/*Configuration.class</exclude>
             <exclude>**/config/**</exclude>
-            <exclude>**/dto/**</exclude>
+            <exclude>**/api/**/*Request.class</exclude>
+            <exclude>**/api/**/*Response.class</exclude>
           </excludes>
         </configuration>
         <executions>
@@ -346,6 +354,11 @@ org.checkstyle.google.suppressionfilter.config=config/checkstyle/checkstyle-supp
               <goal>check</goal>
             </goals>
             <configuration>
+              <!--
+                Overall floor for the whole codebase: 80% lines and 70% branches. This is
+                stricter than the 70% overall line floor the coverage story asks for; new code is
+                gated at 80% lines and 70% branches by the SonarCloud quality gate.
+              -->
               <rules>
                 <rule>
                   <element>BUNDLE</element>
@@ -359,6 +372,27 @@ org.checkstyle.google.suppressionfilter.config=config/checkstyle/checkstyle-supp
                       <counter>BRANCH</counter>
                       <value>COVEREDRATIO</value>
                       <minimum>0.70</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+                <!--
+                  Business rules where a mistake costs money or corrupts an order: pricing, payment
+                  and refund rules, loyalty rules and order state. Each such package needs 90%
+                  line coverage of its own.
+                -->
+                <rule>
+                  <element>PACKAGE</element>
+                  <includes>
+                    <include>dev.manish.dishpatch.pricing*</include>
+                    <include>dev.manish.dishpatch.payment.domain*</include>
+                    <include>dev.manish.dishpatch.loyalty.domain*</include>
+                    <include>dev.manish.dishpatch.order.domain*</include>
+                  </includes>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.90</minimum>
                     </limit>
                   </limits>
                 </rule>
