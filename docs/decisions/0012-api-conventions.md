@@ -92,7 +92,9 @@ Every error is an RFC 9457 problem document with media type `application/problem
 members `type`, `title`, `status`, `detail`, `instance` and `code`. `code` is a stable
 `UPPER_SNAKE_CASE` value that clients may branch on; `title` and `detail` are for people and may
 change. `type` is the relative reference `/problems/{code in kebab-case}`. Validation errors add
-an `errors` list of `field`, `code` and `message`. Every error also carries `requestId`, the
+an `errors` list of `field`, `code` and `message`, where `code` is the Bean Validation constraint
+name (`NotBlank`, `Size`, `Phone`) and `field` is the property path (`lines[1].quantity`) or the
+parameter name (KAN-40). Every error also carries `requestId`, the
 correlation id from `X-Request-Id`. Codes are enums implementing `ErrorCode`, one per module
 (KAN-39); a published catalogue of codes waits until the UI needs one.
 

@@ -4,17 +4,25 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.logging.LogFields;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterErrors;
+import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -32,6 +40,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   /** Problem property that carries the correlation id of the request. */
   static final String REQUEST_ID = "requestId";
+
+  /** Problem property that lists the invalid values of a validation problem. */
+  static final String ERRORS = "errors";
 
   private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
@@ -54,6 +65,84 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         new HttpHeaders(),
         code.status(),
         request);
+  }
+
+  /**
+   * Answers a request body that failed Bean Validation with a 400 that lists each invalid field.
+   *
+   * @param exception the binding failure
+   * @param headers headers for the response
+   * @param status the status Spring chose (400)
+   * @param request the current request
+   * @return the 400 problem response
+   */
+  @Override
+  protected ResponseEntity<Object> handleMethodArgumentNotValid(
+      MethodArgumentNotValidException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    List<InvalidValue> errors =
+        exception.getBindingResult().getAllErrors().stream().map(InvalidValue::of).toList();
+    return handleExceptionInternal(exception, validationProblem(errors), headers, status, request);
+  }
+
+  /**
+   * Answers path, query and header parameters (and bodies checked by method validation) that failed
+   * validation with a 400 that lists each invalid value.
+   *
+   * @param exception the method validation failure
+   * @param headers headers for the response
+   * @param status the status Spring chose (400 for parameters)
+   * @param request the current request
+   * @return the 400 problem response
+   */
+  @Override
+  protected ResponseEntity<Object> handleHandlerMethodValidationException(
+      HandlerMethodValidationException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    List<InvalidValue> errors = new ArrayList<>();
+    for (ParameterValidationResult result : exception.getParameterValidationResults()) {
+      if (result instanceof ParameterErrors bound) {
+        bound.getAllErrors().forEach(error -> errors.add(InvalidValue.of(error)));
+      } else {
+        String parameter = result.getMethodParameter().getParameterName();
+        result
+            .getResolvableErrors()
+            .forEach(error -> errors.add(InvalidValue.of(parameter, error)));
+      }
+    }
+    return handleExceptionInternal(exception, validationProblem(errors), headers, status, request);
+  }
+
+  private static ProblemDetail validationProblem(List<InvalidValue> errors) {
+    ProblemDetail problem =
+        PlatformErrorCode.VALIDATION_FAILED.toProblem("One or more values are invalid.");
+    problem.setProperty(ERRORS, errors);
+    return problem;
+  }
+
+  /**
+   * One invalid value in a validation problem's {@code errors} list.
+   *
+   * @param field the path of the value, such as {@code items[0].name}, or the parameter name
+   * @param code the constraint that failed, such as {@code NotBlank} or {@code Size}
+   * @param message what the value must be, for people to read
+   */
+  record InvalidValue(String field, String code, String message) {
+
+    static InvalidValue of(MessageSourceResolvable error) {
+      String field = error instanceof FieldError fieldError ? fieldError.getField() : "";
+      return of(field, error);
+    }
+
+    static InvalidValue of(String field, MessageSourceResolvable error) {
+      String[] codes = error.getCodes();
+      String code = codes == null || codes.length == 0 ? "Invalid" : codes[codes.length - 1];
+      return new InvalidValue(field, code, error.getDefaultMessage());
+    }
   }
 
   @Override

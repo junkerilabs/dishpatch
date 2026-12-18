@@ -33,6 +33,7 @@
     <!-- Libraries not managed by the Spring Boot parent -->
     <jjwt.version>0.13.0</jjwt.version>
     <springdoc.version>3.3.0</springdoc.version>
+    <libphonenumber.version>9.0.46</libphonenumber.version>
     <archunit.version>1.5.1</archunit.version>
     <datasource-proxy.version>1.11.2</datasource-proxy.version>
 
@@ -96,6 +97,11 @@
       <artifactId>jjwt-impl</artifactId>
       <version>${jjwt.version}</version>
       <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.googlecode.libphonenumber</groupId>
+      <artifactId>libphonenumber</artifactId>
+      <version>${libphonenumber.version}</version>
     </dependency>
     <dependency>
       <groupId>org.springdoc</groupId>
