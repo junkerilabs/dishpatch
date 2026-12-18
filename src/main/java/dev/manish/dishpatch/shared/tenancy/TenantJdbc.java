@@ -100,6 +100,14 @@ public class TenantJdbc {
             });
   }
 
+  /**
+   * Tells whether a {@code StatementSpec} call would replace the bound tenant.
+   *
+   * @param method the called method's name
+   * @param args the call's arguments
+   * @return true for {@code param} or {@code params(Map)} naming {@code tenantId}, and for {@code
+   *     paramSource} and {@code batch}, whose values are not checked
+   */
   private static boolean bindsTenantAgain(String method, Object[] args) {
     return switch (method) {
       case "param" -> args.length >= 2 && TENANT_PARAMETER.equals(args[0]);

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -129,6 +130,17 @@ class TenantJdbcIT {
                   .query(String.class)
                   .list())
           .containsExactly("carbonara");
+    }
+  }
+
+  @Test
+  void springExceptions_passThroughUnchanged() {
+    try (TenantContext.Scope scope = TenantContext.open(pasta)) {
+      assertThatThrownBy(() ->
+              tenantJdbc
+                  .sql("update tenancy_probes set no_such_column = 1 where tenant_id = :tenantId")
+                  .update())
+          .isInstanceOf(BadSqlGrammarException.class);
     }
   }
 
