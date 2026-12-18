@@ -22,7 +22,7 @@ public abstract class TenantOwnedEntity extends AuditedEntity {
 
   @TenantId
   @Column(name = "tenant_id", nullable = false, updatable = false)
-  private UUID tenantId; // skipcq: JAVA-E1065 set by Hibernate from the current tenant on insert
+  private UUID tenantId; // skipcq: JAVA-E1065, JAVA-W1025 Hibernate sets and reads it
 
   /** For subclasses and for Hibernate, which creates instances when it loads rows. */
   protected TenantOwnedEntity() {}
