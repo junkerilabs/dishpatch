@@ -23,10 +23,14 @@ story needs a circuit breaker.
 
 ## Decision
 
-Every outbound client sets connect and read timeouts on `RestClient`. Calls that are safe to
-repeat (reads, or writes with an idempotency key) use Spring's `@Retryable` with backoff;
-`@ConcurrencyLimit` caps parallel calls where a provider needs it. No circuit breaker library is
-added; one is added only when a real need shows up, through a new ADR.
+Every outbound client sets connect and read timeouts: HTTP calls through `RestClient` and
+`spring.http.client.*`, and clients that do not use `RestClient` through their own settings
+(SMTP through `spring.mail.properties`, the Stripe SDK through `StripeClient.builder()`, MQTT
+through its connection options). Calls that are safe to repeat (reads, or writes with an
+idempotency key) use Spring's `@Retryable` with backoff, unless the client has its own safe
+retries, as the Stripe SDK does; `@ConcurrencyLimit` caps parallel calls where a provider needs
+it. No circuit breaker library is added; one is added only when a real need shows up, through a
+new ADR.
 
 This supersedes ADR 0007.
 
