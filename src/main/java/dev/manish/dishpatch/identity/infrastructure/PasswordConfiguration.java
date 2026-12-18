@@ -104,6 +104,12 @@ public class PasswordConfiguration {
             : remote.check(password);
   }
 
+  /**
+   * Builds the HTTP client for the Pwned Passwords API with short connect and read timeouts, so a
+   * slow API cannot hold up sign-up or a password change.
+   *
+   * @return the request factory
+   */
   private static JdkClientHttpRequestFactory requestFactory() {
     JdkClientHttpRequestFactory factory =
         new JdkClientHttpRequestFactory(

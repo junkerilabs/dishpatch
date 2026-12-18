@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -71,7 +72,7 @@ class PasswordConfigurationTest {
     CompromisedPasswordChecker checker = PasswordConfiguration.pwnedPasswords(client);
 
     assertThat(checker.check("password1").isCompromised()).isTrue();
-    server.verify();
+    assertThatNoException().isThrownBy(server::verify);
   }
 
   @Test
@@ -88,18 +89,20 @@ class PasswordConfigurationTest {
   }
 
   @Test
-  void combined_apiDown_stillRefusesCommonPassword() {
+  void combined_apiDown_allowsUnlistedPasswordAfterAskingTheApi() {
     RestClient.Builder client = RestClient.builder();
     MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
+    // SHA-1 of PASSWORD starts with ABF7A; it is not on the bundled list.
     server
-        .expect(requestTo(PasswordConfiguration.HIBP_RANGE_API + "E38AD"))
+        .expect(requestTo(PasswordConfiguration.HIBP_RANGE_API + "ABF7A"))
         .andRespond(withServerError());
     CompromisedPasswordChecker checker =
         PasswordConfiguration.combined(
             new CommonPasswords(CommonPasswords.LIST),
             PasswordConfiguration.pwnedPasswords(client));
 
-    assertThat(checker.check("password1").isCompromised()).isTrue();
+    assertThat(checker.check(PASSWORD).isCompromised()).isFalse();
+    assertThatNoException().isThrownBy(server::verify);
   }
 
   @Test

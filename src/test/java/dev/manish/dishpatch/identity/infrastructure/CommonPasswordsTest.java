@@ -3,9 +3,11 @@ package dev.manish.dishpatch.identity.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
 
 class CommonPasswordsTest {
 
@@ -33,5 +35,12 @@ class CommonPasswordsTest {
             new CommonPasswords(
                 new ByteArrayResource("# only a comment\n".getBytes(StandardCharsets.UTF_8))))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void load_missingList_isRefused() {
+    assertThatThrownBy(
+            () -> new CommonPasswords(new ClassPathResource("identity/no-such-list.txt")))
+        .isInstanceOf(UncheckedIOException.class);
   }
 }
