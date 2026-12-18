@@ -79,10 +79,25 @@ dev.manish.dishpatch
 
 - Business failures are specific domain exceptions, for example `CouponLimitReachedException`.
   Never throw `RuntimeException`, `Exception` or `Throwable` directly (ArchUnit rejects it).
-- One `@RestControllerAdvice` maps exceptions to RFC 9457 problem details
-  (`application/problem+json`). Controllers do not build error responses themselves.
-- Unexpected errors return a generic 500 problem with a correlation id. The detail goes to the
-  logs only.
+- Each module declares its error codes in one enum that implements `shared.error.ErrorCode`
+  (`UPPER_SNAKE_CASE` name, HTTP status, fixed title) and registers it with an `ErrorCodeSet`
+  bean: `ErrorCodeSet.of(MenuErrorCode.class)`. Startup fails if two modules use the same code.
+  A released code never changes, because clients branch on it.
+- Domain exceptions extend `shared.error.DomainException` and pass their code and a detail. The
+  detail is returned to the caller, so it never holds secrets, personal data or the rejected
+  value. Do not put `@ResponseStatus` on exceptions (ArchUnit rejects it).
+- `shared.api.GlobalExceptionHandler` turns every exception into an RFC 9457 problem
+  (`application/problem+json`) with `type` (`/problems/{code-in-kebab-case}`), `title`,
+  `status`, `detail`, `instance`, `code` and `requestId`. Controllers do not build error
+  responses themselves. Spring MVC's own errors keep their status and get a platform code, for
+  example `NOT_FOUND` or `METHOD_NOT_ALLOWED`.
+- Unexpected errors return a generic 500 (`INTERNAL_ERROR`) with the request id only. The stack
+  trace goes to the logs only. A request that times out waiting for a database connection gets
+  503 (`SERVICE_UNAVAILABLE`) with `Retry-After`.
+- Security refusals and failures outside the controllers (a filter, the error page) are problems
+  too, written by the security configuration and `ProblemErrorController`.
+- The OpenAPI document lists every code in the `Problem` schema and its `x-error-codes`
+  extension.
 - Do not catch an exception unless you handle it. No empty catch blocks, and no catch that only
   logs and rethrows.
 

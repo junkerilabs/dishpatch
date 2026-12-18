@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
@@ -27,6 +28,17 @@ class ApiDocsAccessIT {
     @Test
     void getOpenApiDocument_docsEnabledAndAnonymous_returnsOk() throws Exception {
       mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+    }
+
+    @Test
+    void getOpenApiDocument_docsEnabled_publishesTheErrorCatalogue() throws Exception {
+      mockMvc
+          .perform(get("/v3/api-docs"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.components.schemas.Problem.properties.code.enum").isArray())
+          .andExpect(
+              jsonPath("$.components.schemas.Problem['x-error-codes'][?(@.code == 'NOT_FOUND')]")
+                  .exists());
     }
   }
 

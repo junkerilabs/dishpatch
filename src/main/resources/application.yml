@@ -27,6 +27,10 @@ logging:
     json:
       customizer: dev.manish.dishpatch.shared.logging.MaskingJsonMembersCustomizer
       stacktrace:
+        # The root cause is printed first and repeated frames are left out, so the length cap
+        # trims the outer wrappers rather than the exception that started the failure.
+        root: first
+        include-common-frames: false
         max-length: 8192
 
 dishpatch:

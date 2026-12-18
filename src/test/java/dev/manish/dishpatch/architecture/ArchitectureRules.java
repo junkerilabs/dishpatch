@@ -32,6 +32,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.util.Streamable;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -67,7 +68,8 @@ final class ArchitectureRules {
         controllersLiveInTheApiLayer(root),
         repositoriesLiveInTheInfrastructureLayer(root),
         repositoryQueriesAreBounded(root),
-        transactionsStartInTheApplicationLayer(root));
+        transactionsStartInTheApplicationLayer(root),
+        errorsCarryAnErrorCode(root));
   }
 
   /** General coding rules that apply to every class. */
@@ -203,6 +205,18 @@ final class ArchitectureRules {
         .should()
         .resideInAPackage(root + ".*.api..")
         .allowEmptyShould(true);
+  }
+
+  static ArchRule errorsCarryAnErrorCode(String root) {
+    return noClasses()
+        .that()
+        .resideInAPackage(root + "..")
+        .should()
+        .beAnnotatedWith(ResponseStatus.class)
+        .allowEmptyShould(true)
+        .because(
+            "a status on the exception bypasses the problem details; extend DomainException with"
+                + " an error code instead");
   }
 
   static ArchRule repositoriesLiveInTheInfrastructureLayer(String root) {

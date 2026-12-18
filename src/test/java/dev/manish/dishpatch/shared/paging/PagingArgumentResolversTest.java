@@ -1,16 +1,20 @@
 package dev.manish.dishpatch.shared.paging;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.shared.api.GlobalExceptionHandler;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,6 +30,7 @@ class PagingArgumentResolversTest {
         MockMvcBuilders.standaloneSetup(new ListController())
             .setCustomArgumentResolvers(
                 new PageRequestArgumentResolver(properties), new SortOrderArgumentResolver())
+            .setControllerAdvice(new GlobalExceptionHandler())
             .build();
   }
 
@@ -67,7 +72,11 @@ class PagingArgumentResolversTest {
   @ParameterizedTest
   @ValueSource(strings = {"-1", "abc", "1.5", "99999999999"})
   void offset_badPage_isBadRequest(String page) throws Exception {
-    mockMvc.perform(get("/offset").param("page", page)).andExpect(status().isBadRequest());
+    mockMvc
+        .perform(get("/offset").param("page", page))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_PAGE_REQUEST"))
+        .andExpect(jsonPath("$.detail").value(containsString("'page'")));
   }
 
   @ParameterizedTest
@@ -122,9 +131,16 @@ class PagingArgumentResolversTest {
   }
 
   @Test
-  void sort_parameterWithoutAllowList_failsAsServerError() {
-    assertThatThrownBy(() -> mockMvc.perform(get("/unsorted")))
-        .hasRootCauseInstanceOf(IllegalStateException.class)
+  void sort_parameterWithoutAllowList_failsAsServerError() throws Exception {
+    MvcResult result =
+        mockMvc
+            .perform(get("/unsorted"))
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+            .andReturn();
+
+    assertThat(result.getResolvedException())
+        .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("@SortableBy");
   }
 
