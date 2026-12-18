@@ -51,10 +51,12 @@ reviews:
 
   tools:
     # Already covered by CI: Checkstyle, Error Prone, SonarCloud and DeepSource own Java
-    # analysis, and the gitleaks job scans the full history for secrets.
+    # analysis, and the gitleaks job and DeepSource scan for secrets.
     pmd:
       enabled: false
     gitleaks:
+      enabled: false
+    trufflehog:
       enabled: false
 
 chat:

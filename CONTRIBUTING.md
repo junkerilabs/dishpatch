@@ -202,8 +202,10 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
 - Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
-  `.deepsource.toml` and `path_filters` in `.coderabbit.yaml`, and must match. The one exception
-  is Flyway migrations, which CodeRabbit still reviews because the static analyzers cannot parse them.
+  `.deepsource.toml` and `path_filters` in `.coderabbit.yaml`, and must match, with two exceptions.
+  CodeRabbit still reviews Flyway migrations, because the static analyzers cannot parse them.
+  `sonar.exclusions` leaves out `target/**`, because the SonarCloud Maven scanner only reads the
+  source directories and never build output.
 - Fix a finding in the code wherever possible. When a finding is a false positive, mark it in the
   tool that raised it, with a short reason.
 
