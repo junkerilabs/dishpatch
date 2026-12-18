@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.domain;
 
 import dev.manish.dishpatch.shared.persistence.AuditedEntity;
+import dev.manish.dishpatch.shared.persistence.GlobalEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -17,6 +18,7 @@ import java.util.Objects;
  * TenantDomain#getTenant}.
  */
 @Entity
+@GlobalEntity("the tenants themselves; read to resolve a request before any tenant is bound")
 @Table(name = "tenants")
 public class Tenant extends AuditedEntity {
 

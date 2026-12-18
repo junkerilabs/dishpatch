@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.shared.persistence;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.util.List;
@@ -11,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Checks every table that the migrations create against the database conventions in ADR 0011, so a
@@ -43,10 +47,32 @@ class SchemaConventionsIT {
    */
   private static final String GLOBAL_TABLES = "('tenants')";
 
+  /**
+   * Foreign keys between two tenant-owned tables that do not carry {@code tenant_id} across, as
+   * {@code (tenant_id, x_id) references x (tenant_id, id)}. With the tenant in the key the database
+   * refuses a row that points at another tenant's row, whatever the application does.
+   */
+  private static final String SINGLE_TENANT_REFERENCES =
+      """
+      select own.relname || ': ' || k.conname || ' must reference (tenant_id, id)'
+        from own
+        join pg_constraint k
+          on k.conrelid = own.oid and k.contype = 'f' and k.confrelid <> 'tenants'::regclass
+        join pg_attribute a
+          on a.attrelid = own.oid and a.attname = 'tenant_id' and not a.attisdropped
+        join pg_attribute b
+          on b.attrelid = k.confrelid and b.attname = 'tenant_id' and not b.attisdropped
+       where not exists (
+             select 1
+               from unnest(k.conkey, k.confkey) as pair(own_column, referenced_column)
+              where pair.own_column = a.attnum and pair.referenced_column = b.attnum)
+      """;
+
   /** {@code pg_trigger.tgtype} bits for a row-level trigger that fires before an update. */
   private static final int ROW_BEFORE_UPDATE = 1 | 2 | 16;
 
   @Autowired private DataSource dataSource;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   private JdbcClient jdbc;
 
@@ -255,6 +281,35 @@ class SchemaConventionsIT {
                 .formatted(GLOBAL_TABLES));
 
     assertThat(violations).isEmpty();
+  }
+
+  @Test
+  void referencesBetweenTenantOwnedTables_carryTheTenant() {
+    assertThat(violations(SINGLE_TENANT_REFERENCES)).isEmpty();
+  }
+
+  @Test
+  void referenceWithoutTheTenant_isReported() {
+    TransactionTemplate rolledBack = new TransactionTemplate(transactionManager);
+    List<String> violations =
+        rolledBack.execute(status -> {
+          status.setRollbackOnly();
+          jdbc.sql(
+                  """
+                  create table probe_parents (
+                    id uuid primary key, tenant_id uuid not null, unique (tenant_id, id));
+                  create table probe_loose (
+                    id uuid primary key, tenant_id uuid not null,
+                    parent_id uuid references probe_parents (id));
+                  create table probe_tight (
+                    id uuid primary key, tenant_id uuid not null, parent_id uuid,
+                    foreign key (tenant_id, parent_id) references probe_parents (tenant_id, id));
+                  """)
+              .update();
+          return violations(SINGLE_TENANT_REFERENCES);
+        });
+
+    assertThat(violations).singleElement(as(STRING)).startsWith("probe_loose: ");
   }
 
   private List<String> violations(String query) {
