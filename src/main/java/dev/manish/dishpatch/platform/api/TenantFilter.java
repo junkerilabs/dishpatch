@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.platform.api;
 
 import dev.manish.dishpatch.platform.application.TenantResolver;
-import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -19,8 +18,10 @@ import org.springframework.web.util.UrlPathHelper;
  *
  * <p>It filters {@code /api/} paths except the operator API under {@code /api/v1/platform/}, which
  * names its tenant in the path. Health checks, API docs and provider webhooks live outside {@code
- * /api/} and are not filtered (ADR 0012). A refusal is passed to the MVC exception handling, so the
- * caller gets the same problem document as any other error.
+ * /api/} and are not filtered (ADR 0012). A refusal, or a failed lookup such as an unavailable
+ * database, is passed to the MVC exception handling, so the caller gets the same problem document
+ * as any other error. The resolved tenant is also left on the request under {@link
+ * TenantContext#REQUEST_ATTRIBUTE} for the completion log line.
  */
 public class TenantFilter extends OncePerRequestFilter {
 
@@ -60,10 +61,14 @@ public class TenantFilter extends OncePerRequestFilter {
     UUID tenantId;
     try {
       tenantId = resolver.resolve(request.getHeader(HEADER), request.getServerName());
-    } catch (DomainException refused) {
-      exceptionResolver.resolveException(request, response, null, refused);
+    } catch (RuntimeException failed) {
+      // A refusal (DomainException) or a failed lookup; both become a problem document.
+      if (exceptionResolver.resolveException(request, response, null, failed) == null) {
+        throw failed;
+      }
       return;
     }
+    request.setAttribute(TenantContext.REQUEST_ATTRIBUTE, tenantId);
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
       chain.doFilter(request, response);
     }

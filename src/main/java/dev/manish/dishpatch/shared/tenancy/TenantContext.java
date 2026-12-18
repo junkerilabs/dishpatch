@@ -22,6 +22,12 @@ import org.slf4j.MDC;
  */
 public final class TenantContext {
 
+  /**
+   * Request attribute holding the tenant a request was resolved to. It outlives the scope, so the
+   * request's completion log line, written after the scope closes, still names the tenant.
+   */
+  public static final String REQUEST_ATTRIBUTE = TenantContext.class.getName() + ".tenantId";
+
   private static final ThreadLocal<UUID> CURRENT = new ThreadLocal<>();
 
   /** Static access only. */
@@ -65,6 +71,11 @@ public final class TenantContext {
     return tenantId;
   }
 
+  /**
+   * Makes a tenant, or none, the current one for this thread and its log lines.
+   *
+   * @param tenantId the tenant to bind, or {@code null} to clear the binding
+   */
   private static void bind(UUID tenantId) {
     if (tenantId == null) {
       CURRENT.remove();

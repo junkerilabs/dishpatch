@@ -22,6 +22,12 @@ public class TenantResolver {
   private final TenantRepository tenants;
   private final TenantDomainRepository domains;
 
+  /**
+   * Creates the resolver.
+   *
+   * @param tenants looks tenants up by slug
+   * @param domains looks storefront domains up by host
+   */
   TenantResolver(TenantRepository tenants, TenantDomainRepository domains) {
     this.tenants = tenants;
     this.domains = domains;
@@ -60,6 +66,12 @@ public class TenantResolver {
     return tenant.getId();
   }
 
+  /**
+   * Finds the tenant whose registered storefront domain is the request's host.
+   *
+   * @param host the host name the request was sent to, in any letter case
+   * @return the tenant, or empty when the host is blank or not registered
+   */
   private Optional<Tenant> byDomain(String host) {
     if (host == null || host.isBlank()) {
       return Optional.empty();

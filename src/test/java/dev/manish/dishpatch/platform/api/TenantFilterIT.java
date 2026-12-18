@@ -1,11 +1,16 @@
 package dev.manish.dishpatch.platform.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.platform.application.TenantResolver;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantDomain;
 import dev.manish.dishpatch.platform.infrastructure.TenantDomainRepository;
@@ -18,15 +23,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
  * Runs {@link TenantFilter} against the real resolver and database. MockMvc gets only this filter,
@@ -45,6 +53,9 @@ class TenantFilterIT {
   @Autowired private TenantRepository tenants;
   @Autowired private TenantDomainRepository domains;
   @Autowired private EntityManager entityManager;
+
+  @Autowired
+  @Qualifier("handlerExceptionResolver") private HandlerExceptionResolver exceptionResolver;
 
   private MockMvc mvc;
   private Tenant pasta;
@@ -140,6 +151,28 @@ class TenantFilterIT {
     mvc.perform(get("http://localhost/webhooks/probe"))
         .andExpect(status().isOk())
         .andExpect(content().string("none|null"));
+  }
+
+  @Test
+  void resolvedTenant_isLeftOnTheRequestForTheCompletionLog() throws Exception {
+    mvc.perform(get("/api/v1/probe").header(TenantFilter.HEADER, "pasta-place"))
+        .andExpect(request().attribute(TenantContext.REQUEST_ATTRIBUTE, pasta.getId()));
+  }
+
+  @Test
+  void failedLookup_isAnsweredWithTheUsualProblemDocument() throws Exception {
+    TenantResolver failing = mock(TenantResolver.class);
+    when(failing.resolve(any(), any())).thenThrow(new DataAccessResourceFailureException("down"));
+    MockMvc failingMvc =
+        MockMvcBuilders.webAppContextSetup(context)
+            .addFilters(new TenantFilter(failing, exceptionResolver))
+            .build();
+
+    failingMvc
+        .perform(get("/api/v1/probe").header(TenantFilter.HEADER, "pasta-place"))
+        .andExpect(status().isInternalServerError())
+        .andExpect(content().contentType(PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
   }
 
   @Test
