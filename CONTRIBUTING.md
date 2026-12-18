@@ -139,6 +139,17 @@ reasoning.
 - Lists that grow (orders, events) use cursor pagination: `?limit=50&cursor=...` with `nextCursor`
   in the response. Offset pagination only for small admin lists. Sorting uses `sort=createdAt,desc`
   from an allow-list.
+- Take paging and sorting as handler parameters from `shared.paging`: `CursorPageRequest` or
+  `OffsetPageRequest`, and `SortOrder` with `@SortableBy` listing only indexed properties. Return
+  `CursorPage` or `OffsetPage`. Page sizes default to 50 and are capped at 100; `@PageSize` can
+  only narrow them for one endpoint.
+- Cursor queries fetch `fetchSize()` rows (one more than the page) and build the page with
+  `CursorPage.of`, so no count query is needed. The id is always the last sort key.
+- A repository method that returns a collection takes a `Pageable`, `Limit`, `ScrollPosition`, a
+  page request or a collection of keys. A result that is small by nature, such as one row per
+  weekday, is marked `@BoundedResult("why")`. The architecture tests enforce this, so repositories
+  extend Spring Data's `Repository` rather than `ListCrudRepository`, whose `findAll()` is
+  unbounded.
 - Editable resources return an `ETag`; updates require `If-Match` and return 412 when stale.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A
   repeat with the same key returns the original result.

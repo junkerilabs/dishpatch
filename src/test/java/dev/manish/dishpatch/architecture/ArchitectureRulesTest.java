@@ -43,6 +43,9 @@ class ArchitectureRulesTest {
         violation("leak", ArchitectureRules::publicPackageDoesNotExposeModuleInternals),
         violation("controller", ArchitectureRules::controllersLiveInTheApiLayer),
         violation("repository", ArchitectureRules::repositoriesLiveInTheInfrastructureLayer),
+        violation("unboundedcrud", ArchitectureRules::repositoryQueriesAreBounded),
+        violation("unboundedquery", ArchitectureRules::repositoryQueriesAreBounded),
+        violation("unboundedstore", ArchitectureRules::repositoryQueriesAreBounded),
         violation("transaction", ArchitectureRules::transactionsStartInTheApplicationLayer));
   }
 
