@@ -20,6 +20,12 @@ import tools.jackson.databind.module.SimpleModule;
 @Configuration(proxyBeanMethods = false)
 public class JsonConfiguration {
 
+  /**
+   * Applies the decimal and instant formats to the mapper that Spring Boot builds.
+   *
+   * @return a customizer that writes decimals as plain strings and instants in UTC with millisecond
+   *     precision
+   */
   @Bean
   JsonMapperBuilderCustomizer apiJsonConventions() {
     return builder ->

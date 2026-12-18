@@ -19,6 +19,7 @@ final class UtcInstantSerializer extends StdSerializer<Instant> {
   private static final DateTimeFormatter FORMAT =
       DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
 
+  /** Creates the serializer for {@link Instant} values. */
   UtcInstantSerializer() {
     super(Instant.class);
   }
