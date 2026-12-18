@@ -4,13 +4,19 @@ CI sends analysis to SonarCloud with the `SONAR_TOKEN` repository secret. If tha
 stops working, the **SonarCloud analysis** step fails with an authorization error and the
 build on `main` turns red. This page explains how to replace the token before that happens.
 
+GitHub keeps two separate sets of repository secrets: one for Actions and one for
+Dependabot. Workflows started by Dependabot can read only the Dependabot set, so
+`SONAR_TOKEN` and `DEEPSOURCE_DSN` are stored in both. Without the Dependabot copies, CI
+skips SonarCloud and the coverage upload on Dependabot pull requests, and the required
+`SonarCloud Code Analysis` check never reports, which blocks the merge.
+
 ## Current setup
 
 | Item | Value |
 | --- | --- |
 | Token type | Personal access token of the SonarCloud account that owns organization `mshrestha60` |
 | Token name | `dishpatch-ci` |
-| Where it is stored | GitHub > dishpatch > Settings > Secrets and variables > Actions > `SONAR_TOKEN` |
+| Where it is stored | GitHub > dishpatch > Settings > Secrets and variables > **Actions** and **Dependabot** > `SONAR_TOKEN` (same value in both) |
 | Expiry | No fixed date. SonarCloud keeps a token with no expiry valid for 60 days after its last use, so it stays valid while CI runs at least once every 60 days. |
 
 If a token is created with a fixed expiry (for example 30 days), it stops working on that
@@ -31,15 +37,19 @@ the schedule below.
    and select **Generate Token**. Copy the value; SonarCloud shows it only once.
 3. In GitHub, open **dishpatch > Settings > Secrets and variables > Actions**, edit
    `SONAR_TOKEN`, paste the new value and save.
-4. Re-run the latest workflow on `main` (**Actions > CI > latest run > Re-run all jobs**)
+4. Open **Settings > Secrets and variables > Dependabot**, edit `SONAR_TOKEN`, paste the
+   same value and save.
+5. Re-run the latest workflow on `main` (**Actions > CI > latest run > Re-run all jobs**)
    and confirm the **SonarCloud analysis** step passes.
-5. Back in SonarCloud, select **Revoke** on the old token.
+6. Back in SonarCloud, select **Revoke** on the old token.
 
-Never paste the token anywhere except the GitHub secret.
+Never paste the token anywhere except the two GitHub secrets.
 
 ## When the build fails with an authorization error
 
 The token expired, was revoked, or the secret was changed. Follow the rotation steps above.
+If only Dependabot pull requests are missing the SonarCloud check or the DeepSource coverage
+report, the Dependabot copy of `SONAR_TOKEN` or `DEEPSOURCE_DSN` is missing or out of date.
 
 ## Longer-term option
 
