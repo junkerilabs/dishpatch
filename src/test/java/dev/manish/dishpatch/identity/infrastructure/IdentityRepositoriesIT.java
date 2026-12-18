@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import dev.manish.dishpatch.identity.application.ExpiredTokenCleanup;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
 import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.Role;
