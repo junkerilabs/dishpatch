@@ -101,16 +101,19 @@ correlation id from `X-Request-Id`. Codes are enums implementing `ErrorCode`, on
 ### Lists, filtering and sorting
 
 - Every list is paged; there is no unbounded list endpoint (KAN-38).
-- Lists that grow (orders, ledger entries, events) use cursor pagination:
-  `?limit=50&cursor=...`, with `items` and `nextCursor` in the response. Cursors are opaque.
-- Small admin lists may use offset pagination: `?page=0&size=50`, with `items`, `page`, `size`
-  and `totalItems`.
-- Each endpoint sets a default and a maximum page size; larger requests are capped.
+- Paging uses Spring Data's web support rather than our own types. Requests send
+  `?page=0&size=50`; responses are Spring Data's `PagedModel`:
+  `{"content": [...], "page": {"size": 50, "number": 0, "totalElements": 230, "totalPages": 5}}`.
+  Pages start at 0. The default size is 50 and any larger request is capped at 100; an endpoint
+  may only lower these.
+- Lists that grow without limit (orders, ledger entries, events) are read with Spring Data's
+  keyset scrolling (`Window` and `ScrollPosition`). The cursor format the web API exposes for them
+  is decided with the first such endpoint (KAN-97).
 - Filters are named query parameters that match property names: `?status=OPEN`. Repeating a
   parameter means any of the values: `?status=OPEN&status=READY`. Ranges use `From` and `To`
   suffixes, inclusive at the start and exclusive at the end: `?createdAtFrom=...&createdAtTo=...`.
 - Sorting uses `?sort=createdAt,desc`, repeatable, from a per-endpoint allow-list of indexed
-  properties. Every sort ends with the id so pages are stable.
+  properties; any other property is a 400. Every sort ends with the id so pages are stable.
 
 ### Concurrency, caching and retries
 
@@ -174,9 +177,9 @@ that reconnects resumes with `Last-Event-ID`.
 - Endpoint stories follow one set of rules, and the UI team can write one client for errors,
   paging, retries and concurrency.
 - Shared pieces are built once in the platform stories named above: JSON settings (KAN-37),
-  paging types (KAN-38), the problem details handler (KAN-39), validation errors (KAN-40),
-  correlation ids (KAN-43), headers and CORS (KAN-44), size limits (KAN-45), and the published
-  contract (KAN-47). Idempotency keys are built in KAN-96, and ETags get a shared helper in the
+  paging settings and the sort allow-list (KAN-38), the problem details handler (KAN-39),
+  validation errors (KAN-40), correlation ids (KAN-43), headers and CORS (KAN-44), size limits
+  (KAN-45), and the published contract (KAN-47). Idempotency keys are built in KAN-96, and ETags get a shared helper in the
   first endpoint story that needs one.
 - The rules are checked by the OpenAPI contract tests and breaking-change check (KAN-31), by
   each endpoint's tests, and in review against the PR template's API section.

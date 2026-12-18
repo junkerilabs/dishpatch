@@ -6,7 +6,6 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import dev.manish.dishpatch.shared.logging.CorrelationId;
 import dev.manish.dishpatch.shared.logging.LogFields;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
@@ -17,6 +16,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.slf4j.event.KeyValuePair;
@@ -50,7 +51,7 @@ class RequestIdFilterTest {
     AtomicReference<String> duringRequest = new AtomicReference<>();
 
     filter.doFilter(
-        request, response, (req, res) -> duringRequest.set(CorrelationId.current().orElseThrow()));
+        request, response, (req, res) -> duringRequest.set(MDC.get(LogFields.REQUEST_ID)));
 
     assertThat(duringRequest.get()).isEqualTo("client-id-123");
     assertThat(request.getAttribute(RequestIdFilter.ATTRIBUTE)).isEqualTo("client-id-123");
@@ -64,16 +65,41 @@ class RequestIdFilterTest {
     assertThat(UUID.fromString(response.getHeader(RequestIdFilter.HEADER))).isNotNull();
   }
 
-  @Test
-  void invalidHeader_isReplacedNotEchoed() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"abc", "0193b7a2-1c4e-7b1a-9f00-000000000001", "trace.id_01"})
+  void allowedHeaderForms_areKept(String id) throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
-    request.addHeader(RequestIdFilter.HEADER, "forged\nlog line");
+    request.addHeader(RequestIdFilter.HEADER, id);
 
-    MockHttpServletResponse response = run(request);
+    assertThat(run(request).getHeader(RequestIdFilter.HEADER)).isEqualTo(id);
+  }
 
-    assertThat(response.getHeader(RequestIdFilter.HEADER))
-        .isNotEqualTo("forged\nlog line")
-        .satisfies(id -> assertThat(CorrelationId.isValid(id)).isTrue());
+  @ParameterizedTest
+  @ValueSource(strings = {"", "has space", "forged\nlog line", "quote\"", "café"})
+  void otherHeaderForms_areReplacedWithUuidNotEchoed(String id) throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+    request.addHeader(RequestIdFilter.HEADER, id);
+
+    String returned = run(request).getHeader(RequestIdFilter.HEADER);
+
+    assertThat(returned).isNotEqualTo(id);
+    assertThat(UUID.fromString(returned)).isNotNull();
+  }
+
+  @Test
+  void headerOf64Characters_isKept() throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+    request.addHeader(RequestIdFilter.HEADER, "a".repeat(64));
+
+    assertThat(run(request).getHeader(RequestIdFilter.HEADER)).isEqualTo("a".repeat(64));
+  }
+
+  @Test
+  void headerLongerThan64_isReplaced() throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+    request.addHeader(RequestIdFilter.HEADER, "a".repeat(65));
+
+    assertThat(run(request).getHeader(RequestIdFilter.HEADER)).hasSize(36);
   }
 
   @Test

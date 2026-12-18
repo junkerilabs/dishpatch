@@ -147,9 +147,9 @@ dev.manish.dishpatch
   digits, `.`, `_` or `-`) is kept, anything else is replaced with a new UUID. The id is echoed
   in the response header and carried in every log line as `requestId`. `tenantId` and `userId`
   are added by the tenancy and security filters once they exist.
-- Work that runs outside a request (outbox relays, scheduled jobs) runs inside
-  `CorrelationId.callWith(...)` with the id stored on the job, so its logs join the request that
-  started it.
+- Background jobs (db-scheduler, KAN-66) store the request id with the job and put it back in the
+  MDC as `requestId` while the job runs, so its logs join the request that started it. That code
+  arrives with the first job.
 - Never log secrets, tokens, passwords, card data or personal data (names, emails, phone numbers,
   addresses). Log an id instead. `SensitiveDataMasker` masks recognisable secrets, cards, emails
   and phone numbers in every string value as a safety net; it is not a licence to log them.
@@ -200,9 +200,21 @@ the full rules and the reasoning.
   IANA time zone in a separate property. `JsonConventionsTest` pins each rule.
 - Errors are problem details with `type`, `title`, `status`, `detail`, `instance`, a stable `code`
   and, for validation, an `errors` list of field, code and message.
-- Lists that grow (orders, events) use cursor pagination: `?limit=50&cursor=...` with `nextCursor`
-  in the response. Offset pagination only for small admin lists. Sorting uses `sort=createdAt,desc`
-  from an allow-list.
+- Every list is paged with Spring Data's web support. A list endpoint takes a `Pageable`
+  (documented with springdoc's `@ParameterObject`) and returns `PagedModel`, written as
+  `{"content": [...], "page": {"size", "number", "totalElements", "totalPages"}}`. Clients send
+  `?page=0&size=50&sort=createdAt,desc`; pages start at 0, the default size is 50 and larger sizes
+  are capped at 100 (`spring.data.web.pageable.*`). `@PageableDefault` lowers only the default
+  size; an endpoint that needs a lower maximum caps the size itself.
+- Pass the `Pageable` through `SortAllowlist.of(...)` with the indexed properties the endpoint may
+  sort by. Anything else is a 400, and the id is always added as the last sort key.
+- Lists that grow without limit (orders, events) read with Spring Data `Window` and
+  `ScrollPosition` in the repository. The web cursor format is added with the first endpoint that
+  needs it, not before.
+- A repository method that returns a collection takes a `Pageable`, `Limit` or `ScrollPosition`.
+  A result that is small by nature, such as one row per weekday or a lookup by a capped list of
+  ids, is marked `@BoundedResult("why")`; a list of filter values does not count as a cap. The architecture tests enforce this, so repositories extend Spring
+  Data's `Repository` rather than `ListCrudRepository`, whose `findAll()` is unbounded.
 - Editable resources return an `ETag`; updates require `If-Match`, with 428 when it is missing
   and 412 when it is stale.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A

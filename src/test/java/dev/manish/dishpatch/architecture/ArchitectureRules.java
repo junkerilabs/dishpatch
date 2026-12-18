@@ -10,15 +10,22 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.GeneralCodingRules;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.BaseStream;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.ScrollPosition;
 import org.springframework.data.repository.Repository;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +54,7 @@ final class ArchitectureRules {
         publicPackageDoesNotExposeModuleInternals(root),
         controllersLiveInTheApiLayer(root),
         repositoriesLiveInTheInfrastructureLayer(root),
+        repositoryQueriesAreBounded(root),
         transactionsStartInTheApplicationLayer(root));
   }
 
@@ -194,6 +202,69 @@ final class ArchitectureRules {
         .should()
         .resideInAPackage(root + ".*.infrastructure..")
         .allowEmptyShould(true);
+  }
+
+  /**
+   * Every repository method that returns a collection takes a page or limit, or says why its result
+   * is small.
+   *
+   * <p>Inherited methods count too, so a repository that extends {@code ListCrudRepository} fails
+   * on {@code findAll()}. A method whose parameter is itself a collection, such as {@code
+   * findAllById}, is bounded by that input and passes.
+   */
+  static ArchRule repositoryQueriesAreBounded(String root) {
+    return classes()
+        .that()
+        .areAssignableTo(Repository.class)
+        .or()
+        .areAnnotatedWith(org.springframework.stereotype.Repository.class)
+        .and()
+        .resideInAPackage(root + "..")
+        .should(
+            new ArchCondition<JavaClass>("return collections only from bounded queries") {
+              @Override
+              public void check(JavaClass item, ConditionEvents events) {
+                for (JavaMethod method : item.getAllMethods()) {
+                  if (isUnboundedQuery(method)) {
+                    events.add(
+                        SimpleConditionEvent.violated(
+                            item,
+                            item.getName()
+                                + " exposes "
+                                + method.getFullName()
+                                + ", which returns a collection with no page or limit"));
+                  }
+                }
+              }
+            })
+        .allowEmptyShould(true)
+        .because("every list is paged (KAN-38); mark a small, capped result with @BoundedResult");
+  }
+
+  private static boolean isUnboundedQuery(JavaMethod method) {
+    if (!method.getModifiers().contains(JavaModifier.PUBLIC)
+        || method.getModifiers().contains(JavaModifier.STATIC)
+        || method.isAnnotatedWith(BoundedResult.class)) {
+      return false;
+    }
+    JavaClass returned = method.getRawReturnType();
+    boolean collection =
+        returned.isAssignableTo(Iterable.class)
+            || returned.isAssignableTo(BaseStream.class)
+            || (returned.isArray() && !returned.getComponentType().isPrimitive());
+    return collection
+        && method.getRawParameterTypes().stream().noneMatch(ArchitectureRules::boundsTheResult);
+  }
+
+  /**
+   * Whether a parameter caps how many rows the query returns. A collection parameter does not: its
+   * values may be filters that match the whole table, so a lookup by a list of ids states its cap
+   * with {@link BoundedResult}.
+   */
+  private static boolean boundsTheResult(JavaClass parameter) {
+    return parameter.isAssignableTo(Pageable.class)
+        || parameter.isAssignableTo(Limit.class)
+        || parameter.isAssignableTo(ScrollPosition.class);
   }
 
   static ArchRule transactionsStartInTheApplicationLayer(String root) {
