@@ -13,6 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
  * Counts wrong passwords and clears the count after a successful sign-in, from the events Spring
  * Security publishes for each attempt. Unknown emails change nothing, and the caller sees the same
  * refusal either way.
+ *
+ * <p>Spring Security publishes these events on the request thread, inside the sign-in call, so the
+ * tenant the request named is still bound and {@link SignInLockouts} limits each update to it.
+ * Neither listener runs without a bound tenant, and clearing also checks that the account belongs
+ * to that tenant.
  */
 public class FailedSignIns {
 
@@ -59,7 +64,8 @@ public class FailedSignIns {
   @EventListener
   @Transactional
   public void onSignIn(AuthenticationSuccessEvent event) {
-    if (event.getAuthentication().getPrincipal() instanceof SignInUser user) {
+    if (event.getAuthentication().getPrincipal() instanceof SignInUser user
+        && TenantContext.current().filter(user.getTenantId()::equals).isPresent()) {
       lockouts.clear(user.getId());
     }
   }
