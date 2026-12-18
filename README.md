@@ -20,7 +20,7 @@ the table below lists the current plan.
 | Language | Java 21 |
 | Framework | Spring Boot 4.2 (Spring Framework 7, Spring MVC on virtual threads) |
 | Build | Maven, through the included wrapper (`./mvnw`) |
-| Database | PostgreSQL, with Flyway migrations |
+| Database | PostgreSQL 17 with PostGIS, Flyway migrations |
 | Testing | JUnit Jupiter 6, AssertJ, Mockito, Testcontainers 2, ArchUnit |
 | Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource |
 | CI | GitHub Actions |
@@ -30,9 +30,31 @@ the table below lists the current plan.
 ### Prerequisites
 
 - JDK 21 (Eclipse Temurin recommended)
-- Docker, for integration tests that start PostgreSQL with Testcontainers
+- Docker with Compose v2, for the local services and for integration tests (Testcontainers)
 
 Maven does not need to be installed; the wrapper downloads the pinned version.
+
+### Quick start
+
+```bash
+cp .env.example .env          # then replace every change-me value
+docker compose up -d --wait   # PostgreSQL 17 + PostGIS, Mailpit, Mosquitto 2
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+The `local` profile reads `.env`, Flyway migrates the database on startup, and the service
+listens on <http://localhost:8080>.
+
+| Service | Address | Notes |
+| --- | --- | --- |
+| API | <http://localhost:8080> | Every endpoint is denied until it is built and opened |
+| API docs | <http://localhost:8080/swagger-ui.html> | Set `API_DOCS_ENABLED=true` in `.env` |
+| PostgreSQL | `localhost:5432` | Credentials from `.env` |
+| Mailpit | <http://localhost:8025> | Catches all outgoing email; SMTP on port 1025 |
+| Mosquitto | `localhost:1883` | MQTT 3.1.1, no anonymous access, worker login from `.env` |
+
+All ports are bound to localhost. `docker compose down` stops the services; add `-v` to delete
+their data.
 
 ### Build and test
 
@@ -42,7 +64,8 @@ Maven does not need to be installed; the wrapper downloads the pinned version.
 
 This checks formatting, runs Checkstyle and Error Prone, runs the tests and enforces the coverage floor
 (80% lines and 70% branches overall, and 90% lines in the pricing, payment, loyalty and
-order domain packages). Reports are written to `target/site/jacoco/` (HTML and `jacoco.xml`).
+order domain packages). Integration tests start their own PostgreSQL container, so they do not
+need `docker compose`. Reports are written to `target/site/jacoco/` (HTML and `jacoco.xml`).
 
 ### Format code
 
@@ -50,14 +73,11 @@ order domain packages). Reports are written to `target/site/jacoco/` (HTML and `
 ./mvnw spotless:apply
 ```
 
-### Run locally
+### Configuration
 
-```bash
-./mvnw spring-boot:run
-```
-
-Local configuration goes in `src/main/resources/application-local.yml`, which Git ignores.
-Never commit credentials; use environment variables or the ignored local profile.
+Every supported environment variable is listed, without real values, in
+[`.env.example`](.env.example). `.env` and `application-local.yml` are ignored by Git. Never
+commit credentials.
 
 ## Project layout
 
@@ -65,6 +85,8 @@ Never commit credentials; use environment variables or the ignored local profile
 src/main/java/dev/manish/dishpatch   application code, packaged by feature
 src/test/java/dev/manish/dishpatch   unit tests (*Test) and integration tests (*IT)
 config/checkstyle                    Checkstyle rules and suppressions
+docker                               configuration for the local services in docker-compose.yml
+docs/decisions                       architecture decision records
 docs/operations                      runbooks: branch protection, dependency scanning, tokens
 .github/workflows                    CI pipeline
 ```

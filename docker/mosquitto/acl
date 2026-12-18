@@ -1,0 +1,11 @@
+# Topic access rules for the local broker.
+#
+# The worker role publishes print jobs and reads printer replies and heartbeats. Locally it may
+# use every topic; per-printer accounts and rules that limit each printer to its own command,
+# reply and heartbeat topics are added with the printing stories (KAN-138, KAN-205) once the
+# topic layout is fixed.
+#
+# A client that matches no rule here is refused every topic.
+
+user ${MQTT_WORKER_USERNAME}
+topic readwrite #

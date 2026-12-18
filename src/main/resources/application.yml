@@ -4,6 +4,10 @@ spring:
   threads:
     virtual:
       enabled: true
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
+    username: ${DATABASE_USERNAME:dishpatch}
+    password: ${DATABASE_PASSWORD:}
   jpa:
     # Entities never reach the web layer; transactions end in application services.
     open-in-view: false
@@ -20,3 +24,12 @@ springdoc:
     enabled: ${API_DOCS_ENABLED:false}
   swagger-ui:
     enabled: ${API_DOCS_ENABLED:false}
+
+---
+# Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` reads the same
+# .env file as Docker Compose. Other environments get their values from real environment variables.
+spring:
+  config:
+    activate:
+      on-profile: local
+    import: optional:file:.env[.properties]
