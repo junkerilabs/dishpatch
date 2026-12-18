@@ -301,11 +301,22 @@ final class ArchitectureRules {
    * GlobalEntity} why it is not, so tenant isolation cannot be forgotten on a new entity.
    */
   static ArchRule entitiesAreTenantOwnedOrGlobal(String root) {
+    // Shortcut: the identity entities from KAN-57 predate TenantOwnedEntity and map tenant_id
+    // themselves. Remove each name here once the sign-in stream moves that entity onto it.
+    String identity = root + ".identity.domain.";
     return classes()
         .that()
         .areAnnotatedWith(Entity.class)
         .and()
         .resideInAPackage(root + "..")
+        .and()
+        .doNotHaveFullyQualifiedName(identity + "User")
+        .and()
+        .doNotHaveFullyQualifiedName(identity + "UserRole")
+        .and()
+        .doNotHaveFullyQualifiedName(identity + "RefreshToken")
+        .and()
+        .doNotHaveFullyQualifiedName(identity + "PasswordResetToken")
         .should()
         .beAssignableTo(TenantOwnedEntity.class)
         .orShould()
