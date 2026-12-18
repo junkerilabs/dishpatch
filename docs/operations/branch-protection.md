@@ -22,7 +22,7 @@ Configure in **GitHub > dishpatch > Settings > Rules > Rulesets > New branch rul
 | Require conversation resolution | On | Review comments are answered before merge |
 | Allowed merge methods | Squash only | One commit per change, with a Conventional Commit title |
 | Require status checks to pass | On, with "Require branches to be up to date" | |
-| Required checks | `Build, test and analyze`, `Build and scan container image` and `SonarCloud Code Analysis` | The build, style, tests and coverage, the image build and its vulnerability scan, plus the quality gate |
+| Required checks | `Build, test and analyze`, `Build and scan container image`, `Scan history for secrets` and `SonarCloud Code Analysis` | The build, style, tests and coverage, the image build and its vulnerability scan, the secret scan of the whole history, plus the quality gate |
 
 DeepSource checks are not required. DeepSource comments on pull requests and scans for secrets;
 SonarCloud is the merge gate (see `CONTRIBUTING.md`, "Code quality tools").

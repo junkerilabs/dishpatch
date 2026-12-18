@@ -45,3 +45,4 @@ docker/mosquitto/passwd
 # Container image builds and scan reports made by the CI image job, if run locally
 image-oci/
 trivy-*.json
+gitleaks-report.json

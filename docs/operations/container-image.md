@@ -52,8 +52,10 @@ SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
 
 ## Vulnerability scanning
 
-CI scans the image with Trivy, run from its own image pinned by digest. A high or critical
-vulnerability that has a fixed version available fails the build. Vulnerabilities with no fix yet
+CI builds the image as an OCI layout in the workspace and scans it with Trivy, run from its own
+image pinned by digest. A high or critical vulnerability that has a fixed version available fails
+the build. Every finding, whatever its severity, is kept in the `trivy-image-report` artifact of the
+run (see `security-scanning.md`). Vulnerabilities with no fix yet
 do not block a pull request, because nothing in the pull request can address them; base image
 updates pick up fixes as they are released.
 
