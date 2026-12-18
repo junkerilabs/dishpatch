@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -180,6 +181,31 @@ class SignInIT {
   }
 
   @Test
+  @SuppressWarnings("try")
+  void login_wrongPasswords_leaveTheSameEmailInAnotherTenantAlone() throws Exception {
+    final User user = saveUser("ana@example.com", Role.CUSTOMER);
+    UUID otherTenant = UUID.randomUUID();
+    String otherSlug = "t-" + otherTenant;
+    jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
+        .params(otherTenant, otherSlug, otherSlug)
+        .update();
+    User other;
+    try (TenantContext.Scope scope = TenantContext.open(otherTenant)) {
+      other =
+          users.save(
+              new User("ana@example.com", passwordEncoder.encode(PASSWORD), "Ana", Role.CUSTOMER));
+    }
+
+    for (int i = 0; i < 5; i++) {
+      login("ana@example.com", "not the password").andExpect(status().isUnauthorized());
+    }
+
+    assertThat(failedCount(user)).isEqualTo(5);
+    assertThat(failedCount(other)).isZero();
+    assertThat(lockedUntil(other)).isNull();
+  }
+
+  @Test
   void login_staffUser_getsStaffToken() throws Exception {
     saveUser("chef@example.com", Role.MANAGER);
 
@@ -212,10 +238,23 @@ class SignInIT {
 
     mvc.perform(
             post("/api/v1/auth/login")
+                .with(csrf())
                 .header("X-Tenant", otherSlug)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(credentials("ana@example.com", PASSWORD)))
         .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void login_withoutCsrfToken_isForbidden() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+
+    mvc.perform(
+            post("/api/v1/auth/login")
+                .header("X-Tenant", slug)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(credentials("ana@example.com", PASSWORD)))
+        .andExpect(status().isForbidden());
   }
 
   @Test
@@ -246,6 +285,7 @@ class SignInIT {
   private ResultActions register(String email, String password) throws Exception {
     return mvc.perform(
         post("/api/v1/auth/register")
+            .with(csrf())
             .header("X-Tenant", slug)
             .contentType(MediaType.APPLICATION_JSON)
             .content(
@@ -256,6 +296,7 @@ class SignInIT {
   private ResultActions login(String email, String password) throws Exception {
     return mvc.perform(
         post("/api/v1/auth/login")
+            .with(csrf())
             .header("X-Tenant", slug)
             .contentType(MediaType.APPLICATION_JSON)
             .content(credentials(email, password)));

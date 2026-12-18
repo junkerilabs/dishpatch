@@ -10,12 +10,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
@@ -41,9 +41,11 @@ import tools.jackson.databind.json.JsonMapper;
  * is stateless and authenticates requests with a bearer access token ({@link
  * AccessTokenConfiguration}). A request without a valid token gets 401.
  *
- * <p>CSRF protection stays on. Spring's resource-server support skips the check for requests that
- * carry a bearer token, because a browser never adds one by itself; requests authenticated by a
- * cookie, such as refreshing a session, still need the CSRF token.
+ * <p>CSRF protection stays on, in Spring Security's single-page-app setup: the token sits in a
+ * readable {@code XSRF-TOKEN} cookie and comes back in the {@code X-XSRF-TOKEN} header. Spring's
+ * resource-server support skips the check for requests that carry a bearer token, because a browser
+ * never adds one by itself. Every other unsafe request needs the token, sign-up and sign-in
+ * included, so another site cannot sign a browser in to an account it chose.
  *
  * <p>Every response carries the security headers: HSTS on HTTPS requests, no content sniffing, no
  * framing, no referrer and a Content-Security-Policy that lets a JSON response load nothing. The
@@ -90,11 +92,6 @@ public class SecurityConfiguration {
    * The health and info paths. Health components such as {@code /actuator/health/db} stay denied,
    * so a caller cannot probe the parts of the system one by one.
    */
-  // Sign-up and sign-in carry no cookie credential to forge: the caller has no session yet and the
-  // tokens come back in the response. The refresh and logout endpoints read the refresh cookie and
-  // keep the CSRF check (KAN-60).
-  static final String[] CSRF_EXEMPT_PATHS = {"/api/v1/auth/register", "/api/v1/auth/login"};
-
   private static final String[] HEALTH_PATHS = {
     "/livez",
     "/readyz",
@@ -108,12 +105,17 @@ public class SecurityConfiguration {
   private static final String API_PATHS = "/api/**";
 
   /**
-   * The only API paths an anonymous caller reaches: signing up and in, and the refresh and logout
-   * endpoints, which a browser calls with the refresh cookie instead of an access token. Every
-   * other API path needs a valid access token before its handler's own rule is even checked.
+   * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, and the
+   * refresh and logout endpoints, which a browser calls with the refresh cookie instead of an
+   * access token. Every other API path needs a valid access token before its handler's own rule is
+   * even checked.
    */
   private static final String[] PUBLIC_API_PATHS = {
-    "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"
+    "/api/v1/auth/csrf",
+    "/api/v1/auth/register",
+    "/api/v1/auth/login",
+    "/api/v1/auth/refresh",
+    "/api/v1/auth/logout"
   };
 
   private static final String[] API_DOCS_PATHS = {
@@ -154,9 +156,7 @@ public class SecurityConfiguration {
                         new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(csrf ->
-            csrf.csrfTokenRepository(new CookieCsrfTokenRepository())
-                .ignoringRequestMatchers(CSRF_EXEMPT_PATHS))
+        .csrf(CsrfConfigurer::spa)
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)

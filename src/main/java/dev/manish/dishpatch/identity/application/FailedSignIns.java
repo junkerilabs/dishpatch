@@ -1,7 +1,7 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.User;
-import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import org.springframework.context.event.EventListener;
@@ -16,19 +16,19 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class FailedSignIns {
 
-  private final UserRepository users;
+  private final SignInLockouts lockouts;
   private final SignInProperties.Lockout lockout;
   private final Clock clock;
 
   /**
    * Tracks failed sign-ins.
    *
-   * @param users the user table
+   * @param lockouts counts wrong passwords and clears the count
    * @param properties the lockout settings
    * @param clock the time of each attempt
    */
-  public FailedSignIns(UserRepository users, SignInProperties properties, Clock clock) {
-    this.users = users;
+  public FailedSignIns(SignInLockouts lockouts, SignInProperties properties, Clock clock) {
+    this.lockouts = lockouts;
     this.lockout = properties.lockout();
     this.clock = clock;
   }
@@ -41,15 +41,14 @@ public class FailedSignIns {
   @EventListener
   @Transactional
   public void onWrongPassword(AuthenticationFailureBadCredentialsEvent event) {
-    TenantContext.current()
-        .ifPresent(tenantId ->
-            users.recordFailedLogin(
-                tenantId,
-                User.normalizeEmail(event.getAuthentication().getName()),
-                clock.instant(),
-                lockout.threshold(),
-                lockout.firstLock().toSeconds(),
-                lockout.maxLock().toSeconds()));
+    if (TenantContext.current().isPresent()) {
+      lockouts.recordFailure(
+          User.normalizeEmail(event.getAuthentication().getName()),
+          clock.instant(),
+          lockout.threshold(),
+          lockout.firstLock(),
+          lockout.maxLock());
+    }
   }
 
   /**
@@ -61,7 +60,7 @@ public class FailedSignIns {
   @Transactional
   public void onSignIn(AuthenticationSuccessEvent event) {
     if (event.getAuthentication().getPrincipal() instanceof SignInUser user) {
-      users.clearFailedLogins(user.getTenantId(), user.getId());
+      lockouts.clear(user.getId());
     }
   }
 }

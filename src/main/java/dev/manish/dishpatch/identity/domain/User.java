@@ -43,13 +43,13 @@ public class User extends TenantOwnedEntity {
 
   private Instant emailVerifiedAt;
 
-  // Changed only by the single-statement updates in UserRepository, never through the entity, so
-  // saving a user loaded earlier cannot undo a count made since.
+  // Changed only by the single-statement updates in SignInLockouts, never through the entity, so
+  // saving a user loaded earlier cannot undo a count made since. Hibernate reads both columns.
   @Column(insertable = false, updatable = false)
-  private int failedLoginCount;
+  private int failedLoginCount; // skipcq: JAVA-E1065 read from the column by Hibernate
 
   @Column(insertable = false, updatable = false)
-  private Instant lockedUntil;
+  private Instant lockedUntil; // skipcq: JAVA-E1065 read from the column by Hibernate
 
   @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
   // Roles live in their own table, so without this a role change alone would not raise version.

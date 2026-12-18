@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
+import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import java.time.Clock;
@@ -66,13 +67,13 @@ public class SignInConfiguration {
   /**
    * Counts wrong passwords and locks accounts.
    *
-   * @param users the user table
+   * @param lockouts writes the counts and locks
    * @param properties the lockout settings
    * @return the event listener
    */
   @Bean
-  FailedSignIns failedSignIns(UserRepository users, SignInProperties properties) {
-    return new FailedSignIns(users, properties, CLOCK);
+  FailedSignIns failedSignIns(SignInLockouts lockouts, SignInProperties properties) {
+    return new FailedSignIns(lockouts, properties, CLOCK);
   }
 
   /**

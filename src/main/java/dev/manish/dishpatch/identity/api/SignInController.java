@@ -14,6 +14,7 @@ import java.time.Instant;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -45,6 +46,21 @@ public class SignInController {
    */
   SignInController(SignInService signIns) {
     this.signIns = signIns;
+  }
+
+  /**
+   * Sets the {@code XSRF-TOKEN} cookie. Spring Security writes that cookie on any response to a
+   * browser that lacks it; this endpoint gives a browser app one cheap call to make when it starts.
+   * The app then copies the cookie into the {@code X-XSRF-TOKEN} header of every sign-up, sign-in,
+   * refresh and logout.
+   *
+   * @return an empty 204
+   */
+  @GetMapping("/csrf")
+  @PermitAll
+  @Operation(summary = "Set the CSRF cookie for the sign-in endpoints")
+  public ResponseEntity<Void> csrf() {
+    return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
   }
 
   /**
