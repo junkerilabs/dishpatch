@@ -36,6 +36,8 @@ Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already ser
    `chmod 600 .env`. Use a different database password for each environment.
 3. Point the reverse proxy at `127.0.0.1:<APP_PORT>` for the API's domain, with TLS and
    HTTPS-only access. Keep the proxy's request body limit and timeouts in line with the API.
+   The proxy must set `X-Forwarded-For` and `X-Forwarded-Proto` and overwrite any copies the
+   client sent (see "Proxy trust and CORS" below).
    The API itself caps JSON bodies (`JSON_MAX_DOCUMENT_LENGTH`, 100 KiB), headers (16 KB) and
    uploads (5 MB a file, 10 MB a request). Set the proxy's body limit to 10 MB so uploads still
    fit. Webhook bodies are read as raw bytes and are bounded only by that proxy limit.
@@ -51,6 +53,28 @@ Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already ser
 The deploy pipeline (KAN-197) automates these steps for staging. Going back to the previous
 digest is only safe while no forward-only migration has changed the schema in a way the older
 version can't read (see ADR 0009).
+
+## Proxy trust and CORS
+
+The application reads the client's address and the original scheme from `X-Forwarded-For` and
+`X-Forwarded-Proto`, but only when the request comes from an address listed in `TRUSTED_PROXIES`.
+That keeps rate limits, audit logs and HSTS working behind the proxy without letting a client
+fake those headers.
+
+- Compose gives the deployment its own network, `DEPLOY_SUBNET` (default `172.31.250.0/24`).
+  The reverse proxy reaches the app through the published loopback port, so inside the container
+  its connections arrive from that network's gateway, the subnet's first address
+  (`172.31.250.1`). `TRUSTED_PROXIES` lists only that address.
+- Pick another `DEPLOY_SUBNET` if that range is already used on the host, and change
+  `TRUSTED_PROXIES` to match.
+- On the first deploy to a host, confirm the trust once with
+  `curl -sI https://<api-domain>/api/v1/` (any path works, even one that answers 403). The app
+  sends `Strict-Transport-Security` only when it believes the proxy's `X-Forwarded-Proto: https`,
+  so the header in the response shows the proxy is trusted. If it is missing, either the proxy doesn't send `X-Forwarded-Proto` or its
+  connections come from another address; find that address with
+  `docker network inspect <project>_default` and put it in `TRUSTED_PROXIES`.
+- `CORS_ALLOWED_ORIGINS` lists the frontend's exact origins, comma-separated, for example
+  `https://app.example.com`. A wildcard, path or trailing slash stops the application at startup.
 
 ## Health checks
 
