@@ -25,12 +25,15 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Proves tasks for one tenant run inside that tenant, and tasks with no tenant are refused. */
 @SpringBootTest(properties = "db-scheduler.polling-interval=200ms")
 @Import({PostgresContainerConfiguration.class, TenantTasksIT.TestTasks.class})
 @ExtendWith(OutputCaptureExtension.class)
 class TenantTasksIT {
+
+  private static final JsonMapper JSON = JsonMapper.shared();
 
   private static final TaskDescriptor<TenantWork> WORK =
       TaskDescriptor.of("test-tenant-work", TenantWork.class);
@@ -56,9 +59,11 @@ class TenantTasksIT {
             output
                 .toString()
                 .lines()
-                .anyMatch(line ->
-                    line.contains("\"taskInstance\":\"bound\"")
-                        && line.contains("\"tenantId\":\"%s\"".formatted(tenantId))));
+                .filter(line -> line.startsWith("{"))
+                .map(JSON::readTree)
+                .anyMatch(log ->
+                    "bound".equals(log.path("taskInstance").asString(""))
+                        && tenantId.toString().equals(log.path("tenantId").asString(""))));
   }
 
   @Test

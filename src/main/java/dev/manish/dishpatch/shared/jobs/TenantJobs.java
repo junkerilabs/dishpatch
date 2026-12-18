@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.jobs;
 
+import dev.manish.dishpatch.shared.logging.LogFields;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -59,6 +60,8 @@ public class TenantJobs {
         LOG.atError()
             .setMessage("Tenant job failed for one tenant; continuing with the next")
             .addKeyValue("job", job)
+            // The tenant scope is already closed here, so the tenant is added to the line itself.
+            .addKeyValue(LogFields.TENANT_ID, tenantId)
             .setCause(error)
             .log();
       }
