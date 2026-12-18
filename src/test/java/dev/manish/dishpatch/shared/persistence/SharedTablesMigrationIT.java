@@ -19,8 +19,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Proves the constraints of the shared tables created by {@code V2__create_tenants_and_outbox}.
- * Each test runs in a transaction that is rolled back, so tests do not see each other's rows.
+ * Proves the constraints of the shared {@code tenants} table created by {@code
+ * V2__create_tenants_and_outbox}. V40 dropped that migration's outbox table (ADR 0013). Each test
+ * runs in a transaction that is rolled back, so tests do not see each other's rows.
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
@@ -45,19 +46,6 @@ class SharedTablesMigrationIT {
         .param("id", id)
         .param("slug", slug)
         .param("name", "Tenant " + slug)
-        .update();
-    return id;
-  }
-
-  private UUID insertEvent(UUID tenantId) {
-    UUID id = UUID.randomUUID();
-    jdbc.sql(
-            """
-            insert into outbox_events (id, tenant_id, event_type, payload)
-            values (:id, :tenantId, 'OrderPlaced', '{"version":1}'::jsonb)
-            """)
-        .param("id", id)
-        .param("tenantId", tenantId)
         .update();
     return id;
   }
@@ -140,138 +128,6 @@ class SharedTablesMigrationIT {
               .query(OffsetDateTime.class)
               .single();
       assertThat(updatedAt).isAfter(LONG_AGO);
-    }
-
-    @Test
-    void delete_tenantWithOutboxEvents_isRestricted() {
-      UUID tenantId = insertTenant("curry-house");
-      insertEvent(tenantId);
-
-      assertThatThrownBy(
-              () -> jdbc.sql("delete from tenants where id = :id").param("id", tenantId).update())
-          .isInstanceOf(DataIntegrityViolationException.class)
-          .hasMessageContaining("fk_outbox_events_tenant_id");
-    }
-  }
-
-  @Nested
-  // JUnit runs @Nested tests only in non-static inner classes, so this cannot be static.
-  // skipcq: JAVA-W1019
-  class OutboxEvents {
-
-    @Test
-    void insert_withRequiredColumns_isPendingAndDueNow() {
-      UUID id = insertEvent(insertTenant("sushi-bar"));
-
-      var row =
-          jdbc.sql(
-                  """
-                  select status, attempts, next_attempt_at <= now() as due, sent_at is null as unsent
-                    from outbox_events where id = :id
-                  """)
-              .param("id", id)
-              .query((rs, n) ->
-                  rs.getString("status")
-                      + ":"
-                      + rs.getInt("attempts")
-                      + ":"
-                      + rs.getBoolean("due")
-                      + ":"
-                      + rs.getBoolean("unsent"))
-              .single();
-
-      assertThat(row).isEqualTo("pending:0:true:true");
-    }
-
-    @Test
-    void insert_withoutTenant_isRejected() {
-      assertThatThrownBy(() ->
-              jdbc.sql(
-                      """
-                      insert into outbox_events (id, event_type, payload)
-                      values (:id, 'OrderPlaced', '{}'::jsonb)
-                      """)
-                  .param("id", UUID.randomUUID())
-                  .update())
-          .isInstanceOf(DataIntegrityViolationException.class)
-          .hasMessageContaining("tenant_id");
-    }
-
-    @Test
-    void insert_unknownTenant_isRejected() {
-      assertThatThrownBy(() -> insertEvent(UUID.randomUUID()))
-          .isInstanceOf(DataIntegrityViolationException.class)
-          .hasMessageContaining("fk_outbox_events_tenant_id");
-    }
-
-    @Test
-    void insert_payloadThatIsNotAnObject_isRejected() {
-      UUID tenantId = insertTenant("pizza-corner");
-
-      assertThatThrownBy(() ->
-              jdbc.sql(
-                      """
-                      insert into outbox_events (id, tenant_id, event_type, payload)
-                      values (:id, :tenantId, 'OrderPlaced', '[1, 2]'::jsonb)
-                      """)
-                  .param("id", UUID.randomUUID())
-                  .param("tenantId", tenantId)
-                  .update())
-          .isInstanceOf(DataIntegrityViolationException.class)
-          .hasMessageContaining("ck_outbox_events_payload");
-    }
-
-    @Test
-    void insert_eventTypeWithSpaces_isRejected() {
-      UUID tenantId = insertTenant("bagel-shop");
-
-      assertThatThrownBy(() ->
-              jdbc.sql(
-                      """
-                      insert into outbox_events (id, tenant_id, event_type, payload)
-                      values (:id, :tenantId, 'order placed', '{}'::jsonb)
-                      """)
-                  .param("id", UUID.randomUUID())
-                  .param("tenantId", tenantId)
-                  .update())
-          .isInstanceOf(DataIntegrityViolationException.class)
-          .hasMessageContaining("ck_outbox_events_event_type");
-    }
-
-    @Test
-    void update_toSentWithoutSentAt_isRejected() {
-      UUID id = insertEvent(insertTenant("falafel-hut"));
-
-      assertThatThrownBy(() ->
-              jdbc.sql("update outbox_events set status = 'sent' where id = :id")
-                  .param("id", id)
-                  .update())
-          .isInstanceOf(DataIntegrityViolationException.class)
-          .hasMessageContaining("ck_outbox_events_sent_at");
-    }
-
-    @Test
-    void update_toSentWithSentAt_isAccepted() {
-      UUID id = insertEvent(insertTenant("ramen-stop"));
-
-      int updated =
-          jdbc.sql("update outbox_events set status = 'sent', sent_at = now() where id = :id")
-              .param("id", id)
-              .update();
-
-      assertThat(updated).isEqualTo(1);
-    }
-
-    @Test
-    void update_negativeAttempts_isRejected() {
-      UUID id = insertEvent(insertTenant("dumpling-den"));
-
-      assertThatThrownBy(() ->
-              jdbc.sql("update outbox_events set attempts = -1 where id = :id")
-                  .param("id", id)
-                  .update())
-          .isInstanceOf(DataIntegrityViolationException.class)
-          .hasMessageContaining("ck_outbox_events_attempts");
     }
   }
 }
