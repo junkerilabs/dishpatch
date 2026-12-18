@@ -160,7 +160,7 @@ public class SecurityConfiguration {
                 // (AuthorizationConfiguration), and a test fails the build for a handler without
                 // one. A path with no handler answers 404.
                 .requestMatchers(API_PATHS)
-                .permitAll()
+                .authenticated()
                 .anyRequest()
                 .denyAll())
         .build();
