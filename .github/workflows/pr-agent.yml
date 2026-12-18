@@ -1,9 +1,12 @@
-name: PR review
+name: PR review fallback
 
-# PR-Agent reviews each pull request when it opens or is marked ready, and posts its findings as a
-# comment. A maintainer can ask for another review after new commits by commenting "/review". It is advisory, not a
-# required check: CI and the SonarCloud quality gate decide whether a change can merge. Review
-# behaviour lives in .pr_agent.toml; see CONTRIBUTING.md, "Code quality tools".
+# PR-Agent is the fallback reviewer for when CodeRabbit and Greptile do not review a pull request,
+# for example when they are rate limited or out of credits. It never runs on its own. Ask for a
+# review in one of two ways:
+#   - comment "/review" on the pull request (owner or collaborator only), or
+#   - run this workflow from the Actions tab, or through the API, with the pull request number.
+# It posts its findings as a comment. It is advisory, not a required check. Review behaviour lives
+# in .pr_agent.toml; see CONTRIBUTING.md, "Code quality tools".
 #
 # Model and provider:
 #   - The model comes from the repository variables PR_AGENT_MODEL and PR_AGENT_FALLBACK_MODELS
@@ -11,52 +14,54 @@ name: PR review
 #     Model names use LiteLLM's "provider/model" form. Without the variables, DeepSeek's Flash
 #     model is used with no fallback, which keeps a review to a few cents at most.
 #   - The DeepSeek API key comes from the repository secret DEEPSEEK_API_KEY. Switching to another
-#     provider means adding that provider's key secret and its environment entry below, as listed
-#     in PR-Agent's "Changing a model" guide.
+#     provider means adding that provider's key secret and its environment entries below, as
+#     listed in PR-Agent's "Changing a model" guide.
 
 on:
-  pull_request:
-    types: [opened, reopened, ready_for_review]
   issue_comment:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      pull-request:
+        description: Pull request number to review
+        required: true
+        type: number
 
 permissions: {}
 
-concurrency:
-  group: pr-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+env:
+  # Pinned to the release image by digest; the tag records the release.
+  PR_AGENT_IMAGE: pragent/pr-agent:0.51.0-github_action@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
 
 jobs:
-  review:
-    name: Review pull request
-    # Pull requests from forks and from Dependabot do not receive repository secrets, and drafts
-    # are reviewed once they are marked ready. A "/review" comment counts only from the owner or a
-    # collaborator, so other accounts cannot run up the provider bill.
+  comment-review:
+    name: Review on request
+    # A "/review" comment counts only on a pull request and only from the owner or a collaborator,
+    # so other accounts cannot run up the provider bill.
     if: >-
-      (github.event_name == 'pull_request'
-        && github.event.pull_request.draft == false
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && github.actor != 'dependabot[bot]')
-      || (github.event_name == 'issue_comment'
-        && github.event.issue.pull_request
-        && startsWith(github.event.comment.body, '/review')
-        && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+      github.event.issue.pull_request
+      && startsWith(github.event.comment.body, '/review')
+      && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: pr-review-${{ github.event.issue.number }}
+      cancel-in-progress: true
     permissions:
       contents: read
       issues: write
       pull-requests: write
-    env:
-      HAS_PROVIDER_KEY: ${{ secrets.DEEPSEEK_API_KEY != '' }}
     steps:
-      - name: Report missing provider key
-        if: env.HAS_PROVIDER_KEY != 'true'
-        run: echo "::notice::PR review skipped because the DEEPSEEK_API_KEY repository secret is not set."
+      - name: Check provider key
+        env:
+          PROVIDER_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          if [ -z "$PROVIDER_KEY" ]; then
+            echo "::error::The DEEPSEEK_API_KEY repository secret is not set."
+            exit 1
+          fi
 
       - name: Review with PR-Agent
-        if: env.HAS_PROVIDER_KEY == 'true'
-        # Pinned to the release image by digest; the tag records the release.
         uses: docker://pragent/pr-agent:0.51.0-github_action@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -69,10 +74,43 @@ jobs:
           # limit for models PR-Agent has no built-in limit for.
           CONFIG.MAX_MODEL_TOKENS: "32000"
           CONFIG.CUSTOM_MODEL_MAX_TOKENS: "32000"
-          # Review only. Describe would rewrite the pull request description, and improve would
-          # add a second comment for the same changes.
-          GITHUB_ACTION_CONFIG.AUTO_REVIEW: "true"
-          GITHUB_ACTION_CONFIG.AUTO_DESCRIBE: "false"
-          GITHUB_ACTION_CONFIG.AUTO_IMPROVE: "false"
-          # Pushes do not trigger a review, to keep the cost down; comment "/review" instead.
-          GITHUB_ACTION_CONFIG.PR_ACTIONS: '["opened", "reopened", "ready_for_review"]'
+
+  dispatch-review:
+    name: Review by workflow run
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: pr-review-${{ inputs.pull-request }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Review with PR-Agent
+        env:
+          PR_NUMBER: ${{ inputs.pull-request }}
+          REPOSITORY: ${{ github.repository }}
+          GITHUB__USER_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEEPSEEK__KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          CONFIG__MODEL: ${{ vars.PR_AGENT_MODEL || 'deepseek/deepseek-flash' }}
+          CONFIG__FALLBACK_MODELS: ${{ vars.PR_AGENT_FALLBACK_MODELS || '[]' }}
+          CONFIG__MAX_MODEL_TOKENS: "32000"
+          CONFIG__CUSTOM_MODEL_MAX_TOKENS: "32000"
+          CONFIG__GIT_PROVIDER: github
+        run: |
+          if [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "::error::The DEEPSEEK_API_KEY repository secret is not set."
+            exit 1
+          fi
+          case "$PR_NUMBER" in
+            ''|*[!0-9]*) echo "::error::The pull request number must be digits only."; exit 1 ;;
+          esac
+          docker run --rm \
+            -e GITHUB__USER_TOKEN -e DEEPSEEK__KEY -e DEEPSEEK_API_KEY \
+            -e CONFIG__MODEL -e CONFIG__FALLBACK_MODELS -e CONFIG__MAX_MODEL_TOKENS \
+            -e CONFIG__CUSTOM_MODEL_MAX_TOKENS -e CONFIG__GIT_PROVIDER \
+            --entrypoint python "$PR_AGENT_IMAGE" \
+            -m pr_agent.cli --pr_url "https://github.com/${REPOSITORY}/pull/${PR_NUMBER}" review

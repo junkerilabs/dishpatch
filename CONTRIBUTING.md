@@ -194,20 +194,21 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
 | CodeRabbit | Review comments on pull requests: design, correctness and the rules in this guide | No |
-| PR-Agent | The same review, run as a GitHub Actions workflow with the model set in repository variables | No |
+| Greptile | The same review, as a second reviewer that runs on each push | No |
+| PR-Agent | Fallback review on request, when CodeRabbit and Greptile do not review | No |
 
 - Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
   and `.coderabbit.yaml` and `.pr_agent.toml` tell the review tools not to comment on formatting
   or style.
-- CodeRabbit and PR-Agent are advisory. Answer or resolve their comments like any other review
+- CodeRabbit, Greptile and PR-Agent are advisory. Answer or resolve their comments like any other review
   comment, since conversation resolution is required before merge; they never decide whether a
   change can merge.
 - PR-Agent runs in `.github/workflows/pr-agent.yml` with the provider key from the
   `DEEPSEEK_API_KEY` repository secret. The `PR_AGENT_MODEL` and `PR_AGENT_FALLBACK_MODELS`
   repository variables choose the model without a commit; another provider also needs its key
-  secret added to the workflow. Without the key the workflow skips the review. It reviews when a
-  pull request opens or is marked ready, not on every push; the owner or a collaborator comments
-  `/review` to review again after new commits.
+  secret added to the workflow. PR-Agent never runs on its own: the owner or a collaborator
+  comments `/review` on the pull request, or runs the workflow with the pull request number, when
+  CodeRabbit and Greptile have not reviewed it.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
 - Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
