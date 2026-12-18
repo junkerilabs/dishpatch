@@ -6,8 +6,9 @@ spring:
     virtual:
       enabled: true
   lifecycle:
-    # On shutdown each phase (web server, task executors) gets this long to finish its work.
-    # The container's stop grace period must be longer (deploy/compose.yaml).
+    # On shutdown the web server gets this long for in-flight requests; the task executor and
+    # scheduler then get their own await period below. The container's stop grace period must be
+    # above the two together (deploy/compose.yaml).
     timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:30s}
   task:
     execution:

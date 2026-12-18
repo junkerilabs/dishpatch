@@ -28,9 +28,10 @@ comes with the runtime role split (KAN-174); the image does not change for it.
 ## Stopping
 
 The entrypoint runs Java directly, so the JVM receives the container's stop signal. It stops
-accepting connections and gives in-flight requests and running tasks `SHUTDOWN_TIMEOUT` (30s by
-default) to finish. Give the container a longer stop timeout than that (`docker stop -t 45`, or
-`stop_grace_period` in Compose), because Docker kills the process after 10 seconds by default.
+accepting connections and gives in-flight requests up to `SHUTDOWN_TIMEOUT` (30s by default) to
+finish, then gives running background tasks up to `SHUTDOWN_TIMEOUT` again. Give the container a
+stop timeout above twice that (`docker stop -t 75`, or `stop_grace_period` in Compose), because
+Docker kills the process after 10 seconds by default.
 
 ## Running it like production
 

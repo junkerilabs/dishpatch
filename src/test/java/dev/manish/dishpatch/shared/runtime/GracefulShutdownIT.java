@@ -27,6 +27,8 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.EnableAsync;
 
 /**
  * Starts its own application rather than using the test framework's cached context, because the
@@ -54,8 +56,12 @@ class GracefulShutdownIT {
       assertThat(slowRequest.entered.await(10, TimeUnit.SECONDS)).isTrue();
 
       final Thread closing = Thread.ofPlatform().start(context::close);
-      assertThat(refusesNewConnections(port, Duration.ofSeconds(10))).isTrue();
-      slowRequest.release.countDown();
+      try {
+        assertThat(refusesNewConnections(port, Duration.ofSeconds(10))).isTrue();
+      } finally {
+        // Released even when the assertion fails, so the request and the close end promptly.
+        slowRequest.release.countDown();
+      }
 
       HttpResponse<String> completed = response.get(20, TimeUnit.SECONDS);
       assertThat(completed.statusCode()).isEqualTo(200);
@@ -68,6 +74,38 @@ class GracefulShutdownIT {
       // Already closed when the test passes; stops the application if an assertion failed first.
       context.close();
     }
+  }
+
+  @Test
+  void shutdown_withAsyncTaskRunning_waitsForTheTask() throws Exception {
+    ConfigurableApplicationContext context =
+        new SpringApplicationBuilder(
+                DishpatchApplication.class,
+                PostgresContainerConfiguration.class,
+                SlowTaskConfiguration.class)
+            .properties("server.port=0")
+            .run();
+    TaskProbe task = context.getBean(TaskProbe.class);
+    Thread closing = null;
+    try {
+      context.getBean(SlowTask.class).run();
+      assertThat(task.entered.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(task.ranOnVirtualThread).isTrue();
+
+      closing = Thread.ofPlatform().start(context::close);
+      closing.join(Duration.ofSeconds(1));
+      // Close is still waiting for the running task rather than abandoning it.
+      assertThat(closing.isAlive()).isTrue();
+      assertThat(task.finished).isFalse();
+    } finally {
+      task.release.countDown();
+      if (closing != null) {
+        closing.join(Duration.ofSeconds(30));
+      }
+      context.close();
+    }
+    assertThat(task.finished).isTrue();
+    assertThat(closing.isAlive()).isFalse();
   }
 
   /**
@@ -85,6 +123,49 @@ class GracefulShutdownIT {
       }
     }
     return false;
+  }
+
+  /** Latches shared by the test and the task; kept apart because the task bean is a proxy. */
+  static final class TaskProbe {
+    final CountDownLatch entered = new CountDownLatch(1);
+    final CountDownLatch release = new CountDownLatch(1);
+    final AtomicBoolean finished = new AtomicBoolean();
+    final AtomicBoolean ranOnVirtualThread = new AtomicBoolean();
+  }
+
+  /** Registers an {@code @Async} task that runs until the test releases it. */
+  @TestConfiguration(proxyBeanMethods = false)
+  @EnableAsync
+  static class SlowTaskConfiguration {
+
+    @Bean
+    TaskProbe taskProbe() {
+      return new TaskProbe();
+    }
+
+    @Bean
+    SlowTask slowTask(TaskProbe probe) {
+      return new SlowTask(probe);
+    }
+  }
+
+  /** Waits on the probe's release latch inside an {@code @Async} method. */
+  static class SlowTask {
+
+    private final TaskProbe probe;
+
+    SlowTask(TaskProbe probe) {
+      this.probe = probe;
+    }
+
+    @Async
+    public void run() throws InterruptedException {
+      probe.ranOnVirtualThread.set(Thread.currentThread().isVirtual());
+      probe.entered.countDown();
+      if (probe.release.await(20, TimeUnit.SECONDS)) {
+        probe.finished.set(true);
+      }
+    }
   }
 
   /** Holds requests to /slow until the test releases them. */

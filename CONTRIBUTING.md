@@ -116,10 +116,10 @@ dev.manish.dishpatch
   collection, and keep blocking calls (database, HTTP, MQTT) outside any lock.
 - Limit concurrency against a scarce resource with a `Semaphore` or the connection pool, not with
   the thread count: virtual threads are not a pool and never run out.
-- Shutdown is graceful: the server stops accepting connections, then in-flight requests and running
-  tasks get `SHUTDOWN_TIMEOUT` (30s by default) to finish. Background work that loops (the outbox
+- Shutdown is graceful: the server stops accepting connections, in-flight requests get
+  `SHUTDOWN_TIMEOUT` (30s by default) to finish, and then running tasks get it again. Background work that loops (the outbox
   dispatcher, schedulers) stops taking new batches when the context closes and finishes the current
-  one. The container's stop grace period stays longer than `SHUTDOWN_TIMEOUT`.
+  one. The container's stop grace period stays above twice `SHUTDOWN_TIMEOUT`.
 
 ## API conventions
 
