@@ -58,7 +58,7 @@ class TenantTasksIT {
                 .lines()
                 .anyMatch(line ->
                     line.contains("\"taskInstance\":\"bound\"")
-                        && line.contains("\"tenantId\":\"" + tenantId + "\"")));
+                        && line.contains("\"tenantId\":\"%s\"".formatted(tenantId))));
   }
 
   @Test
