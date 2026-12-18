@@ -12,8 +12,8 @@ import org.springframework.security.core.Authentication;
 
 /**
  * Logs each refused request or method call with who asked and what for. A signed-in caller being
- * refused is worth a warning; an anonymous caller is routine (every request without a token to a
- * protected path) and logged at info.
+ * refused is worth a warning. An anonymous caller is routine (every request without a token to a
+ * protected path) and logged at debug, so anyone sending requests in a loop cannot flood the logs.
  */
 class AuthorizationDeniedLogger {
 
@@ -30,7 +30,7 @@ class AuthorizationDeniedLogger {
     Authentication caller = event.getAuthentication().get();
     String target = describe(event.getSource());
     if (caller == null || TRUST.isAnonymous(caller)) {
-      LOG.info("Authorization denied for an anonymous caller on {}", target);
+      LOG.debug("Authorization denied for an anonymous caller on {}", target);
     } else {
       LOG.warn(
           "Authorization denied for {} with {} on {}",

@@ -32,6 +32,15 @@ class HandlerAuthorizationRulesTest {
   }
 
   @Test
+  void missingRules_finalMethodWithRule_isListed() throws NoSuchMethodException {
+    Map<RequestMappingInfo, HandlerMethod> handlers =
+        Map.of(path("/api/v1/locked"), handler(new FinalHandler(), "locked"));
+
+    assertThat(HandlerAuthorizationRules.missingRules(handlers))
+        .containsExactly("FinalHandler.locked [/api/v1/locked]");
+  }
+
+  @Test
   void missingRules_libraryHandler_isLeftOut() throws NoSuchMethodException {
     Map<RequestMappingInfo, HandlerMethod> handlers =
         Map.of(path("/library"), new HandlerMethod(new Object(), "toString"));
@@ -56,6 +65,13 @@ class HandlerAuthorizationRulesTest {
     @PreAuthorize("hasRole('STAFF')")
     String staff() {
       return "staff";
+    }
+  }
+
+  static class FinalHandler {
+    @PreAuthorize("hasRole('STAFF')")
+    final String locked() {
+      return "locked";
     }
   }
 
