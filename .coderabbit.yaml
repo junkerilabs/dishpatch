@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit reviews pull requests and leaves advisory comments. It is not a required
+# check: the CI jobs and the SonarCloud quality gate decide whether a change can merge.
+# See CONTRIBUTING.md, "Code quality tools".
+language: en-US
+
+reviews:
+  profile: assertive
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+
+  # Keep in sync with exclude_patterns in .deepsource.toml and sonar.exclusions in pom.xml.
+  # Flyway migrations are excluded there because the static analyzers cannot parse them, but
+  # they are the riskiest files to get wrong, so they stay in review here.
+  path_filters:
+    - "!target/**"
+    - "!.mvn/**"
+    - "!mvnw"
+    - "!mvnw.cmd"
+
+  path_instructions:
+    - path: "src/main/java/**/*.java"
+      instructions: |
+        Review against CONTRIBUTING.md and the accepted ADRs in docs/decisions.
+        Formatting and Google Java Style are owned by Spotless and Checkstyle, so do not
+        comment on them. Focus on correctness, security, transaction boundaries, module
+        boundaries (ADR 0002), tenant isolation, money handled as BigDecimal with an explicit
+        RoundingMode, time read from an injected Clock, and no null returned from or passed
+        into public methods.
+    - path: "src/test/java/**/*.java"
+      instructions: |
+        Check that tests assert behaviour rather than implementation details, cover the
+        failure paths, and do not depend on wall-clock time or test order. Integration tests
+        use Testcontainers, not an in-memory database.
+    - path: "src/main/resources/db/migration/**"
+      instructions: |
+        Flyway migrations are forward-only and never edited once applied anywhere (see
+        CONTRIBUTING.md); a change needs a new version. Check for locking on large tables,
+        missing indexes on foreign keys, and data that would be lost or left inconsistent.
+    - path: ".github/workflows/**"
+      instructions: |
+        Check that actions are pinned to a full commit SHA, permissions are the minimum each
+        job needs, and secrets never reach pull requests from forks.
+
+  auto_review:
+    enabled: true
+    drafts: false
+
+  tools:
+    # Already covered by CI: Checkstyle, Error Prone, SonarCloud and DeepSource own Java
+    # analysis, and the gitleaks job and DeepSource scan for secrets.
+    pmd:
+      enabled: false
+    gitleaks:
+      enabled: false
+    trufflehog:
+      enabled: false
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "CONTRIBUTING.md"
+  learnings:
+    scope: local
+  jira:
+    usage: disabled
