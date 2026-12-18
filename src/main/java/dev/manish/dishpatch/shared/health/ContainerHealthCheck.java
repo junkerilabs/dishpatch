@@ -28,6 +28,7 @@ public final class ContainerHealthCheck {
 
   private static final Duration TIMEOUT = Duration.ofSeconds(3);
 
+  /** Not instantiated; the class only holds the entry point and its helpers. */
   private ContainerHealthCheck() {}
 
   /**
@@ -36,7 +37,8 @@ public final class ContainerHealthCheck {
    * @param args an optional endpoint to check instead of {@link #DEFAULT_TARGET}
    */
   public static void main(String[] args) {
-    System.exit(run(args));
+    // Ending the JVM cannot run inside the test JVM; run(String[]) carries the tested logic.
+    System.exit(run(args)); // skipcq: TCV-001
   }
 
   /**
