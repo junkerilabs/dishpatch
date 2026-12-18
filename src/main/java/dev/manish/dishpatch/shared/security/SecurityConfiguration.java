@@ -35,9 +35,11 @@ import tools.jackson.databind.json.JsonMapper;
  * are the health and info endpoints, which load balancers and the container runtime call without
  * credentials and which reveal only a status, and the OpenAPI document and its browser UI, which
  * exist only when API documentation is switched on (local development); otherwise those paths have
- * no handler. Sessions, form login and HTTP basic are off because the API is stateless and
- * authenticates requests with a bearer access token ({@link AccessTokenConfiguration}). A request
- * without a valid token gets 401.
+ * no handler. On the API, only the sign-up, sign-in, refresh and logout paths ({@link
+ * #PUBLIC_API_PATHS}) admit anonymous callers; every other API path needs a valid access token, and
+ * then its handler's own rule decides. Sessions, form login and HTTP basic are off because the API
+ * is stateless and authenticates requests with a bearer access token ({@link
+ * AccessTokenConfiguration}). A request without a valid token gets 401.
  *
  * <p>CSRF protection stays on. Spring's resource-server support skips the check for requests that
  * carry a bearer token, because a browser never adds one by itself; requests authenticated by a
@@ -100,6 +102,15 @@ public class SecurityConfiguration {
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
+  /**
+   * The only API paths an anonymous caller reaches: signing up and in, and the refresh and logout
+   * endpoints, which a browser calls with the refresh cookie instead of an access token. Every
+   * other API path needs a valid access token before its handler's own rule is even checked.
+   */
+  static final String[] PUBLIC_API_PATHS = {
+    "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"
+  };
+
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
   };
@@ -156,11 +167,15 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
                 .permitAll()
-                // Each API handler states its own rule with method security
-                // (AuthorizationConfiguration), and a test fails the build for a handler without
-                // one. A path with no handler answers 404.
-                .requestMatchers(API_PATHS)
+                .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
+                // Deny by default: the rest of the API needs a valid access token first. Each
+                // handler then states its own rule with method security
+                // (AuthorizationConfiguration),
+                // and a test fails the build for a handler without one. A path with no handler
+                // answers 404 to a signed-in caller.
+                .requestMatchers(API_PATHS)
+                .authenticated()
                 .anyRequest()
                 .denyAll())
         .build();
