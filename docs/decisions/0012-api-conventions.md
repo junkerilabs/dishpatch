@@ -77,7 +77,8 @@ from its first version.
 - Successful responses carry the resource or the page itself, with no envelope.
 - Unknown request properties are rejected with 400, so typos fail loudly. Responses leave out
   properties whose value is null.
-- Ids are UUID strings. Enum values are `UPPER_SNAKE_CASE` strings.
+- Ids are UUID strings. Enum values are `UPPER_SNAKE_CASE` strings, and a number is never accepted
+  in place of one.
 - Money is an object with a decimal string at the currency's scale and an ISO 4217 code:
   `{"amount": "12.50", "currency": "USD"}`. Numbers are never used for money.
 - Instants are ISO 8601 in UTC with milliseconds: `2026-12-18T14:05:00.000Z`. Local dates and
