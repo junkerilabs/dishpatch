@@ -1,0 +1,91 @@
+package dev.manish.dishpatch.platform.domain;
+
+import dev.manish.dishpatch.shared.persistence.AuditedEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.util.Objects;
+
+/**
+ * One restaurant business. Every tenant-owned row points at a tenant, and every request outside the
+ * platform API names one (ADR 0012).
+ *
+ * <p>Not final: Hibernate subclasses it for lazy references, such as {@link
+ * TenantDomain#getTenant}.
+ */
+@Entity
+@Table(name = "tenants")
+public class Tenant extends AuditedEntity {
+
+  @Column(nullable = false, updatable = false)
+  private String slug;
+
+  @Column(nullable = false)
+  private String name;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private TenantStatus status;
+
+  @Version private long version;
+
+  /** For Hibernate, which creates instances when it loads rows. */
+  protected Tenant() {}
+
+  /**
+   * A new, active tenant.
+   *
+   * @param slug the tenant's name in the {@code X-Tenant} header: lower-case letters, digits and
+   *     hyphens, checked by the database
+   * @param name the business name people read
+   */
+  public Tenant(String slug, String name) {
+    this.slug = Objects.requireNonNull(slug, "slug");
+    this.name = Objects.requireNonNull(name, "name");
+    this.status = TenantStatus.ACTIVE;
+  }
+
+  /**
+   * The tenant's name in the {@code X-Tenant} header. It never changes, because clients store it.
+   *
+   * @return the slug
+   */
+  public String getSlug() {
+    return slug;
+  }
+
+  /**
+   * The business name.
+   *
+   * @return the name people read
+   */
+  public String getName() {
+    return name;
+  }
+
+  /**
+   * Whether the tenant's requests are served.
+   *
+   * @return the current status
+   */
+  public TenantStatus getStatus() {
+    return status;
+  }
+
+  /**
+   * The optimistic lock version, raised by every update.
+   *
+   * @return the version the row had when it was loaded or last saved
+   */
+  public long getVersion() {
+    return version;
+  }
+
+  /** Stops serving the tenant's requests while keeping its data. */
+  public void suspend() {
+    status = TenantStatus.SUSPENDED;
+  }
+}
