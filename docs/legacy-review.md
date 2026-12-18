@@ -15,7 +15,7 @@ deferred.
 | --- | --- | --- |
 | Oversized services: order logic sits in one very large service, and loyalty is spread over six services | Business areas are modules with enforced boundaries ([ADR 0002](decisions/0002-modular-monolith.md)); pricing is one component, the order lifecycle a state machine, loyalty one domain service | KAN-17, KAN-93, KAN-98, KAN-121 |
 | Background jobs, the outbox loop and the live-event relay run inside the API process | API and worker roles from one image ([ADR 0004](decisions/0004-api-and-worker-roles.md)) | KAN-174, KAN-168 |
-| The outbox and live events are polled from tables every second | PostgreSQL LISTEN/NOTIFY wake-ups, `SKIP LOCKED` batches ([ADR 0005](decisions/0005-postgres-notify-outbox.md)) | KAN-104, KAN-107 |
+| The outbox and live events are polled from tables every second | Side effects are db-scheduler tasks written in the business transaction ([ADR 0013](decisions/0013-db-scheduler.md)); live updates use PostgreSQL LISTEN/NOTIFY ([ADR 0005](decisions/0005-postgres-notify-outbox.md)) | KAN-104, KAN-107 |
 | The tenant header is optional in some setups, with a fallback tenant | The tenant is resolved and required on every request and checked against the token; persistence filters by tenant automatically | KAN-50, KAN-51, KAN-52, KAN-54; database row-level security in KAN-181 (future) |
 | One signing key is shared by two token audiences (tenant users and platform operators) | Separate keys per audience, with the audience checked on every token | KAN-55, KAN-155; asymmetric keys in KAN-183 (future) |
 | Most list queries have no limit or pagination | Standard pagination with a maximum page size on every list endpoint | KAN-38 |
@@ -25,7 +25,7 @@ deferred.
 | Many columns use database ENUM types; two location columns use floating point | Text columns with `CHECK` constraints; locations stored as geography | KAN-35, KAN-73, KAN-79 |
 | Delete rules are inconsistent and cascade into financial records | Orders, payments, refunds and ledgers use `ON DELETE RESTRICT`, with cascades only for true child rows; loyalty uses an append-only ledger | KAN-35, KAN-92, KAN-120 |
 | Money arithmetic in places converts to floating point | `BigDecimal` everywhere, one pricing component, explicit rounding, golden scenarios | KAN-93, KAN-116, KAN-191 |
-| A hand-written circuit breaker, and some outbound calls without timeouts | Resilience4j with timeouts and a breaker per provider ([ADR 0007](decisions/0007-resilience4j.md)) | KAN-152 |
+| A hand-written circuit breaker, and some outbound calls without timeouts | Connect and read timeouts on every client, with Spring's built-in retry for safe calls ([ADR 0014](decisions/0014-built-in-timeouts-and-retry.md)) | KAN-61, KAN-110, KAN-147 |
 | An optional Redis cache (off by default) and an in-memory tenant cache that other instances never evict | In-process Caffeine cache evicted across instances ([ADR 0006](decisions/0006-in-process-cache.md)) | KAN-90 |
 | A "closed for today" flag cleared by a job every 15 minutes | A `closed_until` time; no reset job | KAN-81 |
 | No audit trail of sensitive actions | Security audit log and an operator view | KAN-176, KAN-163 |
