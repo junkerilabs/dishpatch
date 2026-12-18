@@ -1,0 +1,59 @@
+# Local development services. Start with `docker compose up -d` after copying .env.example
+# to .env. Every port is bound to localhost only. Image versions are pinned to exact releases
+# and match what tests and production use.
+name: dishpatch
+
+services:
+  postgres:
+    # Same major version as production (PostgreSQL 17) and as the Testcontainers image.
+    image: postgis/postgis:17-3.5
+    # pg_stat_statements only collects statistics when the server preloads it, as on the Docker
+    # host deployment (deploy/compose.yaml).
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    # Catches every email the service sends. Web UI on http://localhost:8025.
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:${MAIL_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+
+  mosquitto:
+    # Eclipse Mosquitto 2, pinned to the release chosen for staging and production (KAN-205).
+    # Authentication and access rules are on locally too, so tests exercise them.
+    image: eclipse-mosquitto:2.0.23
+    environment:
+      MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:?Set MQTT_WORKER_USERNAME in .env}
+      MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:?Set MQTT_WORKER_PASSWORD in .env}
+    entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
+    ports:
+      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./docker/mosquitto/acl:/mosquitto/config/acl:ro
+      - ./docker/mosquitto/start.sh:/mosquitto/config/start.sh:ro
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883"]
+      interval: 30s
+      start_period: 10s
+      start_interval: 2s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  postgres-data:
+  mosquitto-data:

@@ -23,3 +23,36 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Base images in the Dockerfile (pinned by digest) and the local services in
+  # docker-compose.yml. Major versions (a new Java LTS, PostgreSQL or Mosquitto release) are
+  # planned changes with their own story, so Dependabot proposes only minor, patch and digest
+  # updates.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    # Local development services and the Docker host deployment use the same images.
+    directories: ["/", "/deploy"]
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      compose-services:
+        patterns: ["*"]

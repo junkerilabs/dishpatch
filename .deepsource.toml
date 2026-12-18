@@ -1,11 +1,13 @@
 version = 1
 
+# Unit and integration tests (*Test, *IT) both live under src/test. They are analyzed
+# with DeepSource's test rules instead of the production rules, not skipped.
 test_patterns = [
   "src/test/**",
-  "src/integrationTest/**",
 ]
 
 # Keep in sync with sonar.exclusions in pom.xml.
+# Generated sources (annotation processors, Maven plugins) land under target/.
 exclude_patterns = [
   "target/**",
   ".mvn/**",

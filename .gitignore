@@ -32,5 +32,17 @@ hs_err_pid*
 application-local.yml
 application-local.properties
 
+# Certificates, private keys and broker password files
+*.pem
+*.key
+*.p12
+*.jks
+docker/mosquitto/passwd
+
 # Local-only development notes (never published)
 .local/
+
+# Container image builds and scan reports made by the CI image job, if run locally
+image-oci/
+trivy-*.json
+gitleaks-report.json

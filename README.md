@@ -18,11 +18,11 @@ the table below lists the current plan.
 | Area | Choice |
 | --- | --- |
 | Language | Java 21 |
-| Framework | Spring Boot 3.5 (Spring MVC on virtual threads) |
+| Framework | Spring Boot 4.2 (Spring Framework 7, Spring MVC on virtual threads) |
 | Build | Maven, through the included wrapper (`./mvnw`) |
-| Database | PostgreSQL, with Flyway migrations |
-| Testing | JUnit 5, AssertJ, Mockito, Testcontainers |
-| Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), JaCoCo, SonarCloud, DeepSource |
+| Database | PostgreSQL 17 with PostGIS, Flyway migrations |
+| Testing | JUnit Jupiter 6, AssertJ, Mockito, Testcontainers 2, ArchUnit |
+| Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource |
 | CI | GitHub Actions |
 
 ## Getting started
@@ -30,9 +30,31 @@ the table below lists the current plan.
 ### Prerequisites
 
 - JDK 21 (Eclipse Temurin recommended)
-- Docker, for integration tests that start PostgreSQL with Testcontainers
+- Docker with Compose v2, for the local services and for integration tests (Testcontainers)
 
 Maven does not need to be installed; the wrapper downloads the pinned version.
+
+### Quick start
+
+```bash
+cp .env.example .env          # then replace every change-me value
+docker compose up -d --wait   # PostgreSQL 17 + PostGIS, Mailpit, Mosquitto 2
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+The `local` profile reads `.env`, Flyway migrates the database on startup, and the service
+listens on <http://localhost:8080>.
+
+| Service | Address | Notes |
+| --- | --- | --- |
+| API | <http://localhost:8080> | Every endpoint is denied until it is built and opened |
+| API docs | <http://localhost:8080/swagger-ui.html> | Set `API_DOCS_ENABLED=true` in `.env` |
+| PostgreSQL | `localhost:5432` | Credentials from `.env` |
+| Mailpit | <http://localhost:8025> | Catches all outgoing email; SMTP on port 1025 |
+| Mosquitto | `localhost:1883` | MQTT 3.1.1, no anonymous access, worker login from `.env` |
+
+All ports are bound to localhost. `docker compose down` stops the services; add `-v` to delete
+their data.
 
 ### Build and test
 
@@ -40,8 +62,10 @@ Maven does not need to be installed; the wrapper downloads the pinned version.
 ./mvnw verify
 ```
 
-This checks formatting, runs Checkstyle, runs the tests and enforces the coverage floor
-(80% lines, 70% branches).
+This checks formatting, runs Checkstyle and Error Prone, runs the tests and enforces the coverage floor
+(80% lines and 70% branches overall, and 90% lines in the pricing, payment, loyalty and
+order domain packages). Integration tests start their own PostgreSQL container, so they do not
+need `docker compose`. Reports are written to `target/site/jacoco/` (HTML and `jacoco.xml`).
 
 ### Format code
 
@@ -49,14 +73,28 @@ This checks formatting, runs Checkstyle, runs the tests and enforces the coverag
 ./mvnw spotless:apply
 ```
 
-### Run locally
+### Configuration
 
-```bash
-./mvnw spring-boot:run
+Every supported environment variable is listed, without real values, in
+[`.env.example`](.env.example). `.env` and `application-local.yml` are ignored by Git. Never
+commit credentials.
+
+## Container image
+
+```sh
+docker build -t dishpatch:local .
 ```
 
-Local configuration goes in `src/main/resources/application-local.yml`, which Git ignores.
-Never commit credentials; use environment variables or the ignored local profile.
+The image runs as a non-root user and works with a read-only root filesystem. See
+[docs/operations/container-image.md](docs/operations/container-image.md) for how to run it,
+memory settings, reproducible builds and vulnerability scanning.
+
+## Environments
+
+Staging runs the same image on our own Docker host with `deploy/compose.yaml`; production will
+run it the same way once its host is chosen. See
+[docs/operations/environments.md](docs/operations/environments.md) for setup, deploys, secrets
+and cost.
 
 ## Project layout
 
@@ -64,14 +102,19 @@ Never commit credentials; use environment variables or the ignored local profile
 src/main/java/dev/manish/dishpatch   application code, packaged by feature
 src/test/java/dev/manish/dishpatch   unit tests (*Test) and integration tests (*IT)
 config/checkstyle                    Checkstyle rules and suppressions
-docs/operations                      runbooks: branch protection, dependency scanning, tokens
+deploy                               Compose file and settings template for staging and production
+docker                               configuration for the local services in docker-compose.yml
+docs/decisions                       architecture decision records
+docs/legacy-review.md                what the legacy review found and which story fixes it
+docs/operations                      runbooks: environments, branch protection, container image, scanning, tokens
+Dockerfile                           production container image
 .github/workflows                    CI pipeline
 ```
 
 ## Quality gates
 
-Every pull request must pass the `Build, test and analyze` CI job and the SonarCloud quality
-gate before it can be squash-merged into `main`. DeepSource reviews pull requests and scans for
+Every pull request must pass the `Build, test and analyze` and `Build and scan container image`
+CI jobs and the SonarCloud quality gate before it can be squash-merged into `main`. DeepSource reviews pull requests and scans for
 secrets. See [CONTRIBUTING.md](CONTRIBUTING.md#code-quality-tools) for which tool owns which check.
 
 ## Contributing

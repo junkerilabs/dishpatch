@@ -1,0 +1,120 @@
+# 2. Modular monolith: modules, boundaries and allowed dependencies
+
+- **Status:** Accepted
+- **Date:** 2026-12-18
+- **Story:** KAN-17
+
+## Context
+
+The blueprint (section 3) chooses a modular monolith: one Maven project, one image, one
+PostgreSQL database, with each business area as a top-level package that other areas may use
+only through a public API or domain events. Without a written, tested rule set, those
+boundaries erode one convenient import at a time, and the option of extracting a module later
+disappears. This record fixes the conventions and the dependency direction so that ArchUnit can
+check them on every build.
+
+## Decision
+
+### Base package and modules
+
+All production code lives under `dev.manish.dishpatch`. Every package directly below it is one
+of these modules, and nothing else:
+
+| Module | Owns |
+| --- | --- |
+| `platform` | operator accounts, tenants, plans and billing state |
+| `identity` | users, roles, sign-in, tokens, password reset |
+| `location` | locations, business hours, holidays, delivery radius, settings |
+| `menu` | categories, items, modifiers, availability, images |
+| `cart` | cart validation and pricing preview |
+| `pricing` | the single pricing component: subtotal, tax, tips, fees, discounts |
+| `order` | orders, items, states, kitchen workflow, dashboards, exports |
+| `coupon` | coupons, limits and reservations |
+| `payment` | Stripe payments, webhooks, refunds |
+| `loyalty` | points, tiers, earn and redeem |
+| `printing` | ESC/POS rendering, printers, MQTT delivery |
+| `delivery` | DoorDash Drive quotes, dispatch and status |
+| `review` | review sync and replies |
+| `notification` | email and live events (SSE) |
+| `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
+
+The application class `DishpatchApplication` is the only type in the base package itself.
+
+### Public API and internals
+
+- A module's **root package** (for example `dev.manish.dishpatch.menu`) is its public API: the
+  interfaces, records and domain events other modules may use.
+- Its sub-packages are internal. No other module may refer to them.
+- Types in the root package must not expose internal types in their signatures, fields or
+  supertypes, otherwise the internals leak through the public API.
+- `shared` is the exception: every package in it is usable by all modules, and it depends on no
+  module.
+
+### Layers inside a module
+
+| Package | Contains | May be used by |
+| --- | --- | --- |
+| `api` | REST controllers, request and response records | nobody (entry point only) |
+| `application` | use-case services; the only place for `@Transactional` | `api` |
+| `domain` | entities, value objects, rules | `api`, `application`, `infrastructure` |
+| `infrastructure` | Spring Data repositories, JdbcClient queries, external clients | `application` |
+
+Every layer is optional; a small module may have only a root package and `application`.
+Controllers (`@RestController`, `@Controller`) live only in `api`; Spring Data repositories live
+only in `infrastructure`.
+
+### Allowed dependencies between modules
+
+A module may always use itself and `shared`. Beyond that, only these arrows are allowed, and
+the graph must stay free of cycles:
+
+| Module | May use the public API of |
+| --- | --- |
+| `shared` | (nothing) |
+| `identity` | (nothing) |
+| `platform` | `identity` |
+| `location` | `identity`, `platform` |
+| `menu` | `location` |
+| `pricing` | (nothing; a pure calculator fed by its callers) |
+| `coupon` | `location` |
+| `loyalty` | `identity`, `location` |
+| `cart` | `menu`, `location`, `pricing`, `coupon`, `loyalty` |
+| `order` | `identity`, `location`, `menu`, `cart`, `pricing`, `coupon`, `loyalty` |
+| `payment` | `order`, `location`, `pricing`, `coupon`, `loyalty` |
+| `delivery` | `order`, `location` |
+| `printing` | `order`, `location` |
+| `review` | `location` |
+| `notification` | `identity`, `location`, `order`, `payment`, `delivery` |
+
+Two consequences follow from the direction of these arrows:
+
+- A module that reacts to another module's domain event depends on the publisher (it imports
+  the event record from the publisher's root package). Publishers never know their listeners.
+  For example, `printing` handles `order` events; `order` knows nothing about printers.
+- Where a lower module would otherwise need to call back up, the higher module calls the lower
+  one instead. `loyalty` does not listen to orders or payments; `order` and `payment` call
+  `loyalty`'s public API to earn, redeem and reverse points, which keeps the graph acyclic.
+
+### Enforcement
+
+`src/test/java/dev/manish/dishpatch/architecture` holds the rules:
+
+- `Modules` is the executable copy of the dependency table above.
+- `ArchitectureRules` defines one ArchUnit rule per convention in this record, plus general
+  coding rules (no field injection, no `java.util.logging`, no `System.out`/`System.err`, no
+  generic exceptions).
+- `ModuleArchitectureTest` applies every rule to the production classes on every build.
+- `ArchitectureRulesTest` proves each rule accepts a legal layout and rejects its violation,
+  using small sample packages under `dev.manish.architecturefixtures` (kept outside the base
+  package so component scanning in other tests never sees them).
+
+## Consequences
+
+- A boundary violation fails `mvn verify` locally and in CI, with a message naming the class
+  and the rule.
+- Adding a module, or a new arrow between modules, needs a change to this record and to
+  `Modules` in the same pull request. A reviewer sees the architectural change explicitly.
+- The rules allow empty modules, so they hold from the first commit and tighten automatically
+  as each phase adds code.
+- Cross-module side effects still go through the outbox (blueprint section 3); these rules
+  check only who may refer to whom, not how side effects are delivered.
