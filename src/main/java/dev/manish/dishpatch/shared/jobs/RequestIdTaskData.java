@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.jobs;
 
 import dev.manish.dishpatch.shared.logging.LogFields;
+import java.util.Objects;
 import org.slf4j.MDC;
 
 /**
@@ -21,19 +22,22 @@ import org.slf4j.MDC;
  */
 public interface RequestIdTaskData {
 
+  /** The request id of a task that was not scheduled from a request. */
+  String NO_REQUEST = "";
+
   /**
    * The id of the request that scheduled the task.
    *
-   * @return the request id, or {@code null} when the task was not scheduled from a request
+   * @return the request id, or {@link #NO_REQUEST} when the task was not scheduled from a request
    */
   String requestId();
 
   /**
    * The request id of the current thread, to store in new task data.
    *
-   * @return the request id in the MDC, or {@code null} outside a request
+   * @return the request id in the MDC, or {@link #NO_REQUEST} outside a request
    */
   static String currentRequestId() {
-    return MDC.get(LogFields.REQUEST_ID);
+    return Objects.requireNonNullElse(MDC.get(LogFields.REQUEST_ID), NO_REQUEST);
   }
 }

@@ -59,6 +59,10 @@ final class RequestIdExecutionInterceptor implements ExecutionInterceptor {
    * @return the request id, or {@code null} when the data carries none
    */
   private static String requestIdOf(TaskInstance<?> taskInstance) {
-    return taskInstance.getData() instanceof RequestIdTaskData data ? data.requestId() : null;
+    if (taskInstance.getData() instanceof RequestIdTaskData data) {
+      String requestId = data.requestId();
+      return requestId == null || requestId.isEmpty() ? null : requestId;
+    }
+    return null;
   }
 }

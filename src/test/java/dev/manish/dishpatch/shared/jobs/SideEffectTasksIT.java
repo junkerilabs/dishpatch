@@ -84,7 +84,6 @@ class SideEffectTasksIT {
   @Test
   void failedTask_isRetriedWithBackoff() {
     outcomes.failing.put("retried", true);
-    Instant before = Instant.now();
 
     schedule("retried", Instant.now());
 
@@ -92,9 +91,10 @@ class SideEffectTasksIT {
         .atMost(Duration.ofSeconds(15))
         .until(() -> row("retried").map(r -> r.consecutiveFailures() == 1).orElse(false));
     Row row = row("retried").orElseThrow();
-    assertThat(row.executionTime())
-        .isAfter(before.plus(SideEffectRetries.FIRST_RETRY_DELAY).minusSeconds(1))
-        .isBefore(before.plus(SideEffectRetries.FIRST_RETRY_DELAY).plusSeconds(10));
+    assertThat(Duration.between(row.lastFailure(), row.executionTime()))
+        .isBetween(
+            SideEffectRetries.FIRST_RETRY_DELAY.minusSeconds(1),
+            SideEffectRetries.FIRST_RETRY_DELAY.plusSeconds(1));
   }
 
   @Test
@@ -135,19 +135,22 @@ class SideEffectTasksIT {
 
   private Optional<Row> row(String id) {
     return jdbc.sql(
-            "SELECT execution_time, consecutive_failures FROM scheduled_tasks"
+            "SELECT execution_time, consecutive_failures, last_failure FROM scheduled_tasks"
                 + " WHERE task_name = 'test-effect' AND task_instance = :id")
         .param("id", id)
         .query((rs, n) ->
             new Row(
                 rs.getObject("execution_time", OffsetDateTime.class).toInstant(),
-                rs.getInt("consecutive_failures")))
+                rs.getInt("consecutive_failures"),
+                Optional.ofNullable(rs.getObject("last_failure", OffsetDateTime.class))
+                    .map(OffsetDateTime::toInstant)
+                    .orElse(Instant.EPOCH)))
         .optional();
   }
 
   record Effect(String requestId) implements RequestIdTaskData {}
 
-  record Row(Instant executionTime, int consecutiveFailures) {}
+  record Row(Instant executionTime, int consecutiveFailures, Instant lastFailure) {}
 
   /** What the test task saw, and which instances it should fail. */
   static final class Outcomes {

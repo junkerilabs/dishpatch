@@ -49,11 +49,16 @@ FROM scheduled_tasks
 WHERE execution_time = '9999-01-01T00:00:00Z';
 
 -- Run one again now, once the cause is fixed. It gets one attempt; if that fails it is kept again.
+-- The execution_time condition releases only a kept task, never new work stored since under the
+-- same instance id.
 UPDATE scheduled_tasks SET execution_time = now()
-WHERE task_name = '...' AND task_instance = '...' AND NOT picked;
+WHERE task_name = '...' AND task_instance = '...' AND NOT picked
+  AND execution_time = '9999-01-01T00:00:00Z';
 ```
 
-In code the same retry is `SchedulerClient.reschedule(TaskInstanceId.of(name, id), Instant.now())`.
+In code, `SchedulerClient.reschedule(TaskInstanceId.of(name, id), Instant.now())` also runs it
+again, but it is not the same retry: it resets `consecutive_failures` and clears `last_failure`,
+so the task gets the full 8 retries again. It does not check that the row is still the kept task.
 No admin screen exists for this yet; until one is built it is an operator task.
 
 ## Settings
