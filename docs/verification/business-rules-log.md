@@ -23,15 +23,16 @@ triaged in [legacy test triage](legacy-test-triage.md).
 - **Story.** The story that builds the new behaviour and adds the test that pins it.
 - **Recommendation.** Our proposal for the product owner, read against the legacy code:
   `Keep` (the new backend behaves like legacy), `Fix` (legacy is wrong; the line says what is
-  right) or `Drop` (no longer needed), with the legacy lines it rests on. A recommendation is not a
-  decision; the status changes only when the product owner decides.
+  right), `Drop` (no longer needed) or `Defer` (waits on another story's decision), with the
+  legacy lines it rests on. A recommendation is not a decision; the status changes only when the
+  product owner decides.
 
 An entry is never deleted. When a decision changes, the entry gets a new status line.
 
 ## Recommendations at a glance
 
-Read against legacy commit `4a4a7a7` on 2026-12-18: 17 Fix, 5 Keep, 1 Defer. Each entry below gives the reason
-and the legacy lines. Points that need the product owner's own judgement are BR-003 (minimum
+Read against legacy commit `4a4a7a7` on 2026-12-18: 17 Fix, 5 Keep, 0 Drop and 1 Defer. Each
+entry below gives the reason and the legacy lines. Points that need the product owner's own judgement are BR-003 (minimum
 length), BR-010, BR-011 and BR-017.
 
 | Entry | Recommendation |
