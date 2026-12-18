@@ -324,6 +324,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
 - Every bug fix starts with a failing test.
 - A golden scenario's expected value changes only through the business-rules decision log, never
   to make a test pass.
+- A golden scenario that expects something other than the legacy result carries
+  `@Tag("corrected-expectation")` and names its decision log entry in its display name. Surefire
+  runs these in their own execution, and CI shows them as the "Corrected scenarios" check next to
+  the "Test results" check.
 - Never skip, disable or weaken a test to get a green build. A flaky test is fixed, or quarantined
   with a Jira ticket the same day.
 - The build enforces 80% line and 70% branch coverage overall and 90% line coverage for the
