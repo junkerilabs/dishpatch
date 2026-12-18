@@ -93,8 +93,8 @@ members `type`, `title`, `status`, `detail`, `instance` and `code`. `code` is a 
 `UPPER_SNAKE_CASE` value that clients may branch on; `title` and `detail` are for people and may
 change. `type` is the relative reference `/problems/{code in kebab-case}`. Validation errors add
 an `errors` list of `field`, `code` and `message`. Every error also carries `requestId`, the
-correlation id from `X-Request-Id`. The catalogue of codes is published in the OpenAPI document
-(KAN-39).
+correlation id from `X-Request-Id`. Codes are enums implementing `ErrorCode`, one per module
+(KAN-39); a published catalogue of codes waits until the UI needs one.
 
 ### Lists, filtering and sorting
 
