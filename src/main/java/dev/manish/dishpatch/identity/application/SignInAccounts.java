@@ -6,6 +6,8 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsPasswordService;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -44,12 +46,22 @@ public class SignInAccounts implements UserDetailsService, UserDetailsPasswordSe
         .orElseThrow(() -> new UsernameNotFoundException("No such account in this tenant"));
   }
 
+  /**
+   * Loads an account of the request's tenant by id, for a refresh.
+   *
+   * @param id the user id
+   * @return the account with its roles and status as of now, or empty when it no longer exists
+   */
+  public Optional<SignInUser> loadById(UUID id) {
+    return users.findWithRolesById(id).map(this::toSignInUser);
+  }
+
   @Override
   public UserDetails updatePassword(UserDetails user, String newPassword) {
     SignInUser signIn = (SignInUser) user;
     return transactions.execute(status -> {
       User account = users.findById(signIn.getId()).orElseThrow();
-      account.changePasswordHash(newPassword);
+      account.rehashPassword(newPassword);
       return toSignInUser(users.save(account));
     });
   }

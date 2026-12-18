@@ -16,13 +16,16 @@ import org.springframework.validation.annotation.Validated;
  *
  * @param lockout when wrong passwords lock an account
  * @param refreshTokenTimeToLive how long a refresh token stays valid
+ * @param refreshTokenReuseGrace how long after a refresh the old token is still exchanged instead
+ *     of ending the session, so two tabs refreshing at the same moment both stay signed in
  */
 @Validated
 @ConfigurationProperties("dishpatch.identity.sign-in")
 public record SignInProperties(
     @Valid @NotNull @DefaultValue Lockout lockout,
     @NotNull @DurationMin(hours = 1) @DurationMax(days = 90) @DefaultValue("30d")
-        Duration refreshTokenTimeToLive) {
+        Duration refreshTokenTimeToLive,
+    @NotNull @DurationMax(minutes = 1) @DefaultValue("10s") Duration refreshTokenReuseGrace) {
 
   /**
    * Account lockout after wrong passwords.

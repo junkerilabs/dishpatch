@@ -8,15 +8,22 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.hibernate.annotations.OptimisticLock;
+import org.springframework.data.domain.AfterDomainEventPublication;
+import org.springframework.data.domain.DomainEvents;
 
 /**
  * A person who signs in to one tenant: a customer or a member of staff. The same email in another
@@ -57,6 +64,9 @@ public class User extends TenantOwnedEntity {
   private Set<UserRole> roles = new HashSet<>();
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+
+  // Published by Spring Data when the user is saved through UserRepository, then cleared.
+  @Transient private final List<Object> domainEvents = new ArrayList<>();
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected User() {}
@@ -184,6 +194,7 @@ public class User extends TenantOwnedEntity {
     Objects.requireNonNull(role, "role");
     if (!getRoles().contains(role)) {
       roles.add(new UserRole(this, role));
+      accessChanged();
     }
   }
 
@@ -193,15 +204,29 @@ public class User extends TenantOwnedEntity {
    * @param role the role to remove
    */
   public void revoke(Role role) {
-    roles.removeIf(assignment -> assignment.getRole() == role);
+    if (roles.removeIf(assignment -> assignment.getRole() == role)) {
+      accessChanged();
+    }
   }
 
   /**
-   * Replaces the encoded password, after a password change or a rehash at a stronger setting.
+   * Sets a new password chosen by the user or set by a reset. Ends every session signed in with the
+   * old one.
    *
-   * @param newPasswordHash the encoded password, with its scheme prefix
+   * @param newPasswordHash the encoded new password, with its scheme prefix
    */
-  public void changePasswordHash(String newPasswordHash) {
+  public void changePassword(String newPasswordHash) {
+    passwordHash = Objects.requireNonNull(newPasswordHash, "newPasswordHash");
+    accessChanged();
+  }
+
+  /**
+   * Replaces the encoded form of the same password, after a sign-in found it hashed at a weaker
+   * setting. Sessions stay signed in, because the password itself did not change.
+   *
+   * @param newPasswordHash the same password encoded at the current setting
+   */
+  public void rehashPassword(String newPasswordHash) {
     passwordHash = Objects.requireNonNull(newPasswordHash, "newPasswordHash");
   }
 
@@ -216,6 +241,34 @@ public class User extends TenantOwnedEntity {
 
   /** Stops the user from signing in while keeping the account and its history. */
   public void disable() {
-    status = UserStatus.DISABLED;
+    if (status != UserStatus.DISABLED) {
+      status = UserStatus.DISABLED;
+      accessChanged();
+    }
+  }
+
+  /**
+   * The events waiting to be published when this user is saved.
+   *
+   * @return the pending events, oldest first
+   */
+  @DomainEvents
+  Collection<Object> domainEvents() {
+    return List.copyOf(domainEvents);
+  }
+
+  /** Forgets the events Spring Data has just published. */
+  @AfterDomainEventPublication
+  void clearDomainEvents() {
+    domainEvents.clear();
+  }
+
+  // A user not yet saved has no sessions to end, so a change made before the first save records
+  // nothing. One pending event is enough however many changes are made before the save.
+  private void accessChanged() {
+    UUID id = getId();
+    if (id != null && domainEvents.isEmpty()) {
+      domainEvents.add(new UserAccessChanged(id));
+    }
   }
 }

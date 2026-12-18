@@ -26,6 +26,15 @@ public interface UserRepository extends Repository<User, UUID> {
   Optional<User> findById(UUID id);
 
   /**
+   * Finds a user with their roles, for issuing a new access token outside a transaction.
+   *
+   * @param id the user id
+   * @return the user with roles loaded, or empty when no user in this tenant has that id
+   */
+  @EntityGraph(attributePaths = "roles")
+  Optional<User> findWithRolesById(UUID id);
+
+  /**
    * Finds the account a sign-in names, fetching its roles in the same query.
    *
    * @param email the email, already passed through {@link User#normalizeEmail}
