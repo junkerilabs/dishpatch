@@ -46,6 +46,22 @@ jobs:
       - name: Format, style, bug checks, tests and coverage
         run: ./mvnw -B -ntp verify
 
+      # The build regenerates docs/api/openapi.json from the running application. A difference
+      # here means a change to the API was not committed with the code that made it.
+      - name: Check the committed OpenAPI document is current
+        run: |
+          git ls-files --error-unmatch -- docs/api/openapi.json
+          git diff --exit-code -- docs/api/openapi.json
+
+      - name: Upload OpenAPI document
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openapi-${{ github.sha }}
+          path: docs/api/openapi.json
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

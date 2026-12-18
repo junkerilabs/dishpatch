@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -32,6 +33,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 @WebMvcTest(ValidationProblemsTest.OrdersController.class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -141,6 +144,25 @@ class ValidationProblemsTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors[0].field").value("limit"))
         .andExpect(jsonPath("$.errors[0].code").value("Max"));
+  }
+
+  @Test
+  void problemBody_hasOnlyTheMembersTheOpenApiProblemSchemaDocuments() throws Exception {
+    String body =
+        mvc.perform(get("/orders").param("limit", "500"))
+            .andExpect(status().isBadRequest())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonMapper strict =
+        JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+
+    ProblemSchema problem = strict.readValue(body, ProblemSchema.class);
+
+    assertThat(problem.code()).isEqualTo("VALIDATION_FAILED");
+    assertThat(problem.errors())
+        .extracting(GlobalExceptionHandler.InvalidValue::field)
+        .containsExactly("limit");
   }
 
   @Test
