@@ -21,6 +21,11 @@ final class SlowQueryListener implements QueryExecutionListener {
 
   private final long thresholdMillis;
 
+  /**
+   * Creates a listener that logs statements running at least as long as the threshold.
+   *
+   * @param threshold the shortest duration that counts as slow
+   */
   SlowQueryListener(Duration threshold) {
     this.thresholdMillis = threshold.toMillis();
   }
