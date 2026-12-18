@@ -291,6 +291,7 @@
           <apiDocsUrl>http://localhost:${api-docs.export.port}/v3/api-docs</apiDocsUrl>
           <outputDir>${project.basedir}/docs/api</outputDir>
           <outputFileName>openapi.json</outputFileName>
+          <failOnError>true</failOnError>
         </configuration>
         <executions>
           <execution>
