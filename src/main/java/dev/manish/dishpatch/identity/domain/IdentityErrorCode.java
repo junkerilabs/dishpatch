@@ -1,0 +1,36 @@
+package dev.manish.dishpatch.identity.domain;
+
+import dev.manish.dishpatch.shared.error.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+/** Error codes the identity module returns. */
+public enum IdentityErrorCode implements ErrorCode {
+
+  /** The new password is shorter than the minimum. */
+  PASSWORD_TOO_SHORT(HttpStatus.BAD_REQUEST, "Password too short"),
+
+  /** The new password is longer than the hashing scheme can take. */
+  PASSWORD_TOO_LONG(HttpStatus.BAD_REQUEST, "Password too long"),
+
+  /** The new password is known from data breaches or common-password lists. */
+  PASSWORD_COMPROMISED(HttpStatus.UNPROCESSABLE_CONTENT, "Password is known to be unsafe");
+
+  private final HttpStatus status;
+  private final String title;
+
+  /** Binds each code to the status it is sent with and the title people read. */
+  IdentityErrorCode(HttpStatus status, String title) {
+    this.status = status;
+    this.title = title;
+  }
+
+  @Override
+  public HttpStatus status() {
+    return status;
+  }
+
+  @Override
+  public String title() {
+    return title;
+  }
+}

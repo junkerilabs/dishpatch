@@ -1,0 +1,37 @@
+package dev.manish.dishpatch.identity.infrastructure;
+
+import dev.manish.dishpatch.identity.domain.User;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.repository.Repository;
+
+/** Reads and saves users. */
+public interface UserRepository extends Repository<User, UUID> {
+
+  /**
+   * Saves a new or changed user with their roles.
+   *
+   * @param user the user
+   * @return the saved user
+   */
+  User save(User user);
+
+  /**
+   * Finds a user by id.
+   *
+   * @param id the user id
+   * @return the user, or empty when there is none
+   */
+  Optional<User> findById(UUID id);
+
+  /**
+   * Finds the account a sign-in names, fetching its roles in the same query.
+   *
+   * @param tenantId the tenant signed in to
+   * @param email the email, already passed through {@link User#normalizeEmail}
+   * @return the user, or empty when the tenant has no such account
+   */
+  @EntityGraph(attributePaths = "roles")
+  Optional<User> findByTenantIdAndEmail(UUID tenantId, String email);
+}
