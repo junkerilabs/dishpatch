@@ -31,6 +31,17 @@ spring:
         # Enums are sent by name only; a number would silently pick a constant by position.
         fail-on-numbers-for-enums: true
 
+logging:
+  structured:
+    # One JSON object per line with timestamp, level, logger, message and the MDC fields
+    # (requestId, tenantId, userId). The customizer masks secrets and personal data in every value.
+    format:
+      console: logstash
+    json:
+      customizer: dev.manish.dishpatch.shared.logging.MaskingJsonMembersCustomizer
+      stacktrace:
+        max-length: 8192
+
 springdoc:
   # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true (local only).
   api-docs:
