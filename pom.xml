@@ -39,6 +39,7 @@
     <archunit.version>1.5.1</archunit.version>
     <datasource-proxy.version>1.11.2</datasource-proxy.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
+    <db-scheduler.version>17.3.0</db-scheduler.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -105,6 +106,12 @@
       <version>${libphonenumber.version}</version>
     </dependency>
     <dependency>
+      <!-- Scheduled jobs and side-effect tasks on PostgreSQL (ADR 0013). -->
+      <groupId>com.github.kagkarlsson</groupId>
+      <artifactId>db-scheduler-spring-boot-4-starter</artifactId>
+      <version>${db-scheduler.version}</version>
+    </dependency>
+    <dependency>
       <groupId>org.springdoc</groupId>
       <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
       <version>${springdoc.version}</version>
@@ -140,6 +147,13 @@
     <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- Waits for asynchronous results in tests (CONTRIBUTING, Testing). Version from the Spring
+           Boot BOM. -->
+      <groupId>org.awaitility</groupId>
+      <artifactId>awaitility</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
