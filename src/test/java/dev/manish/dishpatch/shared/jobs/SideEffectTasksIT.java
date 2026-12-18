@@ -12,7 +12,9 @@ import dev.manish.dishpatch.shared.logging.LogFields;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -131,14 +133,14 @@ class SideEffectTasksIT {
             .scheduledTo(when));
   }
 
-  private java.util.Optional<Row> row(String id) {
+  private Optional<Row> row(String id) {
     return jdbc.sql(
             "SELECT execution_time, consecutive_failures FROM scheduled_tasks"
                 + " WHERE task_name = 'test-effect' AND task_instance = :id")
         .param("id", id)
         .query((rs, n) ->
             new Row(
-                rs.getObject("execution_time", java.time.OffsetDateTime.class).toInstant(),
+                rs.getObject("execution_time", OffsetDateTime.class).toInstant(),
                 rs.getInt("consecutive_failures")))
         .optional();
   }
