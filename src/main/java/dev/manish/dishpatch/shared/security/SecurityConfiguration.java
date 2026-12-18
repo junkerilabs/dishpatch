@@ -88,6 +88,11 @@ public class SecurityConfiguration {
    * The health and info paths. Health components such as {@code /actuator/health/db} stay denied,
    * so a caller cannot probe the parts of the system one by one.
    */
+  // Sign-up and sign-in carry no cookie credential to forge: the caller has no session yet and the
+  // tokens come back in the response. The refresh and logout endpoints read the refresh cookie and
+  // keep the CSRF check (KAN-60).
+  static final String[] CSRF_EXEMPT_PATHS = {"/api/v1/auth/register", "/api/v1/auth/login"};
+
   private static final String[] HEALTH_PATHS = {
     "/livez",
     "/readyz",
@@ -138,7 +143,9 @@ public class SecurityConfiguration {
                         new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(csrf -> csrf.csrfTokenRepository(new CookieCsrfTokenRepository()))
+        .csrf(csrf ->
+            csrf.csrfTokenRepository(new CookieCsrfTokenRepository())
+                .ignoringRequestMatchers(CSRF_EXEMPT_PATHS))
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)

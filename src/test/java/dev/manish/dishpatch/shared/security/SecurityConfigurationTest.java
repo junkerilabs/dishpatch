@@ -34,6 +34,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(
+    // Only the test's own handler, so feature controllers and their services stay out of the slice.
+    controllers = SecurityConfigurationTest.GuardedController.class,
     excludeAutoConfiguration = UserDetailsServiceAutoConfiguration.class,
     // FRONTEND is a compile-time constant, so javac inlines it into the annotation.
     properties =

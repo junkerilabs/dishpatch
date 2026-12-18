@@ -1,0 +1,89 @@
+package dev.manish.dishpatch.identity.application;
+
+import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import java.time.Clock;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
+import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Wires sign-in to Spring Security's {@link DaoAuthenticationProvider}.
+ *
+ * <p>The provider's authentication manager is private to {@link SignInService}, not a bean, so it
+ * does not become the application's default authentication manager. It publishes Spring Security's
+ * authentication events, which {@link FailedSignIns} counts. The account checks (locked, disabled)
+ * run after the password check rather than before, so a locked account takes as long to refuse as
+ * any other and a wrong password still extends the lock.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(SignInProperties.class)
+public class SignInConfiguration {
+
+  private static final Clock CLOCK = Clock.systemUTC();
+
+  /**
+   * Sign-up and sign-in.
+   *
+   * @param users the user table
+   * @param passwordPolicy the rules a new password must meet
+   * @param passwordEncoder checks and hashes passwords
+   * @param accessTokens issues access tokens
+   * @param refreshTokens starts sessions
+   * @param events receives the authentication events
+   * @param transactions runs password upgrades
+   * @return the service
+   */
+  @Bean
+  SignInService signInService(
+      UserRepository users,
+      PasswordPolicy passwordPolicy,
+      PasswordEncoder passwordEncoder,
+      AccessTokenIssuer accessTokens,
+      RefreshTokens refreshTokens,
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
+    SignInAccounts accounts = new SignInAccounts(users, CLOCK, transactions);
+    DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts);
+    provider.setPasswordEncoder(passwordEncoder);
+    provider.setUserDetailsPasswordService(accounts);
+    provider.setPreAuthenticationChecks(user -> {});
+    provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
+    ProviderManager manager = new ProviderManager(provider);
+    manager.setAuthenticationEventPublisher(new DefaultAuthenticationEventPublisher(events));
+    return new SignInService(
+        users, passwordPolicy, passwordEncoder, manager, accessTokens, refreshTokens);
+  }
+
+  /**
+   * Counts wrong passwords and locks accounts.
+   *
+   * @param users the user table
+   * @param properties the lockout settings
+   * @return the event listener
+   */
+  @Bean
+  FailedSignIns failedSignIns(UserRepository users, SignInProperties properties) {
+    return new FailedSignIns(users, properties, CLOCK);
+  }
+
+  /**
+   * Issues refresh tokens.
+   *
+   * @param tokens the refresh token table
+   * @param properties how long a refresh token lasts
+   * @return the issuer
+   */
+  @Bean
+  RefreshTokens refreshTokens(RefreshTokenRepository tokens, SignInProperties properties) {
+    return new RefreshTokens(tokens, properties, CLOCK);
+  }
+}
