@@ -14,6 +14,7 @@ final class AccessTokenKeys {
   /** The one algorithm access tokens are signed with; anything else is rejected. */
   static final JWSAlgorithm ALGORITHM = JWSAlgorithm.HS256;
 
+  /** Holds only static helpers. */
   private AccessTokenKeys() {}
 
   /**
@@ -27,6 +28,12 @@ final class AccessTokenKeys {
     return properties.keys(audience).stream().map(AccessTokenKeys::key).toList();
   }
 
+  /**
+   * Builds the HMAC key for one secret.
+   *
+   * @param secret the configured secret, used as its UTF-8 bytes
+   * @return the key, with its thumbprint as key id
+   */
   private static JWK key(String secret) {
     try {
       return new OctetSequenceKey.Builder(secret.getBytes(StandardCharsets.UTF_8))

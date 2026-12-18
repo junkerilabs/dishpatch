@@ -80,6 +80,12 @@ public record AccessTokenProperties(
     return "AccessTokenProperties[issuer=" + issuer + ", timeToLive=" + timeToLive + "]";
   }
 
+  /**
+   * An immutable copy of a key list, empty when the setting is missing.
+   *
+   * @param keys the bound list, possibly {@code null}
+   * @return the copy
+   */
   private static List<String> copy(List<String> keys) {
     return List.copyOf(Objects.requireNonNullElse(keys, List.of()));
   }

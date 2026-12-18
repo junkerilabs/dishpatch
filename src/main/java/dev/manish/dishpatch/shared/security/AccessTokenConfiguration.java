@@ -111,6 +111,14 @@ public class AccessTokenConfiguration {
     return decoder;
   }
 
+  /**
+   * The checks one audience's tokens must pass after the signature is verified.
+   *
+   * @param properties the configured issuer
+   * @param audience the audience
+   * @param clock the clock expiry is checked against
+   * @return all checks combined
+   */
   private static OAuth2TokenValidator<Jwt> validator(
       AccessTokenProperties properties, TokenAudience audience, Clock clock) {
     JwtTimestampValidator timestamps = new JwtTimestampValidator();
@@ -132,6 +140,12 @@ public class AccessTokenConfiguration {
     return new DelegatingOAuth2TokenValidator<>(validators);
   }
 
+  /**
+   * Whether a claim holds a UUID in its canonical lower-case form.
+   *
+   * @param value the claim value, possibly missing
+   * @return {@code true} for a canonical UUID string
+   */
   private static boolean isUuid(Object value) {
     if (!(value instanceof String text)) {
       return false;

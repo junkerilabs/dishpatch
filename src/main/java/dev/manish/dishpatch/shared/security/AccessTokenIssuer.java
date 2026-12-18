@@ -86,6 +86,15 @@ public final class AccessTokenIssuer {
     return issue(TokenAudience.OPERATOR, operatorId, null, roles);
   }
 
+  /**
+   * Builds the claims and signs them with the audience's newest key.
+   *
+   * @param audience the audience
+   * @param subject the signed-in user or operator
+   * @param tenantId the tenant, or {@code null} for an operator
+   * @param roles the roles
+   * @return the signed token
+   */
   private IssuedAccessToken issue(
       TokenAudience audience, UUID subject, UUID tenantId, Collection<String> roles) {
     Objects.requireNonNull(subject, "subject");
