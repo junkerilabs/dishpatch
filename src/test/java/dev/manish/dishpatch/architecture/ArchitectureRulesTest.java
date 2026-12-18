@@ -49,7 +49,10 @@ class ArchitectureRulesTest {
         violation("unboundedstore", ArchitectureRules::repositoryQueriesAreBounded),
         violation("transaction", ArchitectureRules::transactionsStartInTheApplicationLayer),
         violation("untenanted", ArchitectureRules::entitiesAreTenantOwnedOrGlobal),
-        violation("rawsql", ArchitectureRules::rawSqlGoesThroughTenantJdbc));
+        violation("rawsql", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
+        violation("nativeentitymanager", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
+        violation("nativequery", ArchitectureRules::nativeQueriesGoThroughTenantJdbc),
+        violation("nativeannotation", ArchitectureRules::nativeQueriesGoThroughTenantJdbc));
   }
 
   @ParameterizedTest(name = "{0} breaks the rule")
