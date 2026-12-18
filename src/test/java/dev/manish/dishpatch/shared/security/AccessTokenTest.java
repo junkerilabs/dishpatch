@@ -1,0 +1,301 @@
+package dev.manish.dishpatch.shared.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.Date;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.UnaryOperator;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtException;
+
+/** Issues tokens and checks them with the same verifiers the filter chain uses. */
+class AccessTokenTest {
+
+  private static final String ISSUER = "https://api.test.invalid";
+  private static final String CUSTOMER_KEY = "c".repeat(64);
+  private static final String STAFF_KEY = "s".repeat(64);
+  private static final String OPERATOR_KEY = "o".repeat(64);
+  private static final Instant NOW = Instant.parse("2026-12-18T12:00:00Z");
+  private static final UUID USER = UUID.fromString("0b1f4c7e-3c2a-4f1e-9d7a-5a8e2c6b1d40");
+  private static final UUID TENANT = UUID.fromString("7d2e9a10-6b4c-4c3f-8e21-9f0a1b2c3d4e");
+
+  private final AccessTokenProperties properties = properties(List.of(CUSTOMER_KEY));
+  private final AccessTokenIssuer issuer = new AccessTokenIssuer(properties, at(NOW));
+
+  @Test
+  void issueForTenant_customer_verifiesWithItsClaims() {
+    IssuedAccessToken token =
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer"));
+
+    Jwt jwt = decode(TokenAudience.CUSTOMER, token.value(), NOW);
+
+    assertThat(jwt.getSubject()).isEqualTo(USER.toString());
+    assertThat(jwt.getIssuer()).hasToString(ISSUER + "/customer");
+    assertThat(jwt.getAudience()).containsExactly("customer");
+    assertThat(jwt.getClaimAsString(AccessTokenIssuer.TENANT_CLAIM)).isEqualTo(TENANT.toString());
+    assertThat(jwt.getClaimAsStringList(AccessTokenIssuer.ROLES_CLAIM)).containsExactly("customer");
+    assertThat(jwt.getIssuedAt()).isEqualTo(NOW);
+    assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
+    assertThat(token.expiresAt()).isEqualTo(jwt.getExpiresAt());
+    assertThat(jwt.getHeaders())
+        .containsEntry("alg", "HS256")
+        .containsEntry("typ", AccessTokenIssuer.TOKEN_TYPE)
+        .containsKey("kid");
+  }
+
+  @Test
+  void issueForOperator_anyOperator_hasNoTenant() {
+    IssuedAccessToken token = issuer.issueForOperator(USER, List.of("platform_operator"));
+
+    Jwt jwt = decode(TokenAudience.OPERATOR, token.value(), NOW);
+
+    assertThat(jwt.hasClaim(AccessTokenIssuer.TENANT_CLAIM)).isFalse();
+    assertThat(jwt.getAudience()).containsExactly("operator");
+  }
+
+  @Test
+  void issueForTenant_operatorAudience_isRefused() {
+    assertThatThrownBy(() -> issuer.issueForTenant(TokenAudience.OPERATOR, USER, TENANT, List.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void decode_tokenForAnotherAudience_isRejected() {
+    String customer =
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of()).value();
+
+    assertRejected(TokenAudience.STAFF, customer, NOW);
+    assertRejected(TokenAudience.OPERATOR, customer, NOW);
+  }
+
+  @Test
+  void decode_expiredToken_isRejected() {
+    String token = issuer.issueForTenant(TokenAudience.STAFF, USER, TENANT, List.of()).value();
+
+    assertThatCode(() -> decode(TokenAudience.STAFF, token, NOW.plus(Duration.ofMinutes(15))))
+        .doesNotThrowAnyException();
+    assertRejected(TokenAudience.STAFF, token, NOW.plus(Duration.ofMinutes(17)));
+  }
+
+  @Test
+  void decode_tamperedPayload_isRejected() {
+    String token =
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer")).value();
+    String[] parts = token.split("\\.");
+    String payload =
+        new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)
+            .replace("\"customer\"]", "\"owner\"]");
+    String tampered =
+        parts[0]
+            + "."
+            + Base64.getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(payload.getBytes(StandardCharsets.UTF_8))
+            + "."
+            + parts[2];
+
+    assertRejected(TokenAudience.CUSTOMER, tampered, NOW);
+  }
+
+  @Test
+  void decode_unsignedToken_isRejected() {
+    String header = base64Url("{\"alg\":\"none\",\"typ\":\"at+jwt\"}");
+    String claims = base64Url(validClaims(TokenAudience.CUSTOMER).build().toString());
+
+    assertRejected(TokenAudience.CUSTOMER, header + "." + claims + ".", NOW);
+  }
+
+  @Test
+  void decode_otherHmacAlgorithmWithTheRightKey_isRejected() throws Exception {
+    String token =
+        sign(
+            JWSAlgorithm.HS512,
+            CUSTOMER_KEY,
+            AccessTokenIssuer.TOKEN_TYPE,
+            UnaryOperator.identity());
+
+    assertRejected(TokenAudience.CUSTOMER, token, NOW);
+  }
+
+  @Test
+  void decode_rsaSignedToken_isRejected() throws Exception {
+    RSAKey rsa = new RSAKeyGenerator(2048).generate();
+    SignedJWT jwt =
+        new SignedJWT(
+            new JWSHeader.Builder(JWSAlgorithm.RS256)
+                .type(new JOSEObjectType(AccessTokenIssuer.TOKEN_TYPE))
+                .build(),
+            validClaims(TokenAudience.CUSTOMER).build());
+    jwt.sign(new RSASSASigner(rsa));
+
+    assertRejected(TokenAudience.CUSTOMER, jwt.serialize(), NOW);
+  }
+
+  @Test
+  void decode_hmacTokenWithRightKey_isAccepted() throws Exception {
+    // Proves the helper builds tokens the verifier accepts, so the rejections below are real.
+    String token =
+        sign(
+            JWSAlgorithm.HS256,
+            CUSTOMER_KEY,
+            AccessTokenIssuer.TOKEN_TYPE,
+            UnaryOperator.identity());
+
+    assertThatCode(() -> decode(TokenAudience.CUSTOMER, token, NOW)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void decode_plainJwtType_isRejected() throws Exception {
+    String token = sign(JWSAlgorithm.HS256, CUSTOMER_KEY, "JWT", UnaryOperator.identity());
+
+    assertRejected(TokenAudience.CUSTOMER, token, NOW);
+  }
+
+  @Test
+  void decode_tenantTokenWithoutTenant_isRejected() throws Exception {
+    String token =
+        sign(
+            JWSAlgorithm.HS256,
+            CUSTOMER_KEY,
+            AccessTokenIssuer.TOKEN_TYPE,
+            claims -> claims.claim(AccessTokenIssuer.TENANT_CLAIM, null));
+
+    assertRejected(TokenAudience.CUSTOMER, token, NOW);
+  }
+
+  @Test
+  void decode_tenantThatIsNotAnId_isRejected() throws Exception {
+    String token =
+        sign(
+            JWSAlgorithm.HS256,
+            CUSTOMER_KEY,
+            AccessTokenIssuer.TOKEN_TYPE,
+            claims -> claims.claim(AccessTokenIssuer.TENANT_CLAIM, "acme"));
+
+    assertRejected(TokenAudience.CUSTOMER, token, NOW);
+  }
+
+  @Test
+  void decode_subjectThatIsNotAnId_isRejected() throws Exception {
+    String token =
+        sign(
+            JWSAlgorithm.HS256,
+            CUSTOMER_KEY,
+            AccessTokenIssuer.TOKEN_TYPE,
+            claims -> claims.subject("admin"));
+
+    assertRejected(TokenAudience.CUSTOMER, token, NOW);
+  }
+
+  @Test
+  void decode_withoutExpiry_isRejected() throws Exception {
+    String token =
+        sign(
+            JWSAlgorithm.HS256,
+            CUSTOMER_KEY,
+            AccessTokenIssuer.TOKEN_TYPE,
+            claims -> claims.expirationTime(null));
+
+    assertRejected(TokenAudience.CUSTOMER, token, NOW);
+  }
+
+  @Test
+  void decode_afterRotation_acceptsOldTokensUntilTheOldKeyIsRemoved() {
+    String newKey = "n".repeat(64);
+    String oldToken =
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of()).value();
+    AccessTokenProperties rotated = properties(List.of(newKey, CUSTOMER_KEY));
+    AccessTokenProperties oldRemoved = properties(List.of(newKey));
+    String newToken =
+        new AccessTokenIssuer(rotated, at(NOW))
+            .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of())
+            .value();
+
+    assertThatCode(() -> decode(rotated, TokenAudience.CUSTOMER, oldToken, NOW))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> decode(oldRemoved, TokenAudience.CUSTOMER, newToken, NOW))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> decode(oldRemoved, TokenAudience.CUSTOMER, oldToken, NOW))
+        .isInstanceOf(JwtException.class);
+  }
+
+  @Test
+  void issuedAccessToken_toString_hidesTheToken() {
+    IssuedAccessToken token =
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of());
+
+    assertThat(token.toString()).doesNotContain(token.value());
+  }
+
+  private Jwt decode(TokenAudience audience, String token, Instant at) {
+    return decode(properties, audience, token, at);
+  }
+
+  private static Jwt decode(
+      AccessTokenProperties settings, TokenAudience audience, String token, Instant at) {
+    return AccessTokenConfiguration.decoder(settings, audience, at(at)).decode(token);
+  }
+
+  private void assertRejected(TokenAudience audience, String token, Instant at) {
+    assertThatThrownBy(() -> decode(audience, token, at)).isInstanceOf(JwtException.class);
+  }
+
+  private static String sign(
+      JWSAlgorithm algorithm,
+      String secret,
+      String type,
+      UnaryOperator<JWTClaimsSet.Builder> change)
+      throws Exception {
+    SignedJWT jwt =
+        new SignedJWT(
+            new JWSHeader.Builder(algorithm).type(new JOSEObjectType(type)).build(),
+            change.apply(validClaims(TokenAudience.CUSTOMER)).build());
+    jwt.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
+    return jwt.serialize();
+  }
+
+  private static JWTClaimsSet.Builder validClaims(TokenAudience audience) {
+    return new JWTClaimsSet.Builder()
+        .issuer(audience.issuer(ISSUER))
+        .audience(audience.claimValue())
+        .subject(USER.toString())
+        .issueTime(Date.from(NOW))
+        .expirationTime(Date.from(NOW.plus(Duration.ofMinutes(5))))
+        .claim(AccessTokenIssuer.ROLES_CLAIM, List.of("customer"))
+        .claim(AccessTokenIssuer.TENANT_CLAIM, TENANT.toString());
+  }
+
+  private static String base64Url(String json) {
+    return Base64.getUrlEncoder()
+        .withoutPadding()
+        .encodeToString(json.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static AccessTokenProperties properties(List<String> customerKeys) {
+    return new AccessTokenProperties(
+        ISSUER, Duration.ofMinutes(15), customerKeys, List.of(STAFF_KEY), List.of(OPERATOR_KEY));
+  }
+
+  private static Clock at(Instant instant) {
+    return Clock.fixed(instant, ZoneOffset.UTC);
+  }
+}

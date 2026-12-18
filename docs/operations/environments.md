@@ -75,6 +75,12 @@ fake those headers.
   `docker network inspect <project>_default` and put it in `TRUSTED_PROXIES`.
 - `CORS_ALLOWED_ORIGINS` lists the frontend's exact origins, comma-separated, for example
   `https://app.example.com`. A wildcard, path or trailing slash stops the application at startup.
+- `ACCESS_TOKEN_ISSUER` is the API's public URL. `ACCESS_TOKEN_CUSTOMER_KEYS`,
+  `ACCESS_TOKEN_STAFF_KEYS` and `ACCESS_TOKEN_OPERATOR_KEYS` are each audience's signing secrets,
+  newest first, comma separated, at least 32 characters, never shared between audiences or
+  environments (`openssl rand -base64 48`). A missing, short or shared secret stops the
+  application at startup. To rotate, put the new secret first, deploy, and remove the old one
+  once `ACCESS_TOKEN_TTL` (15 minutes by default) has passed.
 
 ## Health checks
 
