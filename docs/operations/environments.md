@@ -38,6 +38,9 @@ Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already ser
    HTTPS-only access. Keep the proxy's request body limit and timeouts in line with the API.
    The proxy must set `X-Forwarded-For` and `X-Forwarded-Proto` and overwrite any copies the
    client sent (see "Proxy trust and CORS" below).
+   The API itself caps JSON bodies (`JSON_MAX_DOCUMENT_LENGTH`, 100 KiB), headers (16 KB) and
+   uploads (5 MB a file, 10 MB a request). Set the proxy's body limit to 10 MB so uploads still
+   fit. Webhook bodies are read as raw bytes and are bounded only by that proxy limit.
 4. Start it: `docker compose -f compose.yaml up -d`.
 
 ## Deploying a new version
