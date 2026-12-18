@@ -327,8 +327,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
 - One behaviour per test, arranged as given, when, then.
 - When a story builds an area the legacy backend had, check its rows in the
   [legacy test triage](docs/verification/legacy-test-triage.md) and write tests for what they
-  keep. A test that expects a business outcome (an amount, a state, points or a time) other than
-  the legacy one points to its approved entry in the
+  keep, and add the area's test for its rows in the
+  [golden scenarios](docs/verification/golden-scenarios.md). A test that expects a business
+  outcome (an amount, a state, points or a time) other than the legacy one points to its approved
+  entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
@@ -336,6 +338,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
 - Every bug fix starts with a failing test.
 - A golden scenario's expected value changes only through the business-rules decision log, never
   to make a test pass.
+- A golden scenario that expects something other than the legacy result carries
+  `@Tag("corrected-expectation")` and names its decision log entry in its display name. Surefire
+  runs these in their own execution, and CI shows them as the "Corrected scenarios" check next to
+  the "Test results" check.
 - Never skip, disable or weaken a test to get a green build. A flaky test is fixed, or quarantined
   with a Jira ticket the same day.
 - The build enforces 80% line and 70% branch coverage overall and 90% line coverage for the
