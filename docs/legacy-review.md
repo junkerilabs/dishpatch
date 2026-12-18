@@ -26,10 +26,10 @@ deferred.
 | Delete rules are inconsistent and cascade into financial records | Orders, payments, refunds and ledgers use `ON DELETE RESTRICT`, with cascades only for true child rows; loyalty uses an append-only ledger | KAN-35, KAN-92, KAN-120 |
 | Money arithmetic in places converts to floating point | `BigDecimal` everywhere, one pricing component, explicit rounding, golden scenarios | KAN-93, KAN-116, KAN-191 |
 | A hand-written circuit breaker, and some outbound calls without timeouts | Connect and read timeouts on every client, with Spring's built-in retry for safe calls ([ADR 0014](decisions/0014-built-in-timeouts-and-retry.md)) | KAN-61, KAN-110, KAN-147 |
-| An optional Redis cache (off by default) and an in-memory tenant cache that other instances never evict | In-process Caffeine cache evicted across instances ([ADR 0006](decisions/0006-in-process-cache.md)) | KAN-90 |
+| An optional Redis cache (off by default) and an in-memory tenant cache that other instances never evict | In-process Caffeine cache evicted across instances ([ADR 0006](decisions/0006-in-process-cache.md)) | None: KAN-90 was dropped in the re-plan; a story adds a Spring Cache only where it needs one |
 | A "closed for today" flag cleared by a job every 15 minutes | A `closed_until` time; no reset job | KAN-81 |
 | No audit trail of sensitive actions | Security audit log and an operator view | KAN-176, KAN-163 |
-| Provider keys set per environment rather than per location | Per-location encrypted settings with key rotation | KAN-143, KAN-146 |
+| Provider keys set per environment rather than per location | Per-location encrypted settings with key rotation | KAN-143, KAN-145 |
 
 Improvements that are not needed for go-live are in the future improvements epic, KAN-180.
 Nothing in the go-live plan depends on it.
@@ -45,7 +45,9 @@ Nothing in the go-live plan depends on it.
 
 Rules are captured from the legacy code as scenarios in KAN-191 and KAN-192, and each one is
 classified as keep, fix or question. Changes and open questions go to the product owner for
-approval before they are built.
+approval before they are built, and are recorded in the
+[business-rules decision log](verification/business-rules-log.md). The legacy tests are triaged
+in [legacy test triage](verification/legacy-test-triage.md).
 
 ### Kept
 
@@ -73,8 +75,9 @@ approval before they are built.
 - Response shapes kept only for the old UI: the API is redesigned for the new UI (KAN-42,
   KAN-47), with camelCase JSON.
 
-### Open questions for the product owner
+### Fixes and open questions
 
-- The rounding mode for tax.
-- Whether a full refund releases the coupon use, and what a partial refund does.
-- How a partial refund reverses loyalty points.
+Legacy bugs to fix, deliberate changes and open questions, such as the rounding mode for tax and
+what a refund does to coupons and loyalty points, are in the
+[business-rules decision log](verification/business-rules-log.md), each with the story that
+builds it.

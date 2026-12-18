@@ -327,7 +327,7 @@ Tests are written with the code, in the same pull request. From most to fewest:
 | Layer | What it proves | Tools | Suffix |
 | --- | --- | --- | --- |
 | Unit | Domain rules: pricing, rounding, coupons, loyalty, state machines | JUnit Jupiter, AssertJ | `*Test` |
-| Golden scenario | Business outcomes match the captured legacy results or an approved change ([ADR 0010](docs/decisions/0010-verification-strategy.md)) | JUnit Jupiter parameterized tests over fixtures in `src/test/resources/scenarios/` | `*ScenarioTest` |
+| Golden scenario | Business outcomes match the legacy results or an approved change ([ADR 0010](docs/decisions/0010-verification-strategy.md), [ADR 0015](docs/decisions/0015-golden-scenarios-without-capture.md)) | JUnit Jupiter `@ParameterizedTest` with `@CsvSource`, `@CsvFileSource` or `@MethodSource` | `*ScenarioTest` |
 | Slice | One layer with Spring, such as a controller with `@WebMvcTest` | Spring Boot test slices | `*Test`, or `*IT` with a database |
 | Integration | Repositories, SQL, migrations, transactions, background tasks, messaging | Testcontainers PostgreSQL and MQTT | `*IT` |
 | API and contract | Status codes, payloads and problem responses match the OpenAPI contract | MockMvc | `*IT` |
@@ -340,6 +340,11 @@ Tests are written with the code, in the same pull request. From most to fewest:
   `placeOrder_emptyCart_throwsEmptyCartException`. For HTTP tests the method is the verb:
   `get_anonymous_isForbidden`.
 - One behaviour per test, arranged as given, when, then.
+- When a story builds an area the legacy backend had, check its rows in the
+  [legacy test triage](docs/verification/legacy-test-triage.md) and write tests for what they
+  keep. A test that expects a business outcome (an amount, a state, points or a time) other than
+  the legacy one points to its approved entry in the
+  [business-rules decision log](docs/verification/business-rules-log.md).
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
 - Time, randomness and ids are injected so tests repeat. No `Thread.sleep`; use Awaitility.
