@@ -81,7 +81,7 @@ from its first version.
 - Money is an object with a decimal string at the currency's scale and an ISO 4217 code:
   `{"amount": "12.50", "currency": "USD"}`. Numbers are never used for money.
 - Instants are ISO 8601 in UTC with milliseconds: `2026-12-18T14:05:00.000Z`. Local dates and
-  times, such as business hours, are ISO local values (`2026-12-18`, `09:30`), and the
+  times, such as business hours, are ISO local values (`2026-12-18`, `09:30:00`), and the
   resource gives the IANA time zone separately: `"timeZone": "America/New_York"`.
 
 ### Errors
