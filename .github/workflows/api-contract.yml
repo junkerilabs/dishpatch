@@ -53,7 +53,7 @@ jobs:
           dir="$RUNNER_TEMP/oasdiff"
           mkdir -p "$dir"
           archive="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --retry 3 -o "$dir/$archive" \
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$dir/$archive" \
             "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${archive}"
           echo "${OASDIFF_SHA256}  $dir/$archive" | sha256sum --check --strict
           tar -xzf "$dir/$archive" -C "$dir" oasdiff
