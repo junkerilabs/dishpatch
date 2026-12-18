@@ -30,7 +30,7 @@ public class Tenant extends AuditedEntity {
   @Column(nullable = false)
   private TenantStatus status;
 
-  @Version private long version;
+  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected Tenant() {}

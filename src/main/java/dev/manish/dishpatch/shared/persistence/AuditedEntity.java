@@ -14,23 +14,28 @@ import org.hibernate.annotations.UuidGenerator;
  * <p>PostgreSQL 17 has no UUIDv7 function, so Hibernate generates the id when the entity is first
  * saved. The audit times belong to the database: the column default sets {@code created_at} and the
  * shared {@code set_updated_at()} trigger refreshes {@code updated_at}, so JPA and plain SQL
- * updates behave the same. Hibernate never writes them and reads them back after each insert or
- * update.
+ * updates behave the same. Hibernate never writes them and reads them back after the insert only:
+ * asking it to read them back after an update too adds a RETURNING clause that stops it from
+ * reporting a stale {@code @Version} as an optimistic-locking failure. So after an update, {@code
+ * updatedAt} keeps its earlier value until the entity is loaded again.
+ *
+ * <p>The fields have no initializers because Hibernate sets them; the {@code skipcq} notes tell
+ * DeepSource so.
  */
 @MappedSuperclass
 public abstract class AuditedEntity {
 
   @Id
   @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
-  private UUID id;
+  private UUID id; // skipcq: JAVA-E1065 set by Hibernate on first save
 
   @Generated
   @Column(name = "created_at")
-  private Instant createdAt;
+  private Instant createdAt; // skipcq: JAVA-E1065 read back by Hibernate after the insert
 
   @Generated
   @Column(name = "updated_at")
-  private Instant updatedAt;
+  private Instant updatedAt; // skipcq: JAVA-E1065 read back by Hibernate after the insert
 
   /** For subclasses and for Hibernate, which creates instances when it loads rows. */
   protected AuditedEntity() {}
