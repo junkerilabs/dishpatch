@@ -94,6 +94,13 @@
       <property name="allowByTailComment" value="true"/>
       <property name="allowNonPrintableEscapes" value="true"/>
     </module>
+    <!-- Project convention: no synchronized. On Java 21 a virtual thread that blocks inside a
+         synchronized method or block pins its carrier thread, so use java.util.concurrent locks. -->
+    <module name="IllegalToken">
+      <property name="tokens" value="LITERAL_SYNCHRONIZED"/>
+      <message key="illegal.token"
+               value="Use a java.util.concurrent lock instead of synchronized: blocking inside synchronized pins the carrier thread of a virtual thread on Java 21."/>
+    </module>
     <module name="PackageDeclaration"/>
     <module name="MatchXpath">
       <property name="id" value="CompactSourceFileNotAllowed"/>
