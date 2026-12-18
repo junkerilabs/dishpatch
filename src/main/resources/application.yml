@@ -96,6 +96,35 @@ server:
     remoteip:
       internal-proxies: ${TRUSTED_PROXIES:127.0.0.1/32, ::1/128}
 
+management:
+  endpoints:
+    # Only health and info exist. Every other actuator endpoint is switched off rather than hidden,
+    # so nothing else can be exposed by mistake.
+    access:
+      default: none
+    web:
+      exposure:
+        include: health, info
+  endpoint:
+    health:
+      access: read-only
+      # Callers see only UP, DOWN or OUT_OF_SERVICE: no components, versions or connection details.
+      show-components: never
+      show-details: never
+      probes:
+        enabled: true
+        # Also serves the groups as /livez and /readyz on the application port.
+        add-additional-paths: true
+      group:
+        # Liveness ignores the database, so an outage takes the app out of rotation without
+        # restarting it.
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState, db
+    info:
+      access: read-only
+
 springdoc:
   # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true (local only).
   api-docs:
