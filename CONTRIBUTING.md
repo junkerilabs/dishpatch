@@ -97,9 +97,9 @@ dev.manish.dishpatch
   digits, `.`, `_` or `-`) is kept, anything else is replaced with a new UUID. The id is echoed
   in the response header and carried in every log line as `requestId`. `tenantId` and `userId`
   are added by the tenancy and security filters once they exist.
-- Work that runs outside a request (outbox relays, scheduled jobs) runs inside
-  `CorrelationId.callWith(...)` with the id stored on the job, so its logs join the request that
-  started it.
+- Background jobs (db-scheduler, KAN-66) store the request id with the job and put it back in the
+  MDC as `requestId` while the job runs, so its logs join the request that started it. That code
+  arrives with the first job.
 - Never log secrets, tokens, passwords, card data or personal data (names, emails, phone numbers,
   addresses). Log an id instead. `SensitiveDataMasker` masks recognisable secrets, cards, emails
   and phone numbers in every string value as a safety net; it is not a licence to log them.

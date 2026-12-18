@@ -1,12 +1,13 @@
 package dev.manish.dishpatch.shared.web;
 
-import dev.manish.dishpatch.shared.logging.CorrelationId;
 import dev.manish.dishpatch.shared.logging.LogFields;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -32,6 +33,12 @@ public class RequestIdFilter extends OncePerRequestFilter {
   /** Request attribute holding the id, for code that has the request but not the MDC. */
   public static final String ATTRIBUTE = RequestIdFilter.class.getName() + ".requestId";
 
+  /**
+   * What an incoming id may look like: 1 to 64 letters, digits, dots, dashes and underscores. The
+   * limit keeps log lines and headers small and rules out characters that could forge log content.
+   */
+  private static final Pattern VALID_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
+
   private static final Logger LOG = LoggerFactory.getLogger(RequestIdFilter.class);
 
   @Override
@@ -40,7 +47,10 @@ public class RequestIdFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     final long started = System.nanoTime();
     String supplied = request.getHeader(HEADER);
-    String requestId = CorrelationId.isValid(supplied) ? supplied : CorrelationId.generate();
+    String requestId =
+        supplied != null && VALID_ID.matcher(supplied).matches()
+            ? supplied
+            : UUID.randomUUID().toString();
     MDC.put(LogFields.REQUEST_ID, requestId);
     request.setAttribute(ATTRIBUTE, requestId);
     response.setHeader(HEADER, requestId);

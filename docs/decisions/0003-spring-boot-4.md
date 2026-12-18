@@ -15,7 +15,7 @@ begin with a framework upgrade already owed. At the time of this record the late
 
 Build on Spring Boot 4.2.x (the starter parent pins the exact patch release in `pom.xml`).
 Nothing else in the blueprint changes: Java 21, Spring MVC on virtual threads, JPA with
-JdbcClient for SQL, Flyway, Spring Security with jjwt, PostgreSQL 17 with PostGIS, the modular
+JdbcClient for SQL, Flyway, Spring Security, PostgreSQL 17 with PostGIS, the modular
 monolith of ADR 0002, and no WebFlux, Redis, Kafka or Lombok.
 
 ### What comes with it
@@ -40,14 +40,12 @@ and `spring-boot-starter-security-test`. Some annotations moved package, for exa
 
 ### One JSON library
 
-Spring Boot 4, Flyway 12 and springdoc 3 all use Jackson 3. jjwt 0.13 (the latest release) only
-ships a Jackson 2 binding (`jjwt-jackson`), which would put a second copy of Jackson on the
-classpath just to read and write token claims. So:
+Spring Boot 4, Flyway 12 and springdoc 3 all use Jackson 3, and the Maven Enforcer bans
+`com.fasterxml.jackson.core:jackson-databind` so a second copy of Jackson cannot slip in.
 
-- `jjwt-jackson` is not used, and the Maven Enforcer bans `com.fasterxml.jackson.core:jackson-databind`.
-- jjwt stays the JWT library. Its JSON reading and writing will go through a small adapter that
-  implements jjwt's `Serializer` and `Deserializer` on the application's Jackson 3 `JsonMapper`.
-  The adapter and its tests belong to the token story (KAN-55), where it is first needed.
+Amended 2026-12-18: this record first kept jjwt as the JWT library, with an adapter onto Jackson 3.
+Tokens now use Spring Security's OAuth2 Resource Server and its Nimbus support (KAN-55), which
+needs no adapter, so jjwt is not used.
 
 ## Consequences
 
