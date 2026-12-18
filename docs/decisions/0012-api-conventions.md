@@ -152,11 +152,12 @@ that reconnects resumes with `Last-Event-ID`.
 ### Changes and deprecation
 
 - These changes are additive and stay in the same version: a new endpoint, a new optional
-  request property, a new response property, and a new enum value in a response. Clients must
-  ignore response properties they do not know and treat an unknown enum value as "other".
+  request property, a new response property, a new value a request enum accepts, and a new enum
+  value in a response. Clients must ignore response properties they do not know and treat an
+  unknown enum value as "other".
 - These changes are breaking and need a new version: removing or renaming a property or
-  endpoint, a new required request property, changing a type, format or meaning, narrowing what
-  a request accepts, and adding a value to a request enum that older clients cannot send.
+  endpoint, a new required request property, changing a type, format or meaning, and narrowing
+  what a request accepts, such as removing a value a request enum accepts.
 - A deprecated endpoint or version answers with a `Deprecation` header (RFC 9745) holding the
   date it was deprecated, a `Sunset` header (RFC 8594) holding the date it will be removed, and
   a `Link` with `rel="deprecation"` to the changelog entry. It keeps working for at least 90
