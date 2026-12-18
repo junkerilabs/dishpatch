@@ -87,7 +87,7 @@ class HttpEdgeIT {
 
     @Test
     void responses_nameNoServerOrFramework() throws Exception {
-      HttpResponse<String> response = send(port, "/api/v1/anything");
+      HttpResponse<String> response = send(port, "/anything");
 
       assertThat(response.statusCode()).isEqualTo(401);
       assertThat(response.headers().map())

@@ -12,7 +12,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
@@ -24,6 +26,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Baseline web security: stateless and deny by default.
@@ -69,7 +72,13 @@ public class SecurityConfiguration {
 
   /** Request headers a browser may send cross-origin. */
   static final List<String> CORS_REQUEST_HEADERS =
-      List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id", "X-XSRF-TOKEN");
+      List.of(
+          "Authorization",
+          "Content-Type",
+          "Idempotency-Key",
+          "X-Request-Id",
+          "X-Tenant",
+          "X-XSRF-TOKEN");
 
   /** Response headers a browser script may read cross-origin. */
   static final List<String> CORS_EXPOSED_HEADERS =
@@ -88,6 +97,9 @@ public class SecurityConfiguration {
     "/actuator/info"
   };
 
+  /** The API, whose handlers each carry their own authorization rule. */
+  private static final String API_PATHS = "/api/**";
+
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
   };
@@ -98,6 +110,7 @@ public class SecurityConfiguration {
    * @param http the security builder supplied by Spring Security
    * @param cors the cross-origin rules
    * @param accessTokens picks the access-token verifier for a request
+   * @param jsonMapper the application's JSON mapper, for the 401 and 403 problem documents
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
@@ -105,9 +118,13 @@ public class SecurityConfiguration {
   SecurityFilterChain securityFilterChain(
       HttpSecurity http,
       CorsConfigurationSource cors,
-      AuthenticationManagerResolver<HttpServletRequest> accessTokens)
+      AuthenticationManagerResolver<HttpServletRequest> accessTokens,
+      JsonMapper jsonMapper)
       throws Exception {
     RequestMatcher docs = docsRequests();
+    SecurityProblems problems = new SecurityProblems(jsonMapper);
+    AuthenticationEntryPoint unauthenticated = problems.authenticationEntryPoint();
+    AccessDeniedHandler forbidden = problems.accessDeniedHandler();
     return http.cors(configurer -> configurer.configurationSource(cors))
         .headers(headers ->
             headers
@@ -126,13 +143,23 @@ public class SecurityConfiguration {
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
         .requestCache(AbstractHttpConfigurer::disable)
-        .oauth2ResourceServer(
-            resourceServer -> resourceServer.authenticationManagerResolver(accessTokens))
+        .exceptionHandling(exceptions ->
+            exceptions.authenticationEntryPoint(unauthenticated).accessDeniedHandler(forbidden))
+        .oauth2ResourceServer(resourceServer ->
+            resourceServer
+                .authenticationManagerResolver(accessTokens)
+                .authenticationEntryPoint(unauthenticated)
+                .accessDeniedHandler(forbidden))
         .authorizeHttpRequests(requests ->
             requests
                 .requestMatchers(HEALTH_PATHS)
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
+                .permitAll()
+                // Each API handler states its own rule with method security
+                // (AuthorizationConfiguration), and a test fails the build for a handler without
+                // one. A path with no handler answers 404.
+                .requestMatchers(API_PATHS)
                 .permitAll()
                 .anyRequest()
                 .denyAll())
