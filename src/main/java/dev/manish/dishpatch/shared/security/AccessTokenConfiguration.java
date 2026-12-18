@@ -30,7 +30,9 @@ import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtIssuerAuthenticationManagerResolver;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -77,9 +79,10 @@ public class AccessTokenConfiguration {
     Map<String, AuthenticationManager> tenantManagers = new HashMap<>();
     Map<String, AuthenticationManager> platformManagers = new HashMap<>();
     for (TokenAudience audience : TokenAudience.values()) {
-      AuthenticationManager manager =
-          new ProviderManager(
-              new JwtAuthenticationProvider(decoder(properties, audience, Clock.systemUTC())));
+      JwtAuthenticationProvider provider =
+          new JwtAuthenticationProvider(decoder(properties, audience, Clock.systemUTC()));
+      provider.setJwtAuthenticationConverter(rolesAsAuthorities());
+      AuthenticationManager manager = new ProviderManager(provider);
       (audience.isTenantScoped() ? tenantManagers : platformManagers)
           .put(audience.issuer(properties.issuer()), manager);
     }
@@ -88,6 +91,22 @@ public class AccessTokenConfiguration {
     RequestMatcher platform = PathPatternRequestMatcher.withDefaults().matcher(PLATFORM_PATHS);
     return request ->
         platform.matches(request) ? platformRoutes.resolve(request) : tenantRoutes.resolve(request);
+  }
+
+  /**
+   * Turns the token's {@code roles} claim into Spring Security roles, so {@code OWNER} becomes the
+   * authority {@code ROLE_OWNER} that {@code hasRole('OWNER')} checks. The principal's name is the
+   * token's subject, the user or operator id.
+   *
+   * @return the converter from a verified token to an authentication
+   */
+  static JwtAuthenticationConverter rolesAsAuthorities() {
+    JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
+    roles.setAuthoritiesClaimName(AccessTokenIssuer.ROLES_CLAIM);
+    roles.setAuthorityPrefix("ROLE_");
+    JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+    converter.setJwtGrantedAuthoritiesConverter(roles);
+    return converter;
   }
 
   /**
