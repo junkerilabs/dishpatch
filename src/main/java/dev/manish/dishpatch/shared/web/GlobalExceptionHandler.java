@@ -108,8 +108,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode status,
       WebRequest request) {
-    if (NestedExceptionUtils.getMostSpecificCause(exception)
-        instanceof StreamConstraintsException) {
+    if (isOverDocumentLength(exception)) {
       PlatformErrorCode code = PlatformErrorCode.PAYLOAD_TOO_LARGE;
       return handleExceptionInternal(
           exception,
@@ -119,6 +118,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
           request);
     }
     return super.handleHttpMessageNotReadable(exception, headers, status, request);
+  }
+
+  /**
+   * Whether Jackson stopped reading because the document is over its length limit. Jackson uses one
+   * exception type for every read constraint (also nesting depth, number and name length), and only
+   * the message names which one, so the message is checked; {@code RequestSizeLimitsTest} fails if
+   * a Jackson upgrade changes it.
+   *
+   * @param exception the read failure
+   * @return {@code true} for the document length limit only
+   */
+  private static boolean isOverDocumentLength(HttpMessageNotReadableException exception) {
+    return NestedExceptionUtils.getMostSpecificCause(exception)
+            instanceof StreamConstraintsException constraint
+        && Objects.requireNonNullElse(constraint.getMessage(), "").startsWith("Document length");
   }
 
   /**

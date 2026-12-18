@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +42,11 @@ class RequestSizeLimitsTest {
     @PostMapping(value = "/notes", consumes = MediaType.APPLICATION_JSON_VALUE)
     String create(@RequestBody Note note) {
       return Integer.toString(note.text().length());
+    }
+
+    @PostMapping(value = "/documents", consumes = MediaType.APPLICATION_JSON_VALUE)
+    String document(@RequestBody Map<String, Object> document) {
+      return Integer.toString(document.size());
     }
 
     @PostMapping(value = "/webhooks/test", consumes = MediaType.ALL_VALUE)
@@ -81,6 +87,16 @@ class RequestSizeLimitsTest {
   @Test
   void malformedJsonUnderTheLimit_staysBadRequest() throws Exception {
     mvc.perform(post("/notes").contentType(MediaType.APPLICATION_JSON).content("{\"text\":"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+  }
+
+  @Test
+  void jsonNestedTooDeepUnderTheLength_staysBadRequest() throws Exception {
+    int depth = 2_000;
+    String body = "{\"a\":".repeat(depth) + "1" + "}".repeat(depth);
+
+    mvc.perform(post("/documents").contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
   }
