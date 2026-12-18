@@ -3,6 +3,9 @@ package dev.manish.dishpatch.shared.web;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.logging.LogFields;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.lang.annotation.Annotation;
 import java.net.URI;
 import java.util.ArrayList;
@@ -18,6 +21,7 @@ import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -79,6 +83,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
    * @return the 500 problem response
    */
   @ExceptionHandler(Exception.class)
+  @ApiResponse(
+      responseCode = "500",
+      description = "Unexpected server error. Quote the requestId when reporting it.",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   ResponseEntity<Object> handleUnexpected(Exception exception, WebRequest request) {
     LOG.error("Unexpected error", exception);
     PlatformErrorCode code = PlatformErrorCode.INTERNAL_ERROR;
@@ -227,7 +238,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
    * @param code the constraint that failed, such as {@code NotBlank} or {@code Size}
    * @param message what the value must be, for people to read
    */
-  record InvalidValue(String field, String code, String message) {
+  public record InvalidValue(String field, String code, String message) {
 
     /**
      * The entry for a binding error, named by its property path.

@@ -1,0 +1,15 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "description" : "Online ordering, menus and kitchen printing for restaurants.",
+    "title" : "Dishpatch API",
+    "version" : "0.1.0-SNAPSHOT"
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ],
+  "paths" : { },
+  "components" : {
+    "schemas" : { }
+  }
+}

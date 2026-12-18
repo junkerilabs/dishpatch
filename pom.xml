@@ -32,6 +32,9 @@
 
     <!-- Libraries not managed by the Spring Boot parent -->
     <springdoc.version>3.3.0</springdoc.version>
+    <springdoc-maven-plugin.version>1.6</springdoc-maven-plugin.version>
+    <!-- Port the build starts the application on to export the OpenAPI document. -->
+    <api-docs.export.port>18080</api-docs.export.port>
     <libphonenumber.version>9.0.46</libphonenumber.version>
     <archunit.version>1.5.1</archunit.version>
     <datasource-proxy.version>1.11.2</datasource-proxy.version>
@@ -253,6 +256,51 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <executions>
+          <!-- Runs the application against a test database while the OpenAPI document is exported. -->
+          <execution>
+            <id>start-for-api-docs</id>
+            <goals>
+              <goal>start</goal>
+            </goals>
+            <configuration>
+              <mainClass>dev.manish.dishpatch.TestDishpatchApplication</mainClass>
+              <testClasspath>all</testClasspath>
+              <arguments>
+                <argument>--server.port=${api-docs.export.port}</argument>
+                <argument>--springdoc.api-docs.enabled=true</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>stop-after-api-docs</id>
+            <goals>
+              <goal>stop</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!-- Writes the OpenAPI document of the running application to docs/api/openapi.json, the
+           contract the UI builds against. CI fails when the committed copy is out of date. -->
+      <plugin>
+        <groupId>org.springdoc</groupId>
+        <artifactId>springdoc-openapi-maven-plugin</artifactId>
+        <version>${springdoc-maven-plugin.version}</version>
+        <configuration>
+          <apiDocsUrl>http://localhost:${api-docs.export.port}/v3/api-docs</apiDocsUrl>
+          <outputDir>${project.basedir}/docs/api</outputDir>
+          <outputFileName>openapi.json</outputFileName>
+          <failOnError>true</failOnError>
+        </configuration>
+        <executions>
+          <execution>
+            <id>export-api-docs</id>
+            <goals>
+              <goal>generate</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
 
       <!-- Formatting: google-java-format; `mvn spotless:apply` fixes, `verify` fails on drift. -->

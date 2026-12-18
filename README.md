@@ -66,6 +66,9 @@ This checks formatting, runs Checkstyle and Error Prone, runs the tests and enfo
 (80% lines and 70% branches overall, and 90% lines in the pricing, payment, loyalty and
 order domain packages). Integration tests start their own PostgreSQL container, so they do not
 need `docker compose`. Reports are written to `target/site/jacoco/` (HTML and `jacoco.xml`).
+The build also starts the application against a test database and writes its OpenAPI
+document to `docs/api/openapi.json`. To run the application that way yourself, without
+`docker compose`, use `./mvnw spring-boot:test-run`.
 
 ### Format code
 
