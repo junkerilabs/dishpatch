@@ -34,6 +34,8 @@ services:
       DATABASE_STATEMENT_TIMEOUT: ${DATABASE_STATEMENT_TIMEOUT:-30s}
       DATABASE_LOCK_TIMEOUT: ${DATABASE_LOCK_TIMEOUT:-5s}
       DATABASE_SLOW_QUERY_THRESHOLD: ${DATABASE_SLOW_QUERY_THRESHOLD:-500ms}
+      # Must stay under half of stop_grace_period above.
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-30s}
       API_DOCS_ENABLED: "false"
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
