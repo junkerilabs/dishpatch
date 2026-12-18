@@ -72,7 +72,13 @@ public class SecurityConfiguration {
 
   /** Request headers a browser may send cross-origin. */
   static final List<String> CORS_REQUEST_HEADERS =
-      List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Request-Id", "X-XSRF-TOKEN");
+      List.of(
+          "Authorization",
+          "Content-Type",
+          "Idempotency-Key",
+          "X-Request-Id",
+          "X-Tenant",
+          "X-XSRF-TOKEN");
 
   /** Response headers a browser script may read cross-origin. */
   static final List<String> CORS_EXPOSED_HEADERS =

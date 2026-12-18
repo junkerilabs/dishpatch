@@ -342,7 +342,7 @@ class SecurityConfigurationTest {
             options("/api/v1/orders")
                 .header("Origin", FRONTEND)
                 .header("Access-Control-Request-Method", "POST")
-                .header("Access-Control-Request-Headers", "authorization, content-type"))
+                .header("Access-Control-Request-Headers", "authorization, content-type, x-tenant"))
         .andExpect(status().isOk())
         .andExpect(header().string("Access-Control-Allow-Origin", FRONTEND))
         .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
