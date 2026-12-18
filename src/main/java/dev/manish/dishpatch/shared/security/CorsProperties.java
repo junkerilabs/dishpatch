@@ -46,6 +46,12 @@ public record CorsProperties(
     allowedOrigins.forEach(CorsProperties::requireRealHostAndPort);
   }
 
+  /**
+   * Stops binding when the origin does not parse as a URI or has no real host or port.
+   *
+   * @param origin one configured origin
+   * @throws IllegalArgumentException when the origin cannot exist
+   */
   private static void requireRealHostAndPort(String origin) {
     URI uri;
     try {
@@ -59,6 +65,12 @@ public record CorsProperties(
     }
   }
 
+  /**
+   * The binding error for an origin that is not exact, naming the setting and the value.
+   *
+   * @param origin the rejected origin
+   * @return the exception to throw
+   */
   private static IllegalArgumentException inexact(String origin) {
     return new IllegalArgumentException(
         "dishpatch.cors.allowed-origins: '"
