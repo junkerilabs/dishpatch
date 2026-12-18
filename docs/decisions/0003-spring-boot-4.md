@@ -44,8 +44,8 @@ Spring Boot 4, Flyway 12 and springdoc 3 all use Jackson 3, and the Maven Enforc
 `com.fasterxml.jackson.core:jackson-databind` so a second copy of Jackson cannot slip in.
 
 Amended 2026-12-18: this record first kept jjwt as the JWT library, with an adapter onto Jackson 3.
-Tokens now use Spring Security's OAuth2 Resource Server and its Nimbus support (KAN-55), which
-needs no adapter, so jjwt is not used.
+Tokens will use Spring Security's OAuth2 Resource Server and its Nimbus support in KAN-55,
+which needs no adapter, so jjwt is not needed.
 
 ## Consequences
 

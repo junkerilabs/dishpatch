@@ -87,6 +87,14 @@ class RequestIdFilterTest {
   }
 
   @Test
+  void headerOf64Characters_isKept() throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
+    request.addHeader(RequestIdFilter.HEADER, "a".repeat(64));
+
+    assertThat(run(request).getHeader(RequestIdFilter.HEADER)).isEqualTo("a".repeat(64));
+  }
+
+  @Test
   void headerLongerThan64_isReplaced() throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
     request.addHeader(RequestIdFilter.HEADER, "a".repeat(65));
