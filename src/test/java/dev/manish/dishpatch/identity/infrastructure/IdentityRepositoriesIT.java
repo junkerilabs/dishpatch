@@ -291,7 +291,8 @@ class IdentityRepositoriesIT {
         otherTenantId,
         s -> refreshTokens.save(new RefreshToken(bo, UUID.randomUUID(), hash('5'), NOW)));
 
-    assertThat(expiredTokens.removeExpiredBefore(NOW.plusSeconds(1))).isEqualTo(3);
+    // At least: the delete spans every tenant in the shared test database, not only these two.
+    assertThat(expiredTokens.removeExpiredBefore(NOW.plusSeconds(1))).isGreaterThanOrEqualTo(3);
 
     assertThat(hashes("refresh_tokens")).containsExactly(hash('2'));
     assertThat(hashes("password_reset_tokens")).containsExactly(hash('4'));
