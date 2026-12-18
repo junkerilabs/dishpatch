@@ -1,6 +1,7 @@
 # 5. PostgreSQL for the outbox, wake-ups and locks, with no message broker
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR 0013 for side effects and scheduled jobs; `LISTEN/NOTIFY` for live
+  updates still applies
 - **Date:** 2026-12-18
 - **Story:** KAN-104 (outbox), KAN-107 (live events), KAN-66 (scheduler)
 

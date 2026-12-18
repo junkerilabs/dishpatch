@@ -1,6 +1,6 @@
 # 7. Resilience4j for every outbound call
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR 0014
 - **Date:** 2026-12-18
 - **Story:** KAN-152
 

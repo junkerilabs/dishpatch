@@ -1,6 +1,7 @@
 # 12. REST API conventions
 
-- **Status:** Proposed (accepted for backend work; review with the UI team pending)
+- **Status:** Accepted (reviewed by our own engineering review on 2026-12-18; no separate UI team
+  review)
 - **Date:** 2026-12-18
 - **Story:** KAN-42
 
