@@ -117,10 +117,14 @@ dev.manish.dishpatch
 
 ## Errors
 
-- Business failures are specific domain exceptions, for example `CouponLimitReachedException`.
-  Never throw `RuntimeException`, `Exception` or `Throwable` directly (ArchUnit rejects it).
-- One `@RestControllerAdvice` maps exceptions to RFC 9457 problem details
-  (`application/problem+json`). Controllers do not build error responses themselves.
+- Business failures throw `DomainException` (Spring's `ErrorResponseException`) with one of the
+  module's error codes, or a subclass of it when the failure carries extra properties. Never throw
+  `RuntimeException`, `Exception` or `Throwable` directly (ArchUnit rejects it).
+- Each module lists its codes in its own enum implementing `ErrorCode` (status, title, stable
+  `UPPER_SNAKE_CASE` name). Platform codes are in `PlatformErrorCode`. No module edits another's.
+- `GlobalExceptionHandler` extends Spring's `ResponseEntityExceptionHandler`, which already maps
+  the framework's exceptions to RFC 9457 problem details (`application/problem+json`). It only
+  adds `code`, `type`, `instance` and `requestId`. Controllers do not build error responses.
 - Unexpected errors return a generic 500 problem with a correlation id. The detail goes to the
   logs only.
 - Do not catch an exception unless you handle it. No empty catch blocks, and no catch that only
