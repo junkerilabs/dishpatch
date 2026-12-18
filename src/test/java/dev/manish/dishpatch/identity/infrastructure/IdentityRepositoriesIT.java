@@ -95,6 +95,36 @@ class IdentityRepositoriesIT {
   }
 
   @Test
+  void grant_aloneRaisesVersion() {
+    User user = users.save(new User(tenantId, "gil@example.com", HASH, "Gil", Role.STAFF));
+    entityManager.flush();
+
+    user.grant(Role.MANAGER);
+    entityManager.flush();
+    entityManager.clear();
+
+    User reloaded = users.findById(user.getId()).orElseThrow();
+    assertThat(reloaded.getRoles()).containsExactlyInAnyOrder(Role.STAFF, Role.MANAGER);
+    assertThat(reloaded.getVersion()).isEqualTo(1);
+  }
+
+  @Test
+  void revoke_aloneRaisesVersion() {
+    User user = users.save(new User(tenantId, "rae@example.com", HASH, "Rae", Role.STAFF));
+    user.grant(Role.MANAGER);
+    entityManager.flush();
+    final long before = user.getVersion();
+
+    user.revoke(Role.STAFF);
+    entityManager.flush();
+    entityManager.clear();
+
+    User reloaded = users.findById(user.getId()).orElseThrow();
+    assertThat(reloaded.getRoles()).containsExactly(Role.MANAGER);
+    assertThat(reloaded.getVersion()).isEqualTo(before + 1);
+  }
+
+  @Test
   void update_rolesPasswordAndStatus_areStoredAndRaiseVersion() {
     User user = users.save(new User(tenantId, "sam@example.com", HASH, "Sam", Role.STAFF));
     entityManager.flush();

@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.hibernate.annotations.OptimisticLock;
 
 /**
  * A person who signs in to one tenant: a customer or a member of staff. The same email in another
@@ -48,6 +49,8 @@ public class User extends AuditedEntity {
   private Instant emailVerifiedAt;
 
   @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
+  // Roles live in their own table, so without this a role change alone would not raise version.
+  @OptimisticLock(excluded = false)
   private Set<UserRole> roles = new HashSet<>();
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
