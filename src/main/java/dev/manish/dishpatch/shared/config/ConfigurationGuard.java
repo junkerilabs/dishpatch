@@ -124,6 +124,12 @@ public final class ConfigurationGuard implements EnvironmentPostProcessor, Order
     }
   }
 
+  /**
+   * Whether a secret is too short or a value copied from an example file.
+   *
+   * @param secret the configured value
+   * @return true when it must not be used in a deployment
+   */
   private static boolean isWeak(String secret) {
     return secret.length() < MIN_SECRET_LENGTH
         || PLACEHOLDER_SECRETS.contains(secret.toLowerCase(Locale.ROOT));
