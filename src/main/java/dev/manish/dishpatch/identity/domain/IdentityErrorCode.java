@@ -13,7 +13,10 @@ public enum IdentityErrorCode implements ErrorCode {
   PASSWORD_TOO_LONG(HttpStatus.BAD_REQUEST, "Password too long"),
 
   /** The new password is known from data breaches or common-password lists. */
-  PASSWORD_COMPROMISED(HttpStatus.UNPROCESSABLE_CONTENT, "Password is known to be unsafe");
+  PASSWORD_COMPROMISED(HttpStatus.UNPROCESSABLE_CONTENT, "Password is known to be unsafe"),
+
+  /** Sign-in refused, with no hint whether the email, the password or the account was at fault. */
+  INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Invalid email or password");
 
   private final HttpStatus status;
   private final String title;

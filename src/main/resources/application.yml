@@ -112,6 +112,15 @@ dishpatch:
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
       staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
       operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
+  identity:
+    sign-in:
+      lockout:
+        # Wrong passwords in a row before the account is locked; each further one doubles the lock.
+        threshold: ${SIGN_IN_LOCKOUT_THRESHOLD:5}
+        first-lock: ${SIGN_IN_LOCKOUT_FIRST:1m}
+        max-lock: ${SIGN_IN_LOCKOUT_MAX:1h}
+      # How long a signed-in session lasts without a refresh (KAN-60 rotates it on each refresh).
+      refresh-token-time-to-live: ${REFRESH_TOKEN_TTL:30d}
 
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.

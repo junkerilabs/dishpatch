@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,6 +35,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(
+    // Only the test's own handler, so feature controllers and their services stay out of the slice.
+    controllers = SecurityConfigurationTest.GuardedController.class,
     excludeAutoConfiguration = UserDetailsServiceAutoConfiguration.class,
     // FRONTEND is a compile-time constant, so javac inlines it into the annotation.
     properties =
@@ -286,7 +289,7 @@ class SecurityConfigurationTest {
     MvcResult result =
         mockMvc
             .perform(get("/api/v1/menus").header("Authorization", bearer(customerToken())))
-            .andExpect(header().doesNotExist("Set-Cookie"))
+            .andExpect(cookie().doesNotExist("JSESSIONID"))
             .andReturn();
 
     assertThat(result.getRequest().getSession(false)).isNull();
@@ -325,7 +328,16 @@ class SecurityConfigurationTest {
     mockMvc
         .perform(get("/anything"))
         .andExpect(status().isUnauthorized())
-        .andExpect(header().doesNotExist("Set-Cookie"));
+        .andExpect(cookie().doesNotExist("JSESSIONID"));
+  }
+
+  @Test
+  void get_anyRequest_setsReadableCsrfCookie() throws Exception {
+    // Spring Security's single-page-app CSRF setup writes the token where page scripts can read it.
+    mockMvc
+        .perform(get("/anything"))
+        .andExpect(cookie().exists("XSRF-TOKEN"))
+        .andExpect(cookie().httpOnly("XSRF-TOKEN", false));
   }
 
   @Test
