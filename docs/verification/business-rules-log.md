@@ -2,9 +2,10 @@
 
 This log records every legacy business rule that the new backend does not simply keep: confirmed
 bugs it fixes, behaviour it changes on purpose, and open questions. It is the log named in
-[ADR 0010](../decisions/0010-verification-strategy.md). A golden scenario or a test may expect
-something different from the legacy backend only when it points to an entry here that the product
-owner has approved.
+[ADR 0010](../decisions/0010-verification-strategy.md). A golden scenario or a test may expect a
+business outcome (an amount, a state, points or a time) different from the legacy backend only
+when it points to an entry here that the product owner has approved. Redesigned API shapes, error
+formats and status codes are not compared with legacy and need no entry.
 
 Rules that are kept as they are, and the wider review of the legacy code, are in the
 [legacy review](../legacy-review.md). The legacy tests that found most of these entries are
@@ -154,8 +155,8 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 - **Legacy behaviour:** a percentage discount is rounded down to the cent ("rounds percentage
   discounts down to the cent"), so the customer never gets the extra half cent.
 - **Evidence:** `services/coupon.service.ts`
-- **Question:** keep rounding down, or round half up like tax? The golden pricing scenarios pin
-  whichever is chosen.
+- **Question:** keep rounding down, or round half up? Tax rounding is still open (BR-013). The
+  golden pricing scenarios pin whichever is chosen.
 - **Story:** KAN-100; scenarios in KAN-191
 
 ### BR-012: Free text is stripped of HTML on input

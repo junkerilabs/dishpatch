@@ -3,7 +3,7 @@
 The legacy backend has 106 test files. This page gives each one a verdict and the story whose
 tests take over what it checked, so no business rule that a legacy test pins is lost, and no
 legacy bug is copied into a new test. It follows the verification strategy in
-[ADR 0010](../decisions/0010-verification-strategy.md). Paths are relative to the legacy test
+[ADR 0010](../decisions/0010-verification-strategy.md) and [ADR 0015](../decisions/0015-golden-scenarios-without-capture.md). Paths are relative to the legacy test
 folder, at legacy commit `4a4a7a74db85da8fa7b82e856b8327274ad956bb`.
 
 ## Verdicts
@@ -77,7 +77,7 @@ checks before it closes that every row for its phase is covered.
 | `unit/services/recaptcha.service.test.ts` | drop | KAN-59 | reCAPTCHA is not built; KAN-59 uses Turnstile only (BR-016) |
 | `unit/services/turnstile.service.test.ts` | keep | KAN-59 | Checked with the location's secret and the caller's address; refused when Cloudflare cannot be reached; a replayed token refused |
 | `unit/middleware/rateLimiter.middleware.test.ts` | drop | KAN-65, KAN-68 | Mocks the library and every limiter is skipped under test, so it proves nothing; KAN-65 tests real limits |
-| `unit/utils/cache.test.ts` | keep | KAN-54 | Every cache key carries the brand; no key outside a brand. KAN-90 was dropped, so a story that adds a Spring Cache follows this rule and its isolation test |
+| `unit/utils/cache.test.ts` | keep | KAN-54 | Every cache key carries the brand; no key outside a brand. KAN-90 was dropped in the re-plan, so no story builds a shared cache; KAN-54's isolation tests cover any Spring Cache a story adds |
 | `unit/services/emailSender.test.ts` | keep | KAN-61 | Per-location mail server with the platform server as fallback; no sender, no send |
 | `unit/services/email.service.test.ts` | keep | KAN-61, KAN-105, KAN-106 | Templates and recipients for account and order emails |
 
@@ -127,7 +127,7 @@ checks before it closes that every row for its phase is covered.
 | `unit/services/coupon.service.test.ts` | keep | KAN-100, KAN-101, KAN-103 | Validity, minimums, limits per coupon and customer; rounding waits on BR-011 |
 | `unit/services/orderEmailSettings.test.ts` | keep | KAN-106 | A location can turn order emails off |
 | `unit/services/paymentValidation.service.test.ts` | keep | KAN-95 | The payment method must be on at the location and fit the fulfillment type: cash on delivery only for delivery, cash on pickup only for pickup |
-| `unit/utils/sanitize.util.test.ts` | drop | KAN-40 | Input is no longer stripped of HTML (BR-012); null-byte refusal is kept in validation |
+| `unit/utils/sanitize.util.test.ts` | fix | KAN-40 | Null-byte refusal is kept in validation. The HTML stripping cases follow BR-012: dropped if it is approved, kept if it is rejected |
 
 ## Phase 6: Stripe payments and refunds (KAN-11)
 

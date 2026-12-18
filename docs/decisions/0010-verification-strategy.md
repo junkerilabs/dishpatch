@@ -1,8 +1,9 @@
 # 10. Verify business behaviour with golden scenarios, contract tests and data reconciliation
 
-- **Status:** Accepted
+- **Status:** Accepted; superseded by ADR 0015 for how golden scenarios get their expected values
+  and how they are written
 - **Date:** 2026-12-18
-- **Story:** KAN-29; carried out in KAN-34, KAN-191, KAN-192, KAN-31 and KAN-33
+- **Story:** KAN-29; carried out in KAN-30, KAN-191, KAN-192, KAN-31 and KAN-33
 
 ## Context
 
@@ -26,8 +27,8 @@ here, so that a revived import starts from an agreed check instead of inventing 
 | --- | --- | --- |
 | Replay recorded legacy HTTP traffic against the new API and diff responses | Wide coverage with little writing | Locks the new API to legacy paths, shapes and errors; needs a legacy instance to record; diffs are noisy |
 | Run legacy and new side by side in CI and compare outputs | Always current | CI depends on the system being retired; slow and brittle |
-| Captured golden scenarios on business outcomes, run as JUnit tests | Compares only what the business cares about; no legacy at test time; each deviation is recorded with a reason | Needs a capture tool and a seeded legacy instance; there is no production traffic or live data to capture from |
-| Golden scenarios as plain JUnit parameterized tests, with expected values from the legacy tests and code | Same business-outcome checks with no capture tool; the legacy tests already pin most amounts and states | Expected values come from the legacy tests and our reading, not from a fresh legacy run, so a rule no legacy test covers needs care |
+| Captured golden scenarios on business outcomes, run as JUnit tests | Compares only what the business cares about; no legacy at test time; each deviation is recorded with a reason | Scenarios must be captured and classified by hand; coverage is only as wide as the scenarios |
+| Unit tests written from reading the legacy code, with no capture | Cheapest | Expected values come from our reading, not from what legacy actually returns, so rounding and ordering mistakes slip through |
 
 ## Decision
 
@@ -39,36 +40,36 @@ A scenario is one business input with its expected outcome, for example a cart w
 tip and a delivery fee, and the subtotal, tax, discount, fee, tip and total it must produce.
 
 - **Areas.** Scenarios cover pricing, tax, tips, delivery fees and coupons (KAN-191), and
-  refunds, order states and business hours (KAN-192). Loyalty earn and redeem scenarios move out
-  with the deferred loyalty epic (KAN-12).
+  loyalty earn and redeem, refunds, order states and business hours (KAN-192).
 - **Oracle rule.** For business outcomes only (amounts, states, points and times), the result
   the legacy backend gives for the same input is the default expectation. A scenario may expect
   something else only when the legacy result is a confirmed bug or an intended redesign, and then
   it records why and points to the entry in the business-rules decision log where the product
   owner approved the change. A deviation without that record is not allowed.
-- **Source of expected values.** There is no capture tool. Expected values come from the values
-  the legacy tests assert and, where no legacy test covers a rule, from the legacy code at the
-  pinned commit `4a4a7a74db85da8fa7b82e856b8327274ad956bb`. The
-  [legacy test triage](../verification/legacy-test-triage.md) (KAN-34) lists which legacy tests
-  feed which area.
-- **Classification.** Every rule found in the triage is marked keep, fix (a confirmed bug) or
-  question (a doubtful design choice). Fixes and questions go into the
-  [business-rules decision log](../verification/business-rules-log.md), and the product owner
-  decides each one. A question stays in the log, not in a scenario, until it is decided; it then
-  becomes a kept rule or an approved change.
-- **Corrected scenarios.** A scenario that expects something other than the legacy result names
-  its decision log entry in the test's display name and carries the JUnit tag
-  `corrected-expectation`, so the build report lists every deviation from legacy.
-- **How they are written.** Each area has plain JUnit 5 `@ParameterizedTest` methods with
-  `@CsvSource`, `@CsvFileSource` or `@MethodSource` that call the domain component for that area
-  directly, such as the pricing component, with an injected `Clock`. No HTTP, no legacy service
-  and, where the rule allows, no database. Money is written as decimal strings with their scale
-  (`"12.50"`), times as ISO-8601 with an offset, so no scenario depends on floating point or the
-  machine's time zone. The tests are part of `./mvnw verify`, so a broken rule fails the build
-  like any other test.
-- **When they start running.** The test for an area is added with the code for that area (for
-  example pricing in KAN-93), so no scenario test is ever skipped or disabled while its code
-  does not exist yet. Scenario rows may be written before then.
+- **Capture.** Expected values come from running the legacy code on the scenario's input, never
+  from reading it. The capture tool and the fixture format are built in KAN-30: a one-off script
+  runs the legacy service against a seeded database with no real customer data. It runs outside
+  the build, by hand, against a pinned legacy commit that each fixture records.
+- **Classification.** Every rule found while capturing is marked keep, fix (a confirmed bug) or
+  question (a doubtful design choice). Fixes and questions go into a business-rules decision log
+  in the repository, and the product owner decides each one. A question stays in the log, not in
+  a fixture, until it is decided; it then becomes a kept rule or an approved change.
+- **Verdicts in fixtures.** Every fixture carries a verdict: `keep` (new must equal legacy),
+  `fix` (legacy is a confirmed bug) or `redesign` (the rule changes on purpose). A `fix` or
+  `redesign` fixture holds both the legacy value and the expected one, the reason, and the
+  decision log entry. A fixture without a verdict, or a deviation without its reason and entry,
+  fails the test run.
+- **Where they live.** Fixtures are files in the repository under
+  `src/test/resources/scenarios/<area>/`, reviewed like code. Money is written as decimal
+  strings with their scale (`"12.50"`), times as ISO-8601 with an offset, so no fixture depends
+  on floating point or the machine's time zone.
+- **How they run.** Each area has one parameterized JUnit test that loads its fixtures and calls
+  the domain component for that area directly, such as the pricing component, with an injected
+  `Clock`. No HTTP, no legacy service and, where the rule allows, no database. The tests are part
+  of `./mvnw verify`, so a broken rule fails the build like any other test.
+- **When they start running.** The test for an area is added by the story that builds that area
+  (for example pricing in KAN-93), so no scenario test is ever skipped or disabled while its code
+  does not exist yet. Scenarios may be captured before then.
 
 ### 2. OpenAPI contract tests
 
@@ -93,19 +94,17 @@ purpose and checked only against its own specification and tests.
 
 ## Consequences
 
-- Rounding, ordering and edge cases in money and time are pinned by the values the legacy tests
-  assert, and every intended change from legacy is written down with its approval.
-- CI never needs the legacy backend. Only a person adding scenarios reads the legacy code, at the
-  pinned commit.
-- Classifying rules is manual work, and coverage is only as wide as the scenarios written. There
-  is no minimum count; new bugs found later add scenarios.
+- Rounding, ordering and edge cases in money and time are pinned by real legacy outputs instead of
+  our reading of the code, and every intended change from legacy is written down with its
+  approval.
+- CI never needs the legacy backend. Only a person recapturing scenarios does, using the pinned
+  commit.
+- Capturing and classifying scenarios is manual work, and coverage is only as wide as the
+  scenarios captured. KAN-191 and KAN-192 set the minimum per area; new bugs found later add
+  scenarios.
+- A change to a domain component's Java API changes the area's test adapter, not its fixtures.
 - KAN-33 runs the scenarios and contract tests on every pull request and posts a summary of
   passed, failed and corrected scenarios to the checks, so deviations from legacy stay visible.
   Reconciliation runs on demand against an import rehearsal.
-- Reversing this decision means writing ordinary unit tests without the decision log; nothing in
+- Reversing this decision means dropping the fixtures and writing ordinary unit tests; nothing in
   the production code depends on it.
-
-Amended 2026-12-18: this record first had expected values captured by running the legacy service
-with a capture tool and a fixture format (KAN-30). The re-plan dropped KAN-30, because there is no
-production traffic or live data to capture from. Scenarios are plain JUnit 5 parameterized tests
-with expected values from the legacy tests and code, as described above.
