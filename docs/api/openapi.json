@@ -1,0 +1,379 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "description" : "Online ordering for restaurants. Every error is an RFC 9457 problem whose stable code is listed in the Problem schema, and every response carries an X-Request-Id header to quote when reporting an issue.",
+    "license" : {
+      "identifier" : "MIT",
+      "name" : "MIT"
+    },
+    "title" : "Dishpatch API",
+    "version" : "0.1.0-SNAPSHOT"
+  },
+  "servers" : [ {
+    "description" : "The host that serves this document",
+    "url" : "/"
+  } ],
+  "security" : [ {
+    "bearerAuth" : [ ]
+  } ],
+  "paths" : { },
+  "components" : {
+    "headers" : {
+      "X-Request-Id" : {
+        "description" : "Correlation id of the request: the caller's own if it sent a valid one, otherwise a new one. Quote it when reporting a problem.",
+        "schema" : {
+          "type" : "string"
+        }
+      }
+    },
+    "responses" : {
+      "BadRequest" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "malformedRequest" : {
+                "summary" : "Malformed request",
+                "value" : {
+                  "code" : "MALFORMED_REQUEST",
+                  "detail" : "Failed to read request",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 400,
+                  "title" : "Malformed request",
+                  "type" : "/problems/malformed-request"
+                }
+              },
+              "validationFailed" : {
+                "summary" : "Request validation failed",
+                "value" : {
+                  "code" : "VALIDATION_FAILED",
+                  "detail" : "Some request values are invalid. See errors.",
+                  "errors" : [ {
+                    "code" : "Min",
+                    "field" : "lines[0].quantity",
+                    "message" : "must be greater than or equal to 1"
+                  } ],
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 400,
+                  "title" : "Request validation failed",
+                  "type" : "/problems/validation-failed"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "The request is malformed or has invalid values.",
+        "headers" : {
+          "X-Request-Id" : {
+            "$ref" : "#/components/headers/X-Request-Id"
+          }
+        }
+      },
+      "ContentTooLarge" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "payloadTooLarge" : {
+                "summary" : "Payload too large",
+                "value" : {
+                  "code" : "PAYLOAD_TOO_LARGE",
+                  "detail" : "The request body is larger than the 102400-byte limit for this endpoint.",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 413,
+                  "title" : "Payload too large",
+                  "type" : "/problems/payload-too-large"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "The request body is larger than this endpoint accepts.",
+        "headers" : {
+          "X-Request-Id" : {
+            "$ref" : "#/components/headers/X-Request-Id"
+          }
+        }
+      },
+      "Forbidden" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "accessDenied" : {
+                "summary" : "Access denied",
+                "value" : {
+                  "code" : "ACCESS_DENIED",
+                  "detail" : "You are not allowed to perform this request.",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 403,
+                  "title" : "Access denied",
+                  "type" : "/problems/access-denied"
+                }
+              },
+              "csrfTokenInvalid" : {
+                "summary" : "Missing or invalid CSRF token",
+                "value" : {
+                  "code" : "CSRF_TOKEN_INVALID",
+                  "detail" : "The request needs a valid CSRF token.",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 403,
+                  "title" : "Missing or invalid CSRF token",
+                  "type" : "/problems/csrf-token-invalid"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "The caller may not perform this request, or a cookie-authenticated request lacks its CSRF token.",
+        "headers" : {
+          "X-Request-Id" : {
+            "$ref" : "#/components/headers/X-Request-Id"
+          }
+        }
+      },
+      "NotFound" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "notFound" : {
+                "summary" : "Resource not found",
+                "value" : {
+                  "code" : "NOT_FOUND",
+                  "detail" : "No endpoint matches this path.",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 404,
+                  "title" : "Resource not found",
+                  "type" : "/problems/not-found"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "Nothing exists at this path, or the caller may not know that it does.",
+        "headers" : {
+          "X-Request-Id" : {
+            "$ref" : "#/components/headers/X-Request-Id"
+          }
+        }
+      },
+      "UnexpectedError" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "internalError" : {
+                "summary" : "Internal server error",
+                "value" : {
+                  "code" : "INTERNAL_ERROR",
+                  "detail" : "An unexpected error occurred. Quote the request id when reporting it.",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 500,
+                  "title" : "Internal server error",
+                  "type" : "/problems/internal-error"
+                }
+              },
+              "serviceUnavailable" : {
+                "summary" : "Service temporarily unavailable",
+                "value" : {
+                  "code" : "SERVICE_UNAVAILABLE",
+                  "detail" : "The service is busy. Try again shortly.",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 503,
+                  "title" : "Service temporarily unavailable",
+                  "type" : "/problems/service-unavailable"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "Any other error, such as an unexpected failure or a dependency that is down.",
+        "headers" : {
+          "X-Request-Id" : {
+            "$ref" : "#/components/headers/X-Request-Id"
+          }
+        }
+      },
+      "UnsupportedMediaType" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "unsupportedMediaType" : {
+                "summary" : "Unsupported media type",
+                "value" : {
+                  "code" : "UNSUPPORTED_MEDIA_TYPE",
+                  "detail" : "Content-Type 'text/plain' is not supported.",
+                  "instance" : "/api/v1/orders",
+                  "requestId" : "0b5c6d2e-4f7a-4c1b-9e3d-8a2f1c7b6e90",
+                  "status" : 415,
+                  "title" : "Unsupported media type",
+                  "type" : "/problems/unsupported-media-type"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "The request body is not in a format this endpoint reads.",
+        "headers" : {
+          "X-Request-Id" : {
+            "$ref" : "#/components/headers/X-Request-Id"
+          }
+        }
+      }
+    },
+    "schemas" : {
+      "Problem" : {
+        "type" : "object",
+        "description" : "RFC 9457 problem details, sent as application/problem+json with every error response.",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "description" : "Stable, machine-readable error code. Clients branch on this value.",
+            "enum" : [ "ACCESS_DENIED", "CSRF_TOKEN_INVALID", "INTERNAL_ERROR", "INVALID_PAGE_REQUEST", "MALFORMED_REQUEST", "METHOD_NOT_ALLOWED", "NOT_ACCEPTABLE", "NOT_FOUND", "PAYLOAD_TOO_LARGE", "REQUEST_REJECTED", "SERVICE_UNAVAILABLE", "UNSUPPORTED_MEDIA_TYPE", "VALIDATION_FAILED" ]
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "errors" : {
+            "type" : "array",
+            "description" : "Each rejected value; present on VALIDATION_FAILED problems only.",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "code" : {
+                  "type" : "string",
+                  "description" : "The rule that failed, such as NotBlank or Size."
+                },
+                "field" : {
+                  "type" : "string",
+                  "description" : "Path of the rejected value, such as lines[0].quantity, or the parameter name. Absent when the rule covers the whole request."
+                },
+                "message" : {
+                  "type" : "string",
+                  "description" : "What is wrong with the value."
+                }
+              },
+              "required" : [ "code", "message" ]
+            }
+          },
+          "instance" : {
+            "type" : "string",
+            "format" : "uri-reference"
+          },
+          "requestId" : {
+            "type" : "string",
+            "description" : "The correlation id, also sent as X-Request-Id."
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string",
+            "format" : "uri-reference"
+          }
+        },
+        "required" : [ "code", "status", "title", "type" ],
+        "x-error-codes" : [ {
+          "code" : "ACCESS_DENIED",
+          "status" : 403,
+          "title" : "Access denied",
+          "type" : "/problems/access-denied"
+        }, {
+          "code" : "CSRF_TOKEN_INVALID",
+          "status" : 403,
+          "title" : "Missing or invalid CSRF token",
+          "type" : "/problems/csrf-token-invalid"
+        }, {
+          "code" : "INTERNAL_ERROR",
+          "status" : 500,
+          "title" : "Internal server error",
+          "type" : "/problems/internal-error"
+        }, {
+          "code" : "INVALID_PAGE_REQUEST",
+          "status" : 400,
+          "title" : "Invalid paging or sorting parameter",
+          "type" : "/problems/invalid-page-request"
+        }, {
+          "code" : "MALFORMED_REQUEST",
+          "status" : 400,
+          "title" : "Malformed request",
+          "type" : "/problems/malformed-request"
+        }, {
+          "code" : "METHOD_NOT_ALLOWED",
+          "status" : 405,
+          "title" : "Method not allowed",
+          "type" : "/problems/method-not-allowed"
+        }, {
+          "code" : "NOT_ACCEPTABLE",
+          "status" : 406,
+          "title" : "Not acceptable",
+          "type" : "/problems/not-acceptable"
+        }, {
+          "code" : "NOT_FOUND",
+          "status" : 404,
+          "title" : "Resource not found",
+          "type" : "/problems/not-found"
+        }, {
+          "code" : "PAYLOAD_TOO_LARGE",
+          "status" : 413,
+          "title" : "Payload too large",
+          "type" : "/problems/payload-too-large"
+        }, {
+          "code" : "REQUEST_REJECTED",
+          "status" : 400,
+          "title" : "Request rejected",
+          "type" : "/problems/request-rejected"
+        }, {
+          "code" : "SERVICE_UNAVAILABLE",
+          "status" : 503,
+          "title" : "Service temporarily unavailable",
+          "type" : "/problems/service-unavailable"
+        }, {
+          "code" : "UNSUPPORTED_MEDIA_TYPE",
+          "status" : 415,
+          "title" : "Unsupported media type",
+          "type" : "/problems/unsupported-media-type"
+        }, {
+          "code" : "VALIDATION_FAILED",
+          "status" : 400,
+          "title" : "Request validation failed",
+          "type" : "/problems/validation-failed"
+        } ]
+      }
+    },
+    "securitySchemes" : {
+      "bearerAuth" : {
+        "bearerFormat" : "JWT",
+        "description" : "A short-lived access token from the sign-in endpoints.",
+        "scheme" : "bearer",
+        "type" : "http"
+      }
+    }
+  }
+}

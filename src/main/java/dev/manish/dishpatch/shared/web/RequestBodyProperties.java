@@ -33,8 +33,7 @@ public record RequestBodyProperties(
   /**
    * A route with its own body limit.
    *
-   * @param pattern the path pattern, in Spring MVC's syntax, such as {@code
-   *     /api/v1/webhooks/payments}
+   * @param pattern the path pattern, in Spring MVC's syntax, such as {@code /webhooks/payments}
    * @param maxSize the limit for requests to matching paths
    */
   public record Route(String pattern, DataSize maxSize) {

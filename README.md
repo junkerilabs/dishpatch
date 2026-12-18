@@ -48,7 +48,7 @@ listens on <http://localhost:8080>.
 | Service | Address | Notes |
 | --- | --- | --- |
 | API | <http://localhost:8080> | Every endpoint is denied until it is built and opened |
-| API docs | <http://localhost:8080/swagger-ui.html> | Set `API_DOCS_ENABLED=true` in `.env` |
+| API docs | <http://localhost:8080/swagger-ui.html> | Set `API_DOCS_ENABLED=true` in `.env`; the committed contract is `docs/api/openapi.json` |
 | PostgreSQL | `localhost:5432` | Credentials from `.env` |
 | Mailpit | <http://localhost:8025> | Catches all outgoing email; SMTP on port 1025 |
 | Mosquitto | `localhost:1883` | MQTT 3.1.1, no anonymous access, worker login from `.env` |

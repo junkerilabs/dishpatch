@@ -97,7 +97,7 @@ dev.manish.dishpatch
 - Security refusals and failures outside the controllers (a filter, the error page) are problems
   too, written by the security configuration and `ProblemErrorController`.
 - The OpenAPI document lists every code in the `Problem` schema and its `x-error-codes`
-  extension.
+  extension, and gives every operation the shared problem responses (see API contract).
 - Do not catch an exception unless you handle it. No empty catch blocks, and no catch that only
   logs and rethrows.
 
@@ -204,6 +204,26 @@ reasoning.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A
   repeat with the same key returns the original result.
 - New endpoints are denied by default and open only to the roles that need them.
+
+## API contract
+
+The OpenAPI document is the contract the new UI builds against. `docs/api/README.md` describes
+how it is published and how to generate a client from it.
+
+- Every operation under `/api` has a `summary`, an `operationId` and a tag, and every request
+  and success response body has a schema and an example complete enough to mock. A response
+  without a body, such as 204, needs no example. `OpenApiContractIT` fails the build otherwise.
+- Declare only the operation's own outcomes. The 400, 403, 404 (paths with a variable), 413 and
+  415 (operations with a body) and `default` problem responses, and the `X-Request-Id` header,
+  are added to every operation from shared components. Declare one yourself only to say
+  something more specific, for example which resource a 404 is about.
+- Operations need a bearer token by default. An endpoint that is public by design says so with
+  an empty `@SecurityRequirements`, so no endpoint becomes public in the contract by accident.
+- `docs/api/openapi.json` is committed and must match what the application serves. After
+  changing an endpoint, run `./mvnw verify -Dopenapi.update=true`, review the diff, commit it
+  and add the change to `docs/api/CHANGELOG.md` under Unreleased.
+- Webhooks under `/webhooks` are a provider's contract, not the UI's, and are left out of the
+  document.
 
 ## Database conventions
 

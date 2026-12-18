@@ -25,7 +25,9 @@ services:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       DATABASE_USERNAME: ${POSTGRES_USER}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
-      API_DOCS_ENABLED: "false"
+      DEPLOY_ENVIRONMENT: ${DEPLOY_ENVIRONMENT}
+      # On for staging, where the UI team builds against it. Production refuses to start with it on.
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:

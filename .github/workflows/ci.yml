@@ -66,6 +66,25 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # The API contract the UI builds against, checked against the application by the tests
+      # above. Each run on main is a published version, named after the contract version and
+      # the commit (docs/api/README.md).
+      - name: Name the API contract artifact
+        id: contract
+        run: |
+          version="$(jq -r '.info.version' docs/api/openapi.json)"
+          echo "name=openapi-${version}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload API contract
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.contract.outputs.name }}
+          path: |
+            docs/api/openapi.json
+            docs/api/CHANGELOG.md
+          if-no-files-found: error
+          retention-days: 90
+
       - name: SonarCloud analysis
         if: ${{ env.SONAR_TOKEN != '' }}
         env:

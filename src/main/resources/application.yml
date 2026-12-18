@@ -46,12 +46,17 @@ server:
     max-http-form-post-size: ${dishpatch.http.request-body.max-size}
 
 dishpatch:
+  # staging or production on a deployed host; local everywhere else.
+  environment: ${DEPLOY_ENVIRONMENT:local}
+  api:
+    # The contract version in the OpenAPI document, filled in from the build's project version.
+    version: "@project.version@"
   http:
     request-body:
       # Bodies above this are refused with a 413 problem. A route that needs more is listed under
       # routes with its own max-size, for example a payment webhook:
       #   routes:
-      #     - pattern: /api/v1/webhooks/payments
+      #     - pattern: /webhooks/payments
       #       max-size: 512KB
       max-size: 100KB
   paging:
@@ -60,11 +65,19 @@ dishpatch:
     max-size: 100
 
 springdoc:
-  # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true (local only).
+  # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true, which is meant for
+  # local development and staging only. The application refuses to start with them on in production.
   api-docs:
     enabled: ${API_DOCS_ENABLED:false}
   swagger-ui:
     enabled: ${API_DOCS_ENABLED:false}
+  # Only the versioned API is part of the contract; the error page and actuator are not.
+  paths-to-match: /api/**
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+  # Sorted, indented output, so the committed docs/api/openapi.yaml diffs cleanly.
+  writer-with-order-by-keys: true
+  writer-with-default-pretty-printer: true
 
 ---
 # Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` reads the same

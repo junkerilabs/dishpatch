@@ -29,14 +29,13 @@ class RequestBodyPropertiesTest {
         bind(
             Map.of(
                 PREFIX + ".max-size", "10KB",
-                PREFIX + ".routes[0].pattern", "/api/v1/webhooks/payments",
+                PREFIX + ".routes[0].pattern", "/webhooks/payments",
                 PREFIX + ".routes[0].max-size", "512KB"));
 
     assertThat(properties.maxSize()).isEqualTo(DataSize.ofKilobytes(10));
     assertThat(properties.routes())
         .containsExactly(
-            new RequestBodyProperties.Route(
-                "/api/v1/webhooks/payments", DataSize.ofKilobytes(512)));
+            new RequestBodyProperties.Route("/webhooks/payments", DataSize.ofKilobytes(512)));
   }
 
   @Test
