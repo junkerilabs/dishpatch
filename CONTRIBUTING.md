@@ -193,12 +193,17 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | Trivy | Known vulnerabilities with a fix available in the container image | Yes, CI job fails |
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
+| CodeRabbit | Review comments on pull requests: design, correctness and the rules in this guide | No |
 
-- Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree.
+- Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
+  and `.coderabbit.yaml` tells CodeRabbit not to comment on formatting or style.
+- CodeRabbit is advisory. Answer or resolve its comments like any other review comment, since
+  conversation resolution is required before merge; it never decides whether a change can merge.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
-- Analysis exclusions also live in two places that must match: `sonar.exclusions` in `pom.xml` and
-  `exclude_patterns` in `.deepsource.toml`.
+- Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
+  `.deepsource.toml` and `path_filters` in `.coderabbit.yaml`, and must match. The one exception
+  is Flyway migrations, which CodeRabbit still reviews because the static analyzers cannot parse them.
 - Fix a finding in the code wherever possible. When a finding is a false positive, mark it in the
   tool that raised it, with a short reason.
 
