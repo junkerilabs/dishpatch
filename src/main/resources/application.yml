@@ -17,6 +17,11 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      # Files go straight to object storage on signed upload links (KAN-82); the API accepts no
+      # multipart bodies, so multipart parsing is off rather than given limits nothing uses.
+      enabled: false
 
 logging:
   structured:
@@ -33,7 +38,22 @@ logging:
         include-common-frames: false
         max-length: 8192
 
+server:
+  # Request lines and headers together; larger requests are refused by the server with a 400.
+  max-http-request-header-size: 8KB
+  tomcat:
+    # URL-encoded forms are parsed by the server itself, so they get the same limit as other bodies.
+    max-http-form-post-size: ${dishpatch.http.request-body.max-size}
+
 dishpatch:
+  http:
+    request-body:
+      # Bodies above this are refused with a 413 problem. A route that needs more is listed under
+      # routes with its own max-size, for example a payment webhook:
+      #   routes:
+      #     - pattern: /api/v1/webhooks/payments
+      #       max-size: 512KB
+      max-size: 100KB
   paging:
     # Every list is paged (ADR 0012). An endpoint can narrow these with @PageSize, never raise them.
     default-size: 50

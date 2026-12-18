@@ -4,6 +4,7 @@ import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
@@ -13,6 +14,7 @@ import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.core.domain.JavaParameter;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
@@ -24,10 +26,13 @@ import dev.manish.dishpatch.shared.paging.CursorPageRequest;
 import dev.manish.dishpatch.shared.paging.OffsetPageRequest;
 import dev.manish.dishpatch.shared.validation.BoundedLength;
 import jakarta.validation.constraints.Size;
+import java.io.InputStream;
+import java.io.Reader;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.BaseStream;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.ScrollPosition;
@@ -35,6 +40,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.util.Streamable;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -56,6 +62,10 @@ final class ArchitectureRules {
           OffsetPageRequest.class,
           CursorPageRequest.class);
 
+  /** Body types that skip JSON binding and hand the controller the bytes or text as sent. */
+  private static final List<Class<?>> RAW_BODY_TYPES =
+      List.of(byte[].class, String.class, InputStream.class, Reader.class, Resource.class);
+
   private ArchitectureRules() {}
 
   /** Every module rule for the given root package. */
@@ -73,7 +83,8 @@ final class ArchitectureRules {
         repositoryQueriesAreBounded(root),
         transactionsStartInTheApplicationLayer(root),
         errorsCarryAnErrorCode(root),
-        requestStringsHaveMaximumLength(root));
+        requestStringsHaveMaximumLength(root),
+        rawRequestBodiesOnlyInWebhooks(root));
   }
 
   /** General coding rules that apply to every class. */
@@ -243,6 +254,52 @@ final class ArchitectureRules {
         .because(
             "every string a client sends needs an upper length; use @Size or a shared constraint"
                 + " such as @Slug");
+  }
+
+  /**
+   * Webhook controllers, in a module's {@code api.webhook} package, take the body as {@code byte[]}
+   * so its signature can be checked over the bytes as sent. Every other controller binds JSON.
+   */
+  static ArchRule rawRequestBodiesOnlyInWebhooks(String root) {
+    String webhookPackage = root + ".*.api.webhook..";
+    return methods()
+        .that()
+        .areDeclaredInClassesThat()
+        .resideInAPackage(root + "..")
+        .should(
+            new ArchCondition<JavaMethod>("read raw bodies in webhook controllers and only there") {
+              @Override
+              public void check(JavaMethod method, ConditionEvents events) {
+                boolean webhook = resideInAPackage(webhookPackage).test(method.getOwner());
+                for (JavaParameter parameter : method.getParameters()) {
+                  if (!parameter.isAnnotatedWith(RequestBody.class)) {
+                    continue;
+                  }
+                  JavaClass type = parameter.getRawType();
+                  if (webhook && !type.isEquivalentTo(byte[].class)) {
+                    events.add(
+                        SimpleConditionEvent.violated(
+                            method,
+                            method.getFullName()
+                                + " is a webhook but binds its body to "
+                                + type.getName()
+                                + " instead of byte[]"));
+                  } else if (!webhook && RAW_BODY_TYPES.stream().anyMatch(type::isEquivalentTo)) {
+                    events.add(
+                        SimpleConditionEvent.violated(
+                            method,
+                            method.getFullName()
+                                + " reads its body raw as "
+                                + type.getName()
+                                + " outside a webhook package"));
+                  }
+                }
+              }
+            })
+        .allowEmptyShould(true)
+        .because(
+            "only webhooks need the exact bytes, to check the sender's signature (KAN-45); every"
+                + " other endpoint binds and validates JSON");
   }
 
   static ArchRule repositoriesLiveInTheInfrastructureLayer(String root) {

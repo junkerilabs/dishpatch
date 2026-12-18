@@ -5,6 +5,7 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.FieldViolation;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.error.Problems;
+import dev.manish.dishpatch.shared.web.RequestBodyTooLargeException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.sql.SQLTransientConnectionException;
 import java.util.List;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,7 +41,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * status Spring chose and get the platform code for it. Anything else is unexpected: it is logged
  * with its stack trace and the caller gets a generic 500 with the request id only. When the
  * database has no free connection the caller gets 503 with {@code Retry-After} instead, because
- * trying again shortly will usually work.
+ * trying again shortly will usually work. A body that grows past its size limit while it is read is
+ * a 413 {@code PAYLOAD_TOO_LARGE}, however the reader wrapped the failure.
  *
  * <p>Security exceptions are passed back to Spring Security, which decides between 401 and 403.
  */
@@ -80,6 +83,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   }
 
   /**
+   * Answers a body that grew past its limit while a controller read it directly.
+   *
+   * @param exception the failure
+   * @param request the failed request
+   * @return the 413 problem
+   */
+  @ExceptionHandler(RequestBodyTooLargeException.class)
+  @Nullable ResponseEntity<Object> handleBodyTooLarge(
+      RequestBodyTooLargeException exception, WebRequest request) {
+    return bodyTooLarge(exception, exception, new HttpHeaders(), request);
+  }
+
+  /**
    * Hands security exceptions back to Spring Security's filter, which answers 401 for anonymous
    * callers and 403 for signed-in ones.
    *
@@ -104,6 +120,29 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             ? HttpStatus.SERVICE_UNAVAILABLE
             : HttpStatus.INTERNAL_SERVER_ERROR;
     return handleExceptionInternal(exception, null, new HttpHeaders(), status, request);
+  }
+
+  /**
+   * Answers a body that could not be read. When the reason is that the body grew past its limit,
+   * the answer is 413 rather than 400.
+   *
+   * @param exception the failure
+   * @param headers headers Spring asked for
+   * @param status the status Spring chose
+   * @param request the failed request
+   * @return the problem response
+   */
+  @Override
+  protected @Nullable ResponseEntity<Object> handleHttpMessageNotReadable(
+      HttpMessageNotReadableException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    RequestBodyTooLargeException tooLarge = bodyTooLargeCause(exception);
+    if (tooLarge != null) {
+      return bodyTooLarge(exception, tooLarge, headers, request);
+    }
+    return super.handleHttpMessageNotReadable(exception, headers, status, request);
   }
 
   /**
@@ -214,6 +253,26 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   }
 
   /**
+   * Builds the 413 problem for a body over its limit.
+   *
+   * @param exception the failure being answered
+   * @param tooLarge the limit failure, the exception itself or its cause
+   * @param headers headers Spring asked for
+   * @param request the failed request
+   * @return the response, or {@code null} if the response was already committed
+   */
+  private @Nullable ResponseEntity<Object> bodyTooLarge(
+      Exception exception,
+      RequestBodyTooLargeException tooLarge,
+      HttpHeaders headers,
+      WebRequest request) {
+    PlatformErrorCode code = PlatformErrorCode.PAYLOAD_TOO_LARGE;
+    ProblemDetail problem =
+        Problems.create(code, code.status(), tooLarge.getMessage(), servletRequest(request));
+    return respond(exception, problem, headers, code.status(), request);
+  }
+
+  /**
    * Completes the problem Spring MVC built for one of its own exceptions, or the generic one for an
    * unexpected exception. Server errors never return the framework's or the exception's wording.
    *
@@ -284,6 +343,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       }
     }
     return false;
+  }
+
+  /**
+   * The body limit failure behind an unreadable body, if that was the reason.
+   *
+   * @param exception the failure
+   * @return the limit failure in the cause chain, or {@code null}
+   */
+  private static @Nullable RequestBodyTooLargeException bodyTooLargeCause(Throwable exception) {
+    for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+      if (cause instanceof RequestBodyTooLargeException tooLarge) {
+        return tooLarge;
+      }
+    }
+    return null;
   }
 
   /**

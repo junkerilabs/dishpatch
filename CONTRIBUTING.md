@@ -123,6 +123,19 @@ dev.manish.dishpatch
 - Validation messages are the constraint's English default. Clients show their own text per code
   where they need to.
 
+## Request size and webhooks
+
+- Request bodies are limited to `dishpatch.http.request-body.max-size` (100 KB). A larger body is
+  a 413 `PAYLOAD_TOO_LARGE` problem, whether it declares its length or is sent in chunks. A route
+  that really needs a different limit gets its own entry under
+  `dishpatch.http.request-body.routes`; don't raise the default.
+- Headers are limited to 8 KB by the server. Multipart parsing is off, because files go straight
+  to object storage on signed upload links.
+- Webhook controllers live in the module's `api.webhook` package and take the body as
+  `@RequestBody byte[]`. Check the sender's signature over those exact bytes with
+  `WebhookSignatures` before parsing them. No other controller reads a raw body (ArchUnit checks
+  both).
+
 ## Logging
 
 - SLF4J with placeholders, never string concatenation. No `System.out` or `java.util.logging`
