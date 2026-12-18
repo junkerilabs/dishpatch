@@ -194,7 +194,8 @@ the full rules and the reasoning.
   (documented with springdoc's `@ParameterObject`) and returns `PagedModel`, written as
   `{"content": [...], "page": {"size", "number", "totalElements", "totalPages"}}`. Clients send
   `?page=0&size=50&sort=createdAt,desc`; pages start at 0, the default size is 50 and larger sizes
-  are capped at 100 (`spring.data.web.pageable.*`). Use `@PageableDefault` only to narrow them.
+  are capped at 100 (`spring.data.web.pageable.*`). `@PageableDefault` lowers only the default
+  size; an endpoint that needs a lower maximum caps the size itself.
 - Pass the `Pageable` through `SortAllowlist.of(...)` with the indexed properties the endpoint may
   sort by. Anything else is a 400, and the id is always added as the last sort key.
 - Lists that grow without limit (orders, events) read with Spring Data `Window` and
