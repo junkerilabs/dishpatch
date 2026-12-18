@@ -1,0 +1,40 @@
+# Branch protection for `main`
+
+`main` is always releasable. Every change reaches it through a squash-merged pull request
+that passed CI and the SonarCloud quality gate.
+
+## Required ruleset
+
+Configure in **GitHub > dishpatch > Settings > Rules > Rulesets > New branch ruleset**.
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Name | `Protect main` | |
+| Enforcement status | Active | |
+| Target branches | Include default branch | Follows `main` if the default branch is ever renamed |
+| Bypass list | Empty | No one pushes around the checks, including admins |
+| Restrict deletions | On | `main` cannot be deleted |
+| Block force pushes | On | History on `main` is never rewritten |
+| Require linear history | On | Matches squash-only merging |
+| Require a pull request before merging | On | |
+| Required approvals | 0 while there is one maintainer; 1 once a second reviewer joins | GitHub does not let authors approve their own pull requests |
+| Dismiss stale approvals on new commits | On | An approval covers the code that was reviewed |
+| Require conversation resolution | On | Review comments are answered before merge |
+| Allowed merge methods | Squash only | One commit per change, with a Conventional Commit title |
+| Require status checks to pass | On, with "Require branches to be up to date" | |
+| Required checks | `Build, test and analyze` and `SonarCloud Code Analysis` | The build, style, tests and coverage, plus the quality gate |
+
+DeepSource checks are not required. DeepSource comments on pull requests and scans for secrets;
+SonarCloud is the merge gate (see `CONTRIBUTING.md`, "Code quality tools").
+
+## Related repository settings
+
+- **Settings > General > Pull Requests:** only "Allow squash merging" is enabled, and
+  "Automatically delete head branches" is on.
+- **Settings > Advanced Security:** Dependabot alerts on (see `dependency-scanning.md`), and
+  secret scanning with push protection on.
+
+## Changing the check names
+
+If the CI job name in `.github/workflows/ci.yml` changes, update the required check in the
+ruleset in the same pull request, or merges will be blocked waiting for a check that never runs.
