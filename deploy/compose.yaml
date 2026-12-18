@@ -50,6 +50,25 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    # The image has no shell or HTTP client, so a small JVM calls the readiness endpoint
+    # (/readyz) and exits 0 only on a 200. It runs from the application's classes with a 16 MB
+    # heap and takes about half a second. "unhealthy" means the app is not ready for traffic,
+    # for example because the database is unreachable; Docker does not restart it for that.
+    healthcheck:
+      test:
+        - CMD
+        - java
+        - -Xmx16m
+        - -XX:+UseSerialGC
+        - -XX:TieredStopAtLevel=1
+        - -XX:-UsePerfData
+        - -cp
+        - /app/BOOT-INF/classes
+        - dev.manish.dishpatch.shared.health.ContainerHealthCheck
+      interval: 15s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
     logging: *logging
 
   postgres:
