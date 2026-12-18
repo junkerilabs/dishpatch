@@ -73,6 +73,16 @@ class ValidationProblemsTest {
     String list(@RequestParam @Min(1) @Max(100) int limit) {
       return Integer.toString(limit);
     }
+
+    @GetMapping("/receipts")
+    String receipts(@RequestParam("page_size") @Max(100) int pageSize) {
+      return Integer.toString(pageSize);
+    }
+
+    @GetMapping("/broken")
+    @NotBlank String broken() {
+      return "";
+    }
   }
 
   @Test
@@ -131,6 +141,22 @@ class ValidationProblemsTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors[0].field").value("limit"))
         .andExpect(jsonPath("$.errors[0].code").value("Max"));
+  }
+
+  @Test
+  void invalidRenamedQueryParameter_isListedByTheNameTheClientSent() throws Exception {
+    mvc.perform(get("/receipts").param("page_size", "500"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors[0].field").value("page_size"))
+        .andExpect(jsonPath("$.errors[0].code").value("Max"));
+  }
+
+  @Test
+  void invalidReturnValue_isServerError() throws Exception {
+    mvc.perform(get("/broken"))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+        .andExpect(jsonPath("$.errors").doesNotExist());
   }
 
   @Test

@@ -3,13 +3,18 @@ package dev.manish.dishpatch.shared.web;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.logging.LogFields;
+import java.lang.annotation.Annotation;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.core.MethodParameter;
+import org.springframework.core.annotation.MergedAnnotation;
+import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -18,7 +23,12 @@ import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterErrors;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.MatrixVariable;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
@@ -45,6 +55,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   static final String ERRORS = "errors";
 
   private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+  /**
+   * Annotations that bind a request value under a public name that can differ from the Java name.
+   */
+  private static final List<Class<? extends Annotation>> NAMED_VALUES =
+      List.of(
+          RequestParam.class,
+          PathVariable.class,
+          RequestHeader.class,
+          CookieValue.class,
+          MatrixVariable.class);
 
   /**
    * Answers any exception nothing else handles with a generic 500. The exception and its stack
@@ -89,13 +110,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   /**
    * Answers path, query and header parameters (and bodies checked by method validation) that failed
-   * validation with a 400 that lists each invalid value.
+   * validation with a 400 that lists each invalid value. A controller's own return value that fails
+   * its constraints is a server fault, so it gets the generic 500 instead.
    *
    * @param exception the method validation failure
    * @param headers headers for the response
-   * @param status the status Spring chose (400 for parameters)
+   * @param status the status Spring chose (400 for parameters, 500 for a return value)
    * @param request the current request
-   * @return the 400 problem response
+   * @return the 400 problem response, or the generic 500 for a return value
    */
   @Override
   protected ResponseEntity<Object> handleHandlerMethodValidationException(
@@ -103,18 +125,39 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode status,
       WebRequest request) {
+    if (exception.isForReturnValue()) {
+      return handleUnexpected(exception, request);
+    }
     List<InvalidValue> errors = new ArrayList<>();
     for (ParameterValidationResult result : exception.getParameterValidationResults()) {
       if (result instanceof ParameterErrors bound) {
         bound.getAllErrors().forEach(error -> errors.add(InvalidValue.of(error)));
       } else {
-        String parameter = result.getMethodParameter().getParameterName();
+        String parameter = publicName(result.getMethodParameter());
         result
             .getResolvableErrors()
             .forEach(error -> errors.add(InvalidValue.of(parameter, error)));
       }
     }
     return handleExceptionInternal(exception, validationProblem(errors), headers, status, request);
+  }
+
+  /**
+   * The name the client used for a parameter: the name given on its binding annotation, such as
+   * {@code @RequestParam("page_size")}, or else its Java name.
+   *
+   * @param parameter the controller method parameter
+   * @return the public name of the parameter
+   */
+  static String publicName(MethodParameter parameter) {
+    MergedAnnotations annotations = MergedAnnotations.from(parameter.getParameter());
+    for (Class<? extends Annotation> type : NAMED_VALUES) {
+      MergedAnnotation<? extends Annotation> binding = annotations.get(type);
+      if (binding.isPresent() && !binding.getString("name").isEmpty()) {
+        return binding.getString("name");
+      }
+    }
+    return Objects.requireNonNullElse(parameter.getParameterName(), "");
   }
 
   /**
