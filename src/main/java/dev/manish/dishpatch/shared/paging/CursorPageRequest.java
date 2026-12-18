@@ -14,6 +14,12 @@ public final class CursorPageRequest {
   private final Cursor after;
   private final int limit;
 
+  /**
+   * Creates a request; use {@link #first(int)} or {@link #after(Cursor, int)}.
+   *
+   * @param after the cursor of the last item already seen, or null for the first page
+   * @param limit the number of items on the page, at least one
+   */
   private CursorPageRequest(Cursor after, int limit) {
     if (limit < 1) {
       throw new IllegalArgumentException("limit must be positive");

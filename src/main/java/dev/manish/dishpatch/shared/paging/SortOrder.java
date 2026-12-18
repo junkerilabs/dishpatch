@@ -62,6 +62,14 @@ public record SortOrder(List<SortField> fields) {
     return new SortOrder(fields);
   }
 
+  /**
+   * Parses one {@code property} or {@code property,direction} sort key.
+   *
+   * @param key the raw key from the request
+   * @param allowed the properties the endpoint can sort by
+   * @return the parsed field, ascending when no direction is given
+   * @throws InvalidPageRequestException if the property is not allowed or the direction is invalid
+   */
   private static SortField parseKey(String key, Set<String> allowed) {
     String[] parts = key.split(",", -1);
     if (parts.length > 2) {

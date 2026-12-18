@@ -43,6 +43,15 @@ import org.springframework.web.bind.annotation.RestController;
  */
 final class ArchitectureRules {
 
+  /** Parameter types that cap how many rows a query returns. */
+  private static final List<Class<?>> BOUNDING_PARAMETERS =
+      List.of(
+          Pageable.class,
+          Limit.class,
+          ScrollPosition.class,
+          OffsetPageRequest.class,
+          CursorPageRequest.class);
+
   private ArchitectureRules() {}
 
   /** Every module rule for the given root package. */
@@ -267,15 +276,6 @@ final class ArchitectureRules {
     // only orders rows and caps nothing.
     return parameter.isAssignableTo(Iterable.class) && !parameter.isAssignableTo(Streamable.class);
   }
-
-  /** Parameter types that cap how many rows a query returns. */
-  private static final List<Class<?>> BOUNDING_PARAMETERS =
-      List.of(
-          Pageable.class,
-          Limit.class,
-          ScrollPosition.class,
-          OffsetPageRequest.class,
-          CursorPageRequest.class);
 
   static ArchRule transactionsStartInTheApplicationLayer(String root) {
     String[] outsideApplication = {
