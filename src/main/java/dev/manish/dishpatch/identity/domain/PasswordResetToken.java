@@ -1,6 +1,6 @@
 package dev.manish.dishpatch.identity.domain;
 
-import dev.manish.dishpatch.shared.persistence.AuditedEntity;
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
@@ -15,10 +15,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "password_reset_tokens")
-public class PasswordResetToken extends AuditedEntity {
-
-  @Column(nullable = false, updatable = false)
-  private UUID tenantId;
+public class PasswordResetToken extends TenantOwnedEntity {
 
   @Column(nullable = false, updatable = false)
   private UUID userId;
@@ -35,27 +32,16 @@ public class PasswordResetToken extends AuditedEntity {
   protected PasswordResetToken() {}
 
   /**
-   * A new, unused token.
+   * A new, unused token in the current tenant.
    *
-   * @param tenantId the user's tenant
    * @param userId the user whose password the token resets
    * @param tokenHash the SHA-256 hash of the token value, as 64 lower-case hex digits
    * @param expiresAt when the token stops being accepted
    */
-  public PasswordResetToken(UUID tenantId, UUID userId, String tokenHash, Instant expiresAt) {
-    this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
+  public PasswordResetToken(UUID userId, String tokenHash, Instant expiresAt) {
     this.userId = Objects.requireNonNull(userId, "userId");
     this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash");
     this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
-  }
-
-  /**
-   * The user's tenant.
-   *
-   * @return the tenant id
-   */
-  public UUID getTenantId() {
-    return tenantId;
   }
 
   /**
