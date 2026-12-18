@@ -8,6 +8,17 @@ spring:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     username: ${DATABASE_USERNAME:dishpatch}
     password: ${DATABASE_PASSWORD:}
+    hikari:
+      pool-name: dishpatch
+      # With virtual threads the pool, not the thread count, limits concurrent database work.
+      # The pool keeps this many connections open; size it below the database's connection limit.
+      maximum-pool-size: ${DATABASE_POOL_MAX_SIZE:10}
+      # How long a request waits for a free connection before it fails (milliseconds).
+      connection-timeout: ${DATABASE_POOL_ACQUIRE_TIMEOUT_MS:5000}
+      data-source-properties:
+        # Set on every connection the pool opens: no statement runs, and no lock is waited on,
+        # longer than these limits.
+        options: -c statement_timeout=${DATABASE_STATEMENT_TIMEOUT:30s} -c lock_timeout=${DATABASE_LOCK_TIMEOUT:5s}
   jpa:
     # Entities never reach the web layer; transactions end in application services.
     open-in-view: false
@@ -17,6 +28,11 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+
+dishpatch:
+  database:
+    # Statements that run at least this long are logged with their duration, without parameters.
+    slow-query-threshold: ${DATABASE_SLOW_QUERY_THRESHOLD:500ms}
 
 springdoc:
   # The OpenAPI document and its browser UI are off unless API_DOCS_ENABLED=true (local only).
