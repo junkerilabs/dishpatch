@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.domain;
 
 import dev.manish.dishpatch.shared.persistence.AuditedEntity;
+import dev.manish.dishpatch.shared.persistence.GlobalEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -17,6 +18,7 @@ import java.util.Objects;
  * <p>The row is found by its domain before any tenant is known, so it is not filtered by tenant.
  */
 @Entity
+@GlobalEntity("read to resolve a request by its host before any tenant is bound")
 @Table(name = "tenant_domains")
 public class TenantDomain extends AuditedEntity {
 
