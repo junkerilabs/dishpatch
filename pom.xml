@@ -41,6 +41,8 @@
     <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
     <!-- Keep in sync with exclude_patterns in .deepsource.toml. -->
     <sonar.exclusions>mvnw,mvnw.cmd,.mvn/**,src/main/resources/db/migration/**</sonar.exclusions>
+    <!-- Duplication is measured on production code only. -->
+    <sonar.cpd.exclusions>src/test/**</sonar.cpd.exclusions>
     <!-- Keep in sync with the jacoco-maven-plugin excludes below. -->
     <sonar.coverage.exclusions>**/*Application.java,**/*Configuration.java,**/config/**,**/api/**/*Request.java,**/api/**/*Response.java</sonar.coverage.exclusions>
   </properties>
