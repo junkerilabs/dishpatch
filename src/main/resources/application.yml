@@ -95,6 +95,28 @@ dishpatch:
       staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
       operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
 
+db-scheduler:
+  # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs
+  # the scheduler; instances share the table and each due task runs once, on one of them.
+  # Shortcut until the API and worker roles are split (KAN-174): then API instances set
+  # enabled=false and only schedule tasks through the SchedulerClient.
+  enabled: true
+  # Tasks run at once at most, each on a virtual thread. Each running task may hold a database
+  # connection, so this stays well below the pool size.
+  threads: 4
+  # Claim due tasks with SELECT ... FOR UPDATE SKIP LOCKED, so instances never pick the same one.
+  polling-strategy: lock-and-fetch
+  polling-interval: 10s
+  # A task scheduled for now runs straight away on this instance instead of at the next poll.
+  immediate-execution-enabled: true
+  # Start picking up tasks only once the application is ready.
+  delay-startup-until-context-ready: true
+  always-persist-timestamp-in-utc: true
+  # On shutdown running tasks get this long, are then interrupted and get as long again: 30s in
+  # all, the SHUTDOWN_TIMEOUT default. A task cut off is retried after its heartbeat goes stale,
+  # so task handlers must be safe to run twice.
+  shutdown-max-wait: 15s
+
 logging:
   structured:
     # One JSON object per line with timestamp, level, logger, message and the MDC fields
