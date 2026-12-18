@@ -62,10 +62,9 @@ class CrossTenantIT {
    *
    * @param name what the endpoint reads, shown in the test name
    * @param seed creates the resource for the bound tenant and returns its id
-   * @param path the endpoint's path for an id
+   * @param path the endpoint's path as a URI template with one {@code {id}} variable
    */
-  record CrossTenantCase(
-      String name, Function<CrossTenantIT, UUID> seed, Function<UUID, String> path) {
+  record CrossTenantCase(String name, Function<CrossTenantIT, UUID> seed, String path) {
 
     @Override
     public String toString() {
@@ -75,12 +74,9 @@ class CrossTenantIT {
 
   static Stream<CrossTenantCase> cases() {
     return Stream.of(
+        new CrossTenantCase("probe read with JPA", CrossTenantIT::seedProbe, "/api/v1/probes/{id}"),
         new CrossTenantCase(
-            "probe read with JPA", CrossTenantIT::seedProbe, id -> "/api/v1/probes/" + id),
-        new CrossTenantCase(
-            "probe read with raw SQL",
-            CrossTenantIT::seedProbe,
-            id -> "/api/v1/probes/" + id + "/name"));
+            "probe read with raw SQL", CrossTenantIT::seedProbe, "/api/v1/probes/{id}/name"));
   }
 
   /** Reads probes the two ways module code reads tenant-owned data. */
@@ -136,15 +132,17 @@ class CrossTenantIT {
   @MethodSource("cases")
   void otherTenantsId_isNotFound_whileTheOwnerReadsIt(CrossTenantCase endpoint) throws Exception {
     UUID[] ids = tenants.seedBoth(() -> endpoint.seed().apply(this));
-    String ownersResource = endpoint.path().apply(ids[0]);
+    UUID ownersId = ids[0];
 
-    mvc.perform(get(ownersResource).header(TenantFilter.HEADER, tenants.owner().getSlug()))
+    mvc.perform(
+            get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.owner().getSlug()))
         .andExpect(status().isOk());
-    mvc.perform(get(ownersResource).header(TenantFilter.HEADER, tenants.other().getSlug()))
+    mvc.perform(
+            get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.other().getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     mvc.perform(
-            get(endpoint.path().apply(UUID.randomUUID()))
+            get(endpoint.path(), UUID.randomUUID())
                 .header(TenantFilter.HEADER, tenants.other().getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"));
