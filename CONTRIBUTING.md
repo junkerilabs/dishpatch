@@ -6,7 +6,7 @@ enforced by Spotless (google-java-format) and Checkstyle (`config/checkstyle/goo
 
 ## Toolchain
 
-- Java 21 (Temurin), Maven via `./mvnw`, Spring Boot 3.5.
+- Java 21 (Temurin), Maven via `./mvnw`, Spring Boot 4.2 ([ADR 0003](docs/decisions/0003-spring-boot-4.md)).
 - `./mvnw spotless:apply` formats the code. Do not hand-format.
 - `./mvnw verify` runs formatting check, Checkstyle, Error Prone, unit and integration tests,
   architecture tests, and coverage.

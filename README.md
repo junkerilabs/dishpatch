@@ -18,7 +18,7 @@ the table below lists the current plan.
 | Area | Choice |
 | --- | --- |
 | Language | Java 21 |
-| Framework | Spring Boot 3.5 (Spring MVC on virtual threads) |
+| Framework | Spring Boot 4.2 (Spring Framework 7, Spring MVC on virtual threads) |
 | Build | Maven, through the included wrapper (`./mvnw`) |
 | Database | PostgreSQL, with Flyway migrations |
 | Testing | JUnit 5, AssertJ, Mockito, Testcontainers |
