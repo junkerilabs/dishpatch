@@ -9,3 +9,12 @@ from the [template](template.md).
 | [0001](0001-license.md) | MIT license for the public repository | Accepted |
 | [0002](0002-modular-monolith.md) | Modular monolith: modules, boundaries and allowed dependencies | Accepted |
 | [0003](0003-spring-boot-4.md) | Spring Boot 4.2 instead of 3.5 | Accepted |
+| [0004](0004-api-and-worker-roles.md) | One image with API and worker roles, plus a combined setting | Accepted |
+| [0005](0005-postgres-notify-outbox.md) | PostgreSQL outbox with LISTEN/NOTIFY wake-ups instead of polling; no message broker | Accepted |
+| [0006](0006-in-process-cache.md) | In-process Caffeine cache evicted by NOTIFY; no Redis | Accepted |
+| [0007](0007-resilience4j.md) | Resilience4j timeouts, retries and circuit breakers for every outbound call | Accepted |
+| [0008](0008-rate-limits-on-postgres.md) | Rate limiting with Bucket4j on PostgreSQL | Accepted |
+| [0009](0009-fresh-start-instead-of-side-by-side.md) | Launch fresh instead of running old and new side by side; import parked | Accepted |
+
+Decisions still to be written in their own stories: database conventions (KAN-35) and API
+conventions (KAN-42).

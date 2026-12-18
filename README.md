@@ -97,6 +97,7 @@ src/test/java/dev/manish/dishpatch   unit tests (*Test) and integration tests (*
 config/checkstyle                    Checkstyle rules and suppressions
 docker                               configuration for the local services in docker-compose.yml
 docs/decisions                       architecture decision records
+docs/legacy-review.md                what the legacy review found and which story fixes it
 docs/operations                      runbooks: branch protection, container image, scanning, tokens
 Dockerfile                           production container image
 .github/workflows                    CI pipeline
