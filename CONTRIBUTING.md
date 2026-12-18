@@ -379,6 +379,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
   entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
+- Every endpoint that reads a tenant-owned resource by id adds a case to `CrossTenantIT`: both
+  tenants of `TwoTenants` get the same data, and the other tenant gets 404 for the owner's id.
+  Endpoints that stream or export a tenant's data (live feeds, CSV exports) and outbox handlers
+  add their own cross-tenant test in the story that builds them.
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
 - Time, randomness and ids are injected so tests repeat. No `Thread.sleep`; use Awaitility.
 - Every bug fix starts with a failing test.
