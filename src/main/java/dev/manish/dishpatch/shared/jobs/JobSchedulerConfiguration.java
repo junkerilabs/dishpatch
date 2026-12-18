@@ -38,6 +38,16 @@ public class JobSchedulerConfiguration {
   }
 
   /**
+   * Restores the request id of tasks whose data carries one.
+   *
+   * @return the interceptor the starter adds to the scheduler
+   */
+  @Bean
+  RequestIdExecutionInterceptor requestIdExecutionInterceptor() {
+    return new RequestIdExecutionInterceptor();
+  }
+
+  /**
    * Logs one line for every finished task run.
    *
    * @return the listener the starter adds to the scheduler

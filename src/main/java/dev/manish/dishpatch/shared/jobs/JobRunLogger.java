@@ -2,6 +2,7 @@ package dev.manish.dishpatch.shared.jobs;
 
 import com.github.kagkarlsson.scheduler.event.AbstractSchedulerListener;
 import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,6 +21,16 @@ public final class JobRunLogger extends AbstractSchedulerListener {
   @Override
   public void onExecutionComplete(ExecutionComplete executionComplete) {
     var instance = executionComplete.getExecution().taskInstance;
+    RequestIdExecutionInterceptor.withRequestIdOf(instance, () -> log(instance, executionComplete));
+  }
+
+  /**
+   * Writes the per-run line.
+   *
+   * @param instance the task that ran
+   * @param executionComplete the run's outcome and duration
+   */
+  private static void log(TaskInstance<?> instance, ExecutionComplete executionComplete) {
     LOG.atInfo()
         .setMessage("Job run finished")
         .addKeyValue("task", instance.getTaskName())
