@@ -59,8 +59,8 @@ public class SecurityConfiguration {
       "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
   /**
-   * Content-Security-Policy for the documentation UI: its own scripts, styles and images only. Its
-   * components set inline style attributes, so inline styles are allowed; inline scripts are not.
+   * Content-Security-Policy for the documentation UI: its own scripts, styles and images only.
+   * Its components set inline style attributes, so inline styles are allowed; inline scripts are not.
    */
   static final String DOCS_CONTENT_SECURITY_POLICY =
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';"
@@ -107,9 +107,13 @@ public class SecurityConfiguration {
    * endpoints, which a browser calls with the refresh cookie instead of an access token. Every
    * other API path needs a valid access token before its handler's own rule is even checked.
    */
-  private static final String[] PUBLIC_API_PATHS = {
+  static final String[] PUBLIC_API_PATHS = {
     "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"
   };
+
+  public static String[] getPublicApiPaths() {
+    return PUBLIC_API_PATHS.clone();
+  }
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
