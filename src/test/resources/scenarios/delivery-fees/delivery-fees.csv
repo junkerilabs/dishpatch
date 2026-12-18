@@ -1,0 +1,7 @@
+scenario,description,verdict,fulfillment,location_accepts_delivery,location_delivery_fee,outcome,expected_delivery_fee,source
+delivery-01,in-house delivery charges the location's flat fee,keep,delivery,true,5.00,ACCEPTED,5.00,test order.service.test.ts mock location
+delivery-02,pickup never pays the delivery fee,keep,pickup,true,5.00,ACCEPTED,0.00,legacy code services/order.service.ts validateDeliveryDetails
+delivery-03,free delivery,keep,delivery,true,0.00,ACCEPTED,0.00,legacy code services/order.service.ts resolveDeliveryFee
+delivery-04,a fee with odd cents,keep,delivery,true,3.99,ACCEPTED,3.99,legacy code services/order.service.ts resolveDeliveryFee
+delivery-05,pickup at a location that does not deliver,keep,pickup,false,5.00,ACCEPTED,0.00,legacy code services/order.service.ts validateDeliveryDetails
+delivery-06,delivery at a location that does not deliver is refused,keep,delivery,false,5.00,REJECTED_DELIVERY_NOT_OFFERED,,legacy code services/order.service.ts 'This location does not accept delivery orders'
