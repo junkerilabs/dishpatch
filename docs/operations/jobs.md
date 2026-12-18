@@ -32,6 +32,30 @@ WHERE consecutive_failures > 0
 ORDER BY consecutive_failures DESC;
 ```
 
+## Failed side-effect tasks
+
+Side-effect tasks (emails, print jobs, refunds) use `SideEffectRetries.retryThenKeep()`. A failed
+run is retried 8 times, 30 seconds after the first failure and twice as long after each next one,
+about two hours in all. After that the task is kept, not deleted: its `execution_time` is moved to
+`9999-01-01` and `consecutive_failures` holds the number of attempts. The last error is logged at
+`ERROR` as `Task failed after all retries and is kept for a manual retry`, with `task`,
+`taskInstance` and the request id of the request that scheduled it. Earlier failures are logged
+at `WARN` by db-scheduler.
+
+```sql
+-- Tasks waiting for a manual retry.
+SELECT task_name, task_instance, consecutive_failures, last_failure
+FROM scheduled_tasks
+WHERE execution_time = '9999-01-01T00:00:00Z';
+
+-- Run one again now, once the cause is fixed. It gets one attempt; if that fails it is kept again.
+UPDATE scheduled_tasks SET execution_time = now()
+WHERE task_name = '...' AND task_instance = '...' AND NOT picked;
+```
+
+In code the same retry is `SchedulerClient.reschedule(TaskInstanceId.of(name, id), Instant.now())`.
+No admin screen exists for this yet; until one is built it is an operator task.
+
 ## Settings
 
 They are under `db-scheduler` in `application.yml`; any of them can be overridden with an
