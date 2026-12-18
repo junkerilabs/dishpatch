@@ -2,6 +2,7 @@ package dev.manish.dishpatch.shared.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -137,5 +138,21 @@ class RequestIdFilterTest {
   private static Map<String, Object> keyValues(ILoggingEvent event) {
     return event.getKeyValuePairs().stream()
         .collect(Collectors.toMap(pair -> pair.key, (KeyValuePair pair) -> pair.value));
+  }
+
+  @Test
+  void completion_infoDisabled_logsNothing() throws Exception {
+    Level before = logger.getLevel();
+    logger.setLevel(Level.WARN);
+    try {
+      filter.doFilter(
+          new MockHttpServletRequest("GET", "/orders/1"),
+          new MockHttpServletResponse(),
+          (req, res) -> {});
+    } finally {
+      logger.setLevel(before);
+    }
+
+    assertThat(appender.list).isEmpty();
   }
 }

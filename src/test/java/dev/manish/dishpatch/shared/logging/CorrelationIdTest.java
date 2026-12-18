@@ -83,4 +83,12 @@ class CorrelationIdTest {
     assertThat(inner.get()).isEqualTo("inner");
     assertThat(CorrelationId.current()).contains("outer");
   }
+
+  @Test
+  void callWith_returnsWorkResultAndRemovesIdAfter() throws Exception {
+    String seen = CorrelationId.callWith("job-7", () -> CorrelationId.current().orElseThrow());
+
+    assertThat(seen).isEqualTo("job-7");
+    assertThat(CorrelationId.current()).isEmpty();
+  }
 }
