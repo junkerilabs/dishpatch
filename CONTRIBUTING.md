@@ -91,4 +91,10 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 - [Conventional Commits](https://www.conventionalcommits.org/): `feat(order): add coupon validation`.
 - Subject in the imperative, 72 characters at most; body explains why.
 - One logical change per pull request; reference the Jira key in the title, e.g. `KAN-42`.
-- Pull requests are squash-merged once CI and the SonarCloud quality gate pass and one review approves.
+- Fill in the pull request template: summary, Jira key, how it was tested, and the migration,
+  security and API checklists. Tick the box that applies in each checklist.
+- Pull requests are squash-merged once CI and the SonarCloud quality gate pass and the review rules in
+  [branch protection](docs/operations/branch-protection.md) are met. `.github/CODEOWNERS` names the
+  reviewers.
+- Bugs and feature requests use the issue forms. Security problems go through private vulnerability
+  reporting, never a public issue.
