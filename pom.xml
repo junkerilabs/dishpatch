@@ -32,6 +32,7 @@
 
     <!-- Libraries not managed by the Spring Boot parent -->
     <springdoc.version>3.3.0</springdoc.version>
+    <libphonenumber.version>9.0.46</libphonenumber.version>
     <archunit.version>1.5.1</archunit.version>
     <datasource-proxy.version>1.11.2</datasource-proxy.version>
 
@@ -84,6 +85,11 @@
       <groupId>net.ttddyy</groupId>
       <artifactId>datasource-proxy</artifactId>
       <version>${datasource-proxy.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.googlecode.libphonenumber</groupId>
+      <artifactId>libphonenumber</artifactId>
+      <version>${libphonenumber.version}</version>
     </dependency>
     <dependency>
       <groupId>org.springdoc</groupId>
