@@ -2,11 +2,13 @@ package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.context.annotation.Configuration;
@@ -21,9 +23,8 @@ class CorsPropertiesTest {
   @Test
   void bind_nothingConfigured_allowsNoOriginAndCachesPreflightForAnHour() {
     runner.run(context -> {
-      CorsProperties properties = context.getBean(CorsProperties.class);
-      assertThat(properties.allowedOrigins()).isEmpty();
-      assertThat(properties.maxAge()).hasHours(1);
+      assertThat(origins(context)).isEmpty();
+      assertThat(context.getBean(CorsProperties.class).maxAge()).hasHours(1);
     });
   }
 
@@ -31,8 +32,7 @@ class CorsPropertiesTest {
   void bind_emptyVariable_allowsNoOrigin() {
     runner
         .withPropertyValues("dishpatch.cors.allowed-origins=")
-        .run(context ->
-            assertThat(context.getBean(CorsProperties.class).allowedOrigins()).isEmpty());
+        .run(context -> assertThat(origins(context)).isEmpty());
   }
 
   @Test
@@ -41,7 +41,7 @@ class CorsPropertiesTest {
         .withPropertyValues(
             "dishpatch.cors.allowed-origins=https://app.example.com,http://localhost:3000")
         .run(context ->
-            assertThat(context.getBean(CorsProperties.class).allowedOrigins())
+            assertThat(origins(context))
                 .containsExactly("https://app.example.com", "http://localhost:3000"));
   }
 
@@ -64,6 +64,14 @@ class CorsPropertiesTest {
                 .getFailure()
                 .rootCause()
                 .hasMessageContaining("must be an exact origin"));
+  }
+
+  /**
+   * Reads the bound origins. The analyzer flags any read of an allowed-origins list as permitting
+   * every origin; here it only checks what was bound.
+   */
+  private static List<String> origins(AssertableApplicationContext context) {
+    return context.getBean(CorsProperties.class).allowedOrigins(); // skipcq: JAVA-S1000
   }
 
   @Configuration(proxyBeanMethods = false)

@@ -17,6 +17,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+// FRONTEND is a compile-time constant, so javac inlines it into the annotation.
+// skipcq: JAVA-W1060
 @WebMvcTest(
     excludeAutoConfiguration = UserDetailsServiceAutoConfiguration.class,
     properties = "dishpatch.cors.allowed-origins=" + SecurityConfigurationTest.FRONTEND)

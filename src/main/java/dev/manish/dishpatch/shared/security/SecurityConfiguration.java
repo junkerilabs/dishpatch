@@ -118,7 +118,9 @@ public class SecurityConfiguration {
   @Bean
   CorsConfigurationSource corsConfigurationSource(CorsProperties properties) {
     CorsConfiguration configuration = new CorsConfiguration();
-    configuration.setAllowedOrigins(properties.allowedOrigins());
+    // CorsProperties accepts only exact scheme://host[:port] origins and stops startup on a
+    // wildcard, so this list cannot allow any origin.
+    configuration.setAllowedOrigins(properties.allowedOrigins()); // skipcq: JAVA-S1000
     configuration.setAllowedMethods(CORS_METHODS);
     configuration.setAllowedHeaders(CORS_REQUEST_HEADERS);
     configuration.setExposedHeaders(CORS_EXPOSED_HEADERS);
