@@ -61,7 +61,8 @@ below apply to every migration, and a test checks the ones that can be checked m
   children reference it with a composite foreign key `(tenant_id, <parent>_id)`, so a row can
   never point at another tenant's row. Hibernate's `@TenantId` filtering (KAN-51) is the first line
   of defence; these keys are the second.
-- `tenants` itself is not tenant-owned. Natural keys are unique constraints, scoped to the tenant
+- `tenants` itself is not tenant-owned. Any other table without `tenant_id` has to be added to the
+  global table list in `SchemaConventionsIT`, so leaving the column out is a reviewed decision. Natural keys are unique constraints, scoped to the tenant
   where they belong to one (one coupon code per tenant).
 
 ### Types and constraints
@@ -106,7 +107,9 @@ below apply to every migration, and a test checks the ones that can be checked m
   these rules fails `./mvnw verify`: UUID primary key named `pk_<table>`, audit columns and their
   trigger, no `ENUM` types, no floating point, unzoned timestamps, `json` or unbounded `numeric`,
   prefixed constraint and index names, indexed foreign keys with an explicit delete rule, and the
-  tenant column rules. Rules a query cannot judge (money scale, composite keys between parent and
+  tenant column rules. The audit check also wants `DEFAULT now()` and an enabled `BEFORE UPDATE FOR
+  EACH ROW` trigger with no column list or condition, and an index only counts for a foreign key or
+  `tenant_id` when it is valid and not partial. Rules a query cannot judge (money scale, composite keys between parent and
   child, expand and contract) are review items.
 - Migration behaviour is tested against PostgreSQL in Testcontainers, never an in-memory database.
 - `V1` (PostGIS) was already applied in local and CI databases before this decision, so the shared

@@ -122,10 +122,14 @@ class SharedTablesMigrationIT {
 
     @Test
     void update_anyColumn_refreshesUpdatedAt() {
-      UUID id = insertTenant("noodle-bar");
-      jdbc.sql("update tenants set updated_at = :longAgo where id = :id")
-          .param("longAgo", LONG_AGO)
+      UUID id = UUID.randomUUID();
+      jdbc.sql(
+              """
+              insert into tenants (id, slug, name, created_at, updated_at)
+              values (:id, 'noodle-bar', 'Noodle', :longAgo, :longAgo)
+              """)
           .param("id", id)
+          .param("longAgo", LONG_AGO)
           .update();
 
       jdbc.sql("update tenants set name = 'Noodle bar' where id = :id").param("id", id).update();

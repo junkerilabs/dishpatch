@@ -33,6 +33,16 @@ class SchemaConventionsIT {
          and c.relname not in ('flyway_schema_history', 'spatial_ref_sys')
       """;
 
+  /**
+   * Tables that belong to no tenant. Every other table must carry {@code tenant_id}, so adding a
+   * table here is a reviewed decision rather than something a migration can do by leaving the
+   * column out.
+   */
+  private static final String GLOBAL_TABLES = "('tenants')";
+
+  /** {@code pg_trigger.tgtype} bits for a row-level trigger that fires before an update. */
+  private static final int ROW_BEFORE_UPDATE = 1 | 2 | 16;
+
   @Autowired private DataSource dataSource;
 
   private JdbcClient jdbc;
@@ -88,17 +98,27 @@ class SchemaConventionsIT {
                     where a.attrelid = own.oid
                       and a.attname = required.column_name
                       and a.attnotnull
-                      and a.atttypid = 'timestamptz'::regtype)
+                      and a.atttypid = 'timestamptz'::regtype
+                      and pg_get_expr(
+                            (select d.adbin
+                               from pg_attrdef d
+                              where d.adrelid = a.attrelid and d.adnum = a.attnum),
+                            a.attrelid) = 'now()')
             union all
-            select own.relname || ' has no set_updated_at trigger'
+            select own.relname || ' has no enabled BEFORE UPDATE FOR EACH ROW set_updated_at trigger'
               from own
              where not exists (
                    select 1
                      from pg_trigger t
                     where t.tgrelid = own.oid
                       and not t.tgisinternal
+                      and t.tgenabled <> 'D'
+                      and t.tgtype & %d = %d
+                      and t.tgattr = ''::int2vector
+                      and t.tgqual is null
                       and t.tgfoid = 'set_updated_at'::regproc)
-            """);
+            """
+                .formatted(ROW_BEFORE_UPDATE, ROW_BEFORE_UPDATE));
 
     assertThat(violations).isEmpty();
   }
@@ -183,6 +203,8 @@ class SchemaConventionsIT {
                    select 1
                      from pg_index x
                     where x.indrelid = own.oid
+                      and x.indisvalid
+                      and x.indpred is null
                       and (x.indkey::int2[])[0:cardinality(k.conkey) - 1] = k.conkey)
             union all
             select own.relname || ': ' || k.conname || ' must say ON DELETE RESTRICT or CASCADE'
@@ -199,6 +221,14 @@ class SchemaConventionsIT {
     List<String> violations =
         violations(
             """
+            select own.relname || ' has no tenant_id column'
+              from own
+             where own.relname not in %s
+               and not exists (
+                   select 1
+                     from pg_attribute a
+                    where a.attrelid = own.oid and a.attname = 'tenant_id' and not a.attisdropped)
+            union all
             select own.relname
               from own
               join pg_attribute a
@@ -215,8 +245,11 @@ class SchemaConventionsIT {
                    select 1
                      from pg_index x
                     where x.indrelid = own.oid
+                      and x.indisvalid
+                      and x.indpred is null
                       and x.indkey[0] = a.attnum)
-            """);
+            """
+                .formatted(GLOBAL_TABLES));
 
     assertThat(violations).isEmpty();
   }
