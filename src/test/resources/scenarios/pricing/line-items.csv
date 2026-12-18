@@ -1,0 +1,13 @@
+scenario,description,verdict,item_price,modifier_prices,quantity,expected_unit_price,expected_line_total,source
+line-01,one plain item,keep,15.00,,1,15.00,15.00,test order.service.test.ts mock menu item
+line-02,two of a plain item,keep,15.00,,2,15.00,30.00,test order.service.test.ts 'should correctly calculate order totals with multiple items'
+line-03,second plain item in the same cart,keep,10.00,,1,10.00,10.00,test order.service.test.ts 'should correctly calculate order totals with multiple items'
+line-04,a paid modifier is added to the unit price,keep,3.50,1.00,2,4.50,9.00,test orderCalculation.service.test.ts base cart
+line-05,two paid modifiers,keep,8.00,1.00;0.50,3,9.50,28.50,legacy code services/order.service.ts buildOrderLineItems
+line-06,a free modifier adds nothing,keep,9.25,0.00,1,9.25,9.25,legacy code services/order.service.ts buildOrderLineItems
+line-07,prices with odd cents,keep,12.99,,3,12.99,38.97,legacy code services/order.service.ts buildOrderLineItems
+line-08,ten-cent steps add up exactly,keep,0.10,,3,0.10,0.30,legacy code services/order.service.ts buildOrderLineItems uses Decimal
+line-09,odd-cent modifiers,keep,19.99,0.99;1.49,2,22.47,44.94,legacy code services/order.service.ts buildOrderLineItems
+line-10,largest quantity the order form accepts,keep,2.99,,50,2.99,149.50,legacy code validators/order.validator.ts quantity 1 to 50
+line-11,expensive item at the largest quantity,keep,999.99,0.01,50,1000.00,50000.00,legacy code services/order.service.ts buildOrderLineItems
+line-12,an item priced at zero with a paid modifier,keep,0.00,2.25,2,2.25,4.50,legacy code services/order.service.ts buildOrderLineItems

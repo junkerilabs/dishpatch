@@ -346,8 +346,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
 - One behaviour per test, arranged as given, when, then.
 - When a story builds an area the legacy backend had, check its rows in the
   [legacy test triage](docs/verification/legacy-test-triage.md) and write tests for what they
-  keep. A test that expects a business outcome (an amount, a state, points or a time) other than
-  the legacy one points to its approved entry in the
+  keep, and add the area's test for its rows in the
+  [golden scenarios](docs/verification/golden-scenarios.md). A test that expects a business
+  outcome (an amount, a state, points or a time) other than the legacy one points to its approved
+  entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
