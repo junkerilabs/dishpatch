@@ -43,6 +43,14 @@ public class User extends TenantOwnedEntity {
 
   private Instant emailVerifiedAt;
 
+  // Changed only by the single-statement updates in SignInLockouts, never through the entity, so
+  // saving a user loaded earlier cannot undo a count made since. Hibernate reads both columns.
+  @Column(insertable = false, updatable = false)
+  private int failedLoginCount; // skipcq: JAVA-E1065 read from the column by Hibernate
+
+  @Column(insertable = false, updatable = false)
+  private Instant lockedUntil; // skipcq: JAVA-E1065 read from the column by Hibernate
+
   @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
   // Roles live in their own table, so without this a role change alone would not raise version.
   @OptimisticLock(excluded = false)
@@ -126,6 +134,25 @@ public class User extends TenantOwnedEntity {
    */
   public Optional<Instant> getEmailVerifiedAt() {
     return Optional.ofNullable(emailVerifiedAt);
+  }
+
+  /**
+   * Wrong passwords entered since the last successful sign-in.
+   *
+   * @return the count, as it was when the user was loaded
+   */
+  public int getFailedLoginCount() {
+    return failedLoginCount;
+  }
+
+  /**
+   * Whether sign-in is refused at the given time because of too many wrong passwords.
+   *
+   * @param now the time of the sign-in attempt
+   * @return true while a lock set by failed sign-ins has not run out
+   */
+  public boolean isLockedAt(Instant now) {
+    return lockedUntil != null && lockedUntil.isAfter(now);
   }
 
   /**
