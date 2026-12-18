@@ -55,7 +55,10 @@ import org.springframework.test.context.DynamicPropertySource;
 class MailerIT {
 
   private static final String TENANT_USER = "pasta-smtp";
-  private static final String TENANT_PASSWORD = "pasta-secret-123";
+
+  /** Made up for each run, so no password is written in the source. */
+  private static final String TENANT_PASSWORD = UUID.randomUUID().toString();
+
   private static final TaskDescriptor<WelcomeMail> WELCOME =
       TaskDescriptor.of("test-welcome-mail", WelcomeMail.class);
 

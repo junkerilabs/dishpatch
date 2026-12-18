@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Map;
+import org.springframework.core.style.ToStringCreator;
 
 /**
  * One email to send.
@@ -30,6 +31,6 @@ public record MailMessage(
   /** Leaves the recipient and the variables out, which can hold personal data. */
   @Override
   public String toString() {
-    return "MailMessage[template=" + template + "]";
+    return new ToStringCreator(this).append("template", template).toString();
   }
 }
