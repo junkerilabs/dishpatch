@@ -107,6 +107,20 @@ dev.manish.dishpatch
 - Fetch plans are explicit; no N+1 queries.
 - `spring.jpa.hibernate.ddl-auto` is `validate` everywhere. Hibernate never changes the schema.
 
+## Concurrency and shutdown
+
+- Requests, `@Async` methods and scheduled jobs run on virtual threads. Write plain blocking code;
+  do not add reactive types, `CompletableFuture` chains or thread pools for request work.
+- No `synchronized` methods or blocks (Checkstyle rejects them). On Java 21 a virtual thread that
+  blocks inside `synchronized` pins its carrier thread. Use `ReentrantLock` or a concurrent
+  collection, and keep blocking calls (database, HTTP, MQTT) outside any lock.
+- Limit concurrency against a scarce resource with a `Semaphore` or the connection pool, not with
+  the thread count: virtual threads are not a pool and never run out.
+- Shutdown is graceful: the server stops accepting connections, then in-flight requests and running
+  tasks get `SHUTDOWN_TIMEOUT` (30s by default) to finish. Background work that loops (the outbox
+  dispatcher, schedulers) stops taking new batches when the context closes and finishes the current
+  one. The container's stop grace period stays longer than `SHUTDOWN_TIMEOUT`.
+
 ## API conventions
 
 These rules apply to every endpoint. The API conventions ADR in `docs/decisions/` records the

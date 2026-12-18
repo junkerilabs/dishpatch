@@ -18,6 +18,9 @@ services:
     # tested: ghcr.io/manishshres/dishpatch@sha256:...
     image: ${APP_IMAGE:?Set APP_IMAGE in deploy/.env}
     restart: unless-stopped
+    # Longer than the application's own shutdown timeout (SHUTDOWN_TIMEOUT, 30s by default), so
+    # in-flight requests and jobs finish before Docker kills the process.
+    stop_grace_period: 45s
     depends_on:
       postgres:
         condition: service_healthy
