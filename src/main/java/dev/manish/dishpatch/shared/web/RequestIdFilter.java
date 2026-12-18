@@ -52,6 +52,14 @@ public class RequestIdFilter extends OncePerRequestFilter {
     }
   }
 
+  /**
+   * Writes the one completion line each request gets, with its route template rather than the raw
+   * path so ids and other personal values in the URL stay out of the log.
+   *
+   * @param request the finished request
+   * @param response its response
+   * @param durationMillis how long the request took
+   */
   private static void logCompletion(
       HttpServletRequest request, HttpServletResponse response, long durationMillis) {
     if (!LOG.isInfoEnabled()) {

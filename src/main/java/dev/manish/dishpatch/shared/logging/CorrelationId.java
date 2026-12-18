@@ -22,6 +22,7 @@ public final class CorrelationId {
    */
   private static final Pattern VALID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
+  /** Static helpers only. */
   private CorrelationId() {}
 
   /**
@@ -91,6 +92,11 @@ public final class CorrelationId {
     }
   }
 
+  /**
+   * Puts back the id that was current before, so nested work leaves the caller's id in place.
+   *
+   * @param previous the earlier id, or null when there was none
+   */
   private static void restore(String previous) {
     if (previous == null) {
       MDC.remove(LogFields.REQUEST_ID);

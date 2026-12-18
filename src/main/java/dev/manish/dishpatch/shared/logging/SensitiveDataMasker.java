@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public final class SensitiveDataMasker {
 
   /** What a masked value is replaced with. */
-  public static final String MASK = "[masked]";
+  public static final String REPLACEMENT = "[masked]";
 
   private static final Pattern SECRET_ASSIGNMENT =
       Pattern.compile(
@@ -27,7 +27,7 @@ public final class SensitiveDataMasker {
   private static final Pattern JWT =
       Pattern.compile("\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*");
   private static final Pattern EMAIL =
-      Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}");
+      Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
   private static final Pattern CARD =
       Pattern.compile("(?<![\\d-])\\d(?:[ -]?\\d){12,18}(?![\\d-])");
   private static final Pattern INTERNATIONAL_PHONE =
@@ -35,33 +35,40 @@ public final class SensitiveDataMasker {
   private static final Pattern NORTH_AMERICAN_PHONE =
       Pattern.compile("(?<![\\w-])(?:\\(\\d{3}\\)\\s?|\\d{3}[ .-])\\d{3}[ .-]\\d{4}(?![\\w-])");
 
+  /** Static helpers only. */
   private SensitiveDataMasker() {}
 
   /**
    * Masks every secret or personal value in the text.
    *
    * @param text the log text, possibly null
-   * @return the text with sensitive values replaced by {@link #MASK}, or null for null
+   * @return the text with sensitive values replaced by {@link #REPLACEMENT}, or null for null
    */
   public static String mask(String text) {
     if (text == null || text.isEmpty()) {
       return text;
     }
     String masked =
-        SECRET_ASSIGNMENT.matcher(text).replaceAll("$1$2" + Matcher.quoteReplacement(MASK));
-    masked = BEARER.matcher(masked).replaceAll("$1 " + Matcher.quoteReplacement(MASK));
-    masked = JWT.matcher(masked).replaceAll(Matcher.quoteReplacement(MASK));
-    masked = EMAIL.matcher(masked).replaceAll(Matcher.quoteReplacement(MASK));
+        SECRET_ASSIGNMENT.matcher(text).replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
+    masked = BEARER.matcher(masked).replaceAll("$1 " + Matcher.quoteReplacement(REPLACEMENT));
+    masked = JWT.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
+    masked = EMAIL.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
     masked = maskCards(masked);
-    masked = INTERNATIONAL_PHONE.matcher(masked).replaceAll(Matcher.quoteReplacement(MASK));
-    return NORTH_AMERICAN_PHONE.matcher(masked).replaceAll(Matcher.quoteReplacement(MASK));
+    masked = INTERNATIONAL_PHONE.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
+    return NORTH_AMERICAN_PHONE.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
   }
 
+  /**
+   * Masks digit runs that pass the Luhn check and leaves other long numbers, like ids, alone.
+   *
+   * @param text the text to scan
+   * @return the text with card numbers masked
+   */
   private static String maskCards(String text) {
     Matcher matcher = CARD.matcher(text);
     StringBuilder result = new StringBuilder(text.length());
     while (matcher.find()) {
-      String replacement = passesLuhn(matcher.group()) ? MASK : matcher.group();
+      String replacement = passesLuhn(matcher.group()) ? REPLACEMENT : matcher.group();
       matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
     }
     matcher.appendTail(result);

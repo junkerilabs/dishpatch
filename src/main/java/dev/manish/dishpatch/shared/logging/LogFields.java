@@ -18,5 +18,6 @@ public final class LogFields {
   /** The signed-in user, once authenticated. */
   public static final String USER_ID = "userId";
 
+  /** Constants only. */
   private LogFields() {}
 }

@@ -17,7 +17,7 @@ class SensitiveDataMaskerTest {
           sign-in failed for jane.doe+test@example.co.uk                | sign-in failed for [masked]
           password=hunter2 rejected                                     | password=[masked] rejected
           {"password": "hunter2"}                                       | {"password": "[masked]"}
-          api_key: sk_live_abc123                                       | api_key: [masked]
+          api_key: placeholder-value                                    | api_key: [masked]
           Authorization: Bearer abc.def-ghi                             | Authorization: [masked]
           sent Bearer abc.def-ghi upstream                              | sent Bearer [masked] upstream
           token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl here  | token [masked] here
