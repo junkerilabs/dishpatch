@@ -1,2 +1,2 @@
-/** Servlet filters and web configuration shared by every module. */
+/** Servlet filters, web configuration and request helpers shared by every module. */
 package dev.manish.dishpatch.shared.web;

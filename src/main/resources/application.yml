@@ -28,6 +28,15 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  data:
+    web:
+      # Every list is paged (ADR 0012). Spring Data binds ?page, ?size and ?sort into Pageable and
+      # caps any larger size at the maximum.
+      pageable:
+        default-page-size: 50
+        max-page-size: 100
+        # Pages are written as {"content": [...], "page": {...}}, a shape Spring Data keeps stable.
+        serialization-mode: via-dto
   jackson:
     # JSON conventions from ADR 0012. Decimal and instant formats are set in JsonConfiguration.
     default-property-inclusion: non_null
