@@ -37,9 +37,9 @@ reviews:
         use Testcontainers, not an in-memory database.
     - path: "src/main/resources/db/migration/**"
       instructions: |
-        Flyway migrations are never edited after they reach main; a change needs a new
-        version. Check for locking on large tables, missing indexes on foreign keys, and
-        data that would be lost or left inconsistent.
+        Flyway migrations are forward-only and never edited once applied anywhere (see
+        CONTRIBUTING.md); a change needs a new version. Check for locking on large tables,
+        missing indexes on foreign keys, and data that would be lost or left inconsistent.
     - path: ".github/workflows/**"
       instructions: |
         Check that actions are pinned to a full commit SHA, permissions are the minimum each
