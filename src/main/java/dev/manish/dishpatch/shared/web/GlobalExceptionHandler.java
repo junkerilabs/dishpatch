@@ -117,6 +117,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     return handleExceptionInternal(exception, validationProblem(errors), headers, status, request);
   }
 
+  /**
+   * The 400 problem for a validation failure.
+   *
+   * @param errors each invalid value
+   * @return the {@code VALIDATION_FAILED} problem with its {@code errors} list
+   */
   private static ProblemDetail validationProblem(List<InvalidValue> errors) {
     ProblemDetail problem =
         PlatformErrorCode.VALIDATION_FAILED.toProblem("One or more values are invalid.");
@@ -133,15 +139,29 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
    */
   record InvalidValue(String field, String code, String message) {
 
+    /**
+     * The entry for a binding error, named by its property path.
+     *
+     * @param error a field or object error from a bound request body
+     * @return the entry
+     */
     static InvalidValue of(MessageSourceResolvable error) {
       String field = error instanceof FieldError fieldError ? fieldError.getField() : "";
       return of(field, error);
     }
 
+    /**
+     * The entry for an error on a named value; the code is the constraint's simple name, the last
+     * and least specific of the error's message codes.
+     *
+     * @param field the property path or parameter name
+     * @param error the validation error
+     * @return the entry
+     */
     static InvalidValue of(String field, MessageSourceResolvable error) {
       String[] codes = error.getCodes();
       String code = codes == null || codes.length == 0 ? "Invalid" : codes[codes.length - 1];
-      return new InvalidValue(field, code, error.getDefaultMessage());
+      return new InvalidValue(field, code, error.getDefaultMessage()); // skipcq: JAVA-W1035
     }
   }
 

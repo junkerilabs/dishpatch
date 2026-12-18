@@ -62,6 +62,13 @@ class ValidationProblemsTest {
       return slug;
     }
 
+    @PostMapping(value = "/menus/{slug}/orders", consumes = MediaType.APPLICATION_JSON_VALUE)
+    String createForMenu(
+        @PathVariable @Pattern(regexp = "[a-z0-9-]{1,40}") String slug,
+        @Valid @RequestBody OrderRequest order) {
+      return slug;
+    }
+
     @GetMapping("/orders")
     String list(@RequestParam @Min(1) @Max(100) int limit) {
       return Integer.toString(limit);
@@ -124,6 +131,22 @@ class ValidationProblemsTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors[0].field").value("limit"))
         .andExpect(jsonPath("$.errors[0].code").value("Max"));
+  }
+
+  @Test
+  void invalidBodyCheckedWithConstrainedParameter_listsBodyFieldsAndParameter() throws Exception {
+    String body =
+        """
+        {"customer": {"name": "Ann"}, "lines": [{"name": "Tea", "quantity": 0}]}
+        """;
+
+    mvc.perform(
+            post("/menus/Bad_Slug/orders").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+        .andExpect(
+            jsonPath("$.errors[*].field").value(containsInAnyOrder("slug", "lines[0].quantity")))
+        .andExpect(jsonPath("$.errors[*].code").value(containsInAnyOrder("Pattern", "Min")));
   }
 
   @Test
