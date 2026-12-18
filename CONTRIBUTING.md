@@ -90,27 +90,49 @@ dev.manish.dishpatch
 
 - SLF4J with placeholders, never string concatenation. No `System.out` or `java.util.logging`
   (ArchUnit rejects both).
-- Logs are structured JSON in deployed environments. Put identifiers in key-value fields
-  (`orderId`, `locationId`, `requestId`) rather than in the message text.
+- Logs are structured JSON (Logstash layout) on the console in every environment. Put
+  identifiers in key-value fields with `atInfo().addKeyValue(...)` (`orderId`, `locationId`)
+  rather than in the message text. Field names shared across modules live in `LogFields`.
+- Every request gets an `X-Request-Id`: a valid incoming value (1 to 64 characters of letters,
+  digits, `.`, `_` or `-`) is kept, anything else is replaced with a new UUID. The id is echoed
+  in the response header and carried in every log line as `requestId`. `tenantId` and `userId`
+  are added by the tenancy and security filters once they exist.
+- Work that runs outside a request (outbox relays, scheduled jobs) runs inside
+  `CorrelationId.callWith(...)` with the id stored on the job, so its logs join the request that
+  started it.
 - Never log secrets, tokens, passwords, card data or personal data (names, emails, phone numbers,
-  addresses). Log an id instead.
+  addresses). Log an id instead. `SensitiveDataMasker` masks recognisable secrets, cards, emails
+  and phone numbers in every string value as a safety net; it is not a licence to log them.
+- One completion line is logged per request (`method`, matched `route`, `status`,
+  `durationMs`). Do not add per-request access logging elsewhere.
 - `ERROR` is for something an operator must act on, `WARN` for something unexpected that the system
   handled, `INFO` for business events, `DEBUG` for diagnosis.
 
 ## Transactions and persistence
 
 - `@Transactional` sits on application services, never on controllers, domain classes or
-  repositories (ArchUnit rejects it). Read-only methods use `@Transactional(readOnly = true)`.
+  repositories (ArchUnit rejects it). Read-only methods use `@Transactional(readOnly = true)`;
+  PostgreSQL then rejects any write inside them.
 - No external HTTP calls inside a database transaction. They go through the outbox.
 - JPA for aggregates that are loaded and changed as a whole. `JdbcClient` with plain SQL for
   reports, exports, outbox polling and bulk updates.
 - Fetch plans are explicit; no N+1 queries.
 - `spring.jpa.hibernate.ddl-auto` is `validate` everywhere. Hibernate never changes the schema.
+- Open-session-in-view is off. Load what a response needs inside the application service.
+- The connection pool is the limit on concurrent database work, because virtual threads remove
+  the thread limit. A request waits up to `DATABASE_POOL_ACQUIRE_TIMEOUT_MS` for a connection and
+  then fails; it never queues without bound. Do not hold a connection while waiting on anything
+  else.
+- Every connection carries a statement timeout and a lock timeout (`DATABASE_STATEMENT_TIMEOUT`,
+  `DATABASE_LOCK_TIMEOUT`). A statement that needs longer is a design problem to fix, not a
+  timeout to raise.
+- Statements slower than `DATABASE_SLOW_QUERY_THRESHOLD` are logged as `WARN` with their duration
+  and SQL text, never with parameter values.
 
 ## API conventions
 
-These rules apply to every endpoint. The API conventions ADR in `docs/decisions/` records the
-reasoning.
+These rules apply to every endpoint. [ADR 0012](docs/decisions/0012-api-conventions.md) records
+the full rules and the reasoning.
 
 - Everything under `/api/v1`. A breaking change gets `/api/v2` for the affected resources;
   additive changes stay in v1. Webhooks live under `/webhooks/{provider}`.
@@ -121,33 +143,43 @@ reasoning.
 - Status codes: 400 invalid request, 401 not signed in, 403 not allowed, 404 not found (also for
   another tenant's resource), 409 conflict or stale version, 422 business rule refused, 429 rate limited.
 - JSON is camelCase with no envelope around successful responses. Unknown request properties are
-  rejected. Ids are UUID strings, enums are `UPPER_SNAKE_CASE` strings, money is
-  `{"amount": "12.50", "currency": "USD"}`, times are ISO 8601 UTC with milliseconds.
+  rejected and null properties are left out of responses. Ids are UUID strings, enums are
+  `UPPER_SNAKE_CASE` strings, money is the shared `Money` type, written as
+  `{"amount": "12.50", "currency": "USD"}`, other decimals are plain strings, and instants are
+  ISO 8601 UTC with milliseconds. Local dates and times (`2026-12-18`, `09:30:00`) come with the
+  IANA time zone in a separate property. `JsonConventionsTest` pins each rule.
 - Errors are problem details with `type`, `title`, `status`, `detail`, `instance`, a stable `code`
   and, for validation, an `errors` list of field and message.
-- Lists that grow (orders, events) use cursor pagination: `?limit=50&cursor=...` with `nextCursor`
-  in the response. Offset pagination only for small admin lists. Sorting uses `sort=createdAt,desc`
-  from an allow-list.
-- Take paging and sorting as handler parameters from `shared.paging`: `CursorPageRequest` or
-  `OffsetPageRequest`, and `SortOrder` with `@SortableBy` listing only indexed properties. Return
-  `CursorPage` or `OffsetPage`. Page sizes default to 50 and are capped at 100; `@PageSize` can
-  only narrow them for one endpoint.
-- Cursor queries fetch `fetchSize()` rows (one more than the page) and build the page with
-  `CursorPage.of`, so no count query is needed. The id is always the last sort key.
-- A repository method that returns a collection takes a `Pageable`, `Limit`, `ScrollPosition`, a
-  page request or a collection of keys. A result that is small by nature, such as one row per
-  weekday, is marked `@BoundedResult("why")`. The architecture tests enforce this, so repositories
-  extend Spring Data's `Repository` rather than `ListCrudRepository`, whose `findAll()` is
-  unbounded.
-- Editable resources return an `ETag`; updates require `If-Match` and return 412 when stale.
+- Every list is paged with Spring Data's web support. A list endpoint takes a `Pageable`
+  (documented with springdoc's `@ParameterObject`) and returns `PagedModel`, written as
+  `{"content": [...], "page": {"size", "number", "totalElements", "totalPages"}}`. Clients send
+  `?page=0&size=50&sort=createdAt,desc`; pages start at 0, the default size is 50 and larger sizes
+  are capped at 100 (`spring.data.web.pageable.*`). Use `@PageableDefault` only to narrow them.
+- Pass the `Pageable` through `SortAllowlist.of(...)` with the indexed properties the endpoint may
+  sort by. Anything else is a 400, and the id is always added as the last sort key.
+- Lists that grow without limit (orders, events) read with Spring Data `Window` and
+  `ScrollPosition` in the repository. The web cursor format is added with the first endpoint that
+  needs it, not before.
+- A repository method that returns a collection takes a `Pageable`, `Limit`, `ScrollPosition` or
+  a collection of keys. A result that is small by nature, such as one row per weekday, is marked
+  `@BoundedResult("why")`. The architecture tests enforce this, so repositories extend Spring
+  Data's `Repository` rather than `ListCrudRepository`, whose `findAll()` is unbounded.
+- Editable resources return an `ETag`; updates require `If-Match`, with 428 when it is missing
+  and 412 when it is stale.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A
   repeat with the same key returns the original result.
+- Every request outside `/api/v1/platform/` and `/webhooks/` names its tenant in the `X-Tenant`
+  header (or the storefront's registered domain). There is no fallback tenant.
+- Filters are named query parameters; repeating one means any of the values. Ranges use `From`
+  and `To` suffixes.
+- A deprecated endpoint sends `Deprecation` and `Sunset` headers and keeps working for at least
+  90 days.
 - New endpoints are denied by default and open only to the roles that need them.
 
 ## Database conventions
 
-These rules apply to every migration. The database conventions ADR in `docs/decisions/` records
-the reasoning.
+These rules apply to every migration. [ADR 0011](docs/decisions/0011-database-conventions.md)
+records the reasoning, and `SchemaConventionsIT` checks the rules a query can check.
 
 - Flyway SQL files in `src/main/resources/db/migration`, named `V<number>__<description>.sql`.
 - Forward-only: no down migrations, and never edit a migration that has been applied anywhere. A
@@ -161,8 +193,11 @@ the reasoning.
   and an index that starts with `tenant_id`.
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
+- States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. Every foreign key says
+  `ON DELETE RESTRICT`, or `CASCADE` for true child rows; never into financial records.
 - Money columns are `numeric(12,2)` unless a different scale is stated. Times are `timestamptz`.
-  Every table has `created_at` and `updated_at`; aggregates edited concurrently have a `version` column.
+  Every table has `created_at` and `updated_at`, kept by the shared `set_updated_at()` trigger;
+  aggregates edited concurrently have a `version` column.
 - Index every foreign key and every column used to filter or sort a large query. Long index builds
   use `CREATE INDEX CONCURRENTLY` in their own migration.
 
@@ -173,6 +208,7 @@ Tests are written with the code, in the same pull request. From most to fewest:
 | Layer | What it proves | Tools | Suffix |
 | --- | --- | --- | --- |
 | Unit | Domain rules: pricing, rounding, coupons, loyalty, state machines | JUnit Jupiter, AssertJ | `*Test` |
+| Golden scenario | Business outcomes match the captured legacy results or an approved change ([ADR 0010](docs/decisions/0010-verification-strategy.md)) | JUnit Jupiter parameterized tests over fixtures in `src/test/resources/scenarios/` | `*ScenarioTest` |
 | Slice | One layer with Spring, such as a controller with `@WebMvcTest` | Spring Boot test slices | `*Test`, or `*IT` with a database |
 | Integration | Repositories, SQL, migrations, transactions, outbox, messaging | Testcontainers PostgreSQL and MQTT | `*IT` |
 | API and contract | Status codes, payloads and problem responses match the OpenAPI contract | MockMvc | `*IT` |
@@ -186,6 +222,8 @@ Tests are written with the code, in the same pull request. From most to fewest:
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
 - Time, randomness and ids are injected so tests repeat. No `Thread.sleep`; use Awaitility.
 - Every bug fix starts with a failing test.
+- A golden scenario's expected value changes only through the business-rules decision log, never
+  to make a test pass.
 - Never skip, disable or weaken a test to get a green build. A flaky test is fixed, or quarantined
   with a Jira ticket the same day.
 - The build enforces 80% line and 70% branch coverage overall and 90% line coverage for the
@@ -205,16 +243,27 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
 | CodeRabbit | Review comments on pull requests: design, correctness and the rules in this guide | No |
+| Greptile | The same review, as a second reviewer that runs on each push | No |
+| PR-Agent | Fallback review on request, when CodeRabbit and Greptile do not review | No |
 
 - Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
-  and `.coderabbit.yaml` tells CodeRabbit not to comment on formatting or style.
-- CodeRabbit is advisory. Answer or resolve its comments like any other review comment, since
-  conversation resolution is required before merge; it never decides whether a change can merge.
+  and `.coderabbit.yaml` and `.pr_agent.toml` tell the review tools not to comment on formatting
+  or style.
+- CodeRabbit, Greptile and PR-Agent are advisory. Answer or resolve their comments like any other review
+  comment, since conversation resolution is required before merge; they never decide whether a
+  change can merge.
+- PR-Agent runs in `.github/workflows/pr-agent.yml` with the provider key from the
+  `DEEPSEEK_API_KEY` repository secret. The `PR_AGENT_MODEL` and `PR_AGENT_FALLBACK_MODELS`
+  repository variables choose the model without a commit; another provider also needs its key
+  secret added to the workflow. PR-Agent never runs on its own: the owner or a collaborator
+  comments `/review` on the pull request, or runs the workflow with the pull request number, when
+  CodeRabbit and Greptile have not reviewed it.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
 - Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
-  `.deepsource.toml` and `path_filters` in `.coderabbit.yaml`, and must match, with two exceptions.
-  CodeRabbit still reviews Flyway migrations, because the static analyzers cannot parse them.
+  `.deepsource.toml`, `path_filters` in `.coderabbit.yaml` and `[ignore]` in `.pr_agent.toml`, and
+  must match, with two exceptions. CodeRabbit and PR-Agent still review Flyway migrations, because
+  the static analyzers cannot parse them.
   `sonar.exclusions` leaves out `target/**`, because the SonarCloud Maven scanner only reads the
   source directories and never build output.
 - Fix a finding in the code wherever possible. When a finding is a false positive, mark it in the

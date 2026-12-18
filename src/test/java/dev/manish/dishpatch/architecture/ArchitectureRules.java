@@ -18,9 +18,7 @@ import com.tngtech.archunit.lang.CompositeArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.GeneralCodingRules;
-import dev.manish.dishpatch.shared.paging.BoundedResult;
-import dev.manish.dishpatch.shared.paging.CursorPageRequest;
-import dev.manish.dishpatch.shared.paging.OffsetPageRequest;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.BaseStream;
@@ -45,12 +43,7 @@ final class ArchitectureRules {
 
   /** Parameter types that cap how many rows a query returns. */
   private static final List<Class<?>> BOUNDING_PARAMETERS =
-      List.of(
-          Pageable.class,
-          Limit.class,
-          ScrollPosition.class,
-          OffsetPageRequest.class,
-          CursorPageRequest.class);
+      List.of(Pageable.class, Limit.class, ScrollPosition.class);
 
   private ArchitectureRules() {}
 

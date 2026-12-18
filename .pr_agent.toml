@@ -1,0 +1,30 @@
+# PR-Agent review settings, read from the default branch. The model and the provider key are set
+# in .github/workflows/pr-agent.yml and the repository variables, not here, because settings in
+# this file override the workflow. See CONTRIBUTING.md, "Code quality tools".
+
+[pr_reviewer]
+# Labels would be created on the repository; findings stay in the review comment.
+enable_review_labels_security = false
+enable_review_labels_effort = false
+extra_instructions = """
+Review against CONTRIBUTING.md and the accepted ADRs in docs/decisions.
+Formatting and Google Java Style are owned by Spotless and Checkstyle, so do not comment on them.
+Java code under src/main/java: focus on correctness, security, transaction boundaries, module
+boundaries (ADR 0002), tenant isolation, money handled as BigDecimal with an explicit
+RoundingMode, time read from an injected Clock, and no null returned from or passed into public
+methods.
+Tests under src/test/java: check that tests assert behaviour rather than implementation details,
+cover the failure paths, and do not depend on wall-clock time or test order. Integration tests use
+Testcontainers, not an in-memory database.
+Flyway migrations under src/main/resources/db/migration: they are forward-only and never edited
+once applied anywhere; a change needs a new version. Check for locking on large tables, missing
+indexes on foreign keys, and data that would be lost or left inconsistent.
+Workflows under .github/workflows: check that actions are pinned to a full commit SHA or image
+digest, permissions are the minimum each job needs, and secrets never reach pull requests from
+forks.
+"""
+
+[ignore]
+# Keep in sync with path_filters in .coderabbit.yaml, exclude_patterns in .deepsource.toml and
+# sonar.exclusions in pom.xml. Flyway migrations stay in review, as in .coderabbit.yaml.
+glob = ["target/**", ".mvn/**", "mvnw", "mvnw.cmd"]
