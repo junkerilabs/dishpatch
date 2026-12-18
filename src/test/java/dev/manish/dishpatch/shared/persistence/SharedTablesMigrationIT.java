@@ -77,7 +77,7 @@ class SharedTablesMigrationIT {
               .query((rs, n) -> rs.getString("status") + ":" + rs.getLong("version"))
               .single();
 
-      assertThat(row).isEqualTo("active:0");
+      assertThat(row).isEqualTo("ACTIVE:0");
     }
 
     @Test

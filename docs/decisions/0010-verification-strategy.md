@@ -1,6 +1,7 @@
 # 10. Verify business behaviour with golden scenarios, contract tests and data reconciliation
 
-- **Status:** Accepted
+- **Status:** Accepted; superseded by ADR 0015 for how golden scenarios get their expected values
+  and how they are written
 - **Date:** 2026-12-18
 - **Story:** KAN-29; carried out in KAN-30, KAN-191, KAN-192, KAN-31 and KAN-33
 
