@@ -51,6 +51,8 @@ class ArchitectureRulesTest {
         violation("untenanted", ArchitectureRules::entitiesAreTenantOwnedOrGlobal),
         violation("rawsql", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
         violation("nativeentitymanager", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
+        violation("datasource", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
+        violation("namednative", ArchitectureRules::rawSqlGoesThroughTenantJdbc),
         violation("nativequery", ArchitectureRules::nativeQueriesGoThroughTenantJdbc),
         violation("nativeannotation", ArchitectureRules::nativeQueriesGoThroughTenantJdbc));
   }

@@ -29,9 +29,15 @@ import dev.manish.dishpatch.shared.persistence.GlobalEntity;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.NamedNativeQueries;
+import jakarta.persistence.NamedNativeQuery;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.BaseStream;
+import javax.sql.DataSource;
+import org.hibernate.query.QueryProducer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -355,9 +361,28 @@ final class ArchitectureRules {
         .dependOnClassesThat()
         .areAssignableTo(NamedParameterJdbcOperations.class)
         .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(DataSource.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(Connection.class)
+        .orShould()
+        .dependOnClassesThat()
+        .areAssignableTo(Statement.class)
+        .orShould()
         .callMethodWhere(
             target(nameStartingWith("createNative"))
-                .and(target(owner(assignableTo(EntityManager.class)))))
+                .and(
+                    target(
+                        owner(
+                            assignableTo(EntityManager.class)
+                                .or(assignableTo(QueryProducer.class))))))
+        .orShould()
+        .beAnnotatedWith(NamedNativeQuery.class)
+        .orShould()
+        .beAnnotatedWith(NamedNativeQueries.class)
+        .orShould()
+        .beAnnotatedWith(org.hibernate.annotations.NamedNativeQuery.class)
         .because("raw SQL in a module runs through TenantJdbc, which binds the tenant (KAN-52)");
   }
 

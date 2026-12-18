@@ -8,6 +8,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -92,6 +93,42 @@ class TenantJdbcIT {
       assertThatThrownBy(
               () -> tenantJdbc.sql("select name from tenancy_probes where :tenantId is not null"))
           .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Test
+  void predicateOnAnotherColumn_isRefused_andUpperCaseColumn_isAccepted() {
+    try (TenantContext.Scope scope = TenantContext.open(pasta)) {
+      assertThatThrownBy(() ->
+              tenantJdbc.sql("select name from tenancy_probes where source_tenant_id = :tenantId"))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThat(
+              tenantJdbc
+                  .sql("select name from tenancy_probes where TENANT_ID = :tenantId order by name")
+                  .query(String.class)
+                  .list())
+          .containsExactly("carbonara", "lasagna");
+    }
+  }
+
+  @Test
+  void bindingTheTenantAgain_isRefused() {
+    try (TenantContext.Scope scope = TenantContext.open(pasta)) {
+      assertThatThrownBy(() -> tenantJdbc.sql(NAMES).param("tenantId", tacos))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining(":tenantId");
+      assertThatThrownBy(() -> tenantJdbc.sql(NAMES).params(Map.of("tenantId", tacos)))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> tenantJdbc.sql(NAMES).paramSource(new Object()))
+          .isInstanceOf(IllegalArgumentException.class);
+      assertThat(
+              tenantJdbc
+                  .sql(NAMES + " limit :limit")
+                  .param("limit", 1)
+                  .withFetchSize(10)
+                  .query(String.class)
+                  .list())
+          .containsExactly("carbonara");
     }
   }
 

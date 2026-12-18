@@ -331,9 +331,12 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   transaction started for another tenant, throws.
 - Raw SQL in a module goes through `TenantJdbc`, never `JdbcClient` or `JdbcTemplate` (an ArchUnit
   rule checks it). The SQL compares `tenant_id = :tenantId`, which the helper binds to the current
-  tenant, and passes every other value as a named parameter. Native queries in a module
-  (`@NativeQuery`, `@Query(nativeQuery = true)`, `EntityManager.createNative...`) fail the same
-  rules, because Hibernate does not add the tenant to them.
+  tenant, and passes every other value as a named parameter; binding `:tenantId` yourself throws.
+  Keep any `OR` inside parentheses, never write `tenant_id`, and give each raw query a cross-tenant
+  test, because the helper checks that the predicate is present, not how it is combined. Native
+  queries in a module (`@NativeQuery`, `@Query(nativeQuery = true)`, `@NamedNativeQuery`,
+  `createNative...`) and direct `DataSource` or `java.sql` use fail the same rules, because
+  Hibernate does not add the tenant to them.
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
 - States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. The stored values are the Java enum's
