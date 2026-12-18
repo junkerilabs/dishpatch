@@ -222,6 +222,12 @@ how it is published and how to generate a client from it.
 - `docs/api/openapi.json` is committed and must match what the application serves. After
   changing an endpoint, run `./mvnw verify -Dopenapi.update=true`, review the diff, commit it
   and add the change to `docs/api/CHANGELOG.md` under Unreleased.
+- Every MockMvc response under `/api/` is checked against `docs/api/openapi.json`, so a handler
+  that returns an undeclared status, header or body fails its own tests. Requests to paths that
+  are deliberately outside the contract use `.with(notInPublishedContract())`.
+- The API contract workflow fails a pull request that breaks the contract for existing clients.
+  An intended break needs the `api-breaking-change` label and a changelog entry; see
+  `docs/api/README.md`.
 - Webhooks under `/webhooks` are a provider's contract, not the UI's, and are left out of the
   document.
 

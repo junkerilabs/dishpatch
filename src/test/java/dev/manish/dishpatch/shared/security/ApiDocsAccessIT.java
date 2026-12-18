@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.security;
 
+import static dev.manish.dishpatch.support.contract.ApiContractAssertions.notInPublishedContract;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -57,9 +58,12 @@ class ApiDocsAccessIT {
       mockMvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
     }
 
+    // No endpoint exists at /api/v1/anything, so it is outside the published contract.
     @Test
     void getApiPath_docsDisabled_isForbidden() throws Exception {
-      mockMvc.perform(get("/api/v1/anything")).andExpect(status().isForbidden());
+      mockMvc
+          .perform(get("/api/v1/anything").with(notInPublishedContract()))
+          .andExpect(status().isForbidden());
     }
   }
 }

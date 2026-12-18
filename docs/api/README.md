@@ -48,5 +48,26 @@ npx openapi-typescript docs/api/openapi.json --output src/api/schema.d.ts
 Operation ids are stable names for the generated functions, and the examples are enough to run a
 mock server, such as Prism, before an endpoint is built.
 
-Response validation against the contract and the breaking-change check run in the contract
-tests (KAN-31).
+## Checking responses against it
+
+Every MockMvc test checks each response to a path under `/api/` against the committed
+`openapi.json`: the status must be declared for the operation, required headers must be present
+and match their schemas, and the body must match the declared media type and JSON Schema. A
+response that doesn't match fails the test with the list of differences. The check is switched on
+for every test that uses `@AutoConfigureMockMvc`; nothing needs to be added to a test.
+
+A request that deliberately goes to a path the contract doesn't describe, such as a test-only
+controller or a path that must not exist, opts out with `.with(notInPublishedContract())` from
+`ApiContractAssertions`. To check a response against another document, use
+`andExpect(conformsTo(OpenApiResponseValidator.forDocument(json)))`.
+
+## Breaking changes
+
+The API contract workflow compares a pull request's `openapi.json` with the one on the target
+branch using oasdiff. It writes the full changelog to the run summary and fails when a change
+breaks existing clients, such as a removed endpoint, a new required request property or a
+removed response property. Additive changes pass.
+
+A breaking change that is intended gets the `api-breaking-change` label on the pull request. The
+workflow then reports the breaking changes without failing. The change still needs a note under
+Unreleased in `CHANGELOG.md`, and an `/api/v2` path where existing clients must keep working.

@@ -1,0 +1,86 @@
+name: API contract
+
+# Compares the pull request's committed OpenAPI contract with the one on the target branch and
+# fails on a breaking change, unless the pull request carries the api-breaking-change label.
+# The build job already proves that docs/api/openapi.json matches what the application serves.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: api-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OASDIFF_VERSION: "1.46.0"
+  # sha256 of oasdiff_1.46.0_linux_amd64.tar.gz from the oasdiff release page.
+  OASDIFF_SHA256: f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9
+
+jobs:
+  breaking-changes:
+    name: Breaking changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the target branch's contract is read from history
+          persist-credentials: false
+
+      - name: Read the target branch's contract
+        id: base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/contract"
+          if git cat-file -e "origin/${BASE_REF}:docs/api/openapi.json" 2>/dev/null; then
+            git show "origin/${BASE_REF}:docs/api/openapi.json" > "$RUNNER_TEMP/contract/base.json"
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${BASE_REF} has no docs/api/openapi.json yet, so there is nothing to compare."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The CLI is used rather than the oasdiff GitHub Action, which sends usage data to
+      # oasdiff.com and uploads a review there. The CLI only uploads when run with --open.
+      - name: Install oasdiff
+        if: steps.base.outputs.present == 'true'
+        run: |
+          dir="$RUNNER_TEMP/oasdiff"
+          mkdir -p "$dir"
+          archive="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL --retry 3 -o "$dir/$archive" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${archive}"
+          echo "${OASDIFF_SHA256}  $dir/$archive" | sha256sum --check --strict
+          tar -xzf "$dir/$archive" -C "$dir" oasdiff
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Summarize the changes
+        if: steps.base.outputs.present == 'true'
+        run: |
+          {
+            echo "## API contract changes"
+            echo
+            oasdiff changelog "$RUNNER_TEMP/contract/base.json" docs/api/openapi.json --format markdown
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail on breaking changes
+        if: >-
+          steps.base.outputs.present == 'true' &&
+          !contains(github.event.pull_request.labels.*.name, 'api-breaking-change')
+        run: |
+          oasdiff breaking "$RUNNER_TEMP/contract/base.json" docs/api/openapi.json \
+            --fail-on ERR --format githubactions
+
+      - name: Report breaking changes as intended
+        if: >-
+          steps.base.outputs.present == 'true' &&
+          contains(github.event.pull_request.labels.*.name, 'api-breaking-change')
+        run: |
+          echo "::notice::The api-breaking-change label is set, so breaking changes are reported but allowed."
+          oasdiff breaking "$RUNNER_TEMP/contract/base.json" docs/api/openapi.json \
+            --format githubactions

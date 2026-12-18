@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.security;
 
+import static dev.manish.dishpatch.support.contract.ApiContractAssertions.notInPublishedContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,10 +40,12 @@ class SecurityConfigurationTest {
     mockMvc.perform(post("/anything").with(user("someone"))).andExpect(status().isForbidden());
   }
 
+  // No endpoint exists at /api/v1/orders, so these requests are outside the published contract.
+
   @Test
   void get_anonymous_answersWithAccessDeniedProblem() throws Exception {
     mockMvc
-        .perform(get("/api/v1/orders"))
+        .perform(get("/api/v1/orders").with(notInPublishedContract()))
         .andExpect(status().isForbidden())
         .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value("ACCESS_DENIED"))
@@ -54,7 +57,7 @@ class SecurityConfigurationTest {
   @Test
   void get_authenticatedWithoutRule_answersWithAccessDeniedProblem() throws Exception {
     mockMvc
-        .perform(get("/api/v1/orders").with(user("someone")))
+        .perform(get("/api/v1/orders").with(user("someone")).with(notInPublishedContract()))
         .andExpect(status().isForbidden())
         .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
@@ -63,7 +66,7 @@ class SecurityConfigurationTest {
   @Test
   void post_withoutCsrfToken_answersWithCsrfProblem() throws Exception {
     mockMvc
-        .perform(post("/api/v1/orders").with(user("someone")))
+        .perform(post("/api/v1/orders").with(user("someone")).with(notInPublishedContract()))
         .andExpect(status().isForbidden())
         .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value("CSRF_TOKEN_INVALID"))

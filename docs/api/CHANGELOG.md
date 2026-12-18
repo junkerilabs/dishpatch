@@ -15,7 +15,7 @@ phase and is shared with the UI team.
   the `x-error-codes` extension, and the `errors` list of validation problems.
 - Shared problem responses with examples: `BadRequest`, `Forbidden`, `NotFound`,
   `ContentTooLarge`, `UnsupportedMediaType` and `UnexpectedError`.
-- `X-Request-Id` header on every response.
+- `X-Request-Id` header on every response, marked required.
 
 ### Changed
 

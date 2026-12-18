@@ -35,7 +35,7 @@ class StandardResponsesOpenApiCustomizerTest {
             "ContentTooLarge",
             "UnsupportedMediaType",
             "UnexpectedError");
-    assertThat(openApi.getComponents().getHeaders()).containsKey("X-Request-Id");
+    assertThat(openApi.getComponents().getHeaders().get("X-Request-Id").getRequired()).isTrue();
   }
 
   @Test

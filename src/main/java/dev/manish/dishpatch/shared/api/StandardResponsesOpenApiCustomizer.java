@@ -81,6 +81,7 @@ public class StandardResponsesOpenApiCustomizer implements OpenApiCustomizer {
             .description(
                 "Correlation id of the request: the caller's own if it sent a valid one,"
                     + " otherwise a new one. Quote it when reporting a problem.")
+            .required(true)
             .schema(new StringSchema()));
     standardResponses().forEach(components::addResponses);
 

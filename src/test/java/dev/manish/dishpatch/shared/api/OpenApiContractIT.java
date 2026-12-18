@@ -1,11 +1,18 @@
 package dev.manish.dishpatch.shared.api;
 
+import static dev.manish.dishpatch.support.contract.ApiContractAssertions.conformsTo;
+import static dev.manish.dishpatch.support.contract.ApiContractAssertions.notInPublishedContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.contractprobe.ContractProbeController;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.contract.OpenApiResponseValidator;
 import io.swagger.v3.core.util.Json31;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
@@ -18,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -30,7 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class OpenApiContractIT {
 
   /** The committed contract, relative to the project directory. */
-  static final Path COMMITTED = Path.of("docs", "api", "openapi.json");
+  static final Path COMMITTED = OpenApiResponseValidator.COMMITTED_CONTRACT;
 
   /** System property that rewrites the committed contract instead of comparing it. */
   static final String UPDATE_PROPERTY = "openapi.update";
@@ -119,6 +127,32 @@ class OpenApiContractIT {
           .contains(
               "GET /api/v1/contract-probes has no summary",
               "GET /api/v1/contract-probes 200 response (application/json) has no example");
+    }
+
+    @Test
+    void realResponse_conformsToTheGeneratedContract() throws Exception {
+      OpenApiResponseValidator generated =
+          OpenApiResponseValidator.forDocument(liveDocument(mockMvc));
+
+      // No access rule covers the probe yet, so the answer is the documented 403 problem.
+      mockMvc
+          .perform(
+              post("/api/v1/contract-probes/p-1")
+                  .with(user("someone"))
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"name\":\"Lunch menu\"}")
+                  .with(notInPublishedContract()))
+          .andExpect(status().isForbidden())
+          .andExpect(conformsTo(generated));
+    }
+
+    @Test
+    void apiRequest_outsideTheCommittedContract_failsTheAutomaticCheck() {
+      assertThatThrownBy(() -> mockMvc.perform(get("/api/v1/contract-probes")))
+          .isInstanceOf(AssertionError.class)
+          .hasMessageContaining("Response does not match the API contract")
+          .hasMessageContaining("no operation in the contract matches GET /api/v1/contract-probes");
     }
 
     @Test

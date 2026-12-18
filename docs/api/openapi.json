@@ -21,6 +21,7 @@
     "headers" : {
       "X-Request-Id" : {
         "description" : "Correlation id of the request: the caller's own if it sent a valid one, otherwise a new one. Quote it when reporting a problem.",
+        "required" : true,
         "schema" : {
           "type" : "string"
         }
