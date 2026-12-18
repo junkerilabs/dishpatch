@@ -28,10 +28,9 @@ public interface UserRepository extends Repository<User, UUID> {
   /**
    * Finds the account a sign-in names, fetching its roles in the same query.
    *
-   * @param tenantId the tenant signed in to
    * @param email the email, already passed through {@link User#normalizeEmail}
-   * @return the user, or empty when the tenant has no such account
+   * @return the user, or empty when the current tenant has no such account
    */
   @EntityGraph(attributePaths = "roles")
-  Optional<User> findByTenantIdAndEmail(UUID tenantId, String email);
+  Optional<User> findByEmail(String email);
 }
