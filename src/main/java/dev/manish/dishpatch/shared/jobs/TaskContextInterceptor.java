@@ -10,6 +10,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.MDC;
+import org.springframework.util.StringUtils;
 
 /**
  * Restores, while a task runs, the request id and the tenant stored in the task's data.
@@ -56,7 +57,8 @@ final class TaskContextInterceptor implements ExecutionInterceptor {
   private static <T> T inContextOf(TaskInstance<?> taskInstance, Supplier<T> action) {
     Object data = taskInstance.getData();
     String requestId =
-        data instanceof RequestIdTaskData withRequest && !isNullOrEmpty(withRequest.requestId())
+        data instanceof RequestIdTaskData withRequest
+                && StringUtils.hasLength(withRequest.requestId())
             ? withRequest.requestId()
             : null;
     UUID tenantId = data instanceof TenantTaskData withTenant ? withTenant.tenantId() : null;
@@ -70,9 +72,5 @@ final class TaskContextInterceptor implements ExecutionInterceptor {
         MDC.remove(LogFields.REQUEST_ID);
       }
     }
-  }
-
-  private static boolean isNullOrEmpty(String value) {
-    return value == null || value.isEmpty();
   }
 }
