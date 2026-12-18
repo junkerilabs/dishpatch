@@ -1,0 +1,20 @@
+scenario,description,verdict,payment_method,payment_status,order_total,already_refunded,refund_type,amount,outcome,expected_refund,expected_payment_status,source
+refund-01,a full refund pays back the whole total,keep,online,paid,44.90,0.00,full,,ACCEPTED,44.90,refunded,legacy code services/refund.service.ts plan
+refund-02,a partial refund,keep,online,paid,44.90,0.00,partial,10.00,ACCEPTED,10.00,partially_refunded,legacy code services/refund.service.ts plan
+refund-03,a partial refund of the whole total marks the order refunded,keep,online,paid,44.90,0.00,partial,44.90,ACCEPTED,44.90,refunded,legacy code services/refund.service.ts resume
+refund-04,a full refund after a partial one pays back what is left,keep,online,partially_refunded,44.90,10.00,full,,ACCEPTED,34.90,refunded,legacy code services/refund.service.ts plan
+refund-05,a second partial refund that finishes the order,keep,online,partially_refunded,44.90,10.00,partial,34.90,ACCEPTED,34.90,refunded,legacy code services/refund.service.ts resume
+refund-06,a second partial refund that leaves some,keep,online,partially_refunded,44.90,10.00,partial,0.01,ACCEPTED,0.01,partially_refunded,legacy code services/refund.service.ts plan
+refund-07,more than what is left is refused,keep,online,partially_refunded,44.90,10.00,partial,34.91,REJECTED_EXCEEDS_REMAINING,,,legacy code services/refund.service.ts 'Refund exceeds the remaining order amount'
+refund-08,more than the total is refused,keep,online,paid,44.90,0.00,partial,50.00,REJECTED_EXCEEDS_REMAINING,,,legacy code services/refund.service.ts 'Refund exceeds the remaining order amount'
+refund-09,an amount with a fraction of a cent is refused,keep,online,paid,44.90,0.00,partial,1.005,REJECTED_NOT_WHOLE_CENTS,,,legacy code services/refund.service.ts 'Refund must be a positive amount in whole cents'
+refund-10,a zero amount is refused,keep,online,paid,44.90,0.00,partial,0.00,REJECTED_NOT_WHOLE_CENTS,,,legacy code services/refund.service.ts 'Refund must be a positive amount in whole cents'
+refund-11,a negative amount is refused,keep,online,paid,44.90,0.00,partial,-5.00,REJECTED_NOT_WHOLE_CENTS,,,legacy code services/refund.service.ts 'Refund must be a positive amount in whole cents'
+refund-12,an order already marked refunded is refused,keep,online,refunded,44.90,44.90,full,,REJECTED_NOT_REFUNDABLE,,,legacy code services/refund.service.ts 'Only paid online orders can be refunded'
+refund-19,nothing left to refund is refused,keep,online,partially_refunded,44.90,44.90,partial,1.00,REJECTED_ALREADY_REFUNDED,,,legacy code services/refund.service.ts 'This order has already been fully refunded'
+refund-13,a cash order cannot be refunded here,keep,cash_on_delivery,paid,44.90,0.00,full,,REJECTED_NOT_REFUNDABLE,,,legacy code services/refund.service.ts 'Only paid online orders can be refunded'
+refund-14,a cash on pickup order cannot be refunded here,keep,cash_on_pickup,paid,44.90,0.00,partial,5.00,REJECTED_NOT_REFUNDABLE,,,legacy code services/refund.service.ts 'Only paid online orders can be refunded'
+refund-15,an unpaid online order cannot be refunded,keep,online,pending,44.90,0.00,full,,REJECTED_NOT_REFUNDABLE,,,legacy code services/refund.service.ts 'Only paid online orders can be refunded'
+refund-16,a failed payment cannot be refunded,keep,online,failed,44.90,0.00,full,,REJECTED_NOT_REFUNDABLE,,,legacy code services/refund.service.ts 'Only paid online orders can be refunded'
+refund-17,the smallest partial refund,keep,online,paid,110.50,0.00,partial,0.01,ACCEPTED,0.01,partially_refunded,legacy code services/refund.service.ts plan
+refund-18,a full refund includes fees and tip,keep,online,paid,55.70,0.00,full,,ACCEPTED,55.70,refunded,legacy code services/refund.service.ts plan refunds the order total

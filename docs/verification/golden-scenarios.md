@@ -82,3 +82,55 @@ entry holds the legacy value for each.
 - **Tips** are kept as sent, even past two decimals (BR-019).
 - **Card payments** charge the saved total in cents.
 - **Amounts** are worked out in decimal throughout and saved with two decimals.
+
+## Refunds, order states and business hours (KAN-192)
+
+| File | Rows | What it pins | Run by |
+| --- | --- | --- | --- |
+| `refunds/amount-refunds.csv` | 19 | Full and partial refunds: only paid online orders, whole cents, never more than what is left, and the payment status after | KAN-116 |
+| `refunds/item-refunds.csv` | 17 | Refunds by item: each line's share of tax and discounts, rounded so refunding in steps gives the same total as all at once, and the refused selections | KAN-116 |
+| `order-states/staff-transitions.csv` | 90 | Every status change staff can make, for delivery and pickup orders | KAN-98 |
+| `order-states/customer-cancel.csv` | 12 | A customer can cancel only a pending or confirmed order | KAN-98 |
+| `order-states/abandoned-orders.csv` | 11 | Unpaid online orders older than the limit are cancelled, unless the payment provider says the payment succeeded or is still going through | KAN-108 |
+| `business-hours/open-now.csv` | 28 | Whether a location takes orders now: its hours in its own time zone, the last order buffer, late hours past midnight and the days the clocks change | KAN-75 |
+
+How to read these files:
+
+- **Item refunds.** `order_lines` lists each line as `id:quantity x unit price`, separated by
+  `;`. `already_refunded_units` and `selection` list `id:units`. `already_refunded_by_items` is
+  the money earlier item refunds paid out. The `expected_line`, `expected_tax_share` and
+  `expected_discount_share` columns are filled when one line is refunded.
+- **Abandoned orders.** The rows run with a limit of 720 minutes, the legacy default, and
+  `age_minutes` is how old the order is when the job runs. `provider_payment_status` is what the
+  payment provider reports, and `none` means no payment was started.
+- **Business hours.** Each row runs with the clock at `check_time`, so it asks "is the location
+  open now". `weekly_hours` lists only the days the row checks. `local_time` is `check_time` in
+  the location's time zone, written out for the reader. An empty buffer means the setting is not
+  set, which is 30 minutes.
+
+Rules these rows keep that are easy to miss:
+
+- An item refund never includes the service fee, the delivery fee or the tip. Only a full refund
+  or an amount refund pays those back.
+- The last units of an order land exactly on the subtotal plus tax less discounts, less what
+  earlier item refunds paid.
+- A delivery order can skip steps, such as confirmed straight to delivered, but never goes back.
+  Delivered, picked up and cancelled are final.
+- An order that has been out for delivery can still be cancelled.
+- The last order time is the close time less the buffer, and an order at exactly that minute is
+  taken.
+
+Loyalty points after a refund are left out with loyalty (KAN-12, BR-015). Coupon use after a
+refund is still an open question (BR-014).
+
+### Waiting on the product owner (KAN-192)
+
+| Entry | What it holds back |
+| --- | --- |
+| [BR-008](business-rules-log.md#br-008-a-missing-time-zone-means-americanew_york) | A location with no time zone |
+| [BR-009](business-rules-log.md#br-009-a-location-with-no-hours-is-open-all-the-time) | A day with no hours set |
+| [BR-014](business-rules-log.md#br-014-coupon-use-after-a-refund) | Whether a refund gives the coupon use back |
+| [BR-020](business-rules-log.md#br-020-late-hours-after-midnight-are-judged-by-the-next-days-hours) | Late hours after midnight when the next day has other hours |
+| [BR-021](business-rules-log.md#br-021-closing-at-midnight-with-a-last-order-time-opens-nearly-all-day) | Hours that close at midnight |
+| [BR-022](business-rules-log.md#br-022-closed-for-today-follows-the-servers-date) | Closed for today near midnight |
+| [BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward) | Status changes on an unpaid online order |
