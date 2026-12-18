@@ -99,10 +99,21 @@ dev.manish.dishpatch
 
 - SLF4J with placeholders, never string concatenation. No `System.out` or `java.util.logging`
   (ArchUnit rejects both).
-- Logs are structured JSON in deployed environments. Put identifiers in key-value fields
-  (`orderId`, `locationId`, `requestId`) rather than in the message text.
+- Logs are structured JSON (Logstash layout) on the console in every environment. Put
+  identifiers in key-value fields with `atInfo().addKeyValue(...)` (`orderId`, `locationId`)
+  rather than in the message text. Field names shared across modules live in `LogFields`.
+- Every request gets an `X-Request-Id`: a valid incoming value (1 to 64 characters of letters,
+  digits, `.`, `_` or `-`) is kept, anything else is replaced with a new UUID. The id is echoed
+  in the response header and carried in every log line as `requestId`. `tenantId` and `userId`
+  are added by the tenancy and security filters once they exist.
+- Work that runs outside a request (outbox relays, scheduled jobs) runs inside
+  `CorrelationId.callWith(...)` with the id stored on the job, so its logs join the request that
+  started it.
 - Never log secrets, tokens, passwords, card data or personal data (names, emails, phone numbers,
-  addresses). Log an id instead.
+  addresses). Log an id instead. `SensitiveDataMasker` masks recognisable secrets, cards, emails
+  and phone numbers in every string value as a safety net; it is not a licence to log them.
+- One completion line is logged per request (`method`, matched `route`, `status`,
+  `durationMs`). Do not add per-request access logging elsewhere.
 - `ERROR` is for something an operator must act on, `WARN` for something unexpected that the system
   handled, `INFO` for business events, `DEBUG` for diagnosis.
 
