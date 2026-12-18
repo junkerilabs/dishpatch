@@ -1,0 +1,13 @@
+scenario,description,verdict,fulfillment,status,outcome,source
+customer-cancel-01,a customer cancels a delivery order that is pending,keep,delivery,pending,ALLOWED,legacy code services/order.service.ts cancelOrder
+customer-cancel-02,a customer cancels a delivery order that is confirmed,keep,delivery,confirmed,ALLOWED,legacy code services/order.service.ts cancelOrder
+customer-cancel-03,a customer cancels a delivery order that is preparing,keep,delivery,preparing,REJECTED,legacy code services/order.service.ts cancelOrder
+customer-cancel-04,a customer cancels a delivery order that is ready,keep,delivery,ready,REJECTED,legacy code services/order.service.ts cancelOrder
+customer-cancel-05,a customer cancels a delivery order that is out for delivery,keep,delivery,out_for_delivery,REJECTED,legacy code services/order.service.ts cancelOrder
+customer-cancel-06,a customer cancels a delivery order that is delivered,keep,delivery,delivered,REJECTED,legacy code services/order.service.ts cancelOrder
+customer-cancel-07,a customer cancels a delivery order that is cancelled,keep,delivery,cancelled,REJECTED,legacy code services/order.service.ts cancelOrder
+customer-cancel-08,a customer cancels a pickup order that is pending,keep,pickup,pending,ALLOWED,legacy code services/order.service.ts cancelOrder
+customer-cancel-09,a customer cancels a pickup order that is confirmed,keep,pickup,confirmed,ALLOWED,legacy code services/order.service.ts cancelOrder
+customer-cancel-10,a customer cancels a pickup order that is preparing,keep,pickup,preparing,REJECTED,legacy code services/order.service.ts cancelOrder
+customer-cancel-11,a customer cancels a pickup order that is ready for pickup,keep,pickup,ready_for_pickup,REJECTED,legacy code services/order.service.ts cancelOrder
+customer-cancel-12,a customer cancels a pickup order that is picked up,keep,pickup,picked_up,REJECTED,legacy code services/order.service.ts cancelOrder
