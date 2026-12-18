@@ -82,3 +82,22 @@ spring:
     activate:
       on-profile: local
     import: optional:file:.env[.properties]
+
+---
+# Staging and production (the container image turns this profile on). The database settings have
+# no development defaults here: DeploymentDatabaseSettings stops the application when one is
+# missing or the password is shorter than 16 characters. The API documentation is never served.
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${DATABASE_URL:}
+    username: ${DATABASE_USERNAME:}
+    password: ${DATABASE_PASSWORD:}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

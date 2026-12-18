@@ -22,6 +22,12 @@ public final class SensitiveDataMasker {
           "(?i)\\b(password|passwd|pwd|secret|token|access_token|refresh_token|api[_-]?key"
               + "|authorization|client_secret)(\"?\\s*[=:]\\s*\"?)"
               + "((?:(?:bearer|basic)\\s+)?[^\\s\",;&]+)");
+  // Spring Boot's report for a setting that failed validation prints the value on the line after
+  // the property name ("Property: spring.datasource.password" then "Value: \"...\"").
+  private static final Pattern REJECTED_SETTING =
+      Pattern.compile(
+          "(?i)(Property:\\s*\\S*(?:password|secret|token|key)\\S*\\s+Value:\\s*)"
+              + "(\"[^\"\\r\\n]*\"|\\S+)");
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]+");
   private static final Pattern JWT =
@@ -49,7 +55,11 @@ public final class SensitiveDataMasker {
       return text;
     }
     String masked =
-        SECRET_ASSIGNMENT.matcher(text).replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
+        REJECTED_SETTING.matcher(text).replaceAll("$1" + Matcher.quoteReplacement(REPLACEMENT));
+    masked =
+        SECRET_ASSIGNMENT
+            .matcher(masked)
+            .replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
     masked = BEARER.matcher(masked).replaceAll("$1 " + Matcher.quoteReplacement(REPLACEMENT));
     masked = JWT.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
     masked = EMAIL.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
