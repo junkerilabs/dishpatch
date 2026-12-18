@@ -102,7 +102,13 @@ dev.manish.dishpatch
 - Never return `null` from a public method and never pass `null` into one. Return `Optional`, an
   empty collection, or throw.
 - Validate arguments at the boundary: Bean Validation on request records, `Objects.requireNonNull`
-  in record compact constructors.
+  in record compact constructors. Use the built-in Jakarta constraints (`@NotBlank`, `@Size`,
+  `@Email`, `@Pattern`, `@Digits`, `@Min`, `@Future`, ...) and `@Valid` on nested records and list
+  elements. Phone numbers use `@Phone` (Google libphonenumber, E.164 form); write a new constraint
+  only when no built-in one or proven library covers the rule.
+- Controllers mark the body `@Valid` and put constraints straight on path and query parameters.
+  A failure returns 400 `VALIDATION_FAILED` with an `errors` list of `field`, `code` (the
+  constraint's name, such as `NotBlank`) and `message`, built by `GlobalExceptionHandler`.
 - Configuration goes through typed `@ConfigurationProperties` records, not scattered `@Value`.
 - Public classes and methods outside tests carry Javadoc that says why, not what.
 
@@ -193,7 +199,7 @@ the full rules and the reasoning.
   ISO 8601 UTC with milliseconds. Local dates and times (`2026-12-18`, `09:30:00`) come with the
   IANA time zone in a separate property. `JsonConventionsTest` pins each rule.
 - Errors are problem details with `type`, `title`, `status`, `detail`, `instance`, a stable `code`
-  and, for validation, an `errors` list of field and message.
+  and, for validation, an `errors` list of field, code and message.
 - Every list is paged with Spring Data's web support. A list endpoint takes a `Pageable`
   (documented with springdoc's `@ParameterObject`) and returns `PagedModel`, written as
   `{"content": [...], "page": {"size", "number", "totalElements", "totalPages"}}`. Clients send

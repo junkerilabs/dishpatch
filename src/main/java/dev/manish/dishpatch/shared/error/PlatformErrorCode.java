@@ -9,6 +9,9 @@ public enum PlatformErrorCode implements ErrorCode {
   /** The request could not be read: a malformed body or a missing or unconvertible parameter. */
   MALFORMED_REQUEST(HttpStatus.BAD_REQUEST, "Malformed request"),
 
+  /** One or more values in the request failed validation; the problem lists each field. */
+  VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Validation failed"),
+
   /** The caller may not perform this request. */
   ACCESS_DENIED(HttpStatus.FORBIDDEN, "Access denied"),
 
