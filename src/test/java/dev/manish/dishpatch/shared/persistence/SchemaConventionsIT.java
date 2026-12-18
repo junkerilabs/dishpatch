@@ -1,0 +1,229 @@
+package dev.manish.dishpatch.shared.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import java.util.List;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * Checks every table that the migrations create against the database conventions in ADR 0011, so a
+ * new migration that breaks one fails the build instead of waiting for review.
+ *
+ * <p>Each query returns the offending objects; an empty list means the rule holds.
+ */
+@SpringBootTest
+@Import(PostgresContainerConfiguration.class)
+class SchemaConventionsIT {
+
+  /** Tables owned by tools rather than by our migrations. */
+  private static final String OWN_TABLES =
+      """
+      select c.oid, c.relname
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public'
+         and c.relkind in ('r', 'p')
+         and c.relname not in ('flyway_schema_history', 'spatial_ref_sys')
+      """;
+
+  @Autowired private DataSource dataSource;
+
+  private JdbcClient jdbc;
+
+  @BeforeEach
+  void setUp() {
+    jdbc = JdbcClient.create(dataSource);
+  }
+
+  @Test
+  void migrations_createTheSharedTables() {
+    List<String> tables =
+        jdbc.sql("with own as (" + OWN_TABLES + ") select relname from own order by relname")
+            .query(String.class)
+            .list();
+
+    assertThat(tables).contains("outbox_events", "tenants");
+  }
+
+  @Test
+  void everyTable_hasUuidPrimaryKeyNamedAfterTable() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname
+              from own
+             where not exists (
+                   select 1
+                     from pg_constraint k
+                     join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1]
+                    where k.conrelid = own.oid
+                      and k.contype = 'p'
+                      and k.conname = 'pk_' || own.relname
+                      and cardinality(k.conkey) = 1
+                      and a.attname = 'id'
+                      and a.atttypid = 'uuid'::regtype)
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
+  void everyTable_hasAuditTimestampsKeptByTrigger() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname || '.' || required.column_name
+              from own
+             cross join (values ('created_at'), ('updated_at')) as required(column_name)
+             where not exists (
+                   select 1
+                     from pg_attribute a
+                    where a.attrelid = own.oid
+                      and a.attname = required.column_name
+                      and a.attnotnull
+                      and a.atttypid = 'timestamptz'::regtype)
+            union all
+            select own.relname || ' has no set_updated_at trigger'
+              from own
+             where not exists (
+                   select 1
+                     from pg_trigger t
+                    where t.tgrelid = own.oid
+                      and not t.tgisinternal
+                      and t.tgfoid = 'set_updated_at'::regproc)
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
+  void schema_definesNoEnumTypes() {
+    List<String> enums =
+        jdbc.sql(
+                """
+                select t.typname
+                  from pg_type t
+                  join pg_namespace n on n.oid = t.typnamespace
+                 where n.nspname = 'public' and t.typtype = 'e'
+                """)
+            .query(String.class)
+            .list();
+
+    assertThat(enums).isEmpty();
+  }
+
+  @Test
+  void everyColumn_avoidsFloatingPointUnzonedTimesAndUnboundedNumeric() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
+              from own
+              join pg_attribute a on a.attrelid = own.oid and a.attnum > 0 and not a.attisdropped
+             where a.atttypid in ('real'::regtype, 'double precision'::regtype, 'money'::regtype,
+                                  'timestamp'::regtype, 'timetz'::regtype, 'json'::regtype)
+                or (a.atttypid = 'numeric'::regtype and a.atttypmod = -1)
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
+  void everyConstraint_isNamedWithItsTypePrefix() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname || ': ' || k.conname
+              from own
+              join pg_constraint k on k.conrelid = own.oid
+             where (k.contype = 'p' and k.conname not like 'pk\\_%')
+                or (k.contype = 'f' and k.conname not like 'fk\\_%')
+                or (k.contype = 'u' and k.conname not like 'uq\\_%')
+                or (k.contype = 'c' and k.conname not like 'ck\\_%')
+                or (k.contype = 'x' and k.conname not like 'ex\\_%')
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
+  void everyIndex_isNamedWithTypePrefix() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname || ': ' || i.relname
+              from own
+              join pg_index x on x.indrelid = own.oid
+              join pg_class i on i.oid = x.indexrelid
+             where i.relname not like 'pk\\_%'
+               and i.relname not like 'uq\\_%'
+               and i.relname not like 'ix\\_%'
+               and i.relname not like 'ex\\_%'
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
+  void everyForeignKey_isIndexedAndStatesItsDeleteRule() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname || ': ' || k.conname || ' has no index starting with its columns'
+              from own
+              join pg_constraint k on k.conrelid = own.oid and k.contype = 'f'
+             where not exists (
+                   select 1
+                     from pg_index x
+                    where x.indrelid = own.oid
+                      and (x.indkey::int2[])[0:cardinality(k.conkey) - 1] = k.conkey)
+            union all
+            select own.relname || ': ' || k.conname || ' must say ON DELETE RESTRICT or CASCADE'
+              from own
+              join pg_constraint k on k.conrelid = own.oid and k.contype = 'f'
+             where k.confdeltype not in ('r', 'c')
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
+  void everyTenantOwnedTable_hasRequiredTenantForeignKeyAndLeadingIndex() {
+    List<String> violations =
+        violations(
+            """
+            select own.relname
+              from own
+              join pg_attribute a
+                on a.attrelid = own.oid and a.attname = 'tenant_id' and not a.attisdropped
+             where not a.attnotnull
+                or not exists (
+                   select 1
+                     from pg_constraint k
+                    where k.conrelid = own.oid
+                      and k.contype = 'f'
+                      and k.conkey = array[a.attnum]
+                      and k.confrelid = 'tenants'::regclass)
+                or not exists (
+                   select 1
+                     from pg_index x
+                    where x.indrelid = own.oid
+                      and x.indkey[0] = a.attnum)
+            """);
+
+    assertThat(violations).isEmpty();
+  }
+
+  private List<String> violations(String query) {
+    return jdbc.sql("with own as (" + OWN_TABLES + ") " + query + " order by 1")
+        .query(String.class)
+        .list();
+  }
+}
