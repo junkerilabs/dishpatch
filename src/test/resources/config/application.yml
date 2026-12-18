@@ -1,0 +1,8 @@
+# Throwaway settings for tests. They are not secrets and sign nothing outside a test run.
+dishpatch:
+  security:
+    access-tokens:
+      issuer: https://api.test.invalid
+      customer-keys: test-only-customer-signing-key-0000000000
+      staff-keys: test-only-staff-signing-key-000000000000000
+      operator-keys: test-only-operator-signing-key-0000000000
