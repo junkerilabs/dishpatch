@@ -13,8 +13,11 @@ In **GitHub > dishpatch > Settings > Advanced Security**:
 3. **Secret scanning** and **push protection:** on. Pushes that contain a detected secret are
    blocked.
 
-`.github/dependabot.yml` also schedules weekly version-update pull requests for Maven and
-GitHub Actions, grouped so minor and patch upgrades arrive as one pull request per ecosystem.
+`.github/dependabot.yml` also schedules weekly version-update pull requests for Maven, GitHub
+Actions, the base images in the `Dockerfile` and the local services in `docker-compose.yml`,
+grouped so they arrive as one pull request per ecosystem. For images, only minor, patch and digest
+updates are proposed; a new major version (Java, PostgreSQL, Mosquitto) is planned as its own
+story. Container images are also scanned in CI (see `container-image.md`).
 
 ## Handling alerts
 
