@@ -63,7 +63,16 @@ dev.manish.dishpatch
   empty collection, or throw.
 - Validate arguments at the boundary: Bean Validation on request records, `Objects.requireNonNull`
   in record compact constructors.
-- Configuration goes through typed `@ConfigurationProperties` records, not scattered `@Value`.
+- Configuration goes through typed `@ConfigurationProperties` records annotated `@Validated`,
+  with Bean Validation on each value (`@NotBlank`, `@Positive`, `@DurationMin`, `@Size(min = 16)`
+  for secrets), so a missing or malformed setting stops the application at startup. `@Value` is
+  not used. ArchUnit enforces both.
+- Every environment variable the application reads is listed in `.env.example` with a comment.
+  A test fails the build when one is missing.
+- Profiles: `local` for development, `test` for tests that need one, `prod` for staging and
+  production (the container image turns it on). Any other profile, or two of these at once, stops
+  the application. Under `prod`, settings with a development default must come from the
+  environment and secrets must be strong (`ConfigurationGuard`).
 - Public classes and methods outside tests carry Javadoc that says why, not what.
 
 ## Money and time

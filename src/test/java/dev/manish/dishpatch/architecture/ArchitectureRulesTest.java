@@ -68,6 +68,24 @@ class ArchitectureRulesTest {
   }
 
   @Test
+  void settingsDoNotUseValueInjection_valueAnnotation_fails() {
+    JavaClasses classes = importScenario("valueinjection");
+
+    assertThat(classes).isNotEmpty();
+    assertThat(ArchitectureRules.settingsDoNotUseValueInjection().evaluate(classes).hasViolation())
+        .isTrue();
+  }
+
+  @Test
+  void settingsClassesAreValidated_unvalidatedProperties_fails() {
+    JavaClasses classes = importScenario("unvalidatedsettings");
+
+    assertThat(classes).isNotEmpty();
+    assertThat(ArchitectureRules.settingsClassesAreValidated().evaluate(classes).hasViolation())
+        .isTrue();
+  }
+
+  @Test
   void moduleOf_packageBelowRoot_returnsFirstSegment() {
     assertThat(ArchitectureRules.moduleOf("a.b", "a.b.menu.domain")).contains("menu");
     assertThat(ArchitectureRules.moduleOf("a.b", "a.b.menu")).contains("menu");

@@ -55,6 +55,21 @@ PostGIS ships in the image, and the server preloads `pg_stat_statements`. Both e
 created by the first Flyway migration (KAN-35), so every environment, including Testcontainers,
 gets them the same way.
 
+## Configuration checks
+
+The container image runs the `prod` profile. Before anything else starts, the application checks
+its configuration and refuses to start, listing every problem at once, when:
+
+- `DATABASE_URL`, `DATABASE_USERNAME` or `DATABASE_PASSWORD` is missing or blank. Under `prod`
+  they have no development defaults.
+- `DATABASE_PASSWORD` is shorter than 16 characters or a value copied from an example file.
+  Generate one with `openssl rand -base64 32`.
+- The OpenAPI document or its browser UI is switched on.
+- A profile other than `local`, `test` or `prod` is active, or more than one of them.
+
+Nothing touches the database before these checks pass, so a misconfigured deploy never runs a
+migration. Typed settings added by later stories are validated the same way at startup.
+
 ## Secrets
 
 - Secrets live only in `deploy/.env` on the host, readable by its owner. Git ignores it, and it

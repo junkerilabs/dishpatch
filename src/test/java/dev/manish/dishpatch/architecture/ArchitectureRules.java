@@ -18,10 +18,13 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.GeneralCodingRules;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.data.repository.Repository;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -56,7 +59,29 @@ final class ArchitectureRules {
         GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION,
         GeneralCodingRules.NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING,
         GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS,
-        GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS);
+        GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS,
+        settingsDoNotUseValueInjection(),
+        settingsClassesAreValidated());
+  }
+
+  /** Settings arrive through typed, validated properties classes, never one value at a time. */
+  static ArchRule settingsDoNotUseValueInjection() {
+    return noClasses()
+        .should()
+        .dependOnClassesThat()
+        .haveFullyQualifiedName(Value.class.getName())
+        .because("settings belong in a validated @ConfigurationProperties record (CONTRIBUTING)");
+  }
+
+  /** A settings class that is not validated lets a bad value start the application. */
+  static ArchRule settingsClassesAreValidated() {
+    return classes()
+        .that()
+        .areAnnotatedWith(ConfigurationProperties.class)
+        .should()
+        .beAnnotatedWith(Validated.class)
+        .allowEmptyShould(true)
+        .because("a missing or malformed setting must stop the application at startup");
   }
 
   static ArchRule topLevelPackagesAreApprovedModules(String root) {

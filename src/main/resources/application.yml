@@ -33,3 +33,22 @@ spring:
     activate:
       on-profile: local
     import: optional:file:.env[.properties]
+
+---
+# Staging and production (the container image turns this profile on). Settings with a development
+# default above must come from the environment here, and ConfigurationGuard refuses to start when
+# one is missing or weak. The API documentation is never served from a deployment.
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

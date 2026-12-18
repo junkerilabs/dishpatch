@@ -1,0 +1,5 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+dev.manish.dishpatch.shared.config.ConfigurationGuard
+
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+dev.manish.dishpatch.shared.config.UnsafeConfigurationFailureAnalyzer

@@ -28,4 +28,7 @@ EXPOSE 8080
 # Heap is a share of the container memory limit, leaving room for metaspace, thread stacks and
 # direct buffers on a 512 MB instance. Override with JAVA_TOOL_OPTIONS if a host needs otherwise.
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
+# Deployments run the prod profile: the application refuses to start without its database
+# settings and with weak secrets (docs/operations/environments.md).
+ENV SPRING_PROFILES_ACTIVE=prod
 ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
