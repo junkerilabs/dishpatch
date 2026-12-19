@@ -95,13 +95,6 @@ public class StaffLocationController {
    */
   @GetMapping(STAFF_PATH)
   @Operation(summary = "Page the staff members and managers who work at a location, by name")
-  @ApiResponse(
-      responseCode = "404",
-      description = "The restaurant has no such location",
-      content =
-          @Content(
-              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-              schema = @Schema(implementation = ProblemSchema.class)))
   public PagedModel<Member> staff(
       @PathVariable UUID locationId, @ParameterObject Pageable pageable) {
     return new PagedModel<>(staffLocations.membersOf(locationId, pageable));
@@ -115,13 +108,6 @@ public class StaffLocationController {
    */
   @GetMapping("/api/v1/users/{userId}/locations")
   @Operation(summary = "List the locations a user works at")
-  @ApiResponse(
-      responseCode = "404",
-      description = "The restaurant has no such user",
-      content =
-          @Content(
-              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-              schema = @Schema(implementation = ProblemSchema.class)))
   public UserLocationsResponse locations(@PathVariable UUID userId) {
     return new UserLocationsResponse(staffLocations.locationsOf(userId).stream().sorted().toList());
   }
