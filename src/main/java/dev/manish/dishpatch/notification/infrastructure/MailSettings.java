@@ -38,12 +38,7 @@ public record MailSettings(
   /** Leaves the key and salt out, so they never reach a log or an error report. */
   @Override
   public String toString() {
-    return "MailSettings[fromAddress="
-        + fromAddress
-        + ", fromName="
-        + fromName
-        + ", allowUnsafeTenantServers="
-        + allowUnsafeTenantServers
-        + "]";
+    return "MailSettings[fromAddress=%s, fromName=%s, allowUnsafeTenantServers=%s]"
+        .formatted(fromAddress, fromName, allowUnsafeTenantServers);
   }
 }
