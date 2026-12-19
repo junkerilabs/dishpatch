@@ -11,9 +11,9 @@ import dev.manish.dishpatch.shared.secrets.SecretsProperties;
 import java.security.GeneralSecurityException;
 
 /** Throwaway Tink key sets for tests, made fresh each time so no key is committed. */
-public final class TestKeysets {
+public final class ThrowawayKeysets {
 
-  private TestKeysets() {}
+  private ThrowawayKeysets() {}
 
   /**
    * A new key set with one AES-256-GCM key.

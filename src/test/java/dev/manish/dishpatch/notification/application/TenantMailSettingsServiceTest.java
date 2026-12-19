@@ -13,7 +13,7 @@ import dev.manish.dishpatch.notification.domain.TlsMode;
 import dev.manish.dishpatch.notification.infrastructure.TenantMailSettingsRepository;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
-import dev.manish.dishpatch.support.TestKeysets;
+import dev.manish.dishpatch.support.ThrowawayKeysets;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -23,10 +23,10 @@ import org.mockito.ArgumentCaptor;
 
 class TenantMailSettingsServiceTest {
 
-  private static final String KEYSET = TestKeysets.generate();
+  private static final String KEYSET = ThrowawayKeysets.generate();
 
   private final TenantMailSettingsRepository repository = mock();
-  private final SecretCipher cipher = TestKeysets.cipher(KEYSET);
+  private final SecretCipher cipher = ThrowawayKeysets.cipher(KEYSET);
   private final TenantMailSettingsService service =
       new TenantMailSettingsService(repository, cipher);
   private TenantContext.Scope tenant;
@@ -62,7 +62,7 @@ class TenantMailSettingsServiceTest {
   void moveToPrimaryKey_afterRotation_encryptsThePasswordAgain() {
     TenantMailSettings settings = withPassword(cipher, "s3cret");
     String before = settings.getCredentials().passwordEncrypted();
-    SecretCipher rotated = TestKeysets.cipher(TestKeysets.rotate(KEYSET));
+    SecretCipher rotated = ThrowawayKeysets.cipher(ThrowawayKeysets.rotate(KEYSET));
     TenantMailSettingsService afterRotation = new TenantMailSettingsService(repository, rotated);
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
 

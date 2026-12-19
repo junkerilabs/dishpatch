@@ -3,7 +3,7 @@ package dev.manish.dishpatch.shared.secrets;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
-import dev.manish.dishpatch.support.TestKeysets;
+import dev.manish.dishpatch.support.ThrowawayKeysets;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
@@ -11,8 +11,8 @@ class SecretCipherTest {
 
   private static final String CONTEXT = "tenant-mail-settings:t1:password";
 
-  private final String keyset = TestKeysets.generate();
-  private final SecretCipher cipher = TestKeysets.cipher(keyset);
+  private final String keyset = ThrowawayKeysets.generate();
+  private final SecretCipher cipher = ThrowawayKeysets.cipher(keyset);
 
   @Test
   void encrypt_thenDecrypt_givesTheSecretBack() {
@@ -55,7 +55,7 @@ class SecretCipherTest {
   @Test
   void decrypt_keyRemovedFromKeyset_isRefused() {
     String ciphertext = cipher.encrypt("s3cret", CONTEXT);
-    SecretCipher otherKeys = TestKeysets.cipher(TestKeysets.generate());
+    SecretCipher otherKeys = ThrowawayKeysets.cipher(ThrowawayKeysets.generate());
 
     assertThatIllegalStateException().isThrownBy(() -> otherKeys.decrypt(ciphertext, CONTEXT));
   }
@@ -63,7 +63,7 @@ class SecretCipherTest {
   @Test
   void rotation_oldValuesStillDecryptAndMoveToTheNewPrimaryKey() {
     String oldCiphertext = cipher.encrypt("s3cret", CONTEXT);
-    SecretCipher rotated = TestKeysets.cipher(TestKeysets.rotate(keyset));
+    SecretCipher rotated = ThrowawayKeysets.cipher(ThrowawayKeysets.rotate(keyset));
 
     assertThat(rotated.isOnPrimaryKey(oldCiphertext)).isFalse();
     assertThat(rotated.decrypt(oldCiphertext, CONTEXT)).isEqualTo("s3cret");

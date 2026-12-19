@@ -116,6 +116,12 @@ public class SecretCipher {
     return encrypt(decrypt(ciphertext, context), context);
   }
 
+  /**
+   * Encodes text as UTF-8.
+   *
+   * @param text the text
+   * @return its bytes
+   */
   private static byte[] utf8(String text) {
     return text.getBytes(StandardCharsets.UTF_8);
   }

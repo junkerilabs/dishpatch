@@ -1,0 +1,174 @@
+package dev.manish.dishpatch.menu.domain;
+
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * A menu category, brand-wide (shown at every location, BR-010) or belonging to one location.
+ *
+ * <p>Archiving keeps the row, so past orders keep their reference, and frees its sort position.
+ *
+ * <p>Not final: Hibernate subclasses it for lazy references.
+ */
+@Entity
+@Table(name = "menu_categories")
+public class MenuCategory extends TenantOwnedEntity {
+
+  private static final int NAME_MAX = 100;
+  private static final int DESCRIPTION_MAX = 500;
+
+  private UUID locationId;
+
+  @Column(nullable = false)
+  private String name;
+
+  private String description;
+
+  private Integer sortOrder;
+
+  private Instant archivedAt;
+
+  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+
+  /** For Hibernate, which creates instances when it loads rows. */
+  protected MenuCategory() {}
+
+  private MenuCategory(UUID locationId, String name, String description, int sortOrder) {
+    this.locationId = locationId;
+    rename(name, description);
+    this.sortOrder = MenuRules.sortOrder(sortOrder);
+  }
+
+  /**
+   * A category shown at every location of the brand.
+   *
+   * @param name the name, 1 to 100 characters
+   * @param description the description, up to 500 characters; blank for none
+   * @param sortOrder its position among the brand-wide categories
+   * @return the category
+   */
+  public static MenuCategory brandWide(String name, String description, int sortOrder) {
+    return new MenuCategory(null, name, description, sortOrder);
+  }
+
+  /**
+   * A category shown only at one location.
+   *
+   * @param locationId the location
+   * @param name the name, 1 to 100 characters
+   * @param description the description, up to 500 characters; blank for none
+   * @param sortOrder its position among the location's own categories
+   * @return the category
+   */
+  public static MenuCategory forLocation(
+      UUID locationId, String name, String description, int sortOrder) {
+    return new MenuCategory(
+        Objects.requireNonNull(locationId, "locationId"), name, description, sortOrder);
+  }
+
+  /**
+   * Changes the name and description.
+   *
+   * @param name the name, 1 to 100 characters
+   * @param description the description, up to 500 characters; blank for none
+   */
+  public final void rename(String name, String description) {
+    this.name = MenuRules.name(name, NAME_MAX);
+    this.description = MenuRules.optionalText(description, DESCRIPTION_MAX);
+  }
+
+  /**
+   * Moves the category to another position. A reorder that swaps positions runs in one transaction;
+   * the database checks that positions are unique when it commits.
+   *
+   * @param sortOrder the new position
+   * @throws IllegalStateException if the category is archived
+   */
+  public void moveTo(int sortOrder) {
+    if (isArchived()) {
+      throw new IllegalStateException("An archived category has no position");
+    }
+    this.sortOrder = MenuRules.sortOrder(sortOrder);
+  }
+
+  /**
+   * Archives the category and frees its position.
+   *
+   * @param now the time of archiving
+   */
+  public void archive(Instant now) {
+    this.archivedAt = Objects.requireNonNull(now, "now");
+    this.sortOrder = null;
+  }
+
+  /**
+   * Brings an archived category back at a position.
+   *
+   * @param sortOrder the position it comes back at
+   */
+  public void restore(int sortOrder) {
+    this.sortOrder = MenuRules.sortOrder(sortOrder);
+    this.archivedAt = null;
+  }
+
+  /**
+   * The location the category belongs to.
+   *
+   * @return the location, or empty for a brand-wide category
+   */
+  public Optional<UUID> getLocationId() {
+    return Optional.ofNullable(locationId);
+  }
+
+  /**
+   * The name.
+   *
+   * @return the name
+   */
+  public String getName() {
+    return name;
+  }
+
+  /**
+   * The description.
+   *
+   * @return the description, or empty when there is none
+   */
+  public Optional<String> getDescription() {
+    return Optional.ofNullable(description);
+  }
+
+  /**
+   * The position.
+   *
+   * @return the position, or empty when the category is archived
+   */
+  public Optional<Integer> getSortOrder() {
+    return Optional.ofNullable(sortOrder);
+  }
+
+  /**
+   * Whether the category is archived.
+   *
+   * @return true when archived
+   */
+  public boolean isArchived() {
+    return archivedAt != null;
+  }
+
+  /**
+   * The version that {@code If-Match} checks.
+   *
+   * @return the version
+   */
+  public long getVersion() {
+    return version;
+  }
+}

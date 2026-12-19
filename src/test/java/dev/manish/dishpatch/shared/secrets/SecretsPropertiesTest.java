@@ -2,7 +2,7 @@ package dev.manish.dishpatch.shared.secrets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import dev.manish.dishpatch.support.TestKeysets;
+import dev.manish.dishpatch.support.ThrowawayKeysets;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -18,7 +18,7 @@ class SecretsPropertiesTest {
   @Test
   void startup_withKeyset_succeeds() {
     runner
-        .withPropertyValues("dishpatch.secrets.keyset=" + TestKeysets.generate())
+        .withPropertyValues("dishpatch.secrets.keyset=" + ThrowawayKeysets.generate())
         .run(context -> assertThat(context).hasNotFailed().hasSingleBean(SecretCipher.class));
   }
 
