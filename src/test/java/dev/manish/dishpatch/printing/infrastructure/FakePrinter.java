@@ -72,7 +72,7 @@ public final class FakePrinter implements AutoCloseable {
   /** A recorded reply of the given type for a ticket, as this printer sends it. */
   public String reply(int type, String ticketId) {
     String ticket = type == 3 ? ticketId + "-Received" : ticketId;
-    return type + ";[" + printerId + "];9800;" + ticket;
+    return "%d;[%s];9800;%s".formatted(type, printerId, ticket);
   }
 
   /** The jobs read so far. */

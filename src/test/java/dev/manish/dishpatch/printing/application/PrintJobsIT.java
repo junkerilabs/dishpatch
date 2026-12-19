@@ -217,7 +217,7 @@ class PrintJobsIT {
             (n, ticket) ->
                 List.of(
                     "not a printer message",
-                    "2;[" + PRINTER + "];9820;-70;35;20261219",
+                    "2;[%s];9820;-70;35;20261219".formatted(PRINTER),
                     reply(4, "another-ticket"),
                     reply(4, ticket)))) {
 
@@ -359,6 +359,6 @@ class PrintJobsIT {
 
   private static String reply(int type, String ticketId) {
     String ticket = type == 3 ? ticketId + "-Received" : ticketId;
-    return type + ";[" + PRINTER + "];9800;" + ticket;
+    return "%d;[%s];9800;%s".formatted(type, PRINTER, ticket);
   }
 }

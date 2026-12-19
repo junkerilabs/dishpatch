@@ -9,21 +9,24 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 class PrintJobsWiringTest {
 
   @Test
   void context_withBrokerConnection_createsTheServiceWithTheSystemClock() {
-    new ApplicationContextRunner()
-        .withBean(MqttPrinterConnection.class, () -> mock(MqttPrinterConnection.class))
-        .withBean(
-            PrintingSettings.class,
-            () ->
-                new PrintingSettings(
-                    false, "", 1883, false, "", "", "PrintSuccess", Duration.ofSeconds(1), 1))
-        .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
-        .withUserConfiguration(PrintJobs.class)
-        .run(context -> assertThat(context).hasSingleBean(PrintJobs.class));
+    try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+      context.registerBean(MqttPrinterConnection.class, () -> mock(MqttPrinterConnection.class));
+      context.registerBean(
+          PrintingSettings.class,
+          () ->
+              new PrintingSettings(
+                  false, "", 1883, false, "", "", "PrintSuccess", Duration.ofSeconds(1), 1));
+      context.registerBean(MeterRegistry.class, SimpleMeterRegistry::new);
+      context.register(PrintJobs.class);
+      context.refresh();
+
+      assertThat(context.getBeansOfType(PrintJobs.class)).hasSize(1);
+    }
   }
 }

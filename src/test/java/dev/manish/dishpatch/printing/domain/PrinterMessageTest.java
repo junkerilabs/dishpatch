@@ -14,13 +14,13 @@ class PrinterMessageTest {
 
   @Test
   void parse_printDone_readsPrinterStateAndTicket() {
-    assertThat(PrinterMessage.parse("4;[" + ID + "];9800;SimplePrint"))
+    assertThat(PrinterMessage.parse("4;[%s];9800;SimplePrint".formatted(ID)))
         .contains(new PrinterMessage(PrinterMessage.Type.PRINTED, ID, "9800", "SimplePrint"));
   }
 
   @Test
   void parse_received_stripsTheReceivedSuffix() {
-    assertThat(PrinterMessage.parse("3;[" + ID + "];9800;SimplePrint-Received\r\n"))
+    assertThat(PrinterMessage.parse("3;[%s];9800;SimplePrint-Received\r\n".formatted(ID)))
         .contains(new PrinterMessage(PrinterMessage.Type.RECEIVED, ID, "9800", "SimplePrint"));
   }
 

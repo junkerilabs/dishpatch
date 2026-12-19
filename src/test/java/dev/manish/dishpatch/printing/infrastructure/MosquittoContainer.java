@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
 import java.time.Duration;
+import java.util.UUID;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.MountableFile;
@@ -15,9 +16,15 @@ public final class MosquittoContainer extends GenericContainer<MosquittoContaine
   public static final String IMAGE = "eclipse-mosquitto:2.0.23";
 
   public static final String WORKER = "dishpatch-worker";
-  public static final String WORKER_PASSWORD = "worker-test-password";
+
+  /** A password made fresh for each run, so no broker password is written into the tests. */
+  public static final String WORKER_PASSWORD = UUID.randomUUID().toString();
+
   public static final String PRINTER = "TESTPRINTER1";
-  public static final String PRINTER_PASSWORD = "printer-test-password";
+
+  /** Another fresh password, shared by both printer accounts. */
+  public static final String PRINTER_PASSWORD = UUID.randomUUID().toString();
+
   public static final String OTHER_PRINTER = "TESTPRINTER2";
 
   /** Creates the container with a worker account and two printer accounts. */
@@ -27,7 +34,7 @@ public final class MosquittoContainer extends GenericContainer<MosquittoContaine
     withEnv("MQTT_WORKER_PASSWORD", WORKER_PASSWORD);
     withEnv(
         "MQTT_PRINTER_ACCOUNTS",
-        PRINTER + ":" + PRINTER_PASSWORD + " " + OTHER_PRINTER + ":" + PRINTER_PASSWORD);
+        "%s:%s %s:%s".formatted(PRINTER, PRINTER_PASSWORD, OTHER_PRINTER, PRINTER_PASSWORD));
     for (String file : new String[] {"mosquitto.conf", "acl", "start.sh"}) {
       withCopyFileToContainer(
           MountableFile.forHostPath("docker/mosquitto/" + file), "/mosquitto/config/" + file);
