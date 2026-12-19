@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
@@ -72,6 +73,8 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  private static final Pattern PATH_VARIABLE = Pattern.compile("\\{[^}]+}");
+
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
   private static final List<Endpoint> MATRIX =
       List.of(
@@ -88,7 +91,9 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)));
+          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
@@ -164,7 +169,8 @@ class AuthorizationMatrixIT {
 
   private MockHttpServletRequestBuilder call(Endpoint endpoint, Caller caller) {
     MockHttpServletRequestBuilder request =
-        request(endpoint.method(), endpoint.path()).header("X-Tenant", slug);
+        request(endpoint.method(), endpoint.path(), pathVariables(endpoint))
+            .header("X-Tenant", slug);
     if (endpoint.method() != HttpMethod.GET) {
       boolean patch = endpoint.method() == HttpMethod.PATCH;
       request
@@ -190,6 +196,15 @@ class AuthorizationMatrixIT {
               tokens.issueForTenant(
                   TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(caller.name())));
     };
+  }
+
+  /** A random id for each path variable, such as {@code {locationId}}; no such row exists. */
+  private static Object[] pathVariables(Endpoint endpoint) {
+    return PATH_VARIABLE
+        .matcher(endpoint.path())
+        .results()
+        .map(match -> UUID.randomUUID())
+        .toArray();
   }
 
   private static String code(MockHttpServletResponse response) throws Exception {

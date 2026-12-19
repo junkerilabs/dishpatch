@@ -4,12 +4,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.ZoneId;
+import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -51,6 +56,7 @@ class CrossTenantIT {
   @Autowired private FilterRegistrationBean<TenantFilter> tenantFilter;
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TenancyProbeRepository probes;
+  @Autowired private LocationRepository locations;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
 
@@ -76,7 +82,9 @@ class CrossTenantIT {
     return Stream.of(
         new CrossTenantCase("probe read with JPA", CrossTenantIT::seedProbe, "/api/v1/probes/{id}"),
         new CrossTenantCase(
-            "probe read with raw SQL", CrossTenantIT::seedProbe, "/api/v1/probes/{id}/name"));
+            "probe read with raw SQL", CrossTenantIT::seedProbe, "/api/v1/probes/{id}/name"),
+        new CrossTenantCase(
+            "public location read", CrossTenantIT::seedLocation, "/api/v1/locations/{id}"));
   }
 
   /** Reads probes the two ways module code reads tenant-owned data. */
@@ -121,11 +129,11 @@ class CrossTenantIT {
 
   @AfterEach
   void removeTenants() {
-    // Deleting a tenant cascades to its rows.
-    JdbcClient.create(dataSource)
-        .sql("delete from tenants where id in (:ids)")
-        .param("ids", List.of(tenants.owner().getId(), tenants.other().getId()))
-        .update();
+    // Deleting a tenant cascades to its probes; locations are never cascaded, so they go first.
+    List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql("delete from locations where tenant_id in (:ids)").param("ids", ids).update();
+    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -150,6 +158,21 @@ class CrossTenantIT {
 
   private UUID seedProbe() {
     return transaction.execute(status -> probes.save(new TenancyProbe("same name")).getId());
+  }
+
+  private UUID seedLocation() {
+    return transaction.execute(status ->
+        locations
+            .save(
+                new Location(
+                    "main",
+                    "Main",
+                    new PostalAddress("1 Main St", null, "Austin", "TX", "78701", "US"),
+                    "+15125550123",
+                    ZoneId.of("America/Chicago"),
+                    Currency.getInstance("USD"),
+                    "M-"))
+            .getId());
   }
 
   private static DomainException notFound() {
