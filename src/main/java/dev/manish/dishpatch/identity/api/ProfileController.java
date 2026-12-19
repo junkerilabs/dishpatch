@@ -2,11 +2,11 @@ package dev.manish.dishpatch.identity.api;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
-import dev.manish.dishpatch.identity.ManagedLocations;
 import dev.manish.dishpatch.identity.application.EmailChanges;
 import dev.manish.dishpatch.identity.application.Profiles;
 import dev.manish.dishpatch.identity.application.Profiles.Profile;
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;

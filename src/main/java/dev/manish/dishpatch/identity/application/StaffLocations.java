@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.identity.application;
 
-import dev.manish.dishpatch.identity.ManagedLocations;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
@@ -10,6 +9,7 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.util.Set;
 import java.util.UUID;
