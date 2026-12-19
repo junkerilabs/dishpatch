@@ -96,7 +96,7 @@ public class ReviewController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<PagedModel<ReviewResponse>> list(
+  public ResponseEntity<PagedModel<ReviewResponse>> listReviews(
       @PathVariable UUID locationId,
       @Parameter(description = "Include hidden reviews; managers and owners only")
           @RequestParam(defaultValue = "false")
@@ -140,7 +140,7 @@ public class ReviewController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<ReviewResponse> get(
+  public ResponseEntity<ReviewResponse> getReview(
       @PathVariable UUID locationId, @PathVariable UUID reviewId) {
     return respond(ResponseEntity.ok(), reviews.get(locationId, reviewId));
   }
@@ -177,7 +177,7 @@ public class ReviewController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<ReviewResponse> add(
+  public ResponseEntity<ReviewResponse> addReview(
       @PathVariable UUID locationId, @RequestBody AddReviewRequest request) {
     Review added =
         reviews.add(
@@ -230,7 +230,7 @@ public class ReviewController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<ReviewResponse> update(
+  public ResponseEntity<ReviewResponse> updateReview(
       @PathVariable UUID locationId,
       @PathVariable UUID reviewId,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
@@ -258,7 +258,8 @@ public class ReviewController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<Void> remove(@PathVariable UUID locationId, @PathVariable UUID reviewId) {
+  public ResponseEntity<Void> removeReview(
+      @PathVariable UUID locationId, @PathVariable UUID reviewId) {
     reviews.remove(locationId, reviewId);
     return ResponseEntity.noContent().build();
   }
