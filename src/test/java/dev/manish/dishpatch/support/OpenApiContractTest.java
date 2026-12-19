@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,9 @@ class OpenApiContractTest {
       new OpenApiContract(Path.of("src", "test", "resources", "openapi", "contract-fixture.json"));
 
   private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new FixtureController()).build();
+
+  private final RestTestClient client =
+      RestTestClient.bindToController(new FixtureController()).build();
 
   @RestController
   static class FixtureController {
@@ -156,6 +160,63 @@ class OpenApiContractTest {
     assertThatThrownBy(() -> expectMatch(get("/nothing-here")))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("No handler mapping");
+  }
+
+  @Test
+  void exchange_bodyMatchesSchema_passesAndLeavesTheBodyReadable() {
+    client
+        .get()
+        .uri("/menus/1")
+        .exchange()
+        .expectAll(contract.conforms())
+        .expectBody()
+        .jsonPath("$.name")
+        .isEqualTo("Lunch");
+  }
+
+  @Test
+  void exchange_fieldHasWrongType_failsWithTheTemplate() {
+    var response = client.get().uri("/menus/2").exchange();
+
+    assertThatThrownBy(() -> response.expectAll(contract.conforms()))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("GET /menus/{id} does not match the OpenAPI document")
+        .hasMessageContaining("/id");
+  }
+
+  @Test
+  void exchange_emptyBodyWithDocumentedStatus_passes() {
+    var response = client.delete().uri("/menus/1").exchange();
+
+    assertThatNoException().isThrownBy(() -> response.expectAll(contract.conforms()));
+  }
+
+  @Test
+  void exchange_undocumentedStatus_fails() {
+    var response = client.delete().uri("/menus/7").exchange();
+
+    assertThatThrownBy(() -> response.expectAll(contract.conforms()))
+        .isInstanceOf(AssertionError.class)
+        .hasMessage("Status 202 of DELETE /menus/{id} is not in the OpenAPI document");
+  }
+
+  @Test
+  void exchange_literalPath_winsOverTemplate() {
+    // Served by /menus/{id} as a 404, but /menus/today is documented as its own path.
+    var response = client.get().uri("/menus/today").exchange();
+
+    assertThatThrownBy(() -> response.expectAll(contract.conforms()))
+        .isInstanceOf(AssertionError.class)
+        .hasMessage("Status 404 of GET /menus/today is not in the OpenAPI document");
+  }
+
+  @Test
+  void exchange_undocumentedPath_fails() {
+    var response = client.get().uri("/undocumented").exchange();
+
+    assertThatThrownBy(() -> response.expectAll(contract.conforms()))
+        .isInstanceOf(AssertionError.class)
+        .hasMessage("GET /undocumented is not in the OpenAPI document");
   }
 
   @Test

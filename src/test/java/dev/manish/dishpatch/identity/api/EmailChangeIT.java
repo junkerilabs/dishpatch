@@ -1,8 +1,9 @@
 package dev.manish.dishpatch.identity.api;
 
+import static dev.manish.dishpatch.support.Mailbox.html;
+import static dev.manish.dishpatch.support.Mailbox.text;
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -17,23 +18,16 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
-import jakarta.mail.Message;
-import jakarta.mail.Multipart;
-import jakarta.mail.Part;
-import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Duration;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,7 +63,6 @@ class EmailChangeIT {
 
   private static final String PASSWORD = "correct horse battery";
   private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
-  private static final Duration WAIT = Duration.ofSeconds(20);
   private static final String CONFIRM_SUBJECT = "Confirm your new email address";
 
   @RegisterExtension
@@ -312,60 +305,11 @@ class EmailChangeIT {
   }
 
   private static MimeMessage awaitMail(String subject, String recipient) {
-    return await()
-        .atMost(WAIT)
-        .until(
-            () ->
-                Arrays.stream(SMTP.getReceivedMessages())
-                    .filter(m -> subject.equals(subjectOf(m)) && recipient.equals(to(m)))
-                    .reduce((earlier, later) -> later),
-            Optional::isPresent)
-        .orElseThrow();
-  }
-
-  private static String subjectOf(MimeMessage message) {
-    try {
-      return message.getSubject();
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
-  }
-
-  private static String to(MimeMessage message) {
-    try {
-      return ((InternetAddress) message.getRecipients(Message.RecipientType.TO)[0]).getAddress();
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
+    return new Mailbox(SMTP).await(subject, recipient);
   }
 
   private static String token(String text) {
-    Matcher matcher = TOKEN.matcher(text);
-    assertThat(matcher.find()).as("confirmation link in %s", text).isTrue();
-    return matcher.group(1);
-  }
-
-  private static String text(MimeMessage message) throws Exception {
-    return part(message, "text/plain");
-  }
-
-  private static String html(MimeMessage message) throws Exception {
-    return part(message, "text/html");
-  }
-
-  private static String part(Part part, String contentType) throws Exception {
-    if (part.isMimeType(contentType)) {
-      return (String) part.getContent();
-    }
-    if (part.getContent() instanceof Multipart multipart) {
-      for (int i = 0; i < multipart.getCount(); i++) {
-        String found = part(multipart.getBodyPart(i), contentType);
-        if (!found.isEmpty()) {
-          return found;
-        }
-      }
-    }
-    return "";
+    return Mailbox.find(TOKEN, text);
   }
 
   private static String sha256(String value) throws Exception {
