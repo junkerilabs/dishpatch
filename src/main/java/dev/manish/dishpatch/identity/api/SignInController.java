@@ -94,7 +94,8 @@ public class SignInController {
   @PermitAll
   @Operation(summary = "Create a customer account")
   // Listing any response replaces the one springdoc infers, so the success response is listed too.
-  @ApiResponse(responseCode = "200", description = "OK")
+  // 202 whether or not the email already has an account, so the answer reveals nothing.
+  @ApiResponse(responseCode = "202", description = "Accepted")
   @RateLimitedResponse
   public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
     signIns.register(request.email(), request.password(), request.name());
