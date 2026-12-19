@@ -11,7 +11,7 @@
   "paths" : {
     "/api/v1/audit-events" : {
       "get" : {
-        "operationId" : "list_2",
+        "operationId" : "list",
         "parameters" : [ {
           "description" : "Only this action, such as SIGN_IN_FAILED",
           "in" : "query",
@@ -739,7 +739,7 @@
     },
     "/api/v1/locations/{locationId}/printer-settings" : {
       "get" : {
-        "operationId" : "get",
+        "operationId" : "getPrinterSettings",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -801,7 +801,7 @@
         "tags" : [ "printer-settings-controller" ]
       },
       "put" : {
-        "operationId" : "replace",
+        "operationId" : "replacePrinterSettings",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -912,7 +912,7 @@
     },
     "/api/v1/locations/{locationId}/printers" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "listPrinters",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -999,7 +999,7 @@
         "tags" : [ "printer-controller" ]
       },
       "post" : {
-        "operationId" : "add_1",
+        "operationId" : "addPrinter",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1093,7 +1093,7 @@
     },
     "/api/v1/locations/{locationId}/printers/{printerId}" : {
       "delete" : {
-        "operationId" : "remove_1",
+        "operationId" : "removePrinter",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1150,7 +1150,7 @@
         "tags" : [ "printer-controller" ]
       },
       "get" : {
-        "operationId" : "get_2",
+        "operationId" : "getPrinter",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1216,7 +1216,7 @@
     },
     "/api/v1/locations/{locationId}/reviews" : {
       "get" : {
-        "operationId" : "list",
+        "operationId" : "listReviews",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1313,7 +1313,7 @@
         "tags" : [ "review-controller" ]
       },
       "post" : {
-        "operationId" : "add",
+        "operationId" : "addReview",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1401,7 +1401,7 @@
     },
     "/api/v1/locations/{locationId}/reviews/{reviewId}" : {
       "delete" : {
-        "operationId" : "remove",
+        "operationId" : "removeReview",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1458,7 +1458,7 @@
         "tags" : [ "review-controller" ]
       },
       "get" : {
-        "operationId" : "get_1",
+        "operationId" : "getReview",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1528,7 +1528,7 @@
         "tags" : [ "review-controller" ]
       },
       "patch" : {
-        "operationId" : "update_1",
+        "operationId" : "updateReview",
         "parameters" : [ {
           "in" : "path",
           "name" : "locationId",
@@ -1637,7 +1637,7 @@
     },
     "/api/v1/me" : {
       "get" : {
-        "operationId" : "get_1",
+        "operationId" : "get",
         "responses" : {
           "200" : {
             "content" : {
