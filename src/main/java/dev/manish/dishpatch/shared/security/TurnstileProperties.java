@@ -17,6 +17,8 @@ import org.springframework.validation.annotation.Validated;
  *     so such a request gets 503
  * @param failedSignInsBeforeCheck refused sign-ins from one address before sign-in needs a token
  * @param failedSignInWindow how long a refused sign-in counts after the most recent one
+ * @param siteKey the site's public key, which the storefront loads the widget with; required when
+ *     enabled and shown to anyone in the client configuration
  */
 @Validated
 @ConfigurationProperties("dishpatch.security.turnstile")
@@ -25,13 +27,18 @@ public record TurnstileProperties(
     String secretKey,
     @DefaultValue("false") boolean failOpen,
     @Min(1) @DefaultValue("3") int failedSignInsBeforeCheck,
-    @NotNull @DurationMin(minutes = 1) @DefaultValue("15m") Duration failedSignInWindow) {
+    @NotNull @DurationMin(minutes = 1) @DefaultValue("15m") Duration failedSignInWindow,
+    String siteKey) {
 
   /** Refuses to start with the checks on and no secret key. */
   public TurnstileProperties {
     if (enabled && (secretKey == null || secretKey.isBlank())) {
       throw new IllegalArgumentException(
           "dishpatch.security.turnstile.secret-key is required while Turnstile is enabled");
+    }
+    if (enabled && (siteKey == null || siteKey.isBlank())) {
+      throw new IllegalArgumentException(
+          "dishpatch.security.turnstile.site-key is required while Turnstile is enabled");
     }
   }
 

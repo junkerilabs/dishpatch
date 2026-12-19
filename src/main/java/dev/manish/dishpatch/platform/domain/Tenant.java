@@ -32,6 +32,14 @@ public class Tenant extends AuditedEntity {
   @Column(nullable = false)
   private TenantStatus status;
 
+  private String logoUrl;
+
+  private String brandColor;
+
+  private String termsUrl;
+
+  private String privacyUrl;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -89,5 +97,27 @@ public class Tenant extends AuditedEntity {
   /** Stops serving the tenant's requests while keeping its data. */
   public void suspend() {
     status = TenantStatus.SUSPENDED;
+  }
+
+  /**
+   * The storefront's branding and legal links.
+   *
+   * @return the branding, with empty parts as {@code null}
+   */
+  public Branding getBranding() {
+    return new Branding(logoUrl, brandColor, termsUrl, privacyUrl);
+  }
+
+  /**
+   * Replaces the storefront's branding and legal links.
+   *
+   * @param branding the new branding; {@link Branding#NONE} clears it
+   */
+  public void changeBranding(Branding branding) {
+    Objects.requireNonNull(branding, "branding");
+    this.logoUrl = branding.logoUrl();
+    this.brandColor = branding.brandColor();
+    this.termsUrl = branding.termsUrl();
+    this.privacyUrl = branding.privacyUrl();
   }
 }

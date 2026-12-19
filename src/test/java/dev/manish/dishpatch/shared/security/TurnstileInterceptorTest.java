@@ -73,7 +73,8 @@ class TurnstileInterceptorTest {
   private TurnstileInterceptor interceptor(boolean failOpen) {
     return new TurnstileInterceptor(
         cloudflare,
-        new TurnstileProperties(true, "test-secret", failOpen, 3, Duration.ofMinutes(15)));
+        new TurnstileProperties(
+            true, "test-secret", failOpen, 3, Duration.ofMinutes(15), "test-site-key"));
   }
 
   private static MockHttpServletRequest withToken() {

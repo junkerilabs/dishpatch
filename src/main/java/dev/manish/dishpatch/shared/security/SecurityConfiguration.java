@@ -131,7 +131,10 @@ public class SecurityConfiguration {
    * locations. Only {@code GET}; changes to the same resources need an access token.
    */
   private static final String[] PUBLIC_API_READS = {
-    "/api/v1/locations", "/api/v1/locations/*", "/api/v1/locations/*/announcements"
+    "/api/v1/client-config",
+    "/api/v1/locations",
+    "/api/v1/locations/*",
+    "/api/v1/locations/*/announcements"
   };
 
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
@@ -147,6 +150,9 @@ public class SecurityConfiguration {
 
   /** Administration that removes what only an owner may: archiving a location. */
   private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
+
+  /** Administration that changes what only an owner may: the business's branding. */
+  private static final String[] OWNER_ONLY_UPDATES = {"/api/v1/admin/branding"};
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -216,6 +222,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, OWNER_ONLY_CREATES)
                 .hasRole("OWNER")
                 .requestMatchers(HttpMethod.DELETE, OWNER_ONLY_DELETES)
+                .hasRole("OWNER")
+                .requestMatchers(HttpMethod.PUT, OWNER_ONLY_UPDATES)
                 .hasRole("OWNER")
                 .requestMatchers(ADMIN_PATHS)
                 .hasRole("MANAGER")

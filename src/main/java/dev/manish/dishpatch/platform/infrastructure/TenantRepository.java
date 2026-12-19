@@ -20,6 +20,14 @@ public interface TenantRepository extends Repository<Tenant, UUID> {
   Tenant save(Tenant tenant);
 
   /**
+   * Saves a loaded tenant and writes it now, so its new version is known.
+   *
+   * @param tenant the tenant to save
+   * @return the saved tenant
+   */
+  Tenant saveAndFlush(Tenant tenant);
+
+  /**
    * Finds a tenant by its id, as operator endpoints name it.
    *
    * @param id the tenant's id

@@ -56,7 +56,7 @@ spring:
   cache:
     # In-process Caffeine caches (ADR 0006). Every cache is named here and has a size limit and an
     # expiry, which is how long a change can take to show if an eviction is missed.
-    cache-names: public-locations,public-location-pages
+    cache-names: public-locations,public-location-pages,client-config
     caffeine:
       spec: maximumSize=10000,expireAfterWrite=5m
   flyway:
@@ -146,6 +146,8 @@ dishpatch:
       # profile has no default.
       enabled: ${TURNSTILE_ENABLED:true}
       secret-key: ${TURNSTILE_SECRET_KEY:1x0000000000000000000000000000000AA}
+      # The public key the storefront loads the widget with. The default is Cloudflare's test key.
+      site-key: ${TURNSTILE_SITE_KEY:1x00000000000000000000AA}
       # Whether requests go through while Cloudflare cannot be reached (otherwise they get 503).
       fail-open: ${TURNSTILE_FAIL_OPEN:false}
       # Refused sign-ins from one address, within the window, before sign-in needs a token.
@@ -376,6 +378,7 @@ dishpatch:
       issuer: ${ACCESS_TOKEN_ISSUER:}
     turnstile:
       secret-key: ${TURNSTILE_SECRET_KEY:}
+      site-key: ${TURNSTILE_SITE_KEY:}
   mail:
     from-address: ${MAIL_FROM_ADDRESS:}
     allow-unsafe-tenant-servers: false
