@@ -43,6 +43,7 @@
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
     <tink.version>1.24.0</tink.version>
+    <stripe-java.version>35.0.0</stripe-java.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -124,6 +125,12 @@
       <groupId>com.google.crypto.tink</groupId>
       <artifactId>tink</artifactId>
       <version>${tink.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Stripe's own Java SDK (KAN-110): one thread-safe StripeClient per location's API key. -->
+      <groupId>com.stripe</groupId>
+      <artifactId>stripe-java</artifactId>
+      <version>${stripe-java.version}</version>
     </dependency>
     <dependency>
       <!-- Scheduled jobs and side-effect tasks on PostgreSQL (ADR 0013). -->
