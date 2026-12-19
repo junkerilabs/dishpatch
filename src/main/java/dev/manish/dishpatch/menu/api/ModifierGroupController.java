@@ -7,6 +7,7 @@ import dev.manish.dishpatch.menu.api.MenuItemController.ItemResponse;
 import dev.manish.dishpatch.menu.application.MenuModifiers;
 import dev.manish.dishpatch.menu.application.MenuModifiers.ChoiceChanges;
 import dev.manish.dishpatch.menu.application.MenuModifiers.ChoiceDraft;
+import dev.manish.dishpatch.menu.application.MenuModifiers.LimitChanges;
 import dev.manish.dishpatch.menu.application.MenuModifiers.Limits;
 import dev.manish.dishpatch.menu.domain.ModifierChoice;
 import dev.manish.dishpatch.menu.domain.ModifierChoiceLocation;
@@ -474,7 +475,7 @@ public class ModifierGroupController {
   /**
    * A group's name or limits to change. A class rather than a record, so a left-out property is
    * told apart from {@code null}: a {@code null} name or minimum is refused, and a {@code null}
-   * maximum removes the limit. The limits are applied together.
+   * maximum removes the limit. A limit left out keeps its value.
    */
   public static final class GroupPatch {
 
@@ -485,7 +486,7 @@ public class ModifierGroupController {
 
     @Min(1) @Max(MAX) private Integer maxChoices;
 
-    private boolean limitsSent;
+    private boolean maxSent;
 
     /**
      * The new name.
@@ -523,7 +524,6 @@ public class ModifierGroupController {
     @JsonSetter(nulls = Nulls.FAIL)
     public void setMinChoices(Integer minChoices) {
       this.minChoices = minChoices;
-      this.limitsSent = true;
     }
 
     /**
@@ -542,13 +542,14 @@ public class ModifierGroupController {
      */
     public void setMaxChoices(Integer maxChoices) {
       this.maxChoices = maxChoices;
-      this.limitsSent = true;
+      this.maxSent = true;
     }
 
-    Optional<Limits> limits() {
-      return limitsSent
-          ? Optional.of(new Limits(minChoices == null ? 0 : minChoices, maxChoices))
-          : Optional.empty();
+    LimitChanges limits() {
+      return new LimitChanges(
+          Optional.ofNullable(minChoices),
+          Optional.ofNullable(maxChoices),
+          maxSent && maxChoices == null);
     }
   }
 
