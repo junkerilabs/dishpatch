@@ -25,6 +25,17 @@ public enum MenuErrorCode implements ErrorCode {
   /** An item added to or restored into an archived category. */
   CATEGORY_ARCHIVED(HttpStatus.UNPROCESSABLE_CONTENT, "Category is archived"),
 
+  /** Choice limits a customer could not meet with the choices the group offers. */
+  MODIFIER_LIMITS_INVALID(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Choice limits do not fit the group's choices"),
+
+  /** A modifier group offered with an item it cannot belong to, or an archived one. */
+  MODIFIER_GROUP_MISMATCH(HttpStatus.UNPROCESSABLE_CONTENT, "Modifier group cannot be offered"),
+
+  /** A location's own availability for a choice of a group that belongs to one location. */
+  MODIFIER_GROUP_NOT_SHARED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Only shared groups have location settings"),
+
   /** A sold-out time without sold out, or one already past. */
   INVALID_AVAILABILITY(HttpStatus.UNPROCESSABLE_CONTENT, "Availability is not valid");
 
