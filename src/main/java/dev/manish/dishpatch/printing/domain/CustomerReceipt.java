@@ -18,7 +18,6 @@ import dev.manish.dishpatch.printing.domain.PrintableOrder.Totals;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -64,7 +63,7 @@ public final class CustomerReceipt {
     title(writer, order, options);
     writer.rule('=');
     if (options.shows(DUE_TIME)) {
-      dueText(order).ifPresent(due -> writer.line(" " + due, BOLD).rule('-'));
+      order.dueText().ifPresent(due -> writer.line(" " + due, BOLD).rule('-'));
     }
     contact(writer, order, options);
     if (options.shows(ORDER_NOTES) && !order.notes().isBlank()) {
@@ -79,25 +78,6 @@ public final class CustomerReceipt {
     }
     writer.line("").wrap(thanks(order, options), CENTER);
     return writer.lines();
-  }
-
-  /** "READY BY 9:57 PM", with the date when it is not the day the order was placed. */
-  static Optional<String> dueText(PrintableOrder order) {
-    String label = order.fulfillment() == Fulfillment.DELIVERY ? "DELIVER BY" : "READY BY";
-    return switch (order.due()) {
-      case DueTime.At at -> {
-        boolean sameDay =
-            ReceiptFormats.date(at.time(), order.zone())
-                .equals(ReceiptFormats.date(order.placedAt(), order.zone()));
-        String time = ReceiptFormats.time(at.time(), order.zone());
-        yield Optional.of(
-            label
-                + " "
-                + (sameDay ? time : ReceiptFormats.date(at.time(), order.zone()) + ", " + time));
-      }
-      case DueTime.InMinutes estimate -> Optional.of("READY IN ~" + estimate.minutes() + " MIN");
-      case DueTime.Unknown unknown -> Optional.empty();
-    };
   }
 
   /** The location's name, address, phone, website and header text, centred. */
@@ -162,7 +142,7 @@ public final class CustomerReceipt {
       writer.line(" CUSTOMER", BOLD).wrap(contact, LineStyle.NORMAL, " ", " ").rule('-');
     }
     if (delivery && order.delivery().dropoff() != Dropoff.UNSPECIFIED) {
-      writer.line(" DROP-OFF: " + dropoffText(order.delivery().dropoff()), BOLD);
+      writer.line(" DROP-OFF: %s".formatted(dropoffText(order.delivery().dropoff())), BOLD);
       if (!order.delivery().driverNote().isBlank()) {
         writer.wrap(order.delivery().driverNote(), LineStyle.NORMAL, " DRIVER: ", "         ");
       }

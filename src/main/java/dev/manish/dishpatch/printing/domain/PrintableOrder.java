@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Everything a ticket or receipt prints about one order, taken from the order snapshot. Templates
@@ -58,6 +59,27 @@ public record PrintableOrder(
     requireNonNull(totals, "totals");
     requireNonNull(paymentState, "paymentState");
     requireNonNull(notes, "notes");
+  }
+
+  /**
+   * The due time as both printouts show it: "READY BY 9:57 PM", with the date when it is not the
+   * day the order was placed, or "READY IN ~20 MIN" for an estimate.
+   *
+   * @return the text, or empty when the due time is unknown
+   */
+  public Optional<String> dueText() {
+    String label = fulfillment == Fulfillment.DELIVERY ? "DELIVER BY" : "READY BY";
+    return switch (due) {
+      case DueTime.At at -> {
+        String time = ReceiptFormats.time(at.time(), zone);
+        String day = ReceiptFormats.date(at.time(), zone);
+        boolean sameDay = day.equals(ReceiptFormats.date(placedAt, zone));
+        yield Optional.of("%s %s".formatted(label, sameDay ? time : day + ", " + time));
+      }
+      case DueTime.InMinutes estimate ->
+          Optional.of("READY IN ~%d MIN".formatted(estimate.minutes()));
+      case DueTime.Unknown unknown -> Optional.empty();
+    };
   }
 
   /** Total quantity across the items. */
