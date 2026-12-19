@@ -40,6 +40,16 @@ public class OrderStatusChange extends TenantOwnedEntity {
   /** For Hibernate, which creates instances when it loads rows. */
   protected OrderStatusChange() {}
 
+  /**
+   * The checked parts of an entry.
+   *
+   * @param orderId the order
+   * @param fromStatus the status before, or null when the order was placed
+   * @param toStatus the status after
+   * @param changedBy who made the change, or null for the system
+   * @param reason why, or null
+   * @param changedAt when
+   */
   private OrderStatusChange(
       UUID orderId,
       OrderStatus fromStatus,
