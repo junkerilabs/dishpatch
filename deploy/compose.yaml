@@ -49,6 +49,18 @@ services:
       ACCESS_TOKEN_CUSTOMER_KEYS: ${ACCESS_TOKEN_CUSTOMER_KEYS:?Set ACCESS_TOKEN_CUSTOMER_KEYS in deploy/.env}
       ACCESS_TOKEN_STAFF_KEYS: ${ACCESS_TOKEN_STAFF_KEYS:?Set ACCESS_TOKEN_STAFF_KEYS in deploy/.env}
       ACCESS_TOKEN_OPERATOR_KEYS: ${ACCESS_TOKEN_OPERATOR_KEYS:?Set ACCESS_TOKEN_OPERATOR_KEYS in deploy/.env}
+      # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are
+      # encrypted with. STARTTLS is required unless MAIL_STARTTLS=false.
+      MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
+      MAIL_IMPLICIT_TLS: ${MAIL_IMPLICIT_TLS:-false}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?Set MAIL_FROM_ADDRESS in deploy/.env}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
+      MAIL_SETTINGS_ENCRYPTION_KEY: ${MAIL_SETTINGS_ENCRYPTION_KEY:?Set MAIL_SETTINGS_ENCRYPTION_KEY in deploy/.env}
+      MAIL_SETTINGS_ENCRYPTION_SALT: ${MAIL_SETTINGS_ENCRYPTION_SALT:?Set MAIL_SETTINGS_ENCRYPTION_SALT in deploy/.env}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:

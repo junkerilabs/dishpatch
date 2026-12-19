@@ -221,12 +221,39 @@ each runs once across all instances. Operations: [docs/operations/jobs.md](docs/
   business id (order id, refund id) as the task instance id, so scheduling twice is a no-op.
 - Every task is safe to run twice: a run cut off by a crash or shutdown is run again. Key the work
   on the task instance id or on state the task checks first.
+- A task for one tenant has data that implements `TenantTaskData`, built with
+  `TenantTaskData.currentTenantId()` where it is scheduled. The task then runs with that tenant
+  bound to `TenantContext` and in its log lines; data with no tenant is refused. Data that
+  implements `RequestIdTaskData` carries the scheduling request's id into the task's logs the same
+  way.
+- A job for every tenant calls `TenantJobs.forEachActiveTenant(job, work)`. It reads active
+  tenants in pages, runs the work for one tenant at a time with that tenant bound, and logs and
+  skips a tenant whose work fails. When each tenant's work needs its own retries, schedule one
+  tenant task per tenant from there instead of doing the work inline.
 - A job works in bounded batches (a `LIMIT` per query, a transaction per batch) and logs the number
   of items it processed with `addKeyValue("items", n)`. One `Job run finished` line per run, with
   task, instance, outcome and duration, is logged for every task.
 - Task data is a small record of ids, stored as JSON. Never put entities or personal data in it.
   Renaming a task or a field of its data record breaks the tasks already stored, so add a new
   task name instead and let the old one drain.
+
+## Email
+
+Email goes through `Mailer` in the `notification` module, on Spring's `JavaMailSender` and
+Thymeleaf templates. A restaurant can save its own SMTP account (`TenantMailSettingsService`);
+mail for that tenant is sent through it and from its address. Without one, or outside a tenant,
+the platform account from `MAIL_*` is used. A failure on the restaurant's account is not retried
+on the platform account, so a bad setting shows up instead of mail quietly changing sender.
+
+- Send mail from a side-effect task, never inside a request or a business transaction. Schedule a
+  one-time task with ids only (order id, tenant via `TenantTaskData`) and
+  `SideEffectRetries.retryThenKeep()`; the task loads what it needs and calls
+  `Mailer.send(new MailMessage(to, subject, template, variables))`.
+- A template is `src/main/resources/templates/mail/<name>.html` plus a plain-text
+  `<name>.txt`. The HTML uses the `mail/layout :: email(title, content)` fragment. Variables are
+  escaped by Thymeleaf; never use `th:utext` with data from users. `brandName` is always set.
+- A restaurant's SMTP password is stored encrypted and never returned, logged or put in task
+  data. Its server must use TLS and may not be on a private network outside local development.
 
 ## API conventions
 
@@ -293,6 +320,12 @@ the full rules and the reasoning.
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. The API's
   content security policy allows nothing (`default-src 'none'`). Only the API docs pages, when
   they are switched on, get a policy that lets them load their own scripts and styles.
+- CSRF uses Spring Security's single-page-app setup. Responses set a readable `XSRF-TOKEN` cookie,
+  and every unsafe request without a bearer token, sign-up and sign-in included, must send the
+  cookie's value back in the `X-XSRF-TOKEN` header, or it gets 403. A browser app calls
+  `GET /api/v1/auth/csrf` once when it starts to get the cookie. Its page scripts must be able to
+  read that cookie, so serve the UI from the API's own host, or set the cookie's domain to a
+  parent domain both share. Requests with a bearer token skip the check.
 - CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
   and a preflight cached for an hour. An origin is a scheme, host and optional port, with no
   wildcard, path or trailing slash; anything else stops the application at startup. A new request
@@ -324,11 +357,21 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   save) and the read-only `created_at` and `updated_at` columns. Tenant-owned entities extend
   `TenantOwnedEntity` instead: Hibernate stamps `tenant_id` from `TenantContext` on insert, adds
   it to every HQL, JPQL and Criteria query, and refuses to change it. Native SQL is not filtered
-  by Hibernate (raw SQL rules: KAN-52). An entity that belongs to no tenant says why with
+  by Hibernate, so it goes through `TenantJdbc` (below). An entity that belongs to no tenant says why with
   `@GlobalEntity("...")`; an ArchUnit rule fails the build for an entity that does neither.
 - Tenant-owned data needs a bound tenant before its transaction starts, because Hibernate fixes a
   session's tenant when the session opens. A repository call with no tenant, or inside a
   transaction started for another tenant, throws.
+- Raw SQL in a module goes through `TenantJdbc`, never `JdbcClient` or `JdbcTemplate` (an ArchUnit
+  rule checks it). The SQL compares `tenant_id = :tenantId`, which the helper binds to the current
+  tenant, and passes every other value as a named parameter; binding `:tenantId` yourself throws.
+  Keep any `OR` inside parentheses, never write `tenant_id`, and give each raw query a cross-tenant
+  test, because the helper checks that the predicate is present, not how it is combined. Native
+  queries in a module (`@NativeQuery`, `@Query(nativeQuery = true)`, `@NamedNativeQuery`,
+  `createNative...`) and direct `DataSource` or `java.sql` use fail the same rules, because
+  Hibernate does not add the tenant to them. System work that belongs to no tenant, such as a
+  nightly cleanup of expired rows, uses `TenantJdbc.acrossTenants(...)`, which runs only while no
+  tenant is bound; keep it to rows no tenant can still use, and test it.
 - The database enforces what it can: `NOT NULL`, `CHECK` for states and amounts, unique
   constraints, foreign keys.
 - States are `text` with a `CHECK`, never a PostgreSQL `ENUM`. The stored values are the Java enum's
@@ -369,6 +412,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
   entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
+- Every endpoint that reads a tenant-owned resource by id adds a case to `CrossTenantIT`: both
+  tenants of `TwoTenants` get the same data, and the other tenant gets 404 for the owner's id.
+  Endpoints that stream or export a tenant's data (live feeds, CSV exports) and outbox handlers
+  add their own cross-tenant test in the story that builds them.
 - Mockito only at boundaries you do not own. External HTTP providers are stubbed at the HTTP level.
 - Time, randomness and ids are injected so tests repeat. No `Thread.sleep`; use Awaitility.
 - Every bug fix starts with a failing test.

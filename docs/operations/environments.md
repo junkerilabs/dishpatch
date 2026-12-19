@@ -81,6 +81,15 @@ fake those headers.
   environments (`openssl rand -base64 48`). A missing, short or shared secret stops the
   application at startup. To rotate, put the new secret first, deploy, and remove the old one
   once `ACCESS_TOKEN_TTL` (15 minutes by default) has passed.
+- `MAIL_HOST`, `MAIL_SMTP_PORT`, `MAIL_USERNAME` and `MAIL_PASSWORD` are the platform's SMTP
+  account, used for platform mail and for restaurants without their own account. STARTTLS on
+  port 587 is required by default; for TLS from the first byte set `MAIL_SMTP_PORT=465`,
+  `MAIL_IMPLICIT_TLS=true` and `MAIL_STARTTLS=false`. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME`
+  are the sender. A missing host or sender address stops the application at startup.
+- `MAIL_SETTINGS_ENCRYPTION_KEY` (at least 32 characters, `openssl rand -base64 48`) and
+  `MAIL_SETTINGS_ENCRYPTION_SALT` (hex, `openssl rand -hex 16`) encrypt restaurants' SMTP
+  passwords in the database. Use different values per environment and keep them: changing either
+  makes the stored passwords unreadable, and every restaurant has to enter its password again.
 
 ## Health checks
 

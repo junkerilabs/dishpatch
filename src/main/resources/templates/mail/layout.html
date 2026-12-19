@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!--
+  The frame every HTML email shares: the restaurant's (or platform's) name on top, the message, and
+  a footer. A template uses it with
+  <html th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">.
+  Thymeleaf escapes every th:text value, so customer-entered text cannot add markup.
+-->
+<html xmlns:th="http://www.thymeleaf.org" th:fragment="email(title, content)">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:replace="${title}">Email</title>
+</head>
+<body style="margin:0;padding:24px;background:#f4f4f5;font-family:Arial,Helvetica,sans-serif;color:#18181b;">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:24px;">
+    <h1 style="margin:0 0 16px;font-size:20px;" th:text="${brandName}">Restaurant</h1>
+    <main th:replace="${content}">Message</main>
+    <p style="margin:24px 0 0;font-size:12px;color:#71717a;" th:text="|Sent by ${brandName}|">Sent by Restaurant</p>
+  </div>
+</body>
+</html>

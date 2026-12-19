@@ -38,13 +38,13 @@ public class JobSchedulerConfiguration {
   }
 
   /**
-   * Restores the request id of tasks whose data carries one.
+   * Restores the request id and the tenant of tasks whose data carries them.
    *
    * @return the interceptor the starter adds to the scheduler
    */
   @Bean
-  RequestIdExecutionInterceptor requestIdExecutionInterceptor() {
-    return new RequestIdExecutionInterceptor();
+  TaskContextInterceptor taskContextInterceptor() {
+    return new TaskContextInterceptor();
   }
 
   /**
