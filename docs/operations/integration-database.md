@@ -24,7 +24,11 @@ limit, to its job summary.
    validates the applied migrations, and the application connects as its own login (KAN-209).
 4. The database and the login are dropped at the end, also when the run fails or is cancelled.
 
-Pull request runs are separate databases, so they can run side by side. Within a run, the test
+Pull request runs take turns: only one runs at a time across all pull requests, and a running one is
+never cancelled. Runs for `main` take turns in a line of their own, so they are never dropped for a
+pull request run. GitHub keeps one waiting run per line; a newer one replaces it, and the replaced
+run shows as cancelled until it is run again (re-run it from the Actions tab or push). Each run has
+its own database, so a `main` run and a pull request run can overlap safely. Within a run, the test
 contexts share the one database, so only one Spring test context is kept open at a time
 (`spring.test.context.cache.maxSize=1`). A second open context would run its own background-task
 scheduler on the same task table and could take another context's tasks. One pool of 3 connections

@@ -22,10 +22,15 @@ on:
 
 permissions: {}
 
+# Pull request runs take turns: one at a time across all pull requests, and a running one is never
+# cancelled. Runs for main (merges and manual runs) take turns in their own line, so a waiting pull
+# request run never drops a run for main. GitHub keeps one waiting run per line: a newer one replaces
+# it, and the replaced run shows as cancelled until it is run again.
 concurrency:
-  group: aiven-integration-${{ github.ref }}
-  # A new push to a pull request replaces its older run; every merge to main is tested in full.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && 'aiven-integration-pull-requests'
+    || format('aiven-integration-{0}', github.ref) }}
+  cancel-in-progress: false
 
 jobs:
   integration:
