@@ -88,7 +88,7 @@ class OrderNumbersIT {
   }
 
   @Test
-  void manyOrdersAtOnce_neverShareANumber() throws Exception {
+  void manyOrdersAtOnce_getDifferentNumbers() throws Exception {
     int orders = 40;
     Set<String> given = ConcurrentHashMap.newKeySet();
     List<Callable<Boolean>> work = new ArrayList<>();
@@ -120,7 +120,7 @@ class OrderNumbersIT {
   }
 
   @Test
-  void outsideATransaction_isRefused() {
+  void withoutTransaction_isRefused() {
     assertThatThrownBy(() ->
             TwoTenants.as(
                 tenants.owner(), () -> numbers.next(locationId, NEW_YORK, COUNTING, LATE_EVENING)))
