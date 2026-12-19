@@ -179,6 +179,12 @@ dishpatch:
     # the limit, the answer is 429 with Retry-After. The story that adds order creation adds its
     # policy here.
     policies:
+      # An address check can cost a Google lookup, so visitors get a few per minute.
+      - name: delivery-check
+        method: POST
+        path: /api/v1/locations/*/delivery-check
+        capacity: ${RATE_LIMIT_DELIVERY_CHECK:30}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login

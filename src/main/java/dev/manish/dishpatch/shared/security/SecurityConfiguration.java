@@ -108,10 +108,10 @@ public class SecurityConfiguration {
   private static final String API_PATHS = "/api/**";
 
   /**
-   * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, and the
-   * refresh and logout endpoints, which a browser calls with the refresh cookie instead of an
-   * access token. Every other API path needs a valid access token before its handler's own rule is
-   * even checked.
+   * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
+   * storefront's delivery check, and the refresh and logout endpoints, which a browser calls with
+   * the refresh cookie instead of an access token. Every other API path needs a valid access token
+   * before its handler's own rule is even checked.
    */
   private static final String[] PUBLIC_API_PATHS = {
     "/api/v1/auth/csrf",
@@ -121,7 +121,9 @@ public class SecurityConfiguration {
     "/api/v1/auth/logout",
     "/api/v1/auth/password/forgot",
     "/api/v1/auth/password/reset",
-    "/api/v1/auth/email/confirm"
+    "/api/v1/auth/email/confirm",
+    // The storefront's delivery check, open to visitors and rate limited.
+    "/api/v1/locations/*/delivery-check"
   };
 
   /**

@@ -18,6 +18,15 @@ public enum LocationErrorCode implements ErrorCode {
   /** The currency is not a known ISO 4217 code with a fixed number of decimal places. */
   INVALID_CURRENCY(HttpStatus.BAD_REQUEST, "Unknown currency"),
 
+  /** Another zone of the location already has the name. */
+  DELIVERY_ZONE_NAME_TAKEN(HttpStatus.CONFLICT, "Delivery zone name already used"),
+
+  /** The location already has as many zones as it may. */
+  DELIVERY_ZONE_LIMIT_REACHED(HttpStatus.CONFLICT, "Too many delivery zones"),
+
+  /** A zone's shape is incomplete or its edges cross. */
+  INVALID_DELIVERY_ZONE(HttpStatus.BAD_REQUEST, "Invalid delivery zone"),
+
   /** Google found no place for the address. */
   ADDRESS_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "Address not found on the map"),
 

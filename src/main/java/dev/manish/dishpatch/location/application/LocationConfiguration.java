@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
+import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -92,5 +94,25 @@ class LocationConfiguration {
   LocationGeocoding locationGeocoding(
       LocationManagement locations, Geocoder geocoder, MapsProperties properties) {
     return new LocationGeocoding(locations, geocoder, properties);
+  }
+
+  /**
+   * Delivery zones and delivery checks.
+   *
+   * @param zones the zone table
+   * @param matches finds the zones that cover a point
+   * @param locations the location table
+   * @param geocoder finds where addresses are
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  DeliveryZones deliveryZones(
+      DeliveryZoneRepository zones,
+      DeliveryZoneMatches matches,
+      LocationRepository locations,
+      Geocoder geocoder,
+      ApplicationEventPublisher events) {
+    return new DeliveryZones(zones, matches, locations, geocoder, events);
   }
 }
