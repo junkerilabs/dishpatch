@@ -124,6 +124,21 @@ dishpatch:
       # How long a used refresh token is still exchanged, so two tabs refreshing together stay
       # signed in; after that, presenting it again ends the session as a likely stolen copy.
       refresh-token-reuse-grace: ${REFRESH_TOKEN_REUSE_GRACE:10s}
+  rate-limit:
+    # Requests allowed per period for each client address, and for each user when signed in. Over
+    # the limit, the answer is 429 with Retry-After. Stories that add password reset and order
+    # creation add their policy here.
+    policies:
+      - name: sign-in
+        method: POST
+        path: /api/v1/auth/login
+        capacity: ${RATE_LIMIT_SIGN_IN:10}
+        period: 1m
+      - name: sign-up
+        method: POST
+        path: /api/v1/auth/register
+        capacity: ${RATE_LIMIT_SIGN_UP:5}
+        period: 1m
 
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.

@@ -40,6 +40,7 @@
     <datasource-proxy.version>1.11.2</datasource-proxy.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <db-scheduler.version>17.3.0</db-scheduler.version>
+    <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
 
     <!-- SonarCloud: set once the project is imported -->
@@ -111,6 +112,17 @@
       <groupId>com.github.kagkarlsson</groupId>
       <artifactId>db-scheduler-spring-boot-4-starter</artifactId>
       <version>${db-scheduler.version}</version>
+    </dependency>
+    <!-- Request rate limits (KAN-65): token buckets held in memory, in a Caffeine cache that
+         drops idle buckets. Caffeine's version comes from the Spring Boot parent. -->
+    <dependency>
+      <groupId>com.bucket4j</groupId>
+      <artifactId>bucket4j_jdk17-core</artifactId>
+      <version>${bucket4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.github.ben-manes.caffeine</groupId>
+      <artifactId>caffeine</artifactId>
     </dependency>
     <dependency>
       <!-- Email over SMTP through JavaMailSender (KAN-61). -->

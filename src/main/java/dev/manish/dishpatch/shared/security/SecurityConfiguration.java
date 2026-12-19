@@ -13,6 +13,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -53,7 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  * browser calls are allowed only from the exact origins in {@link CorsProperties}.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(CorsProperties.class)
+@EnableConfigurationProperties({CorsProperties.class, RateLimitProperties.class})
 public class SecurityConfiguration {
 
   /** Content-Security-Policy for API responses, which are data and never a page. */
@@ -128,7 +129,8 @@ public class SecurityConfiguration {
    * @param http the security builder supplied by Spring Security
    * @param cors the cross-origin rules
    * @param accessTokens picks the access-token verifier for a request
-   * @param jsonMapper the application's JSON mapper, for the 401 and 403 problem documents
+   * @param jsonMapper the application's JSON mapper, for the 401, 403 and 429 problem documents
+   * @param rateLimits the request rate limits
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
@@ -137,7 +139,8 @@ public class SecurityConfiguration {
       HttpSecurity http,
       CorsConfigurationSource cors,
       AuthenticationManagerResolver<HttpServletRequest> accessTokens,
-      JsonMapper jsonMapper)
+      JsonMapper jsonMapper,
+      RateLimitProperties rateLimits)
       throws Exception {
     RequestMatcher docs = docsRequests();
     SecurityProblems problems = new SecurityProblems(jsonMapper);
@@ -185,6 +188,9 @@ public class SecurityConfiguration {
                 .authenticated()
                 .anyRequest()
                 .denyAll())
+        // After the access token is read, so a signed-in caller is also limited per user.
+        .addFilterAfter(
+            new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
         .build();
   }
 

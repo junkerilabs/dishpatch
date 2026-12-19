@@ -6,6 +6,19 @@ dishpatch:
       customer-keys: test-only-customer-signing-key-0000000000
       staff-keys: test-only-staff-signing-key-000000000000000
       operator-keys: test-only-operator-signing-key-0000000000
+  rate-limit:
+    # Integration tests sign in many times from one address; RateLimitIT sets its own low limits.
+    policies:
+      - name: sign-in
+        method: POST
+        path: /api/v1/auth/login
+        capacity: 100000
+        period: 1m
+      - name: sign-up
+        method: POST
+        path: /api/v1/auth/register
+        capacity: 100000
+        period: 1m
   mail:
     settings-encryption-key: test-only-mail-settings-key-000000000000
     settings-encryption-salt: 0123456789abcdef
