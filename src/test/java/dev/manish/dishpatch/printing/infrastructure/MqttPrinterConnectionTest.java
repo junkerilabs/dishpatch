@@ -11,12 +11,22 @@ class MqttPrinterConnectionTest {
 
   private static PrintingSettings settings(boolean tls) {
     return new PrintingSettings(
-        true, "127.0.0.1", 1, tls, "worker", "secret", "PrintSuccess", Duration.ofMillis(200), 1);
+        true,
+        "127.0.0.1",
+        1,
+        tls,
+        "worker",
+        "secret",
+        "PrintSuccess",
+        "heartbeat",
+        Duration.ofMillis(200),
+        1,
+        Duration.ofSeconds(90));
   }
 
   @Test
   void constructor_withTls_doesNotConnectUntilStarted() {
-    MqttPrinterConnection connection = new MqttPrinterConnection(settings(true));
+    MqttPrinterConnection connection = new MqttPrinterConnection(settings(true), message -> {});
 
     assertThat(connection.isRunning()).isFalse();
     assertThat(connection.isConnected()).isFalse();
@@ -24,7 +34,7 @@ class MqttPrinterConnectionTest {
 
   @Test
   void subscribe_notConnected_logsInsteadOfFailing() {
-    MqttPrinterConnection connection = new MqttPrinterConnection(settings(false));
+    MqttPrinterConnection connection = new MqttPrinterConnection(settings(false), message -> {});
 
     assertThatNoException().isThrownBy(connection::subscribe);
   }

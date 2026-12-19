@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
@@ -9,7 +10,9 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class PrintingConfigurationTest {
 
   private final ApplicationContextRunner runner =
-      new ApplicationContextRunner().withUserConfiguration(PrintingConfiguration.class);
+      new ApplicationContextRunner()
+          .withBean(PrinterSightings.class, () -> mock(PrinterSightings.class))
+          .withUserConfiguration(PrintingConfiguration.class);
 
   @Test
   void context_printingOff_createsNoBrokerConnection() {

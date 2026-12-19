@@ -98,7 +98,8 @@ fake those headers.
   `PrintSuccess` reply topic and `heartbeat` topic (the local rules are in
   `docker/mosquitto/acl`). `PRINT_ACK_TIMEOUT` (15s) and `PRINT_MAX_ATTEMPTS` (3) tune how long
   the application waits for each printer acknowledgement and how often it sends a job no printer
-  confirmed receiving.
+  confirmed receiving. A printer shows as offline once it has sent nothing for
+  `PRINTER_OFFLINE_AFTER` (90s; printers send a heartbeat every 30 seconds).
 
 ## Health checks
 

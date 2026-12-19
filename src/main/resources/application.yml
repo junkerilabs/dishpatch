@@ -217,6 +217,10 @@ dishpatch:
     password: ${MQTT_WORKER_PASSWORD:}
     # Where printers report on jobs; acknowledgements are matched by ticket id.
     reply-topic: ${MQTT_REPLY_TOPIC:PrintSuccess}
+    # Where printers send their heartbeats, and how long one may stay silent before it shows as
+    # offline.
+    heartbeat-topic: ${MQTT_HEARTBEAT_TOPIC:heartbeat}
+    offline-after: ${PRINTER_OFFLINE_AFTER:90s}
     # How long to wait for each printer acknowledgement, and how often a job that no printer
     # confirmed receiving is sent again.
     ack-timeout: ${PRINT_ACK_TIMEOUT:15s}

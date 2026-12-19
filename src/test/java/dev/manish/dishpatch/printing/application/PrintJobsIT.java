@@ -50,7 +50,7 @@ class PrintJobsIT {
 
   private PrintJobs printJobs(Duration ackTimeout, int maxAttempts) {
     PrintingSettings settings = BROKER.settings(ackTimeout, maxAttempts);
-    connection = new MqttPrinterConnection(settings);
+    connection = new MqttPrinterConnection(settings, message -> {});
     connection.start();
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
     return new PrintJobs(connection, settings, meters, Clock.systemUTC());
@@ -142,7 +142,7 @@ class PrintJobsIT {
   @Test
   void print_receivedWhenNoTimeIsLeft_isNotPrinted() {
     PrintingSettings settings = BROKER.settings(Duration.ofSeconds(5), 1);
-    connection = new MqttPrinterConnection(settings);
+    connection = new MqttPrinterConnection(settings, message -> {});
     connection.start();
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
     // Every reading of this clock is an hour after the last, so the deadline has always passed.
@@ -267,8 +267,18 @@ class PrintJobsIT {
   void connection_brokerUnreachable_jobsAreNotReceivedAndStopIsSafe() {
     PrintingSettings unreachable =
         new PrintingSettings(
-            true, "127.0.0.1", 1, false, "w", "p", "PrintSuccess", Duration.ofMillis(300), 1);
-    MqttPrinterConnection offline = new MqttPrinterConnection(unreachable);
+            true,
+            "127.0.0.1",
+            1,
+            false,
+            "w",
+            "p",
+            "PrintSuccess",
+            "heartbeat",
+            Duration.ofMillis(300),
+            1,
+            Duration.ofSeconds(90));
+    MqttPrinterConnection offline = new MqttPrinterConnection(unreachable, message -> {});
     offline.start();
     PrintJobs jobs = new PrintJobs(offline, unreachable, meters, Clock.systemUTC());
 
@@ -309,9 +319,11 @@ class PrintJobsIT {
             MosquittoContainer.WORKER,
             "wrong-password",
             "PrintSuccess",
+            "heartbeat",
             Duration.ofMillis(300),
-            1);
-    MqttPrinterConnection refused = new MqttPrinterConnection(wrong);
+            1,
+            Duration.ofSeconds(90));
+    MqttPrinterConnection refused = new MqttPrinterConnection(wrong, message -> {});
     refused.start();
     try {
       await()

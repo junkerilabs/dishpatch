@@ -72,9 +72,14 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  private static final Set<Caller> STAFF_AND_ABOVE =
+      EnumSet.of(Caller.STAFF, Caller.MANAGER, Caller.OWNER);
+
   private static final Set<Caller> MANAGERS_AND_OWNERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
   private static final String REVIEWS = "/api/v1/locations/{locationId}/reviews";
+
+  private static final String PRINTERS = "/api/v1/locations/{locationId}/printers";
 
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
   private static final List<Endpoint> MATRIX =
@@ -97,7 +102,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, REVIEWS, MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.GET, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.PATCH, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
-          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS));
+          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINTERS, STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.POST, PRINTERS, MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

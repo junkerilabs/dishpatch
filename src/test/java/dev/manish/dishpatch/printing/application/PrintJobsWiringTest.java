@@ -21,7 +21,17 @@ class PrintJobsWiringTest {
             PrintingSettings.class,
             () ->
                 new PrintingSettings(
-                    false, "", 1883, false, "", "", "PrintSuccess", Duration.ofSeconds(1), 1))
+                    false,
+                    "",
+                    1883,
+                    false,
+                    "",
+                    "",
+                    "PrintSuccess",
+                    "heartbeat",
+                    Duration.ofSeconds(1),
+                    1,
+                    Duration.ofSeconds(90)))
         .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
         .withUserConfiguration(PrintJobs.class)
         .run(context -> assertThat(context).hasSingleBean(PrintJobs.class));
