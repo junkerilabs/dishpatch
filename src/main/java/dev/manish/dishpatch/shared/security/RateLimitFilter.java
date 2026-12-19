@@ -1,0 +1,154 @@
+package dev.manish.dishpatch.shared.security;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import io.github.bucket4j.ConsumptionProbe;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.AuthenticationTrustResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+/**
+ * Applies the {@link RateLimitProperties} policies with Bucket4j token buckets kept in memory.
+ *
+ * <p>A request that matches a policy takes one token from the bucket for its client address and,
+ * when the caller is signed in, one from the bucket for its user. When either bucket is empty the
+ * request gets 429 with a {@code Retry-After} header and a problem document, and goes no further.
+ * The client address is the one Tomcat's remote IP valve settled on, so forwarded headers count
+ * only from trusted proxies.
+ *
+ * <p>Known shortcut: the buckets live in this instance's memory, which is right for the single
+ * instance at go-live. With a second instance, move them to Bucket4j's PostgreSQL proxy manager so
+ * all instances share one count.
+ */
+final class RateLimitFilter extends OncePerRequestFilter {
+
+  /** Most buckets kept at once; the least recently used go first beyond this. */
+  private static final long MAX_BUCKETS = 100_000;
+
+  private final List<Rule> rules;
+  private final Cache<String, Bucket> buckets;
+  private final SecurityProblems problems;
+  private final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
+
+  /**
+   * Creates the filter.
+   *
+   * @param properties the policies
+   * @param problems writes the 429 problem document
+   */
+  RateLimitFilter(RateLimitProperties properties, SecurityProblems problems) {
+    this.problems = problems;
+    this.rules = properties.policies().stream().map(Rule::new).toList();
+    // An idle bucket refills completely within its period, so dropping it after the longest
+    // period loses nothing.
+    Duration idle =
+        properties.policies().stream()
+            .map(RateLimitProperties.Policy::period)
+            .max(Comparator.naturalOrder())
+            .orElse(Duration.ofMinutes(1));
+    this.buckets = Caffeine.newBuilder().maximumSize(MAX_BUCKETS).expireAfterAccess(idle).build();
+  }
+
+  @Override
+  protected void doFilterInternal(
+      HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+      throws ServletException, IOException {
+    for (Rule rule : rules) {
+      if (rule.matcher.matches(request)) {
+        long waitNanos = consume(rule, keys(request));
+        if (waitNanos > 0) {
+          long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(waitNanos - 1) + 1);
+          response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(seconds));
+          problems.tooManyRequests(request, response);
+          return;
+        }
+      }
+    }
+    chain.doFilter(request, response);
+  }
+
+  /**
+   * The bucket keys for a request within a policy: the client address, and the user when signed in.
+   *
+   * @param request the request
+   * @return one or two keys
+   */
+  private List<String> keys(HttpServletRequest request) {
+    List<String> keys = new ArrayList<>(2);
+    keys.add("ip:" + request.getRemoteAddr());
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    if (trustResolver.isAuthenticated(caller)) {
+      keys.add("user:" + caller.getName());
+    }
+    return keys;
+  }
+
+  /**
+   * Takes a token from each of the request's buckets for a policy.
+   *
+   * @param rule the policy
+   * @param keys the request's bucket keys
+   * @return 0 when every bucket had a token, otherwise how long until the emptiest one has one
+   */
+  private long consume(Rule rule, List<String> keys) {
+    long waitNanos = 0;
+    for (String key : keys) {
+      Bucket bucket = buckets.get(rule.name + '|' + key, ignored -> rule.newBucket());
+      ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
+      if (!probe.isConsumed()) {
+        waitNanos = Math.max(waitNanos, probe.getNanosToWaitForRefill());
+      }
+    }
+    return waitNanos;
+  }
+
+  /** A policy with its request matcher. */
+  private static final class Rule {
+
+    private final String name;
+    private final RequestMatcher matcher;
+    private final int capacity;
+    private final Duration period;
+
+    /**
+     * Prepares a policy.
+     *
+     * @param policy the configured policy
+     */
+    Rule(RateLimitProperties.Policy policy) {
+      this.name = policy.name();
+      this.matcher =
+          PathPatternRequestMatcher.withDefaults().matcher(policy.method(), policy.path());
+      this.capacity = policy.capacity();
+      this.period = policy.period();
+    }
+
+    /**
+     * A full bucket that refills evenly over the period.
+     *
+     * @return the new bucket
+     */
+    Bucket newBucket() {
+      return Bucket.builder()
+          .addLimit(Bandwidth.builder().capacity(capacity).refillGreedy(capacity, period).build())
+          .build();
+    }
+  }
+}

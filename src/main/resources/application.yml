@@ -103,6 +103,21 @@ dishpatch:
         max-lock: ${SIGN_IN_LOCKOUT_MAX:1h}
       # How long a signed-in session lasts without a refresh (KAN-60 rotates it on each refresh).
       refresh-token-time-to-live: ${REFRESH_TOKEN_TTL:30d}
+  rate-limit:
+    # Requests allowed per period for each client address, and for each user when signed in. Over
+    # the limit, the answer is 429 with Retry-After. Stories that add password reset and order
+    # creation add their policy here.
+    policies:
+      - name: sign-in
+        method: POST
+        path: /api/v1/auth/login
+        capacity: ${RATE_LIMIT_SIGN_IN:10}
+        period: 1m
+      - name: sign-up
+        method: POST
+        path: /api/v1/auth/register
+        capacity: ${RATE_LIMIT_SIGN_UP:5}
+        period: 1m
 
 db-scheduler:
   # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs

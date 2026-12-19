@@ -20,9 +20,9 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Answers the 401 and 403 that Spring Security decides with the same problem document as {@link
- * GlobalExceptionHandler}. Security refuses these requests in its filters, before Spring MVC, so
- * the advice cannot write them.
+ * Answers the 401, 403 and 429 that the security filters decide with the same problem document as
+ * {@link GlobalExceptionHandler}. Security refuses these requests in its filters, before Spring
+ * MVC, so the advice cannot write them.
  *
  * <p>Spring's bearer-token handlers still set the status and the {@code WWW-Authenticate}
  * challenge; this class only adds the body.
@@ -74,6 +74,22 @@ final class SecurityProblems {
           PlatformErrorCode.ACCESS_DENIED,
           "You do not have permission to perform this action.");
     };
+  }
+
+  /**
+   * Writes the 429 for a request that a rate limit refused. The caller sets {@code Retry-After}.
+   *
+   * @param request the refused request
+   * @param response the response to write
+   * @throws IOException if the response cannot be written
+   */
+  void tooManyRequests(HttpServletRequest request, HttpServletResponse response)
+      throws IOException {
+    write(
+        request,
+        response,
+        SecurityErrorCode.RATE_LIMITED,
+        "Too many requests. Try again after the time in the Retry-After header.");
   }
 
   /**

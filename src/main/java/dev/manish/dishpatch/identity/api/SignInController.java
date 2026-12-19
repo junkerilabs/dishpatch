@@ -2,7 +2,12 @@ package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -12,6 +17,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.time.Instant;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -72,6 +78,14 @@ public class SignInController {
   @PostMapping("/register")
   @PermitAll
   @Operation(summary = "Create a customer account")
+  @ApiResponse(
+      responseCode = "429",
+      description = "Too many attempts from this address. Try again after Retry-After seconds.",
+      headers = @Header(name = HttpHeaders.RETRY_AFTER, schema = @Schema(type = "integer")),
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
     signIns.register(request.email(), request.password(), request.name());
     return ResponseEntity.accepted().build();
@@ -86,6 +100,14 @@ public class SignInController {
   @PostMapping("/login")
   @PermitAll
   @Operation(summary = "Sign in with email and password")
+  @ApiResponse(
+      responseCode = "429",
+      description = "Too many attempts from this address. Try again after Retry-After seconds.",
+      headers = @Header(name = HttpHeaders.RETRY_AFTER, schema = @Schema(type = "integer")),
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
     SignIn signIn = signIns.signIn(request.email(), request.password());
     ResponseCookie cookie =

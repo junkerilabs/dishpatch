@@ -308,6 +308,10 @@ the full rules and the reasoning.
   `GET /api/v1/auth/csrf` once when it starts to get the cookie. Its page scripts must be able to
   read that cookie, so serve the UI from the API's own host, or set the cookie's domain to a
   parent domain both share. Requests with a bearer token skip the check.
+- Rate limits come from `dishpatch.rate-limit.policies` in `application.yml`: requests per period
+  for one method and path, per client address and, when signed in, per user. Over the limit the
+  answer is 429 with `Retry-After`. A story that adds a sensitive endpoint adds its policy there
+  and lists the 429 in its OpenAPI annotations.
 - CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
   and a preflight cached for an hour. An origin is a scheme, host and optional port, with no
   wildcard, path or trailing slash; anything else stops the application at startup. A new request
