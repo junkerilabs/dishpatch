@@ -446,6 +446,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
   outcome (an amount, a state, points or a time) other than the legacy one points to its approved
   entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
+- Every new endpoint goes into `AuthorizationMatrixIT` with the callers it lets through, signed in
+  and anonymous. An endpoint that reads a body also gets a sample body that passes validation.
+  Method security runs after validation, so an invalid sample would turn a missing role into a
+  400 and hide it.
 - A card that touches authentication, sessions, input validation, secrets, tenant isolation or
   authorization adds or updates its rows in the
   [go-live security checklist](docs/security/go-live-checklist.md), each with the test that

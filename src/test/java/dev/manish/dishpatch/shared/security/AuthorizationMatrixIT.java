@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
@@ -16,6 +18,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,8 +34,12 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.password.CompromisedPasswordChecker;
+import org.springframework.security.authentication.password.CompromisedPasswordDecision;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,10 +49,19 @@ import tools.jackson.databind.json.JsonMapper;
  * handler, or refused with 401 or 403 (KAN-68).
  *
  * <p>"Let through" means the security rules passed. The handler may still refuse the request, for
- * example an empty body or a user the token names but the database lacks, so the test tells the two
- * apart by the problem's code: only the security codes in {@link #SECURITY_REFUSALS} count as
- * refused. A new endpoint must be added to {@link #MATRIX}; {@link #matrix_listsEveryEndpoint()}
- * fails the build until it is.
+ * example wrong credentials or a user the token names but the database lacks, so the test tells the
+ * two apart by the problem's code: only the security codes in {@link #SECURITY_REFUSALS} count as
+ * refused.
+ *
+ * <p>Spring binds and validates a request body before method security runs, so a caller without the
+ * role who sends an invalid body gets 400, not 403. Every endpoint that takes a body therefore gets
+ * a sample body that passes validation, and a caller who is let through must not get any of the
+ * {@link #REQUEST_PROBLEMS}. That way a refusal can only come from the security rules, and a pass
+ * can't be a validation error in disguise.
+ *
+ * <p>A new endpoint must be added to {@link #MATRIX}, with a sample body when it takes one; {@link
+ * #matrix_listsEveryEndpoint()} and {@link #matrix_givesEveryBodyEndpointSampleBody()} fail the
+ * build until it is.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -72,22 +88,62 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
-  /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
+  /** A password the policy accepts; the leaked-password check is stubbed below. */
+  private static final String PASSWORD = "long enough password";
+
+  /**
+   * The endpoints, who each one lets through and, for those that take a body, a sample that passes
+   * validation. Everyone else gets 401 or 403.
+   */
   private static final List<Endpoint> MATRIX =
       List.of(
           new Endpoint(HttpMethod.GET, "/api/v1/auth/csrf", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/register", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/login", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/register",
+              PUBLIC,
+              json(
+                  "email",
+                  "matrix-" + UUID.randomUUID() + "@example.com",
+                  "password",
+                  PASSWORD,
+                  "name",
+                  "Matrix")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/login",
+              PUBLIC,
+              json("email", "nobody@example.com", "password", PASSWORD)),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/refresh", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/logout", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/logout-all", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/password/forgot", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/password/reset", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/password/change", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/email/confirm", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/password/forgot",
+              PUBLIC,
+              json("email", "nobody@example.com")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/password/reset",
+              PUBLIC,
+              json("token", "not-a-real-token", "password", PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/password/change",
+              TENANT_ACCOUNTS,
+              json("currentPassword", PASSWORD, "newPassword", "another " + PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/email/confirm",
+              PUBLIC,
+              json("token", "not-a-real-token")),
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS, json("name", "Matrix")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/email",
+              TENANT_ACCOUNTS,
+              json("newEmail", "new@example.com", "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
@@ -97,9 +153,22 @@ class AuthorizationMatrixIT {
           PlatformErrorCode.ACCESS_DENIED.name(),
           TenancyErrorCode.TENANT_MISMATCH.name());
 
+  /**
+   * Answers that mean the request itself was wrong or broke, not that the caller was let through: a
+   * sample body that fails validation, a malformed request or an unexpected error.
+   */
+  private static final Set<String> REQUEST_PROBLEMS =
+      Set.of(
+          PlatformErrorCode.VALIDATION_FAILED.name(),
+          PlatformErrorCode.MALFORMED_REQUEST.name(),
+          PlatformErrorCode.UNSUPPORTED_MEDIA_TYPE.name(),
+          PlatformErrorCode.INTERNAL_ERROR.name());
+
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
+
+  @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
   @Autowired
   @Qualifier("requestMappingHandlerMapping") private RequestMappingHandlerMapping handlers;
@@ -115,6 +184,11 @@ class AuthorizationMatrixIT {
         .sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, slug, slug)
         .update();
+  }
+
+  @BeforeEach
+  void acceptEveryPassword() {
+    given(compromisedPasswords.check(any())).willReturn(new CompromisedPasswordDecision(false));
   }
 
   Stream<Arguments> cases() {
@@ -133,6 +207,11 @@ class AuthorizationMatrixIT {
     if (endpoint.allowed().contains(caller)) {
       assertThat(SECURITY_REFUSALS)
           .as("%s as %s should be let through, got %s", endpoint, caller, answer)
+          .doesNotContain(code(response));
+      assertThat(REQUEST_PROBLEMS)
+          .as(
+              "%s as %s should reach the handler with a valid sample body, got %s",
+              endpoint, caller, answer)
           .doesNotContain(code(response));
     } else {
       assertThat(SECURITY_REFUSALS)
@@ -162,6 +241,33 @@ class AuthorizationMatrixIT {
     assertThat(listed).as("Add each new endpoint to the matrix").isEqualTo(served);
   }
 
+  @Test
+  void matrix_givesEveryBodyEndpointSampleBody() {
+    Set<String> readBody = new TreeSet<>();
+    handlers
+        .getHandlerMethods()
+        .forEach((info, method) -> {
+          boolean readsBody =
+              Arrays.stream(method.getMethodParameters())
+                  .anyMatch(parameter -> parameter.hasParameterAnnotation(RequestBody.class));
+          if (readsBody) {
+            for (String path : info.getPatternValues()) {
+              for (var verb : info.getMethodsCondition().getMethods()) {
+                readBody.add(verb.name() + " " + path);
+              }
+            }
+          }
+        });
+    Set<String> withSample = new TreeSet<>();
+    MATRIX.stream()
+        .filter(endpoint -> endpoint.body() != null)
+        .forEach(endpoint -> withSample.add(endpoint.toString()));
+
+    assertThat(withSample)
+        .as("Give each endpoint that reads a body a sample body that passes validation")
+        .isEqualTo(readBody);
+  }
+
   private MockHttpServletRequestBuilder call(Endpoint endpoint, Caller caller) {
     MockHttpServletRequestBuilder request =
         request(endpoint.method(), endpoint.path()).header("X-Tenant", slug);
@@ -173,7 +279,7 @@ class AuthorizationMatrixIT {
                   ? MediaType.valueOf("application/merge-patch+json")
                   : MediaType.APPLICATION_JSON)
           .header(HttpHeaders.IF_MATCH, "\"0\"")
-          .content("{}");
+          .content(endpoint.body() == null ? "" : endpoint.body());
     }
     return switch (caller) {
       case ANONYMOUS -> request.with(csrf());
@@ -206,14 +312,28 @@ class AuthorizationMatrixIT {
     return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token.value());
   }
 
+  /** A JSON object from alternating names and string values. */
+  private static String json(String... namesAndValues) {
+    var object = JsonMapper.shared().createObjectNode();
+    for (int i = 0; i < namesAndValues.length; i += 2) {
+      object.put(namesAndValues[i], namesAndValues[i + 1]);
+    }
+    return object.toString();
+  }
+
   /**
-   * One endpoint and the callers it lets through.
+   * One endpoint, the callers it lets through and a sample body for it.
    *
    * @param method the HTTP method
    * @param path the path pattern as the handler mapping lists it
    * @param allowed the callers the security rules let through
+   * @param body a request body that passes validation, or {@code null} when the endpoint reads none
    */
-  record Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+  record Endpoint(HttpMethod method, String path, Set<Caller> allowed, String body) {
+
+    Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+      this(method, path, allowed, null);
+    }
 
     @Override
     public String toString() {
