@@ -1,0 +1,338 @@
+package dev.manish.dishpatch.location.domain;
+
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.Currency;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.OptimisticLock;
+import org.hibernate.annotations.SoftDelete;
+import org.hibernate.annotations.SoftDeleteType;
+import org.hibernate.type.SqlTypes;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.Point;
+import org.locationtech.jts.geom.PrecisionModel;
+
+/**
+ * One place a restaurant serves customers from, with its address, time zone, ordering rules,
+ * settings and weekly hours.
+ *
+ * <p>Archiving is a soft delete: Hibernate sets {@code archived_at} and leaves the row out of every
+ * entity query from then on, so orders that point at the location keep their reference.
+ *
+ * <p>Not final: Hibernate subclasses it for lazy references.
+ */
+@Entity
+@Table(name = "locations")
+@SoftDelete(strategy = SoftDeleteType.TIMESTAMP, columnName = "archived_at")
+public class Location extends TenantOwnedEntity {
+
+  /** Builds points in WGS 84 longitude and latitude, the SRID the column is declared with. */
+  private static final GeometryFactory WGS84 = new GeometryFactory(new PrecisionModel(), 4326);
+
+  @Column(nullable = false)
+  private String slug;
+
+  @Column(nullable = false)
+  private String name;
+
+  private String description;
+
+  @Embedded private PostalAddress address;
+
+  @Column(nullable = false)
+  private String phone;
+
+  private String email;
+
+  private Point point;
+
+  @Column(nullable = false)
+  private String timeZone;
+
+  @Column(nullable = false)
+  private Currency currency;
+
+  @Column(nullable = false)
+  private String orderPrefix;
+
+  @Embedded private OrderingRules rules;
+
+  @Column(nullable = false)
+  private boolean acceptingOrders;
+
+  private Instant closedUntil;
+
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(nullable = false)
+  private LocationSettings settings;
+
+  private String termsOfService;
+
+  private String privacyPolicy;
+
+  @OneToMany(mappedBy = "location", cascade = CascadeType.ALL, orphanRemoval = true)
+  // Hours live in their own table, so without this a change to the hours alone would not raise
+  // the version that If-Match checks.
+  @OptimisticLock(excluded = false)
+  private List<WeeklyHours> hours = new ArrayList<>();
+
+  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+
+  /** For Hibernate, which creates instances when it loads rows. */
+  protected Location() {}
+
+  /**
+   * A new location in the current tenant that takes orders, with the default ordering rules and
+   * settings and no hours yet, so it is closed until hours are set (BR-009).
+   *
+   * @param slug the URL name, unique in the tenant
+   * @param name the name customers read
+   * @param address the street address
+   * @param phone the phone number in E.164 form
+   * @param timeZone the zone its hours are in; required, with no default (BR-008)
+   * @param currency the currency its prices are in
+   * @param orderPrefix the text order numbers start with
+   */
+  public Location(
+      String slug,
+      String name,
+      PostalAddress address,
+      String phone,
+      ZoneId timeZone,
+      Currency currency,
+      String orderPrefix) {
+    this.slug = Objects.requireNonNull(slug, "slug").strip().toLowerCase(Locale.ROOT);
+    this.name = Objects.requireNonNull(name, "name");
+    this.address = Objects.requireNonNull(address, "address");
+    this.phone = Objects.requireNonNull(phone, "phone");
+    this.timeZone = Objects.requireNonNull(timeZone, "timeZone").getId();
+    this.currency = Objects.requireNonNull(currency, "currency");
+    this.orderPrefix = Objects.requireNonNull(orderPrefix, "orderPrefix");
+    this.rules = OrderingRules.defaults();
+    this.settings = LocationSettings.defaults();
+    this.acceptingOrders = true;
+  }
+
+  /**
+   * Sets where the location is on the map, once its address is geocoded.
+   *
+   * @param latitude degrees north, from -90 to 90
+   * @param longitude degrees east, from -180 to 180
+   * @throws IllegalArgumentException when either value is out of range
+   */
+  public void locateAt(double latitude, double longitude) {
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      throw new IllegalArgumentException("Coordinates out of range");
+    }
+    this.point = WGS84.createPoint(new Coordinate(longitude, latitude));
+  }
+
+  /**
+   * Replaces the whole week of opening hours.
+   *
+   * @param windows the new windows; an empty collection closes every day
+   */
+  public void replaceWeeklyHours(Collection<OpeningWindow> windows) {
+    hours.clear();
+    windows.stream().map(window -> new WeeklyHours(this, window)).forEach(hours::add);
+  }
+
+  /**
+   * Replaces the numbers pricing and checkout read.
+   *
+   * @param rules the new rules
+   */
+  public void changeOrderingRules(OrderingRules rules) {
+    this.rules = Objects.requireNonNull(rules, "rules");
+  }
+
+  /**
+   * Replaces the storefront and checkout options.
+   *
+   * @param settings the new settings
+   */
+  public void changeSettings(LocationSettings settings) {
+    this.settings = Objects.requireNonNull(settings, "settings");
+  }
+
+  /**
+   * The URL name.
+   *
+   * @return the slug, unique in the tenant
+   */
+  public String getSlug() {
+    return slug;
+  }
+
+  /**
+   * The name customers read.
+   *
+   * @return the name
+   */
+  public String getName() {
+    return name;
+  }
+
+  /**
+   * A short text about the location.
+   *
+   * @return the description, or empty when there is none
+   */
+  public Optional<String> getDescription() {
+    return Optional.ofNullable(description);
+  }
+
+  /**
+   * The street address.
+   *
+   * @return the address
+   */
+  public PostalAddress getAddress() {
+    return address;
+  }
+
+  /**
+   * The phone number customers call.
+   *
+   * @return the number in E.164 form
+   */
+  public String getPhone() {
+    return phone;
+  }
+
+  /**
+   * The email customers write to.
+   *
+   * @return the email, or empty when there is none
+   */
+  public Optional<String> getEmail() {
+    return Optional.ofNullable(email);
+  }
+
+  /**
+   * Where the location is on the map.
+   *
+   * @return the point in WGS 84 (x is longitude, y is latitude), or empty before geocoding
+   */
+  public Optional<Point> getPoint() {
+    return Optional.ofNullable(point);
+  }
+
+  /**
+   * The zone the hours and dates of this location are in.
+   *
+   * @return the IANA zone
+   */
+  public ZoneId getTimeZone() {
+    return ZoneId.of(timeZone);
+  }
+
+  /**
+   * The currency prices are in.
+   *
+   * @return the currency
+   */
+  public Currency getCurrency() {
+    return currency;
+  }
+
+  /**
+   * The text order numbers start with.
+   *
+   * @return the prefix
+   */
+  public String getOrderPrefix() {
+    return orderPrefix;
+  }
+
+  /**
+   * The numbers pricing and checkout read.
+   *
+   * @return the rules
+   */
+  public OrderingRules getOrderingRules() {
+    return rules;
+  }
+
+  /**
+   * Whether the location takes online orders at all, whatever its hours.
+   *
+   * @return false while ordering is paused
+   */
+  public boolean isAcceptingOrders() {
+    return acceptingOrders;
+  }
+
+  /**
+   * Until when the location is closed early, such as for the rest of the day.
+   *
+   * @return the end of the closure, or empty when there is none
+   */
+  public Optional<Instant> getClosedUntil() {
+    return Optional.ofNullable(closedUntil);
+  }
+
+  /**
+   * The storefront and checkout options.
+   *
+   * @return the settings
+   */
+  public LocationSettings getSettings() {
+    return settings;
+  }
+
+  /**
+   * The location's terms of service, in plain text.
+   *
+   * @return the terms, or empty when there are none
+   */
+  public Optional<String> getTermsOfService() {
+    return Optional.ofNullable(termsOfService);
+  }
+
+  /**
+   * The location's privacy policy, in plain text.
+   *
+   * @return the policy, or empty when there is none
+   */
+  public Optional<String> getPrivacyPolicy() {
+    return Optional.ofNullable(privacyPolicy);
+  }
+
+  /**
+   * The weekly opening hours.
+   *
+   * @return the windows by day and open time; a day with none is closed
+   */
+  public List<OpeningWindow> getWeeklyHours() {
+    return hours.stream()
+        .map(WeeklyHours::window)
+        .sorted(Comparator.comparing(OpeningWindow::day).thenComparing(OpeningWindow::opensAt))
+        .toList();
+  }
+
+  /**
+   * The version If-Match compares.
+   *
+   * @return the row version
+   */
+  public long getVersion() {
+    return version;
+  }
+}

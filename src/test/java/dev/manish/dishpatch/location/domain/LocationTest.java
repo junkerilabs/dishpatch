@@ -1,0 +1,99 @@
+package dev.manish.dishpatch.location.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.Currency;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class LocationTest {
+
+  @Test
+  void new_storesTheSlugTrimmedInLowerCaseWithDefaults() {
+    Location location = location(" Main-Street ");
+
+    assertThat(location.getSlug()).isEqualTo("main-street");
+    assertThat(location.getOrderingRules()).isEqualTo(OrderingRules.defaults());
+    assertThat(location.getSettings()).isEqualTo(LocationSettings.defaults());
+    assertThat(location.isAcceptingOrders()).isTrue();
+    assertThat(location.getWeeklyHours()).isEmpty();
+    assertThat(location.getDescription()).isEmpty();
+    assertThat(location.getEmail()).isEmpty();
+    assertThat(location.getTermsOfService()).isEmpty();
+    assertThat(location.getPrivacyPolicy()).isEmpty();
+    assertThat(location.getName()).isEqualTo("Main Street");
+    assertThat(location.getPhone()).isEqualTo("+12125550123");
+    assertThat(location.getOrderPrefix()).isEqualTo("MS-");
+  }
+
+  @Test
+  void new_withoutTimeZone_isRefused() {
+    assertThatThrownBy(() ->
+            new Location(
+                "main",
+                "Main",
+                address(),
+                "+12125550123",
+                null,
+                Currency.getInstance("USD"),
+                "MS-"))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("timeZone");
+  }
+
+  @Test
+  void locateAt_storesLongitudeFirstThenLatitude() {
+    Location location = location("main");
+
+    location.locateAt(40.7128, -74.006);
+
+    assertThat(location.getPoint().orElseThrow().getX()).isEqualTo(-74.006);
+    assertThat(location.getPoint().orElseThrow().getY()).isEqualTo(40.7128);
+    assertThat(location.getPoint().orElseThrow().getSRID()).isEqualTo(4326);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"90.1,0", "-90.1,0", "0,180.1", "0,-180.1"})
+  void locateAt_outOfRange_isRefused(double latitude, double longitude) {
+    Location location = location("main");
+
+    assertThatThrownBy(() -> location.locateAt(latitude, longitude))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void replaceWeeklyHours_sortsByDayThenOpenTime() {
+    Location location = location("main");
+    OpeningWindow evening =
+        new OpeningWindow(DayOfWeek.MONDAY, LocalTime.of(17, 0), LocalTime.of(22, 0));
+    OpeningWindow lunch =
+        new OpeningWindow(DayOfWeek.MONDAY, LocalTime.of(11, 0), LocalTime.of(14, 0));
+    OpeningWindow sunday =
+        new OpeningWindow(DayOfWeek.SUNDAY, LocalTime.of(10, 0), LocalTime.of(15, 0));
+
+    location.replaceWeeklyHours(List.of(sunday, evening, lunch));
+
+    assertThat(location.getWeeklyHours()).containsExactly(lunch, evening, sunday);
+  }
+
+  private static Location location(String slug) {
+    return new Location(
+        slug,
+        "Main Street",
+        address(),
+        "+12125550123",
+        ZoneId.of("America/New_York"),
+        Currency.getInstance("USD"),
+        "MS-");
+  }
+
+  private static PostalAddress address() {
+    return new PostalAddress("1 Main St", null, "New York", "NY", "10001", "us");
+  }
+}
