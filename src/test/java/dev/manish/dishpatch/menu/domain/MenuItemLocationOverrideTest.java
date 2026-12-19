@@ -20,6 +20,7 @@ class MenuItemLocationOverrideTest {
         new MenuItemLocationOverride(savedBrandWideItem(), LOCATION);
 
     assertThat(override.getLocationId()).isEqualTo(LOCATION);
+    assertThat(override.getItemId()).isNotNull();
     assertThat(override.getPrice()).isEmpty();
     assertThat(override.getAvailability()).isEmpty();
     assertThat(override.getVersion()).isZero();

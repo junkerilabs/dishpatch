@@ -80,6 +80,16 @@ public class MenuItem extends TenantOwnedEntity {
   /** For Hibernate, which creates instances when it loads rows. */
   protected MenuItem() {}
 
+  /**
+   * The checked parts of a new item.
+   *
+   * @param categoryId the category
+   * @param locationId the location, or null for brand-wide
+   * @param name the name
+   * @param description the description; blank for none
+   * @param price the price
+   * @param sortOrder the position in the category
+   */
   private MenuItem(
       UUID categoryId,
       UUID locationId,
@@ -89,7 +99,8 @@ public class MenuItem extends TenantOwnedEntity {
       int sortOrder) {
     this.categoryId = Objects.requireNonNull(categoryId, "categoryId");
     this.locationId = locationId;
-    describe(name, description);
+    this.name = MenuRules.name(name, NAME_MAX);
+    this.description = MenuRules.optionalText(description, DESCRIPTION_MAX);
     this.price = MenuRules.price(price);
     this.availability = Availability.AVAILABLE;
     this.sortOrder = MenuRules.sortOrder(sortOrder);
@@ -143,7 +154,7 @@ public class MenuItem extends TenantOwnedEntity {
    * @param name the name, 1 to 150 characters
    * @param description the description, up to 1000 characters; blank for none
    */
-  public final void describe(String name, String description) {
+  public void describe(String name, String description) {
     this.name = MenuRules.name(name, NAME_MAX);
     this.description = MenuRules.optionalText(description, DESCRIPTION_MAX);
   }

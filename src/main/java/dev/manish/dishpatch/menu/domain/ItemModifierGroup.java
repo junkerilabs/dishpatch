@@ -55,13 +55,4 @@ public class ItemModifierGroup extends TenantOwnedEntity {
   public UUID getGroupId() {
     return groupId;
   }
-
-  /**
-   * The position among the item's groups.
-   *
-   * @return the position
-   */
-  public int getSortOrder() {
-    return sortOrder;
-  }
 }
