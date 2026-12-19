@@ -41,6 +41,18 @@ class MailSettingsTest {
         .run(context -> assertThat(context).hasFailed());
   }
 
+  @Test
+  void toString_leavesTheKeyAndSaltOut() {
+    MailSettings settings =
+        new MailSettings(
+            "no-reply@dishpatch.test", "Dishpatch", "k".repeat(32), "0123456789abcdef", false);
+
+    assertThat(settings.toString())
+        .contains("no-reply@dishpatch.test")
+        .doesNotContain("k".repeat(32))
+        .doesNotContain("0123456789abcdef");
+  }
+
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties(MailSettings.class)
   static class Settings {}
