@@ -1,0 +1,49 @@
+package dev.manish.dishpatch.notification.application;
+
+import dev.manish.dishpatch.identity.AccountMail;
+import dev.manish.dishpatch.identity.PasswordChangedMail;
+import dev.manish.dishpatch.identity.PasswordResetMail;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import org.springframework.stereotype.Service;
+
+/**
+ * Sends identity's account emails with the {@code password-reset} and {@code password-changed}
+ * templates.
+ */
+@Service
+public class AccountMailer implements AccountMail {
+
+  private final Mailer mailer;
+
+  /**
+   * Creates the account mailer.
+   *
+   * @param mailer renders and sends the messages
+   */
+  public AccountMailer(Mailer mailer) {
+    this.mailer = mailer;
+  }
+
+  @Override
+  public void sendPasswordReset(PasswordResetMail mail) {
+    long minutes = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toMinutes());
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "Reset your password",
+            "password-reset",
+            Map.of("name", mail.name(), "link", mail.link(), "minutes", minutes)));
+  }
+
+  @Override
+  public void sendPasswordChanged(PasswordChangedMail mail) {
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "Your password was changed",
+            "password-changed",
+            Map.of("name", mail.name())));
+  }
+}

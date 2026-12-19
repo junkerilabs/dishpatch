@@ -211,13 +211,17 @@ public class User extends TenantOwnedEntity {
 
   /**
    * Sets a new password chosen by the user or set by a reset. Ends every session signed in with the
-   * old one.
+   * old one, and records {@link PasswordChanged} so the user is told.
    *
    * @param newPasswordHash the encoded new password, with its scheme prefix
    */
   public void changePassword(String newPasswordHash) {
     passwordHash = Objects.requireNonNull(newPasswordHash, "newPasswordHash");
     accessChanged();
+    UUID id = getId();
+    if (id != null) {
+      domainEvents.add(new PasswordChanged(id));
+    }
   }
 
   /**
@@ -267,7 +271,7 @@ public class User extends TenantOwnedEntity {
   // nothing. One pending event is enough however many changes are made before the save.
   private void accessChanged() {
     UUID id = getId();
-    if (id != null && domainEvents.isEmpty()) {
+    if (id != null && !domainEvents.contains(new UserAccessChanged(id))) {
       domainEvents.add(new UserAccessChanged(id));
     }
   }
