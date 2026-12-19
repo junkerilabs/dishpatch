@@ -114,6 +114,44 @@ public final class OrderFixtures {
         PLACED_AT);
   }
 
+  /**
+   * A signed-in customer's pickup order of one cola, paid by card, with no tax, coupon or tip, so
+   * its total is 2.50.
+   *
+   * @param locationId the location
+   * @param customerId the customer
+   * @param colaId the cola menu item
+   * @param orderNumber the order number
+   * @return the order to write
+   */
+  public static NewOrder customerPickupPaidOnline(
+      UUID locationId, UUID customerId, UUID colaId, String orderNumber) {
+    PricedOrder priced =
+        new OrderPricing()
+            .price(
+                new PricingRequest(
+                    List.of(new PriceLine(usd("2.50"), List.of(), 1)),
+                    Fulfillment.PICKUP,
+                    new LocationCharges(BigDecimal.ZERO, usd("0"), true, usd("4.00")),
+                    usd("0"),
+                    usd("0")));
+    return new NewOrder(
+        locationId,
+        orderNumber,
+        new OrderCustomer.SignedIn(customerId),
+        Fulfillment.PICKUP,
+        Optional.empty(),
+        PaymentMethod.ONLINE,
+        BigDecimal.ZERO,
+        priced.breakdown(),
+        List.of(
+            new NewOrderLine(
+                colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(0))),
+        Optional.empty(),
+        "",
+        PLACED_AT);
+  }
+
   private static Money usd(String amount) {
     return Money.of(amount, "USD");
   }

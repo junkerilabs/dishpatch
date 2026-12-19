@@ -44,6 +44,7 @@
     <greenmail.version>2.1.18</greenmail.version>
     <tink.version>1.24.0</tink.version>
     <stripe-java.version>35.0.0</stripe-java.version>
+    <wiremock.version>3.13.3</wiremock.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -207,6 +208,13 @@
            Boot BOM. -->
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- In-process HTTP stub that stands in for Stripe's API in the payment tests. -->
+      <groupId>org.wiremock</groupId>
+      <artifactId>wiremock-standalone</artifactId>
+      <version>${wiremock.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

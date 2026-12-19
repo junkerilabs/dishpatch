@@ -46,7 +46,7 @@ import org.springframework.transaction.support.TransactionTemplate;
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "db-scheduler.polling-interval=200ms")
 @AutoConfigureRestTestClient
-@Import({PostgresContainerConfiguration.class, ApiE2eTest.Settings.class})
+@Import({PostgresContainerConfiguration.class, ApiE2eTest.Settings.class, StripeStub.class})
 abstract class ApiE2eTest {
 
   /** A password made fresh for each run, so no account password is written into the tests. */

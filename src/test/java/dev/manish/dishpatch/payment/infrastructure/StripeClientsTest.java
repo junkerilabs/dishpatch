@@ -26,7 +26,8 @@ import org.junit.jupiter.api.Test;
 class StripeClientsTest {
 
   private static final StripeProperties PROPERTIES =
-      new StripeProperties(Duration.ofSeconds(5), Duration.ofSeconds(30), 2, Duration.ofMinutes(5));
+      new StripeProperties(
+          Duration.ofSeconds(5), Duration.ofSeconds(30), 2, Duration.ofMinutes(5), null);
 
   private final UUID location = UUID.randomUUID();
   private final LocationIntegrations integrations = mock(LocationIntegrations.class);

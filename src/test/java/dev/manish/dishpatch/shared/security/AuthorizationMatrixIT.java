@@ -102,6 +102,10 @@ class AuthorizationMatrixIT {
               EnumSet.of(Caller.OWNER)),
           new Endpoint(
               HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment",
+              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(HttpMethod.POST, "/webhooks/stripe/{locationId}", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
