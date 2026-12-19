@@ -1,0 +1,155 @@
+package dev.manish.dishpatch.pricing;
+
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.List;
+import org.springframework.stereotype.Component;
+
+/**
+ * The single pricing calculator for checkout quotes, saved orders and refunds. It holds no state
+ * and calls nothing, so the same input always gives the same breakdown.
+ *
+ * <p>The rules, written down in ADR 0017:
+ *
+ * <ul>
+ *   <li>A line total is the item price plus its modifiers, times the quantity; no rounding.
+ *   <li>Tax is the subtotal less the store coupon's discount (BR-017), times the location's rate,
+ *       rounded once to the cent, half up (BR-013). Prices never include tax (BR-018).
+ *   <li>The service fee, delivery fee and tip are not taxed, and the discount never reduces them.
+ *   <li>The total is added up from the rounded parts.
+ * </ul>
+ */
+@Component
+public final class OrderPricing {
+
+  /**
+   * Prices an order.
+   *
+   * @param request the lines, fulfillment, location charges, discount and tip
+   * @return the breakdown and each priced line
+   * @throws DomainException with {@link PricingErrorCode#DELIVERY_NOT_OFFERED} for a delivery order
+   *     at a location that does not deliver
+   * @throws IllegalArgumentException if the discount is more than the subtotal, or the amounts are
+   *     in different currencies
+   */
+  public PricedOrder price(PricingRequest request) {
+    LocationCharges charges = request.charges();
+    Currency currency = charges.serviceFee().currency();
+    List<Money> lineTotals = request.lines().stream().map(PriceLine::lineTotal).toList();
+    Money subtotal = Money.zero(currency);
+    for (Money lineTotal : lineTotals) {
+      subtotal = subtotal.plus(lineTotal);
+    }
+    Money discount = inCurrency(request.discount(), currency);
+    if (discount.isGreaterThan(subtotal)) {
+      throw new IllegalArgumentException("The discount cannot be more than the subtotal");
+    }
+    Money taxable = subtotal.minus(discount);
+    Money tax = tax(taxable, charges.taxRate());
+    PriceBreakdown breakdown =
+        new PriceBreakdown(
+            subtotal,
+            discount,
+            tax,
+            charges.serviceFee(),
+            deliveryFee(request.fulfillment(), charges),
+            inCurrency(request.tip(), currency));
+
+    List<Money> discountShares = MoneyShares.split(discount, lineTotals);
+    List<Money> taxableLines = new ArrayList<>(lineTotals.size());
+    for (int i = 0; i < lineTotals.size(); i++) {
+      taxableLines.add(lineTotals.get(i).minus(discountShares.get(i)));
+    }
+    List<Money> taxShares = MoneyShares.split(tax, taxableLines);
+    List<PricedLine> lines = new ArrayList<>(lineTotals.size());
+    for (int i = 0; i < lineTotals.size(); i++) {
+      PriceLine line = request.lines().get(i);
+      lines.add(
+          new PricedLine(
+              line.unitPrice(),
+              line.quantity(),
+              lineTotals.get(i),
+              discountShares.get(i),
+              taxShares.get(i)));
+    }
+    return new PricedOrder(breakdown, lines);
+  }
+
+  /**
+   * Checks a tip as the customer sent it.
+   *
+   * @param amount the tip
+   * @param currency the order's currency
+   * @return the tip as money
+   * @throws DomainException with {@link PricingErrorCode#NEGATIVE_TIP} for a tip below zero, or
+   *     {@link PricingErrorCode#TIP_SCALE} for one with more decimal places than the currency has
+   *     (BR-019)
+   */
+  public Money tip(BigDecimal amount, Currency currency) {
+    if (amount.signum() < 0) {
+      throw new DomainException(PricingErrorCode.NEGATIVE_TIP, "The tip cannot be negative.");
+    }
+    if (amount.stripTrailingZeros().scale() > currency.getDefaultFractionDigits()) {
+      throw new DomainException(
+          PricingErrorCode.TIP_SCALE,
+          "The tip can have at most " + currency.getDefaultFractionDigits() + " decimal places.");
+    }
+    return new Money(amount, currency);
+  }
+
+  /**
+   * Tax on an amount: the amount times the rate, rounded once to the cent, half up (BR-013).
+   *
+   * @param taxable the amount that is taxed
+   * @param rate the tax rate as a fraction
+   * @return the tax
+   */
+  public Money tax(Money taxable, BigDecimal rate) {
+    int scale = taxable.currency().getDefaultFractionDigits();
+    return new Money(
+        taxable.amount().multiply(rate).setScale(scale, RoundingMode.HALF_UP), taxable.currency());
+  }
+
+  /**
+   * Checks that an amount is in the order's currency.
+   *
+   * @param amount the amount
+   * @param currency the order's currency
+   * @return the amount
+   * @throws IllegalArgumentException if the currencies differ
+   */
+  private static Money inCurrency(Money amount, Currency currency) {
+    if (!amount.currency().equals(currency)) {
+      throw new IllegalArgumentException(
+          "Expected "
+              + currency.getCurrencyCode()
+              + ", was "
+              + amount.currency().getCurrencyCode());
+    }
+    return amount;
+  }
+
+  /**
+   * The delivery fee: none for pickup, the location's flat fee for delivery.
+   *
+   * @param fulfillment pickup or delivery
+   * @param charges the location's charges
+   * @return the fee
+   * @throws DomainException with {@link PricingErrorCode#DELIVERY_NOT_OFFERED} for a delivery order
+   *     at a location that does not deliver
+   */
+  private static Money deliveryFee(Fulfillment fulfillment, LocationCharges charges) {
+    if (fulfillment == Fulfillment.PICKUP) {
+      return Money.zero(charges.deliveryFee().currency());
+    }
+    if (!charges.deliveryOffered()) {
+      throw new DomainException(
+          PricingErrorCode.DELIVERY_NOT_OFFERED, "This location does not deliver.");
+    }
+    return charges.deliveryFee();
+  }
+}

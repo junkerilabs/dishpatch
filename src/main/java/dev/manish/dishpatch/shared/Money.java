@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Currency;
@@ -57,5 +58,87 @@ public record Money(BigDecimal amount, Currency currency) {
    */
   public static Money of(String amount, String currencyCode) {
     return new Money(new BigDecimal(amount), Currency.getInstance(currencyCode));
+  }
+
+  /**
+   * Zero in a currency.
+   *
+   * @param currency the currency
+   * @return zero at the currency's scale
+   */
+  public static Money zero(Currency currency) {
+    return new Money(BigDecimal.ZERO, currency);
+  }
+
+  /**
+   * Adds another amount in the same currency.
+   *
+   * @param other the amount to add
+   * @return the sum
+   * @throws IllegalArgumentException if the currencies differ
+   */
+  public Money plus(Money other) {
+    return new Money(amount.add(sameCurrency(other).amount), currency);
+  }
+
+  /**
+   * Subtracts another amount in the same currency.
+   *
+   * @param other the amount to subtract
+   * @return the difference, which may be negative
+   * @throws IllegalArgumentException if the currencies differ
+   */
+  public Money minus(Money other) {
+    return new Money(amount.subtract(sameCurrency(other).amount), currency);
+  }
+
+  /**
+   * Multiplies by a whole number, such as a quantity. The result needs no rounding.
+   *
+   * @param factor the multiplier
+   * @return the product
+   */
+  public Money times(int factor) {
+    return new Money(amount.multiply(BigDecimal.valueOf(factor)), currency);
+  }
+
+  /**
+   * Whether the amount is below zero.
+   *
+   * @return true for a negative amount
+   */
+  @JsonIgnore
+  public boolean isNegative() {
+    return amount.signum() < 0;
+  }
+
+  /**
+   * Whether this amount is larger than another in the same currency.
+   *
+   * @param other the amount to compare with
+   * @return true if this amount is larger
+   * @throws IllegalArgumentException if the currencies differ
+   */
+  public boolean isGreaterThan(Money other) {
+    return amount.compareTo(sameCurrency(other).amount) > 0;
+  }
+
+  /**
+   * Checks that another amount is in this amount's currency.
+   *
+   * @param other the other amount
+   * @return the other amount
+   * @throws IllegalArgumentException if the currencies differ
+   */
+  private Money sameCurrency(Money other) {
+    Objects.requireNonNull(other, "other");
+    if (!currency.equals(other.currency)) {
+      throw new IllegalArgumentException(
+          "Cannot combine "
+              + currency.getCurrencyCode()
+              + " with "
+              + other.currency.getCurrencyCode());
+    }
+    return other;
   }
 }
