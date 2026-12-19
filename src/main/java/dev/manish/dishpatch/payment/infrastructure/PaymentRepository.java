@@ -25,6 +25,14 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
   Optional<Payment> findById(UUID id);
 
   /**
+   * Finds a payment by the provider's id for it.
+   *
+   * @param externalId such as a PaymentIntent id
+   * @return the payment, or empty when the tenant has no such payment
+   */
+  Optional<Payment> findByExternalId(String externalId);
+
+  /**
    * An order's latest attempt.
    *
    * @param orderId the order

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -35,15 +37,49 @@ class PaymentTest {
 
   @Test
   void cancelledAttempts_areNoLongerLive() {
-    Payment payment =
-        Payment.stripe(order, location, 1, "pi_1", PaymentStatus.PROCESSING, Money.of("1", "USD"));
+    Payment payment = payment(PaymentStatus.PROCESSING);
 
-    payment.update(PaymentStatus.SUCCEEDED);
-    assertThat(payment.isLive()).isTrue();
-    payment.update(PaymentStatus.CANCELED);
+    assertThat(payment.update(PaymentStatus.CANCELED)).isTrue();
 
     assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELED);
     assertThat(payment.isLive()).isFalse();
+  }
+
+  @Test
+  void finishedPayments_ignoreLateReportsOfEarlierStatuses() {
+    Payment succeeded = payment(PaymentStatus.PROCESSING);
+    succeeded.update(PaymentStatus.SUCCEEDED);
+    Payment cancelled = payment(PaymentStatus.CANCELED);
+
+    assertThat(succeeded.update(PaymentStatus.PROCESSING)).isFalse();
+    assertThat(succeeded.update(PaymentStatus.SUCCEEDED)).isFalse();
+    assertThat(cancelled.update(PaymentStatus.REQUIRES_PAYMENT_METHOD)).isFalse();
+    assertThat(succeeded.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(cancelled.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+  }
+
+  @Test
+  void flag_saysWhyAndWhen() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+
+    assertThat(payment.getFlagReason()).isEmpty();
+    payment.flag(List.of(PaymentMismatch.AMOUNT, PaymentMismatch.CURRENCY), at);
+
+    assertThat(payment.getFlagReason())
+        .contains(
+            "The payment does not match its order: the amount paid differs from the order total,"
+                + " the currency paid differs from the order currency.");
+    assertThat(payment.getFlaggedAt()).contains(at);
+  }
+
+  @Test
+  void flag_needsReason() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant now = Instant.now();
+
+    assertThatThrownBy(() -> payment.flag(List.of(), now))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -61,5 +97,9 @@ class PaymentTest {
         .isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
     assertThatThrownBy(() -> PaymentStatus.fromStripe("unheard_of"))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private Payment payment(PaymentStatus status) {
+    return Payment.stripe(order, location, 1, "pi_1", status, Money.of("1", "USD"));
   }
 }
