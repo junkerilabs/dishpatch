@@ -1,16 +1,21 @@
 package dev.manish.dishpatch.shared.persistence;
 
+import java.util.HashMap;
+import java.util.Map;
 import javax.sql.DataSource;
 import net.ttddyy.dsproxy.support.ProxyDataSource;
 import net.ttddyy.dsproxy.support.ProxyDataSourceBuilder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.flyway.autoconfigure.FlywayConfigurationCustomizer;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Wraps the application's data source so every statement is timed and slow ones are logged.
+ * Wraps the application's data source so every statement is timed and slow ones are logged, and
+ * tells the migrations which login the application connects with.
  *
  * <p>The wrapper sits in front of the connection pool, so it sees statements from JPA, {@code
  * JdbcClient} and Flyway alike. The pool itself stays reachable through {@code unwrap}, which
@@ -22,6 +27,9 @@ public class DatabaseConfiguration {
 
   /** Name the wrapper reports for the data source. */
   static final String DATA_SOURCE_NAME = "dishpatch";
+
+  /** Flyway placeholder that migration V24 grants the application's table rights to. */
+  static final String RUNTIME_ROLE_PLACEHOLDER = "runtime_role";
 
   /**
    * Wraps each data source bean in a proxy that times its statements.
@@ -45,6 +53,28 @@ public class DatabaseConfiguration {
         }
         return bean;
       }
+    };
+  }
+
+  /**
+   * Passes the application's database login to the migrations as {@code ${runtime_role}}.
+   *
+   * <p>Migrations run as the schema owner (KAN-209). Taking the name from the connection the
+   * application really uses keeps the grants and the login from drifting apart.
+   *
+   * @param connection the details the application's data source is built from
+   * @return a customizer that adds the placeholder to those already configured
+   */
+  @Bean
+  FlywayConfigurationCustomizer runtimeLoginPlaceholder(JdbcConnectionDetails connection) {
+    return configuration -> {
+      String login = connection.getUsername();
+      if (login == null || login.isBlank()) {
+        throw new IllegalStateException("Set the application's database login (DATABASE_USERNAME)");
+      }
+      Map<String, String> placeholders = new HashMap<>(configuration.getPlaceholders());
+      placeholders.put(RUNTIME_ROLE_PLACEHOLDER, login);
+      configuration.placeholders(placeholders);
     };
   }
 }
