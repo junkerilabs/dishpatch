@@ -73,7 +73,7 @@ public class PrinterSettingsController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<PrinterSettingsDocument> get(@PathVariable UUID locationId) {
+  public ResponseEntity<PrinterSettingsDocument> getPrinterSettings(@PathVariable UUID locationId) {
     return respond(settings.get(locationId));
   }
 
@@ -121,7 +121,7 @@ public class PrinterSettingsController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<PrinterSettingsDocument> replace(
+  public ResponseEntity<PrinterSettingsDocument> replacePrinterSettings(
       @PathVariable UUID locationId,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @RequestBody PrinterSettingsDocument document) {
