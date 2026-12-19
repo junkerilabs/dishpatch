@@ -134,3 +134,15 @@ refund is still an open question (BR-014).
 | [BR-021](business-rules-log.md#br-021-closing-at-midnight-with-a-last-order-time-opens-nearly-all-day) | Hours that close at midnight |
 | [BR-022](business-rules-log.md#br-022-closed-for-today-follows-the-servers-date) | Closed for today near midnight |
 | [BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward) | Status changes on an unpaid online order |
+
+## Sign-in (KAN-68)
+
+| File | Rows | What it pins | Run by |
+| --- | --- | --- | --- |
+| `auth/passwords.csv` | 4 | At least 8 characters; no password is refused; 72 characters is still accepted | KAN-68 |
+| `auth/passwords-corrected.csv` | 6 | Length rules instead of composition rules: any symbol, plain passphrases and emoji are accepted; more than 72 bytes is refused, counting two bytes for an accented letter ([BR-003](business-rules-log.md#br-003-password-rules)) | KAN-68 |
+| `auth/sign-up-role.csv` | 1 | A sign-up without a role field creates a customer | KAN-68 |
+| `auth/sign-up-role-corrected.csv` | 4 | A sign-up that sends a role field is refused instead of quietly creating a customer ([BR-005](business-rules-log.md#br-005-sign-up-accepts-a-role-field-and-ignores-it)) | KAN-68 |
+
+The legacy service has no account lockout, so lockout has no golden rows; `SignInIT` tests it.
+The leaked-password check is new too and is tested in `PasswordPolicyTest`.
