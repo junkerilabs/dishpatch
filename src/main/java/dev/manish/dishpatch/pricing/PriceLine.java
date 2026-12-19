@@ -52,6 +52,12 @@ public record PriceLine(Money itemPrice, List<Money> modifierPrices, int quantit
     return unitPrice().times(quantity);
   }
 
+  /**
+   * Refuses a negative price.
+   *
+   * @param price the price
+   * @throws IllegalArgumentException if the price is below zero
+   */
   private static void requireNotNegative(Money price) {
     if (price.isNegative()) {
       throw new IllegalArgumentException("A price cannot be negative, was " + price.amount());

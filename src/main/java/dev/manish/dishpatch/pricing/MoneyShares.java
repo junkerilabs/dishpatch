@@ -17,6 +17,7 @@ import java.util.List;
  */
 public final class MoneyShares {
 
+  /** Not instantiated; the methods are static. */
   private MoneyShares() {}
 
   /**

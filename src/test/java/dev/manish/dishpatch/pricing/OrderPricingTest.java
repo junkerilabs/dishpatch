@@ -1,10 +1,12 @@
 package dev.manish.dishpatch.pricing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
 import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.List;
@@ -44,6 +46,17 @@ class OrderPricingTest {
             org.assertj.core.groups.Tuple.tuple(usd("5.00"), usd("0.50"), usd("0.36")));
     assertThat(order.lines().get(1).unitPrice()).isEqualTo(usd("5.00"));
     assertThat(order.lines().get(1).quantity()).isEqualTo(1);
+  }
+
+  @Test
+  void tip_refusals_carryTheirCodes() {
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> pricing.tip(new BigDecimal("5.555"), USD))
+        .satisfies(e -> assertThat(e.code()).isEqualTo(PricingErrorCode.TIP_SCALE));
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> pricing.tip(new BigDecimal("-0.01"), USD))
+        .satisfies(e -> assertThat(e.code()).isEqualTo(PricingErrorCode.NEGATIVE_TIP));
+    assertThat(pricing.tip(new BigDecimal("5.500"), USD)).isEqualTo(usd("5.50"));
   }
 
   @Test

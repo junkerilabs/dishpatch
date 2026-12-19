@@ -114,6 +114,14 @@ public final class OrderPricing {
         taxable.amount().multiply(rate).setScale(scale, RoundingMode.HALF_UP), taxable.currency());
   }
 
+  /**
+   * Checks that an amount is in the order's currency.
+   *
+   * @param amount the amount
+   * @param currency the order's currency
+   * @return the amount
+   * @throws IllegalArgumentException if the currencies differ
+   */
   private static Money inCurrency(Money amount, Currency currency) {
     if (!amount.currency().equals(currency)) {
       throw new IllegalArgumentException(
@@ -125,6 +133,15 @@ public final class OrderPricing {
     return amount;
   }
 
+  /**
+   * The delivery fee: none for pickup, the location's flat fee for delivery.
+   *
+   * @param fulfillment pickup or delivery
+   * @param charges the location's charges
+   * @return the fee
+   * @throws DomainException with {@link PricingErrorCode#DELIVERY_NOT_OFFERED} for a delivery order
+   *     at a location that does not deliver
+   */
   private static Money deliveryFee(Fulfillment fulfillment, LocationCharges charges) {
     if (fulfillment == Fulfillment.PICKUP) {
       return Money.zero(charges.deliveryFee().currency());

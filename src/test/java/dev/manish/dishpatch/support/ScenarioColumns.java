@@ -39,7 +39,9 @@ public final class ScenarioColumns {
     try (InputStream in = ScenarioColumns.class.getResourceAsStream(resource)) {
       Objects.requireNonNull(in, () -> "No scenario file " + resource);
       String header =
-          new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).readLine();
+          Objects.requireNonNull(
+              new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).readLine(),
+              () -> "Scenario file " + resource + " is empty");
       List<String> names = List.of(header.split(","));
       Map<String, Integer> indexes = new HashMap<>();
       for (int i = 0; i < names.size(); i++) {

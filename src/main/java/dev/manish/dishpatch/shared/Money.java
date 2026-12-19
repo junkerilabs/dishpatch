@@ -123,6 +123,13 @@ public record Money(BigDecimal amount, Currency currency) {
     return amount.compareTo(sameCurrency(other).amount) > 0;
   }
 
+  /**
+   * Checks that another amount is in this amount's currency.
+   *
+   * @param other the other amount
+   * @return the other amount
+   * @throws IllegalArgumentException if the currencies differ
+   */
   private Money sameCurrency(Money other) {
     Objects.requireNonNull(other, "other");
     if (!currency.equals(other.currency)) {
