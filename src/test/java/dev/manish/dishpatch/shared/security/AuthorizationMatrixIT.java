@@ -106,13 +106,18 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/menu/categories", MENU_EDITORS),
-          new Endpoint(HttpMethod.POST, "/api/v1/menu/categories", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories", MENU_EDITORS, "{\"name\":\"Drinks\"}"),
           new Endpoint(HttpMethod.PATCH, "/api/v1/menu/categories/{categoryId}", MENU_EDITORS),
           new Endpoint(
               HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/archive", MENU_EDITORS),
           new Endpoint(
               HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/restore", MENU_EDITORS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/menu/categories/order", MENU_EDITORS));
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/categories/order",
+              MENU_EDITORS,
+              "{\"categoryIds\":[]}"));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

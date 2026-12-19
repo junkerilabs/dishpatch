@@ -6,6 +6,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuRevisions;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -65,8 +66,8 @@ public class MenuCategories {
    * @param staff the signed-in owner or manager
    * @param locationId the location, or empty for the brand-wide menu
    * @return the categories
-   * @throws DomainException with {@link PlatformErrorCode#ACCESS_DENIED} for a manager reading
-   *     another location, or {@link PlatformErrorCode#NOT_FOUND} for an unknown location
+   * @throws DomainException with {@link LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} for a manager
+   *     reading another location, or {@link PlatformErrorCode#NOT_FOUND} for an unknown location
    */
   @Transactional(readOnly = true)
   public List<MenuCategory> list(StaffMember staff, Optional<UUID> locationId) {
@@ -88,7 +89,7 @@ public class MenuCategories {
   public MenuCategory create(StaffMember staff, UUID locationId, String name, String description) {
     MenuCategory category;
     if (locationId == null) {
-      requireOwner(staff);
+      staff.requireEveryLocation();
       category = MenuCategory.brandWide(name, description, nextPosition(null));
     } else {
       requireLocation(staff, locationId);
@@ -176,7 +177,7 @@ public class MenuCategories {
   @Transactional
   public void reorder(StaffMember staff, UUID locationId, List<UUID> categoryIds) {
     if (locationId == null) {
-      requireOwner(staff);
+      staff.requireEveryLocation();
     } else {
       requireLocation(staff, locationId);
     }
@@ -214,7 +215,8 @@ public class MenuCategories {
                 () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such category"));
     category
         .getLocationId()
-        .ifPresentOrElse(location -> requireWorksAt(staff, location), () -> requireOwner(staff));
+        .ifPresentOrElse(
+            location -> staff.requireWorksAt(location), () -> staff.requireEveryLocation());
     precondition.check(category.getVersion());
     return category;
   }
@@ -241,26 +243,12 @@ public class MenuCategories {
   }
 
   private void requireLocation(StaffMember staff, UUID locationId) {
-    requireWorksAt(staff, locationId);
+    staff.requireWorksAt(locationId);
     boolean exists =
         Boolean.TRUE.equals(
             jdbc.sql(LOCATION_EXISTS).param("id", locationId).query(Boolean.class).single());
     if (!exists) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
-    }
-  }
-
-  private static void requireWorksAt(StaffMember staff, UUID locationId) {
-    if (!staff.worksAt(locationId)) {
-      throw new DomainException(
-          PlatformErrorCode.ACCESS_DENIED, "You can change the menu only at your own locations");
-    }
-  }
-
-  private static void requireOwner(StaffMember staff) {
-    if (!staff.everyLocation()) {
-      throw new DomainException(
-          PlatformErrorCode.ACCESS_DENIED, "Only owners change the menu every location shares");
     }
   }
 }
