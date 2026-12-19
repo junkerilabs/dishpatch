@@ -2,7 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
-import dev.manish.dishpatch.printing.PrintingTestData;
+import dev.manish.dishpatch.support.TestLocations;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,7 +27,7 @@ class PrinterSettingsE2eIT extends ApiE2eTest {
     saveUser(tenant, email, Role.MANAGER);
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
-    UUID locationId = PrintingTestData.location(JdbcClient.create(dataSource), tenant.getId());
+    UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
     String settings = "/api/v1/locations/" + locationId + "/printer-settings";
 
     manager

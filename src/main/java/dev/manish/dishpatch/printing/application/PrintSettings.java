@@ -1,8 +1,8 @@
 package dev.manish.dishpatch.printing.application;
 
+import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.printing.domain.PrintOptions;
 import dev.manish.dishpatch.printing.domain.PrinterSettings;
-import dev.manish.dishpatch.printing.infrastructure.ActiveLocations;
 import dev.manish.dishpatch.printing.infrastructure.PrinterSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -22,7 +22,7 @@ public class PrintSettings {
   static final String CHANGED = "PRINTER_SETTINGS_CHANGED";
 
   private final PrinterSettingsRepository settings;
-  private final ActiveLocations locations;
+  private final Locations locations;
   private final ApplicationEventPublisher events;
 
   /**
@@ -33,9 +33,7 @@ public class PrintSettings {
    * @param events records each change in the audit log
    */
   public PrintSettings(
-      PrinterSettingsRepository settings,
-      ActiveLocations locations,
-      ApplicationEventPublisher events) {
+      PrinterSettingsRepository settings, Locations locations, ApplicationEventPublisher events) {
     this.settings = settings;
     this.locations = locations;
     this.events = events;
@@ -113,7 +111,7 @@ public class PrintSettings {
 
   /** Refuses a location the tenant does not have or has archived. */
   private void requireLocation(UUID locationId) {
-    if (!locations.contains(locationId)) {
+    if (!locations.isActive(locationId)) {
       throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location.");
     }
   }

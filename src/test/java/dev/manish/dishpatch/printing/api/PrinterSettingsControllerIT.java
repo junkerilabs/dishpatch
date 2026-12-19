@@ -8,10 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import dev.manish.dishpatch.printing.PrintingTestData;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestLocations;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -174,7 +174,7 @@ class PrinterSettingsControllerIT {
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(id, slug, slug)
         .update();
-    return new Tenant(id, slug, PrintingTestData.location(jdbc, id));
+    return new Tenant(id, slug, TestLocations.insert(jdbc, id));
   }
 
   private static String settings(Tenant tenant) {

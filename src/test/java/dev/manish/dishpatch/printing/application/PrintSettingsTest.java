@@ -6,8 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.printing.domain.PrintOptions;
-import dev.manish.dishpatch.printing.infrastructure.ActiveLocations;
 import dev.manish.dishpatch.printing.infrastructure.PrinterSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -24,8 +24,8 @@ class PrintSettingsTest {
   @Test
   void replace_firstSaveLosesTheRace_isStaleVersion() {
     PrinterSettingsRepository repository = mock(PrinterSettingsRepository.class);
-    ActiveLocations locations = mock(ActiveLocations.class);
-    given(locations.contains(any())).willReturn(true);
+    Locations locations = mock(Locations.class);
+    given(locations.isActive(any())).willReturn(true);
     given(repository.findByLocationId(any())).willReturn(Optional.empty());
     given(repository.saveAndFlush(any()))
         .willThrow(
