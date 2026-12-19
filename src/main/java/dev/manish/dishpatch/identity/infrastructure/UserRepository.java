@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.domain.UserStatus;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -33,6 +34,15 @@ public interface UserRepository extends Repository<User, UUID> {
    * @return the user, or empty when there is none
    */
   Optional<User> findById(UUID id);
+
+  /**
+   * Finds a user with a given status, such as one who may still sign in.
+   *
+   * @param id the user id
+   * @param status the status the user must have
+   * @return the user, or empty when there is none with that id and status
+   */
+  Optional<User> findByIdAndStatus(UUID id, UserStatus status);
 
   /**
    * Finds a user with their roles, for issuing a new access token outside a transaction.

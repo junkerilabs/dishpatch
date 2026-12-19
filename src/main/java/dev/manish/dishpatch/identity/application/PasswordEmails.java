@@ -87,6 +87,6 @@ public class PasswordEmails {
    * @return the user, or empty when gone or disabled
    */
   private Optional<User> activeUser(UUID userId) {
-    return users.findById(userId).filter(user -> user.getStatus() == UserStatus.ACTIVE);
+    return users.findByIdAndStatus(userId, UserStatus.ACTIVE);
   }
 }

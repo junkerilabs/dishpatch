@@ -122,8 +122,7 @@ public class PasswordResets {
     lockouts.clear(found.getUserId());
     User user =
         users
-            .findById(found.getUserId())
-            .filter(u -> u.getStatus() == UserStatus.ACTIVE)
+            .findByIdAndStatus(found.getUserId(), UserStatus.ACTIVE)
             .orElseThrow(PasswordResets::invalidToken);
     user.changePassword(passwordEncoder.encode(newPassword));
     users.save(user);

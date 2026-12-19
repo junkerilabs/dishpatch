@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.notification.application;
 
 import dev.manish.dishpatch.identity.AccountMail;
+import dev.manish.dishpatch.identity.EmailChangeMail;
+import dev.manish.dishpatch.identity.EmailChangedMail;
 import dev.manish.dishpatch.identity.PasswordChangedMail;
 import dev.manish.dishpatch.identity.PasswordResetMail;
 import java.time.Duration;
@@ -9,8 +11,8 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
- * Sends identity's account emails with the {@code password-reset} and {@code password-changed}
- * templates.
+ * Sends identity's account emails with the {@code password-reset}, {@code password-changed}, {@code
+ * email-change} and {@code email-changed} templates.
  */
 @Service
 public class AccountMailer implements AccountMail {
@@ -44,6 +46,27 @@ public class AccountMailer implements AccountMail {
             mail.to(),
             "Your password was changed",
             "password-changed",
+            Map.of("name", mail.name())));
+  }
+
+  @Override
+  public void sendEmailChange(EmailChangeMail mail) {
+    long hours = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toHours());
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "Confirm your new email address",
+            "email-change",
+            Map.of("name", mail.name(), "link", mail.link(), "hours", hours)));
+  }
+
+  @Override
+  public void sendEmailChanged(EmailChangedMail mail) {
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "Your sign-in email was changed",
+            "email-changed",
             Map.of("name", mail.name())));
   }
 }

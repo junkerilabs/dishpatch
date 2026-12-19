@@ -25,7 +25,17 @@ public enum IdentityErrorCode implements ErrorCode {
   INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
 
   /** A password change named the wrong current password. */
-  CURRENT_PASSWORD_INCORRECT(HttpStatus.UNPROCESSABLE_CONTENT, "Current password is incorrect");
+  CURRENT_PASSWORD_INCORRECT(HttpStatus.UNPROCESSABLE_CONTENT, "Current password is incorrect"),
+
+  /** An email change named the address the user already signs in with. */
+  EMAIL_UNCHANGED(HttpStatus.UNPROCESSABLE_CONTENT, "Email is unchanged"),
+
+  /**
+   * The email change link is unknown, expired or used, or the change can no longer be made, such as
+   * when the new address was taken meanwhile.
+   */
+  INVALID_EMAIL_CHANGE_TOKEN(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Email change link expired or can no longer be used");
 
   private final HttpStatus status;
   private final String title;

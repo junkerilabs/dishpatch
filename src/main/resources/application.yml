@@ -130,6 +130,11 @@ dishpatch:
       # How long a reset link works, and how many reset emails one account gets an hour.
       token-time-to-live: ${PASSWORD_RESET_TTL:30m}
       max-emails-per-hour: ${PASSWORD_RESET_MAX_EMAILS_PER_HOUR:3}
+    email-change:
+      # The web app page that confirms a new email address; the email links to it with ?token=...
+      url: ${EMAIL_CHANGE_URL:http://localhost:5173/confirm-email}
+      # How long a confirmation link works.
+      token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
   rate-limit:
     # Requests allowed per period for each client address, and for each user when signed in. Over
     # the limit, the answer is 429 with Retry-After. The story that adds order creation adds its
@@ -159,6 +164,16 @@ dishpatch:
         method: POST
         path: /api/v1/auth/password/change
         capacity: ${RATE_LIMIT_PASSWORD_CHANGE:5}
+        period: 15m
+      - name: email-change
+        method: POST
+        path: /api/v1/me/email
+        capacity: ${RATE_LIMIT_EMAIL_CHANGE:5}
+        period: 15m
+      - name: email-confirm
+        method: POST
+        path: /api/v1/auth/email/confirm
+        capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
         period: 15m
 
   mail:

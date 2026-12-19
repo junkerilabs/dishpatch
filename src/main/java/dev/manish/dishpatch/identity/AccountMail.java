@@ -20,4 +20,19 @@ public interface AccountMail {
    * @param mail the recipient
    */
   void sendPasswordChanged(PasswordChangedMail mail);
+
+  /**
+   * Asks a user to confirm the new address they want to sign in with.
+   *
+   * @param mail the new address and the link
+   */
+  void sendEmailChange(EmailChangeMail mail);
+
+  /**
+   * Tells the old address that the sign-in email was changed, so the owner notices when it was not
+   * them.
+   *
+   * @param mail the old address
+   */
+  void sendEmailChanged(EmailChangedMail mail);
 }
