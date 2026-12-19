@@ -1,0 +1,164 @@
+package dev.manish.dishpatch.payment.application;
+
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.PayableOrder;
+import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Starts card payments for orders (KAN-111). Each order has at most one live Stripe PaymentIntent
+ * for its stored total; asking again returns the same one. Every create carries an idempotency key
+ * made from the order and the attempt number, so a retry, or two requests at once, still make only
+ * one intent. A new attempt starts only once the previous intent was cancelled.
+ *
+ * <p>Stripe is called outside any database transaction, so a slow answer never holds a connection
+ * or a lock.
+ */
+@Service
+public class PaymentIntents {
+
+  private final PayableOrders orders;
+  private final PaymentRepository payments;
+  private final StripePaymentIntents stripe;
+  private final TransactionTemplate transactions;
+
+  /**
+   * Creates the service.
+   *
+   * @param orders reads orders
+   * @param payments reads and saves payment attempts
+   * @param stripe calls Stripe
+   * @param transactionManager writes each payment in its own short transaction
+   */
+  PaymentIntents(
+      PayableOrders orders,
+      PaymentRepository payments,
+      StripePaymentIntents stripe,
+      PlatformTransactionManager transactionManager) {
+    this.orders = orders;
+    this.payments = payments;
+    this.stripe = stripe;
+    this.transactions = new TransactionTemplate(transactionManager);
+  }
+
+  /**
+   * Starts paying for an order, or picks up the payment already started.
+   *
+   * @param orderId the order
+   * @param payer the customer, or a manager or owner taking the payment for them
+   * @return what the checkout page needs
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND} when the order does not
+   *     exist or is not the caller's to pay, {@link PaymentErrorCode#PAYMENT_NOT_NEEDED}, {@link
+   *     PaymentErrorCode#ORDER_ALREADY_PAID}, {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or
+   *     {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public PaymentStart start(UUID orderId, Payer payer) {
+    PayableOrder order =
+        orders.find(orderId).filter(payer::mayPayFor).orElseThrow(PaymentIntents::notFound);
+    requirePayable(order);
+    Optional<Payment> latest = payments.findFirstByOrderIdOrderByAttemptDesc(orderId);
+    if (latest.isPresent() && latest.get().isLive()) {
+      Payment payment = latest.get();
+      Intent intent = stripe.retrieve(order.locationId(), payment.getExternalId());
+      Payment current = inTransaction(() -> refresh(payment.getId(), intent));
+      if (current.isLive()) {
+        return started(current, intent);
+      }
+    }
+    int attempt = latest.map(payment -> payment.getAttempt() + 1).orElse(1);
+    Intent intent =
+        stripe.create(
+            new StripePaymentIntents.NewIntent(
+                TenantContext.require(),
+                order.id(),
+                order.locationId(),
+                order.orderNumber(),
+                order.total()),
+            idempotencyKey(orderId, attempt));
+    return started(record(order, attempt, intent), intent);
+  }
+
+  /**
+   * The idempotency key of one attempt. Stripe keeps keys for at least 24 hours, so the same
+   * attempt asked for again within that time gets the same intent.
+   *
+   * @param orderId the order
+   * @param attempt the attempt number
+   * @return the key
+   */
+  static String idempotencyKey(UUID orderId, int attempt) {
+    return "order-" + orderId + "-payment-" + attempt;
+  }
+
+  private static void requirePayable(PayableOrder order) {
+    if (!order.payableOnline() || order.status() == OrderStatus.CANCELLED) {
+      throw new DomainException(
+          PaymentErrorCode.PAYMENT_NOT_NEEDED,
+          "This order is paid in cash or was cancelled, so it takes no card payment.");
+    }
+    if (!order.awaitingPayment()) {
+      throw new DomainException(
+          PaymentErrorCode.ORDER_ALREADY_PAID, "This order's payment has already arrived.");
+    }
+  }
+
+  private Payment refresh(UUID paymentId, Intent intent) {
+    Payment payment = payments.findById(paymentId).orElseThrow(PaymentIntents::notFound);
+    payment.update(intent.status());
+    return payments.saveAndFlush(payment);
+  }
+
+  /**
+   * Saves the new attempt. When another request for the same attempt saved it first, the same
+   * idempotency key gave both the same intent, so the saved row is the answer.
+   */
+  private Payment record(PayableOrder order, int attempt, Intent intent) {
+    try {
+      return inTransaction(() ->
+          payments.saveAndFlush(
+              Payment.stripe(
+                  order.id(),
+                  order.locationId(),
+                  attempt,
+                  intent.id(),
+                  intent.status(),
+                  order.total())));
+    } catch (DataIntegrityViolationException alreadySaved) {
+      return payments
+          .findFirstByOrderIdOrderByAttemptDesc(order.id())
+          .filter(payment -> payment.getExternalId().equals(intent.id()))
+          .orElseThrow(() -> alreadySaved);
+    }
+  }
+
+  private PaymentStart started(Payment payment, Intent intent) {
+    return new PaymentStart(
+        payment.getId(),
+        intent.clientSecret(),
+        stripe.publishableKey(payment.getLocationId()),
+        payment.getStatus(),
+        payment.getAmount());
+  }
+
+  private <T> T inTransaction(Supplier<T> work) {
+    return transactions.execute(status -> work.get());
+  }
+
+  private static DomainException notFound() {
+    return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order.");
+  }
+}
