@@ -36,6 +36,14 @@ public interface LocationRepository extends Repository<Location, UUID> {
   Optional<Location> findById(UUID id);
 
   /**
+   * Tells whether the tenant has a location that is not archived.
+   *
+   * @param id the location id
+   * @return whether it exists and is active
+   */
+  boolean existsById(UUID id);
+
+  /**
    * Finds a location by its URL name, with its weekly hours.
    *
    * @param slug the slug, in lower case

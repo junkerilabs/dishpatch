@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -123,6 +124,12 @@ public class SecurityConfiguration {
     "/api/v1/auth/email/confirm"
   };
 
+  /**
+   * Storefront reads an anonymous caller may make with {@code GET} only, such as a location's
+   * reviews. Their handlers still state who may see what, for example hidden reviews.
+   */
+  private static final String[] PUBLIC_READ_PATHS = {"/api/v1/locations/*/reviews"};
+
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
   };
@@ -182,6 +189,8 @@ public class SecurityConfiguration {
                 .requestMatchers(API_DOCS_PATHS)
                 .permitAll()
                 .requestMatchers(PUBLIC_API_PATHS)
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, PUBLIC_READ_PATHS)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security

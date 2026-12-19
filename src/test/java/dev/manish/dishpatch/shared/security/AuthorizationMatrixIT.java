@@ -72,6 +72,10 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  private static final Set<Caller> MANAGERS_AND_OWNERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
+
+  private static final String REVIEWS = "/api/v1/locations/{locationId}/reviews";
+
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
   private static final List<Endpoint> MATRIX =
       List.of(
@@ -88,7 +92,12 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)));
+          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
+          new Endpoint(HttpMethod.POST, REVIEWS, MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.PATCH, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
@@ -163,8 +172,10 @@ class AuthorizationMatrixIT {
   }
 
   private MockHttpServletRequestBuilder call(Endpoint endpoint, Caller caller) {
+    // Path variables get random ids: the security rules decide before any lookup.
+    String path = endpoint.path().replaceAll("\\{[^}]+}", UUID.randomUUID().toString());
     MockHttpServletRequestBuilder request =
-        request(endpoint.method(), endpoint.path()).header("X-Tenant", slug);
+        request(endpoint.method(), path).header("X-Tenant", slug);
     if (endpoint.method() != HttpMethod.GET) {
       boolean patch = endpoint.method() == HttpMethod.PATCH;
       request
