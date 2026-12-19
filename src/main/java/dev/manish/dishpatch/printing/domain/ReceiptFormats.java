@@ -9,6 +9,7 @@ import java.util.Locale;
 /** Small formatters shared by receipt and kitchen ticket layouts. */
 public final class ReceiptFormats {
 
+  /** Static helpers only. */
   private ReceiptFormats() {}
 
   /**

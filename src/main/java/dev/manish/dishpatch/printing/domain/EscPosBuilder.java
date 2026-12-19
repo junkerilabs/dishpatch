@@ -79,7 +79,8 @@ public final class EscPosBuilder {
   /** GS !: character width and height multipliers from 1 to 8; 1 by 1 is normal size. */
   public EscPosBuilder size(int width, int height) {
     if (width < 1 || width > MAX_SIZE || height < 1 || height > MAX_SIZE) {
-      throw new IllegalArgumentException("size must be between 1 and 8: " + width + "x" + height);
+      throw new IllegalArgumentException(
+          "size must be between 1 and 8, got %d by %d".formatted(width, height));
     }
     return raw(GS, '!', (width - 1) << 4 | (height - 1));
   }
@@ -115,6 +116,7 @@ public final class EscPosBuilder {
     return out.toByteArray();
   }
 
+  /** Appends command bytes as they are; every public command goes through here. */
   private EscPosBuilder raw(int... bytes) {
     for (int b : bytes) {
       out.write(b);
@@ -125,14 +127,17 @@ public final class EscPosBuilder {
   /** Checks that a command argument fits in one byte. */
   static int checkByte(int value, String name) {
     if (value < 0 || value > 0xff) {
-      throw new IllegalArgumentException(name + " must be between 0 and 255: " + value);
+      throw new IllegalArgumentException(
+          "%s must be between 0 and 255, got %d".formatted(name, value));
     }
     return value;
   }
 
+  /** Checks that a command argument fits in two bytes (low byte first on the wire). */
   private static void checkShort(int value, String name) {
     if (value < 0 || value > 0xffff) {
-      throw new IllegalArgumentException(name + " must be between 0 and 65535: " + value);
+      throw new IllegalArgumentException(
+          "%s must be between 0 and 65535, got %d".formatted(name, value));
     }
   }
 }

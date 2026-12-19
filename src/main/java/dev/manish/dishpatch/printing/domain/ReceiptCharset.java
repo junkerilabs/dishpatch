@@ -20,6 +20,7 @@ public enum ReceiptCharset {
 
   private final Charset charset;
 
+  /** Binds the option to the JDK charset that encodes it. */
   ReceiptCharset(Charset charset) {
     this.charset = charset;
   }

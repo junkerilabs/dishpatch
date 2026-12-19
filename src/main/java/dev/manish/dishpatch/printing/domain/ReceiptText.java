@@ -60,6 +60,7 @@ public final class ReceiptText {
           entry(0x00a2, "c"),
           entry(0x00b0, "o"));
 
+  /** Static helpers only. */
   private ReceiptText() {}
 
   /**
@@ -115,6 +116,7 @@ public final class ReceiptText {
     return FOLDS.getOrDefault(codePoint, "?");
   }
 
+  /** C0 and C1 controls and DEL: never printed as they are. */
   private static boolean isControl(int codePoint) {
     return Character.getType(codePoint) == Character.CONTROL;
   }

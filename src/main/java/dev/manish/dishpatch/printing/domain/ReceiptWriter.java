@@ -133,7 +133,7 @@ public final class ReceiptWriter {
   /** Greedy word wrap; words longer than the width are split. */
   static List<String> wrapWords(String text, int width) {
     if (width < 1) {
-      throw new IllegalArgumentException("width must be positive: " + width);
+      throw new IllegalArgumentException("width must be positive, got %d".formatted(width));
     }
     List<String> out = new ArrayList<>();
     StringBuilder line = new StringBuilder();

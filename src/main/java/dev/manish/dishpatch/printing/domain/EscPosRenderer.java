@@ -8,6 +8,7 @@ public final class EscPosRenderer {
   private static final int TOP_FEED_LINES = 1;
   private static final int BOTTOM_FEED_LINES = 3;
 
+  /** Static access only. */
   private EscPosRenderer() {}
 
   /**
