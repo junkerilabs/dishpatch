@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 public record AuditEvent(
     String action, Outcome outcome, UUID actorId, String targetType, String targetId) {
 
-  private static final Pattern ACTION = Pattern.compile("[A-Z][A-Z0-9_]{2,63}");
+  private static final Pattern ACTION_FORMAT = Pattern.compile("[A-Z][A-Z0-9_]{2,63}");
 
   /**
    * Checks the action's shape and that the outcome is present, so a bad event fails where it is
@@ -34,7 +34,7 @@ public record AuditEvent(
   public AuditEvent {
     Objects.requireNonNull(action, "action");
     Objects.requireNonNull(outcome, "outcome");
-    if (!ACTION.matcher(action).matches()) {
+    if (!ACTION_FORMAT.matcher(action).matches()) {
       throw new IllegalArgumentException("action must be upper snake case: " + action);
     }
   }

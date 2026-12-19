@@ -92,7 +92,7 @@ spring:
     multipart:
       # File uploads, such as menu images.
       max-file-size: 5MB
-      max-request-size: 10MB
+      max-request-size: 8MB
 
 dishpatch:
   database:
