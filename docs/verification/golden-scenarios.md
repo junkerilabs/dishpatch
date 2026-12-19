@@ -37,11 +37,11 @@ names which. No row holds real customer data.
 | `pricing/line-items.csv` | 12 | Unit price is the item price plus its chosen modifiers' prices; line total is unit price times quantity | KAN-93 |
 | `pricing/minimum-order.csv` | 8 | Pickup and delivery minimums, each falling back to the shared minimum; equal to the minimum is enough | KAN-95 |
 | `pricing/order-totals.csv` | 8 | Total is subtotal plus tax, service fee, delivery fee and tip, less the discount | KAN-93 |
-| `pricing/order-quotes.csv` | 8 | A whole order with no coupon: tax on the subtotal only, service fee on every order, delivery fee on delivery only | KAN-93 |
-| `tax/tax.csv` | 11 | Tax is the subtotal times the location's tax rate | KAN-93 |
-| `tips/tips.csv` | 8 | A missing tip is zero; any tip of zero or more is kept as given; a negative tip is refused | KAN-93, KAN-95 |
+| `pricing/order-quotes.csv` | 9 | A whole order: tax on the subtotal less the store's coupon, service fee on every order, delivery fee on delivery only | KAN-93 |
+| `tax/tax.csv` | 13 | Tax is the subtotal times the location's tax rate, rounded once to the cent, half up | KAN-93 |
+| `tips/tips.csv` | 9 | A missing tip is zero; a tip of zero or more in whole cents is kept as given; a negative tip or one with more than two decimals is refused | KAN-93, KAN-95 |
 | `delivery-fees/delivery-fees.csv` | 6 | In-house delivery charges the location's flat fee; pickup pays none; delivery is refused where the location does not deliver | KAN-93 |
-| `coupons/discounts.csv` | 22 | Percentage, fixed amount, spend x get y and free item discounts, the maximum discount, and never more than the subtotal | KAN-100 |
+| `coupons/discounts.csv` | 23 | Percentage, fixed amount, spend x get y and free item discounts, the maximum discount, and never more than the subtotal | KAN-100 |
 | `coupons/eligibility.csv` | 25 | Which coupons an order may use: status, dates, uses left, location, targeted customers, guests, per-customer limits and the coupon's minimum order | KAN-100 |
 
 The eligibility rows run with the clock at `2027-03-15T12:00:00-04:00`. In `locations` and
@@ -60,26 +60,26 @@ Rules these rows keep that are easy to miss:
 DoorDash delivery quotes are deferred with KAN-206, so the delivery fee rows cover in-house
 delivery only.
 
-### Waiting on the product owner
+### Decided by the product owner
 
-These rows are left out until their question is answered, as ADR 0010 requires. The decision log
-entry holds the legacy value for each.
+The product owner answered the held questions on 2026-12-19, and their rows are now in the files.
+Rows that differ from legacy are `fix` rows and name their entry.
 
-| Entry | What it holds back |
+| Entry | Rows |
 | --- | --- |
-| [BR-011](business-rules-log.md#br-011-percentage-coupons-round-down-to-the-cent) | Percentage discounts that do not come to whole cents |
-| [BR-013](business-rules-log.md#br-013-tax-rounding-mode) | Tax that does not come to whole cents |
-| [BR-017](business-rules-log.md#br-017-tax-is-charged-on-the-subtotal-before-the-coupon) | Any order with both a coupon and tax |
-| [BR-018](business-rules-log.md#br-018-prices-never-include-tax) | Prices that include tax |
-| [BR-019](business-rules-log.md#br-019-tips-with-fractions-of-a-cent) | Tips with fractions of a cent |
+| [BR-011](business-rules-log.md#br-011-percentage-coupons-round-down-to-the-cent) | `coupon-discount-23`: percentage discounts keep rounding down to the cent |
+| [BR-013](business-rules-log.md#br-013-tax-rounding-mode) | `tax-12`, `tax-13`: tax is rounded once to the cent, half up |
+| [BR-017](business-rules-log.md#br-017-tax-is-charged-on-the-subtotal-before-the-coupon) | `quote-09`: tax is charged on what is left after the store's coupon |
+| [BR-018](business-rules-log.md#br-018-prices-never-include-tax) | None: every row is priced before tax, and there is no tax-inclusive setting |
+| [BR-019](business-rules-log.md#br-019-tips-with-fractions-of-a-cent) | `tip-09`: a tip with more than two decimals is refused |
 
-### Rounding and money for the owner to confirm
+### Rounding and money
 
-- **Coupons** round down to the cent today (BR-011).
-- **Tax** is not rounded until it is saved, and is then rounded half away from zero (BR-013).
-- **Totals** are added up from unrounded tax and saved rounded on their own, so the saved parts
-  can be a cent away from the saved total (BR-013).
-- **Tips** are kept as sent, even past two decimals (BR-019).
+- **Coupons** round down to the cent (BR-011).
+- **Tax** is rounded once to the cent, half up (BR-013).
+- **Totals** are added up from the rounded parts, so the saved parts always add up to the saved
+  total and to the card charge (BR-013).
+- **Tips** must be in whole cents (BR-019).
 - **Card payments** charge the saved total in cents.
 - **Amounts** are worked out in decimal throughout and saved with two decimals.
 
@@ -90,9 +90,10 @@ entry holds the legacy value for each.
 | `refunds/amount-refunds.csv` | 19 | Full and partial refunds: only paid online orders, whole cents, never more than what is left, and the payment status after | KAN-116 |
 | `refunds/item-refunds.csv` | 17 | Refunds by item: each line's share of tax and discounts, rounded so refunding in steps gives the same total as all at once, and the refused selections | KAN-116 |
 | `order-states/staff-transitions.csv` | 90 | Every status change staff can make, for delivery and pickup orders | KAN-98 |
+| `order-states/unpaid-online-orders.csv` | 5 | An online order whose payment is not paid can only wait or be cancelled | KAN-98, KAN-112 |
 | `order-states/customer-cancel.csv` | 12 | A customer can cancel only a pending or confirmed order | KAN-98 |
 | `order-states/abandoned-orders.csv` | 11 | Unpaid online orders older than the limit are cancelled, unless the payment provider says the payment succeeded or is still going through | KAN-108 |
-| `business-hours/open-now.csv` | 28 | Whether a location takes orders now: its hours in its own time zone, the last order buffer, late hours past midnight and the days the clocks change | KAN-75 |
+| `business-hours/open-now.csv` | 33 | Whether a location takes orders now: its hours in its own time zone, the last order buffer, late hours past midnight, closing at midnight, days with no hours and the days the clocks change | KAN-75 |
 
 How to read these files:
 
@@ -100,6 +101,9 @@ How to read these files:
   `;`. `already_refunded_units` and `selection` list `id:units`. `already_refunded_by_items` is
   the money earlier item refunds paid out. The `expected_line`, `expected_tax_share` and
   `expected_discount_share` columns are filled when one line is refunded.
+- **Unpaid online orders.** `staff-transitions.csv` covers orders whose payment is settled or
+  that are paid in person. `unpaid-online-orders.csv` adds the payment status for online orders
+  that are not paid yet, using the legacy values `pending`, `paid` and `failed`.
 - **Abandoned orders.** The rows run with a limit of 720 minutes, the legacy default, and
   `age_minutes` is how old the order is when the job runs. `provider_payment_status` is what the
   payment provider reports, and `none` means no payment was started.
@@ -121,16 +125,19 @@ Rules these rows keep that are easy to miss:
   taken.
 
 Loyalty points after a refund are left out with loyalty (KAN-12, BR-015). Coupon use after a
-refund is still an open question (BR-014).
+refund (BR-014: a cancel or a full refund gives the use back, a partial refund keeps it) is
+pinned by KAN-103 and KAN-116 when they build coupon release.
 
-### Waiting on the product owner (KAN-192)
+### Decided by the product owner (KAN-192)
 
-| Entry | What it holds back |
+The product owner answered or approved these entries on 2026-12-19.
+
+| Entry | Rows |
 | --- | --- |
-| [BR-008](business-rules-log.md#br-008-a-missing-time-zone-means-americanew_york) | A location with no time zone |
-| [BR-009](business-rules-log.md#br-009-a-location-with-no-hours-is-open-all-the-time) | A day with no hours set |
-| [BR-014](business-rules-log.md#br-014-coupon-use-after-a-refund) | Whether a refund gives the coupon use back |
-| [BR-020](business-rules-log.md#br-020-late-hours-after-midnight-are-judged-by-the-next-days-hours) | Late hours after midnight when the next day has other hours |
-| [BR-021](business-rules-log.md#br-021-closing-at-midnight-with-a-last-order-time-opens-nearly-all-day) | Hours that close at midnight |
-| [BR-022](business-rules-log.md#br-022-closed-for-today-follows-the-servers-date) | Closed for today near midnight |
-| [BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward) | Status changes on an unpaid online order |
+| [BR-008](business-rules-log.md#br-008-a-missing-time-zone-means-americanew_york) | None: a location cannot be saved without a time zone, so every row names one |
+| [BR-009](business-rules-log.md#br-009-a-location-with-no-hours-is-open-all-the-time) | `hours-29`: a day with no hours set is closed |
+| [BR-014](business-rules-log.md#br-014-coupon-use-after-a-refund) | None yet; see above |
+| [BR-020](business-rules-log.md#br-020-late-hours-after-midnight-are-judged-by-the-next-days-hours) | `hours-30`, `hours-31`: hours after midnight belong to the day they started on |
+| [BR-021](business-rules-log.md#br-021-closing-at-midnight-with-a-last-order-time-opens-nearly-all-day) | `hours-32`, `hours-33`: a 00:00 close is the end of the day |
+| [BR-022](business-rules-log.md#br-022-closed-for-today-follows-the-servers-date) | None: each row runs with the clock at the time checked, so the server's zone cannot change it |
+| [BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward) | `unpaid-01` to `unpaid-05` |

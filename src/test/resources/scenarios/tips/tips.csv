@@ -1,9 +1,10 @@
-scenario,description,verdict,tip,outcome,expected_tip,source
-tip-01,no tip given counts as zero,keep,,ACCEPTED,0.00,legacy code services/order.service.ts createOrder tip_amount defaults to 0
-tip-02,a zero tip,keep,0.00,ACCEPTED,0.00,legacy code validators/order.validator.ts tip 0 or more
-tip-03,a five dollar tip,keep,5.00,ACCEPTED,5.00,test order.service.test.ts mock order
-tip-04,the smallest tip,keep,0.01,ACCEPTED,0.01,legacy code validators/order.validator.ts tip 0 or more
-tip-05,a large tip,keep,100.00,ACCEPTED,100.00,legacy code validators/order.validator.ts no upper limit
-tip-06,a tip with cents,keep,3.75,ACCEPTED,3.75,legacy code validators/order.validator.ts
-tip-07,a negative tip is refused,keep,-5.00,REJECTED_NEGATIVE_TIP,,test order.service.test.ts 'should throw ValidationError if tip amount is negative'
-tip-08,a one cent negative tip is refused,keep,-0.01,REJECTED_NEGATIVE_TIP,,legacy code validators/order.validator.ts
+scenario,description,verdict,tip,outcome,expected_tip,legacy_value,reason,decision,source
+tip-01,no tip given counts as zero,keep,,ACCEPTED,0.00,,,,legacy code services/order.service.ts createOrder tip_amount defaults to 0
+tip-02,a zero tip,keep,0.00,ACCEPTED,0.00,,,,legacy code validators/order.validator.ts tip 0 or more
+tip-03,a five dollar tip,keep,5.00,ACCEPTED,5.00,,,,test order.service.test.ts mock order
+tip-04,the smallest tip,keep,0.01,ACCEPTED,0.01,,,,legacy code validators/order.validator.ts tip 0 or more
+tip-05,a large tip,keep,100.00,ACCEPTED,100.00,,,,legacy code validators/order.validator.ts no upper limit
+tip-06,a tip with cents,keep,3.75,ACCEPTED,3.75,,,,legacy code validators/order.validator.ts
+tip-07,a negative tip is refused,keep,-5.00,REJECTED_NEGATIVE_TIP,,,,,test order.service.test.ts 'should throw ValidationError if tip amount is negative'
+tip-08,a one cent negative tip is refused,keep,-0.01,REJECTED_NEGATIVE_TIP,,,,,legacy code validators/order.validator.ts
+tip-09,a tip with more than two decimals is refused (BR-019),fix,5.555,REJECTED_TIP_SCALE,,ACCEPTED 5.555,money has two decimals,BR-019 answered 2026-12-19,legacy code validators/order.validator.ts tip 0 or more

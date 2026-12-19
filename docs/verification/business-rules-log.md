@@ -17,7 +17,8 @@ triaged in [legacy test triage](legacy-test-triage.md).
   written but the new backend does it differently on purpose. `question` means the right
   behaviour is not yet known.
 - **Status.** `proposed` until the product owner decides; then `approved`, `rejected` (the
-  legacy behaviour is kept) or `answered` for a question, with the date.
+  legacy behaviour is kept) or `answered` for a question, with the date. `deferred` means the
+  decision waits on another story.
 - **Evidence.** The legacy file that shows the behaviour, at legacy commit
   `4a4a7a74db85da8fa7b82e856b8327274ad956bb`. Test titles are quoted where a test asserts it.
 - **Story.** The story that builds the new behaviour and adds the test that pins it.
@@ -32,41 +33,42 @@ An entry is never deleted. When a decision changes, the entry gets a new status 
 ## Recommendations at a glance
 
 Read against legacy commit `4a4a7a7` on 2026-12-18: 17 Fix, 5 Keep, 0 Drop and 1 Defer. Each
-entry below gives the reason and the legacy lines. Points that need the product owner's own judgement are BR-003 (minimum
-length), BR-010, BR-011 and BR-017.
+entry below gives the reason and the legacy lines. The product owner approved all 23 as
+recommended on 2026-12-19, keeping the 8-character password minimum for now (BR-003) and BR-015
+on hold until loyalty returns.
 
-| Entry | Recommendation |
-| --- | --- |
-| BR-001 | Fix |
-| BR-002 | Fix |
-| BR-003 | Fix |
-| BR-004 | Fix |
-| BR-005 | Fix |
-| BR-006 | Fix |
-| BR-007 | Fix |
-| BR-008 | Fix |
-| BR-009 | Fix |
-| BR-010 | Keep |
-| BR-011 | Keep |
-| BR-012 | Fix |
-| BR-013 | Fix |
-| BR-014 | Keep |
-| BR-015 | Defer |
-| BR-016 | Keep |
-| BR-017 | Fix |
-| BR-018 | Keep |
-| BR-019 | Fix |
-| BR-020 | Fix |
-| BR-021 | Fix |
-| BR-022 | Fix |
-| BR-023 | Fix |
+| Entry | Recommendation | Decision |
+| --- | --- | --- |
+| BR-001 | Fix | Approved |
+| BR-002 | Fix | Approved |
+| BR-003 | Fix | Approved |
+| BR-004 | Fix | Approved |
+| BR-005 | Fix | Approved |
+| BR-006 | Fix | Approved |
+| BR-007 | Fix | Approved |
+| BR-008 | Fix | Approved |
+| BR-009 | Fix | Answered |
+| BR-010 | Keep | Answered |
+| BR-011 | Keep | Answered |
+| BR-012 | Fix | Approved |
+| BR-013 | Fix | Answered |
+| BR-014 | Keep | Answered |
+| BR-015 | Defer | Deferred |
+| BR-016 | Keep | Answered |
+| BR-017 | Fix | Answered |
+| BR-018 | Keep | Answered |
+| BR-019 | Fix | Answered |
+| BR-020 | Fix | Approved |
+| BR-021 | Fix | Approved |
+| BR-022 | Fix | Approved |
+| BR-023 | Fix | Answered |
 
 ## Entries
 
 ### BR-001: Location list ignores the city and state filters
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** `GET /v1/locations?city=…&state=…` returns every location. The legacy
   tests say so in their titles, "should return all locations when city filter is provided
   (filtering not implemented)", and the admin test "should filter locations by city" only checks
@@ -80,7 +82,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-002: Menu reads for an unknown location return an empty menu
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** the public menu and category reads answer `200` with an empty list for a
   location that does not exist ("should return empty array for non-existent location"). The
   location endpoints answer `404` for the same id.
@@ -93,7 +95,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-003: Password rules
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19). The product owner keeps the 8-character minimum for now, because the service stores no payment or card details; raising it to 15 is revisited as security needs grow.
 - **Legacy behaviour:** a password must contain an upper-case letter, a lower-case letter, a
   digit and one of only seven symbols (`@$!%*?&`), so `Password123#` is refused. There is no
   maximum length, while bcrypt uses only the first 72 bytes, so two long passwords that share
@@ -109,7 +111,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-004: An invalid token lifetime setting silently becomes 15 minutes
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** when the access token lifetime setting cannot be parsed, the token
   helper quietly uses 15 minutes.
 - **Evidence:** `utils/jwt.util.ts`
@@ -121,7 +123,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-005: Sign-up accepts a role field and ignores it
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** the sign-up validator accepts a `role` field, and the service then always
   creates a customer. A client sending `role` gets no error and a different result from the one
   it asked for.
@@ -134,7 +136,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-006: Any manager or admin can create a payment for any order in the brand
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** creating a payment intent checks only that a staff caller is a manager or
   admin of the brand, not that a manager runs the order's location. The intent is then created
   with the staff member as the payer, so the staff member's saved Stripe customer is attached to
@@ -149,7 +151,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-007: Managers can read and cancel orders at locations they do not manage
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** the order endpoints pass a user id only for customers, so a manager can
   read, and cancel, any order in the brand. The live order feed already limits managers to their
   own locations ("gives managers only locations they manage"), so the two disagree.
@@ -162,7 +164,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-008: A missing time zone means America/New_York
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** when a location has no time zone, hours, order times and "open now" are
   worked out in America/New_York.
 - **Evidence:** `services/location.service.ts`, `services/locationHours.service.ts`,
@@ -175,7 +177,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-009: A location with no hours is open all the time
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): closed. A day with no hours row is closed.
 - **Legacy behaviour:** when no opening hours are set for a location, it counts as open 24 hours
   a day, every day, and takes orders.
 - **Evidence:** `services/locationHours.service.ts`
@@ -187,7 +189,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-010: Menu categories with no location
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): keep brand-wide categories.
 - **Legacy behaviour:** a category may have no location, and then it shows on the menu of every
   location in the brand.
 - **Evidence:** `repositories/CategoryRepository.ts`
@@ -198,7 +200,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-011: Percentage coupons round down to the cent
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): keep rounding down to the cent.
 - **Legacy behaviour:** a percentage discount is rounded down to the cent ("rounds percentage
   discounts down to the cent"), so the customer never gets the extra half cent.
 - **Evidence:** `services/coupon.service.ts`
@@ -212,7 +214,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-012: Free text is stripped of HTML on input
 
 - **Kind:** change
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** order free text (special instructions, drop-off and driver notes, and a
   guest's name and phone) has anything between `<` and `>` removed before it is saved, so an
   instruction such as `<no onions>` is saved as an empty string.
@@ -226,7 +228,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-013: Tax rounding mode
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): round tax once to the cent, half up, and add the total up from the rounded parts.
 - **Question:** which rounding mode does tax use? Moved here from the legacy review.
 - **Legacy behaviour:** tax is worked out unrounded (subtotal times tax rate) and the total is
   added up from that unrounded tax. Each amount is rounded only when it is saved, by the
@@ -244,7 +246,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-014: Coupon use after a refund
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): a cancel or a full refund gives the coupon use back; a partial refund keeps it.
 - **Legacy behaviour:** a cancelled order gives its coupon use back. A refund gives it back only
   once the order's payment is fully refunded, whether by one full refund or by partial refunds
   that add up to the total. A partial refund that leaves money on the order keeps the use. Giving
@@ -260,7 +262,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-015: Loyalty points after a partial refund
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** deferred (2026-12-19): on hold until loyalty (KAN-12) is reintroduced.
 - **Question:** how does a partial refund take back loyalty points? Moved here from the legacy
   review.
 - **Story:** KAN-124 (deferred with the loyalty epic KAN-12); answered when loyalty is picked up
@@ -269,7 +271,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-016: Sign-in when the bot check provider is down
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): refuse sign-in while Turnstile cannot reach Cloudflare.
 - **Legacy behaviour:** when Google cannot be reached, reCAPTCHA lets the sign-in through ("allows
   sign-in when Google can't be reached"). When Cloudflare cannot be reached, Turnstile refuses it
   ("fails closed when Siteverify is unavailable"). The two providers do opposite things.
@@ -285,7 +287,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-017: Tax is charged on the subtotal before the coupon
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): tax what is left after the store's own coupon.
 - **Legacy behaviour:** tax is the subtotal times the tax rate, before any coupon comes off. A
   100.00 order with a 20.00 coupon at 8 percent pays 8.00 tax, not 6.40 (the legacy test "applies
   points after the coupon" adds 8 tax to a 100 order with a 20 coupon). In many US states a
@@ -299,7 +301,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-018: Prices never include tax
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): prices stay before tax, with no tax-inclusive setting.
 - **Legacy behaviour:** menu prices are always before tax, and tax is added on top at checkout.
   There is no setting for prices that already include tax.
 - **Evidence:** `services/OrderCalculationService.ts`
@@ -311,7 +313,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-019: Tips with fractions of a cent
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): refuse a tip with more than two decimals.
 - **Legacy behaviour:** the order form accepts any tip of zero or more, including one such as
   5.555. The total is added up with the tip as sent, and both are rounded only when saved.
 - **Evidence:** `validators/order.validator.ts`, `services/order.service.ts`
@@ -323,7 +325,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-020: Late hours after midnight are judged by the next day's hours
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** "open now" looks only at the hours of the current day in the location's
   time zone. When a day's hours run past midnight, the hours after midnight are judged by the
   next day's row instead. A location open Friday 18:00 to 02:00 and closed on Saturday shows as
@@ -339,7 +341,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-021: Closing at midnight with a last order time opens nearly all day
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** a close time of 00:00 is read as the start of the day. With the default
   30 minute buffer, the last order time becomes 23:30 and the hours are treated as running past
   midnight, so a location open 11:00 to 00:00 shows as open at 05:00.
@@ -354,7 +356,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-022: Closed for today follows the server's date
 
 - **Kind:** fix
-- **Status:** proposed
+- **Status:** approved (2026-12-19)
 - **Legacy behaviour:** "closed for today" and "not accepting orders" apply only when the time
   checked falls on today's date as the server's own clock sees it, not the location's. Near
   midnight, when the server and the location are on different dates, a location marked closed
@@ -369,7 +371,7 @@ length), BR-010, BR-011 and BR-017.
 ### BR-023: Staff can move an unpaid online order forward
 
 - **Kind:** question
-- **Status:** proposed
+- **Status:** answered (2026-12-19): yes. An online order whose payment is not paid can only wait or be cancelled.
 - **Legacy behaviour:** the status rules look only at the order's status and fulfillment type.
   An online order whose payment is still pending or failed can be confirmed, prepared and
   delivered by staff like a paid one.
