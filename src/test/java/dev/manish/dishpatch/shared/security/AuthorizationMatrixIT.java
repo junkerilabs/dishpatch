@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
@@ -88,7 +89,19 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)));
+          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
@@ -96,6 +109,8 @@ class AuthorizationMatrixIT {
           SecurityErrorCode.UNAUTHENTICATED.name(),
           PlatformErrorCode.ACCESS_DENIED.name(),
           TenancyErrorCode.TENANT_MISMATCH.name());
+
+  private static final Pattern PATH_VARIABLE = Pattern.compile("\\{[^}]+}");
 
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
@@ -164,7 +179,7 @@ class AuthorizationMatrixIT {
 
   private MockHttpServletRequestBuilder call(Endpoint endpoint, Caller caller) {
     MockHttpServletRequestBuilder request =
-        request(endpoint.method(), endpoint.path()).header("X-Tenant", slug);
+        request(endpoint.method(), withIds(endpoint.path())).header("X-Tenant", slug);
     if (endpoint.method() != HttpMethod.GET) {
       boolean patch = endpoint.method() == HttpMethod.PATCH;
       request
@@ -190,6 +205,11 @@ class AuthorizationMatrixIT {
               tokens.issueForTenant(
                   TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(caller.name())));
     };
+  }
+
+  /** Fills each path variable, such as {@code {locationId}}, with a random id. */
+  private static String withIds(String path) {
+    return PATH_VARIABLE.matcher(path).replaceAll(match -> UUID.randomUUID().toString());
   }
 
   private static String code(MockHttpServletResponse response) throws Exception {

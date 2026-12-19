@@ -162,7 +162,7 @@ class LocationRepositoriesIT {
     replaceHours(id, List.of());
 
     assertThat(inOwner(() -> locations.findById(id).orElseThrow().getWeeklyHours())).isEmpty();
-    assertThat(count("location_hours", id)).isZero();
+    assertThat(hourRows(id)).isZero();
   }
 
   @Test
@@ -259,7 +259,7 @@ class LocationRepositoriesIT {
       return null;
     });
 
-    assertThat(count("location_special_hours", id)).isZero();
+    assertThat(specialHourRows(id)).isZero();
   }
 
   private UUID saveLocation(String slug) {
@@ -307,8 +307,15 @@ class LocationRepositoriesIT {
         .single();
   }
 
-  private int count(String table, UUID locationId) {
-    return jdbc.sql("select count(*) from " + table + " where location_id = :id")
+  private int hourRows(UUID locationId) {
+    return jdbc.sql("select count(*) from location_hours where location_id = :id")
+        .param("id", locationId)
+        .query(Integer.class)
+        .single();
+  }
+
+  private int specialHourRows(UUID locationId) {
+    return jdbc.sql("select count(*) from location_special_hours where location_id = :id")
         .param("id", locationId)
         .query(Integer.class)
         .single();
