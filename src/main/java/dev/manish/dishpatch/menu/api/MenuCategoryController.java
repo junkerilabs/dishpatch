@@ -80,15 +80,9 @@ public class MenuCategoryController {
    * @return active categories by position, then archived ones by name
    */
   @GetMapping
-  @Operation(summary = "List the categories of a location's menu or of the shared menu")
-  @ApiResponse(responseCode = "200", description = "OK")
-  @ApiResponse(
-      responseCode = "403",
-      description = "A manager asked for a location that is not theirs",
-      content =
-          @Content(
-              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-              schema = @Schema(implementation = ProblemSchema.class)))
+  @Operation(
+      operationId = "listMenuCategories",
+      summary = "List the categories of a location's menu or of the shared menu")
   public List<CategoryResponse> list(
       @AuthenticationPrincipal Jwt accessToken,
       @Parameter(description = "The location; leave out for the menu every location shares")
@@ -107,7 +101,7 @@ public class MenuCategoryController {
    * @return the new category, with its {@code ETag}
    */
   @PostMapping
-  @Operation(summary = "Add a category at the end of a menu")
+  @Operation(operationId = "createMenuCategory", summary = "Add a category at the end of a menu")
   @ApiResponse(
       responseCode = "201",
       description = "Created",
@@ -136,7 +130,9 @@ public class MenuCategoryController {
    * @return the changed category, with its new {@code ETag}
    */
   @PatchMapping(path = "/{categoryId}", consumes = MERGE_PATCH_JSON)
-  @Operation(summary = "Change a category's name or description")
+  @Operation(
+      operationId = "updateMenuCategory",
+      summary = "Change a category's name or description")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -165,7 +161,7 @@ public class MenuCategoryController {
    * @return the archived category, with its new {@code ETag}
    */
   @PostMapping("/{categoryId}/archive")
-  @Operation(summary = "Take a category off its menu")
+  @Operation(operationId = "archiveMenuCategory", summary = "Take a category off its menu")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -187,7 +183,9 @@ public class MenuCategoryController {
    * @return the restored category, with its new {@code ETag}
    */
   @PostMapping("/{categoryId}/restore")
-  @Operation(summary = "Put an archived category back at the end of its menu")
+  @Operation(
+      operationId = "restoreMenuCategory",
+      summary = "Put an archived category back at the end of its menu")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
@@ -208,7 +206,9 @@ public class MenuCategoryController {
    * @return an empty 204
    */
   @PutMapping("/order")
-  @Operation(summary = "Put a menu's categories in a new order")
+  @Operation(
+      operationId = "reorderMenuCategories",
+      summary = "Put a menu's categories in a new order")
   @ApiResponse(responseCode = "204", description = "The categories are in the new order")
   @ApiResponse(
       responseCode = "409",
