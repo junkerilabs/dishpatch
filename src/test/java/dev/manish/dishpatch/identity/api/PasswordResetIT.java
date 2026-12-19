@@ -1,7 +1,8 @@
 package dev.manish.dishpatch.identity.api;
 
+import static dev.manish.dishpatch.support.Mailbox.html;
+import static dev.manish.dishpatch.support.Mailbox.text;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -16,24 +17,18 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
-import jakarta.mail.BodyPart;
-import jakarta.mail.Multipart;
-import jakarta.mail.Part;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,7 +63,6 @@ class PasswordResetIT {
   private static final String PASSWORD = "correct horse battery";
   private static final String NEW_PASSWORD = "a brand new passphrase";
   private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
-  private static final Duration WAIT = Duration.ofSeconds(20);
 
   @RegisterExtension
   static final GreenMailExtension SMTP =
@@ -348,54 +342,12 @@ class PasswordResetIT {
     return result.getResponse().getCookie(SignInController.REFRESH_COOKIE);
   }
 
-  private static MimeMessage awaitMail(String subject) {
-    return await()
-        .atMost(WAIT)
-        .until(
-            () ->
-                Arrays.stream(SMTP.getReceivedMessages())
-                    .filter(m -> subject.equals(subjectOf(m)))
-                    .findFirst(),
-            Optional::isPresent)
-        .orElseThrow();
-  }
-
-  private static String subjectOf(MimeMessage message) {
-    try {
-      return message.getSubject();
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
+  private MimeMessage awaitMail(String subject) {
+    return new Mailbox(SMTP).await(subject, email);
   }
 
   private static String token(String text) {
-    Matcher matcher = TOKEN.matcher(text);
-    assertThat(matcher.find()).as("reset link in %s", text).isTrue();
-    return matcher.group(1);
-  }
-
-  private static String text(MimeMessage message) throws Exception {
-    return part(message, "text/plain");
-  }
-
-  private static String html(MimeMessage message) throws Exception {
-    return part(message, "text/html");
-  }
-
-  private static String part(Part part, String contentType) throws Exception {
-    if (part.isMimeType(contentType)) {
-      return (String) part.getContent();
-    }
-    if (part.getContent() instanceof Multipart multipart) {
-      for (int i = 0; i < multipart.getCount(); i++) {
-        BodyPart child = multipart.getBodyPart(i);
-        String found = part(child, contentType);
-        if (!found.isEmpty()) {
-          return found;
-        }
-      }
-    }
-    return "";
+    return Mailbox.find(TOKEN, text);
   }
 
   private static String sha256(String value) throws Exception {

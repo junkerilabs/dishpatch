@@ -8,24 +8,35 @@ import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.dialect.Dialects;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.http.server.PathContainer;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.test.web.servlet.client.ExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec.ResponseSpecConsumer;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Checks a MockMvc response against the OpenAPI document that the UI builds against.
+ * Checks a MockMvc or {@code RestTestClient} response against the OpenAPI document that the UI
+ * builds against.
  *
- * <p>The route comes from the handler mapping that served the request, so {@code /menus/42} is
- * looked up as {@code /menus/{id}}. The response status must be documented for that operation (or
+ * <p>For MockMvc the route comes from the handler mapping that served the request, so {@code
+ * /menus/42} is looked up as {@code /menus/{id}}. A response that came over HTTP has no handler
+ * mapping, so its path is matched against the document's path templates, the most specific first,
+ * as Spring MVC would match them. The response status must be documented for that operation (or
  * covered by {@code default}). A response with a body must match the schema documented for its
  * media type, and an empty response passes only when no body is documented or the request was
  * {@code HEAD}. JSON bodies are checked as JSON and other bodies as strings. Schema references
@@ -33,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <pre>{@code
  * mvc.perform(get("/menus/42")).andExpect(status().isOk()).andExpect(matchesContract());
+ * client.get().uri("/menus/42").exchange().expectAll(conformsToContract());
  * }</pre>
  */
 public final class OpenApiContract {
@@ -49,6 +61,10 @@ public final class OpenApiContract {
   private final JsonNode document;
   private final SchemaLocation documentLocation;
   private final SchemaRegistry registry;
+  private final List<Route> routes;
+
+  /** A documented path template and the pattern that matches request paths against it. */
+  private record Route(String template, PathPattern pattern) {}
 
   /**
    * Reads an OpenAPI 3.1 document.
@@ -64,6 +80,11 @@ public final class OpenApiContract {
     this.registry =
         SchemaRegistry.withDefaultDialect(
             Dialects.getOpenApi31(), registryBuilder -> registryBuilder.schemas(Map.of(iri, json)));
+    // OpenAPI path templates use the same {name} syntax as Spring's path patterns.
+    this.routes =
+        document.path("paths").propertyNames().stream()
+            .map(template -> new Route(template, PathPatternParser.defaultInstance.parse(template)))
+            .toList();
   }
 
   private static String read(Path documentPath) {
@@ -92,6 +113,24 @@ public final class OpenApiContract {
     return this::check;
   }
 
+  /**
+   * Checks a {@code RestTestClient} response against the committed OpenAPI document.
+   *
+   * @return a consumer for {@code expectAll}
+   */
+  public static ResponseSpecConsumer conformsToContract() {
+    return Committed.INSTANCE.conforms();
+  }
+
+  /**
+   * Checks a {@code RestTestClient} response against this document.
+   *
+   * @return a consumer for {@code expectAll}
+   */
+  public ResponseSpecConsumer conforms() {
+    return spec -> check(spec.returnResult());
+  }
+
   private void check(MvcResult result) throws Exception {
     Object pattern =
         result.getRequest().getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
@@ -99,16 +138,45 @@ public final class OpenApiContract {
       throw new AssertionError(
           "No handler mapping served the request, so it has no documented route");
     }
-    String method = result.getRequest().getMethod().toLowerCase(Locale.ROOT);
+    check(
+        result.getRequest().getMethod(),
+        pattern.toString(),
+        result.getResponse().getStatus(),
+        result.getResponse().getContentType(),
+        result.getResponse().getContentAsString());
+  }
+
+  private void check(ExchangeResult result) {
+    String method = result.getMethod().name();
+    String path = result.getUrl().getRawPath();
+    PathContainer requestPath = PathContainer.parsePath(path);
+    String template =
+        routes.stream()
+            .filter(route -> route.pattern().matches(requestPath))
+            .min(Comparator.comparing(Route::pattern, PathPattern.SPECIFICITY_COMPARATOR))
+            .map(Route::template)
+            .orElseThrow(
+                () -> new AssertionError(method + " " + path + " is not in the OpenAPI document"));
+    MediaType contentType = result.getResponseHeaders().getContentType();
+    byte[] body = result.getResponseBodyContent();
+    check(
+        method,
+        template,
+        result.getStatus().value(),
+        contentType == null ? null : contentType.toString(),
+        body == null ? "" : new String(body, charset(contentType)));
+  }
+
+  private void check(
+      String requestMethod, String pattern, int responseStatus, String contentType, String body) {
+    String method = requestMethod.toLowerCase(Locale.ROOT);
     String operation = method.toUpperCase(Locale.ROOT) + " " + pattern;
-    JsonNode responses =
-        document.path("paths").path(pattern.toString()).path(method).path("responses");
+    JsonNode responses = document.path("paths").path(pattern).path(method).path("responses");
     if (responses.isMissingNode()) {
       throw new AssertionError(operation + " is not in the OpenAPI document");
     }
 
-    MockHttpServletResponse response = result.getResponse();
-    String status = String.valueOf(response.getStatus());
+    String status = String.valueOf(responseStatus);
     String statusKey = responses.has(status) ? status : "default";
     JsonNode documented = responses.path(statusKey);
     if (documented.isMissingNode()) {
@@ -116,7 +184,6 @@ public final class OpenApiContract {
           "Status " + status + " of " + operation + " is not in the OpenAPI document");
     }
 
-    String body = response.getContentAsString();
     JsonNode content = documented.path("content");
     if (body.isEmpty()) {
       // HEAD responses never carry a body, and a response documented without content has none.
@@ -126,7 +193,7 @@ public final class OpenApiContract {
       throw new AssertionError(
           "Status " + status + " of " + operation + " documents a body, but the response is empty");
     }
-    String mediaType = mediaType(response);
+    String mediaType = mediaType(contentType);
     String mediaKey = content.has(mediaType) ? mediaType : WILDCARD_MEDIA_TYPE;
     if (content.path(mediaKey).path("schema").isMissingNode()) {
       throw new AssertionError(
@@ -137,7 +204,7 @@ public final class OpenApiContract {
         registry.getSchema(
             documentLocation
                 .append("paths")
-                .append(pattern.toString())
+                .append(pattern)
                 .append(method)
                 .append("responses")
                 .append(statusKey)
@@ -158,14 +225,19 @@ public final class OpenApiContract {
     }
   }
 
+  private static Charset charset(MediaType contentType) {
+    return contentType == null || contentType.getCharset() == null
+        ? StandardCharsets.UTF_8
+        : contentType.getCharset();
+  }
+
   private static boolean isJson(String mediaType) {
     return WILDCARD_MEDIA_TYPE.equals(mediaType)
         || mediaType.endsWith("/json")
         || mediaType.endsWith("+json");
   }
 
-  private static String mediaType(MockHttpServletResponse response) {
-    String contentType = response.getContentType();
+  private static String mediaType(String contentType) {
     if (contentType == null) {
       return WILDCARD_MEDIA_TYPE;
     }
