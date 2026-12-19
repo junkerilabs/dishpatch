@@ -81,6 +81,8 @@ public class SignInController {
   @GetMapping("/csrf")
   @PermitAll
   @Operation(summary = "Set the CSRF cookie for the sign-in endpoints")
+  // Listing any response replaces the 200 springdoc infers, which this endpoint never sends.
+  @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> csrf() {
     return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
   }
@@ -149,6 +151,8 @@ public class SignInController {
   @PostMapping("/logout")
   @PermitAll
   @Operation(summary = "Sign out of this browser")
+  // Listing any response replaces the 200 springdoc infers, which this endpoint never sends.
+  @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> logout(
       @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
     signIns.signOut(refreshToken);
@@ -165,6 +169,8 @@ public class SignInController {
   @PostMapping("/logout-all")
   @PreAuthorize("isAuthenticated()")
   @Operation(summary = "Sign out everywhere")
+  // Listing any response replaces the 200 springdoc infers, which this endpoint never sends.
+  @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> logoutEverywhere(@AuthenticationPrincipal Jwt accessToken) {
     signIns.signOutEverywhere(UUID.fromString(accessToken.getSubject()));
     return signedOut();

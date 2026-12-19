@@ -119,6 +119,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
    * @return the 500 problem response
    */
   @ExceptionHandler(Exception.class)
+  // Springdoc copies the responses of this advice into every operation. "default" documents that
+  // any status an operation does not list (400, 401, 403, 404, 422 ...) is a problem document.
+  @ApiResponse(
+      responseCode = "default",
+      description = "Any other error, as a problem document. The code member names the error.",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "500",
       description = "Unexpected server error. Quote the requestId when reporting it.",
