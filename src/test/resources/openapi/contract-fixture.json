@@ -36,6 +36,15 @@
         }
       }
     },
+    "/menus/today" : {
+      "get" : {
+        "responses" : {
+          "200" : {
+            "description" : "Today's menu"
+          }
+        }
+      }
+    },
     "/greetings" : {
       "get" : {
         "responses" : {

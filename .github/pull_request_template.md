@@ -9,6 +9,8 @@ Jira: KAN-
 <!-- Tests added or changed, and anything checked by hand (requests, logs, screenshots). -->
 
 - [ ] `./mvnw verify` passes locally
+- [ ] JUnit tests cover the new or changed logic
+- [ ] An API end-to-end test (`*E2eIT`) covers each added or changed endpoint, or this card changes no behaviour or API (documentation or planning only)
 
 ## Simplicity First
 
