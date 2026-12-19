@@ -111,7 +111,7 @@ public class MenuModifiers {
    * @param groupId the group
    * @param precondition the version the caller last read
    * @param name the new name, or empty to keep it
-   * @param limits the new limits, or empty to keep them
+   * @param limits the limits to change; a part left out keeps its value
    * @return the changed group
    */
   @Transactional
@@ -120,10 +120,13 @@ public class MenuModifiers {
       UUID groupId,
       IfMatch precondition,
       Optional<String> name,
-      Optional<Limits> limits) {
+      LimitChanges limits) {
     ModifierGroup group = editable(staff, groupId, precondition);
     name.ifPresent(group::rename);
-    limits.ifPresent(newLimits -> applyLimits(group, newLimits));
+    if (limits.changesAnything()) {
+      Integer max = limits.removeMax() ? null : limits.max().orElse(max(group));
+      applyLimits(group, new Limits(limits.min().orElse(group.getMinChoices()), max));
+    }
     return save(group);
   }
 
@@ -379,6 +382,20 @@ public class MenuModifiers {
    * @param max the most, or {@code null} for no limit
    */
   public record Limits(int min, Integer max) {}
+
+  /**
+   * Changes to a group's limits.
+   *
+   * @param min the new minimum, or empty to keep it
+   * @param max the new maximum, or empty to keep it
+   * @param removeMax whether to remove the maximum, so a customer may pick any number
+   */
+  public record LimitChanges(Optional<Integer> min, Optional<Integer> max, boolean removeMax) {
+
+    boolean changesAnything() {
+      return min.isPresent() || max.isPresent() || removeMax;
+    }
+  }
 
   /**
    * A new choice.
