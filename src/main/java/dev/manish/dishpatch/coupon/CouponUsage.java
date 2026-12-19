@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.coupon;
 
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,11 +18,12 @@ public interface CouponUsage {
    * @param couponId the coupon the check accepted
    * @param orderId the new order
    * @param customerId the signed-in customer, or empty for a guest
+   * @param discount what the order gets off, from the check
    * @throws DomainException with {@link CouponErrorCode#COUPON_NOT_VALID} when the last use was
    *     taken meanwhile, or {@link CouponErrorCode#COUPON_ALREADY_USED} or {@link
    *     CouponErrorCode#COUPON_CUSTOMER_LIMIT} when the customer's own limit was reached meanwhile
    */
-  void reserve(UUID couponId, UUID orderId, Optional<UUID> customerId);
+  void reserve(UUID couponId, UUID orderId, Optional<UUID> customerId, Money discount);
 
   /**
    * Keeps an order's coupon use for good once the order is paid. Nothing happens for an order that

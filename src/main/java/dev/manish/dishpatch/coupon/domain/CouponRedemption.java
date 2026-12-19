@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.coupon.domain;
 
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -7,7 +8,10 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.util.Currency;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -33,16 +37,24 @@ public class CouponRedemption extends TenantOwnedEntity {
   @Column(nullable = false)
   private RedemptionStatus status;
 
+  @Column(nullable = false, updatable = false)
+  private BigDecimal discount;
+
+  @Column(nullable = false, updatable = false)
+  private String currency;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected CouponRedemption() {}
 
-  private CouponRedemption(UUID couponId, UUID orderId, UUID customerId) {
+  private CouponRedemption(UUID couponId, UUID orderId, UUID customerId, Money discount) {
     this.couponId = Objects.requireNonNull(couponId, "couponId");
     this.orderId = Objects.requireNonNull(orderId, "orderId");
     this.customerId = customerId;
     this.status = RedemptionStatus.RESERVED;
+    this.discount = discount.amount();
+    this.currency = discount.currency().getCurrencyCode();
   }
 
   /**
@@ -51,10 +63,12 @@ public class CouponRedemption extends TenantOwnedEntity {
    * @param couponId the coupon
    * @param orderId the order
    * @param customerId the signed-in customer, or null for a guest
+   * @param discount what the order gets off with the coupon
    * @return the reserved use
    */
-  public static CouponRedemption reserve(UUID couponId, UUID orderId, UUID customerId) {
-    return new CouponRedemption(couponId, orderId, customerId);
+  public static CouponRedemption reserve(
+      UUID couponId, UUID orderId, UUID customerId, Money discount) {
+    return new CouponRedemption(couponId, orderId, customerId, discount);
   }
 
   /**
@@ -90,6 +104,33 @@ public class CouponRedemption extends TenantOwnedEntity {
    */
   public UUID getCouponId() {
     return couponId;
+  }
+
+  /**
+   * The order.
+   *
+   * @return its id
+   */
+  public UUID getOrderId() {
+    return orderId;
+  }
+
+  /**
+   * The signed-in customer.
+   *
+   * @return their id, or empty for a guest
+   */
+  public Optional<UUID> getCustomerId() {
+    return Optional.ofNullable(customerId);
+  }
+
+  /**
+   * What the order got off with the coupon.
+   *
+   * @return the discount in the order's currency
+   */
+  public Money getDiscount() {
+    return new Money(discount, Currency.getInstance(currency));
   }
 
   /**

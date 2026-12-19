@@ -252,8 +252,9 @@ class CouponValidationIT {
                 .getId());
     jdbc.sql(
             """
-            insert into coupon_redemptions (id, tenant_id, coupon_id, order_id, customer_id, status)
-            values (:id, :tenant, :coupon, :order, :customer, :status)
+            insert into coupon_redemptions (id, tenant_id, coupon_id, order_id, customer_id, status,
+                                            discount, currency)
+            values (:id, :tenant, :coupon, :order, :customer, :status, 2.00, 'USD')
             """)
         .param("id", UUID.randomUUID())
         .param("tenant", tenants.owner().getId())

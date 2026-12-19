@@ -6,6 +6,7 @@ import dev.manish.dishpatch.coupon.domain.CouponRedemption;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRedemptionRepository;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRepository;
 import dev.manish.dishpatch.coupon.infrastructure.CouponUses;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,7 +42,7 @@ public class CouponReservations implements CouponUsage {
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void reserve(UUID couponId, UUID orderId, Optional<UUID> customerId) {
+  public void reserve(UUID couponId, UUID orderId, Optional<UUID> customerId, Money discount) {
     if (!uses.take(couponId)) {
       throw refused(CouponErrorCode.COUPON_NOT_VALID);
     }
@@ -55,7 +56,8 @@ public class CouponReservations implements CouponUsage {
               ? CouponErrorCode.COUPON_ALREADY_USED
               : CouponErrorCode.COUPON_CUSTOMER_LIMIT);
     }
-    redemptions.save(CouponRedemption.reserve(couponId, orderId, customerId.orElse(null)));
+    redemptions.save(
+        CouponRedemption.reserve(couponId, orderId, customerId.orElse(null), discount));
   }
 
   @Override

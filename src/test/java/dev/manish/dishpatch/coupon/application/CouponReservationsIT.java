@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TwoTenants;
@@ -47,6 +48,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainerConfiguration.class)
 class CouponReservationsIT {
 
+  private static final Money TWO = Money.of("2.00", "USD");
   private static final String HASH =
       "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
   private static final List<String> TABLES =
@@ -103,7 +105,7 @@ class CouponReservationsIT {
     UUID order = order(coupon);
 
     inOwner(() -> {
-      usage.reserve(coupon, order, Optional.of(customerId));
+      usage.reserve(coupon, order, Optional.of(customerId), TWO);
       return null;
     });
     assertThat(usesCount(coupon)).isOne();
@@ -131,7 +133,7 @@ class CouponReservationsIT {
     UUID first = order(coupon);
     UUID second = order(coupon);
     inOwner(() -> {
-      usage.reserve(coupon, first, Optional.empty());
+      usage.reserve(coupon, first, Optional.empty(), TWO);
       return null;
     });
 
@@ -214,7 +216,7 @@ class CouponReservationsIT {
 
   private void reserve(UUID coupon, UUID order, Optional<UUID> customer) {
     inOwner(() -> {
-      usage.reserve(coupon, order, customer);
+      usage.reserve(coupon, order, customer, TWO);
       return null;
     });
   }
