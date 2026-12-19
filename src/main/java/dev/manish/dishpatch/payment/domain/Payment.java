@@ -10,9 +10,13 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * One attempt to collect an order's total through the location's payment provider (KAN-111). The
@@ -47,6 +51,10 @@ public class Payment extends TenantOwnedEntity {
 
   @Column(nullable = false, updatable = false)
   private String currency;
+
+  private String flagReason;
+
+  private Instant flaggedAt;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -95,12 +103,57 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * Notes the provider's latest status.
+   * Notes the provider's latest status. A succeeded or cancelled payment is finished, so a late
+   * report of an earlier status, delivered out of order, changes nothing.
    *
    * @param latest the status the provider reports
+   * @return true if the status changed
    */
-  public void update(PaymentStatus latest) {
-    this.status = Objects.requireNonNull(latest, "latest");
+  public boolean update(PaymentStatus latest) {
+    Objects.requireNonNull(latest, "latest");
+    if (status == latest || status == PaymentStatus.SUCCEEDED || status == PaymentStatus.CANCELED) {
+      return false;
+    }
+    status = latest;
+    return true;
+  }
+
+  /**
+   * Flags the payment for staff because the provider's report does not match the order. The order
+   * is not marked paid.
+   *
+   * @param mismatches what does not match; not empty
+   * @param at when it was found
+   */
+  public void flag(List<PaymentMismatch> mismatches, Instant at) {
+    if (mismatches.isEmpty()) {
+      throw new IllegalArgumentException("A flag needs a reason");
+    }
+    this.flagReason =
+        "The payment does not match its order: "
+            + mismatches.stream()
+                .map(PaymentMismatch::description)
+                .collect(Collectors.joining(", "))
+            + ".";
+    this.flaggedAt = Objects.requireNonNull(at, "at");
+  }
+
+  /**
+   * Why the payment was flagged for staff.
+   *
+   * @return the reason, or empty when it is not flagged
+   */
+  public Optional<String> getFlagReason() {
+    return Optional.ofNullable(flagReason);
+  }
+
+  /**
+   * When the payment was flagged.
+   *
+   * @return the time, or empty when it is not flagged
+   */
+  public Optional<Instant> getFlaggedAt() {
+    return Optional.ofNullable(flaggedAt);
   }
 
   /**

@@ -10,27 +10,37 @@ import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Answers the payment module's questions about an order from the order tables. */
+/** Answers the payment module's questions about orders and records their payments. */
 @Service
-class PayableOrderReader implements PayableOrders {
+class PayableOrderAccess implements PayableOrders {
 
   private final OrderRepository orders;
+  private final OrderStatuses statuses;
 
   /**
-   * Creates the reader.
+   * Creates the adapter.
    *
    * @param orders reads orders
+   * @param statuses records payments
    */
-  PayableOrderReader(OrderRepository orders) {
+  PayableOrderAccess(OrderRepository orders, OrderStatuses statuses) {
     this.orders = orders;
+    this.statuses = statuses;
   }
 
   @Override
   @Transactional(readOnly = true)
   public Optional<PayableOrder> find(UUID orderId) {
-    return orders.findById(orderId).map(PayableOrderReader::payable);
+    return orders.findById(orderId).map(PayableOrderAccess::payable);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void markPaid(UUID orderId) {
+    statuses.recordPaymentReceived(orderId);
   }
 
   private static PayableOrder payable(Order order) {

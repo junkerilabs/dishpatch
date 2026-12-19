@@ -55,7 +55,7 @@ public class PaymentController {
       operationId = "startOrderPayment",
       summary = "Start or pick up the card payment for an order")
   @ApiResponse(responseCode = "200", description = "OK")
-  public ResponseEntity<PaymentResponse> start(
+  public ResponseEntity<PaymentResponse> startOrderPayment(
       @PathVariable UUID orderId, @AuthenticationPrincipal Jwt accessToken) {
     return ResponseEntity.ok(PaymentResponse.of(intents.start(orderId, payer(accessToken))));
   }

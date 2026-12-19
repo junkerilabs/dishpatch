@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.order.OrderFixtures;
@@ -16,13 +17,14 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-class PayableOrderReaderTest {
+class PayableOrderAccessTest {
 
   private final UUID orderId = UUID.randomUUID();
   private final UUID location = UUID.randomUUID();
   private final UUID customer = UUID.randomUUID();
   private final OrderRepository orders = mock(OrderRepository.class);
-  private final PayableOrderReader reader = new PayableOrderReader(orders);
+  private final OrderStatuses statuses = mock(OrderStatuses.class);
+  private final PayableOrderAccess reader = new PayableOrderAccess(orders, statuses);
 
   @Test
   void signedInCardOrder_isPayableOnlineByItsCustomer() {
@@ -76,5 +78,12 @@ class PayableOrderReaderTest {
     Order placed = Order.place(order);
     ReflectionTestUtils.setField(placed, "id", orderId);
     return placed;
+  }
+
+  @Test
+  void markPaid_recordsThePayment() {
+    reader.markPaid(orderId);
+
+    verify(statuses).recordPaymentReceived(orderId);
   }
 }

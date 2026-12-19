@@ -6,9 +6,13 @@ import com.stripe.net.RequestOptions;
 import com.stripe.param.PaymentIntentCreateParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.PaymentVerification;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.Currency;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,15 +24,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class StripePaymentIntents {
-
-  /** Metadata names, read back by the webhook handlers to find the order. */
-  public static final String TENANT_ID = "tenantId";
-
-  /** The order's id in the intent's metadata. */
-  public static final String ORDER_ID = "orderId";
-
-  /** The location's id in the intent's metadata. */
-  public static final String LOCATION_ID = "locationId";
 
   private static final Logger LOG = LoggerFactory.getLogger(StripePaymentIntents.class);
 
@@ -55,16 +50,16 @@ public class StripePaymentIntents {
   public Intent create(NewIntent intent, String idempotencyKey) {
     PaymentIntentCreateParams params =
         PaymentIntentCreateParams.builder()
-            .setAmount(minorUnits(intent.amount()))
+            .setAmount(ReportedPayment.minorUnits(intent.amount()))
             .setCurrency(intent.amount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
             .setAutomaticPaymentMethods(
                 PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
                     .setEnabled(true)
                     .build())
             .setDescription("Order %s".formatted(intent.orderNumber()))
-            .putMetadata(TENANT_ID, intent.tenantId().toString())
-            .putMetadata(ORDER_ID, intent.orderId().toString())
-            .putMetadata(LOCATION_ID, intent.locationId().toString())
+            .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
+            .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
+            .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString())
             .build();
     RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
     try {
@@ -107,22 +102,23 @@ public class StripePaymentIntents {
     return clients.account(locationId).publishableKey();
   }
 
-  /**
-   * Stripe counts in the currency's smallest unit, such as cents.
-   *
-   * @param amount the amount
-   * @return the amount in minor units
-   */
-  static long minorUnits(Money amount) {
-    return amount
-        .amount()
-        .movePointRight(amount.currency().getDefaultFractionDigits())
-        .longValueExact();
+  private static Intent view(PaymentIntent intent) {
+    return new Intent(reported(intent), intent.getClientSecret());
   }
 
-  private static Intent view(PaymentIntent intent) {
-    return new Intent(
-        intent.getId(), PaymentStatus.fromStripe(intent.getStatus()), intent.getClientSecret());
+  /**
+   * A PaymentIntent as a provider report, from an API answer or a webhook's event.
+   *
+   * @param intent the intent
+   * @return the report
+   */
+  public static ReportedPayment reported(PaymentIntent intent) {
+    return new ReportedPayment(
+        intent.getId(),
+        PaymentStatus.fromStripe(intent.getStatus()),
+        intent.getAmount(),
+        Currency.getInstance(intent.getCurrency().toUpperCase(Locale.ROOT)),
+        intent.getMetadata() == null ? Map.of() : intent.getMetadata());
   }
 
   private static DomainException failed(String what, StripeException e) {
@@ -147,16 +143,33 @@ public class StripePaymentIntents {
   /**
    * A PaymentIntent as this application needs it.
    *
-   * @param id the intent id
-   * @param status its status
+   * @param payment what Stripe reports about it
    * @param clientSecret the secret the customer's browser confirms it with
    */
-  public record Intent(String id, PaymentStatus status, String clientSecret) {
+  public record Intent(ReportedPayment payment, String clientSecret) {
+
+    /**
+     * The intent id.
+     *
+     * @return such as {@code pi_123}
+     */
+    public String id() {
+      return payment.externalId();
+    }
+
+    /**
+     * Its status.
+     *
+     * @return the status
+     */
+    public PaymentStatus status() {
+      return payment.status();
+    }
 
     /** Leaves the client secret out of logs. */
     @Override
     public String toString() {
-      return "Intent[id=%s, status=%s]".formatted(id, status);
+      return "Intent[id=%s, status=%s]".formatted(id(), status());
     }
   }
 }

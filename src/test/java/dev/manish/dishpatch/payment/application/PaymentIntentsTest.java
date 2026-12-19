@@ -18,6 +18,7 @@ import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
@@ -28,6 +29,7 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -277,7 +279,8 @@ class PaymentIntentsTest {
   }
 
   private static Intent intent(String id, PaymentStatus status) {
-    return new Intent(id, status, "%s_secret".formatted(id));
+    return new Intent(
+        new ReportedPayment(id, status, 250, TOTAL.currency(), Map.of()), "%s_secret".formatted(id));
   }
 
   private void assertRefused(Payer payer, ErrorCode code) {
