@@ -16,8 +16,15 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -176,7 +183,7 @@ class LocationManagementIT {
   @Test
   void specialHours_setReplaceAndRemove_showInTheStorefront() throws Exception {
     String id = create("main");
-    String date = java.time.LocalDate.now().plusDays(5).toString();
+    String date = LocalDate.now().plusDays(5).toString();
 
     as("OWNER", put(ADMIN + "/" + id + "/special-hours/" + date).content("{\"note\": \"Closed\"}"))
         .andExpect(status().isNoContent())
@@ -207,6 +214,55 @@ class LocationManagementIT {
                 .content("{\"opensAt\": \"11:00:00\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+  }
+
+  @Test
+  void closeEarly_forTheRestOfTheDay_closesTheStorefrontUntilMidnightAndReopenEndsIt()
+      throws Exception {
+    String id = create("main");
+    allDayEveryDay(id);
+    mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
+        .andExpect(jsonPath("$.openNow").value(true));
+
+    as("MANAGER", post(ADMIN + "/" + id + "/closure").content("{}"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.closedUntil").exists());
+    mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
+        .andExpect(jsonPath("$.openNow").value(false))
+        .andExpect(jsonPath("$.nextOpening").exists());
+
+    as("MANAGER", delete(ADMIN + "/" + id + "/closure"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.closedUntil").doesNotExist());
+    mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
+        .andExpect(jsonPath("$.openNow").value(true));
+    assertThat(auditActions(id)).contains("LOCATION_CLOSED_EARLY", "LOCATION_REOPENED");
+  }
+
+  @Test
+  void closeEarly_untilGivenTime_storesIt() throws Exception {
+    String id = create("main");
+    String until =
+        Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS).toString();
+
+    as("OWNER", post(ADMIN + "/" + id + "/closure").content("{\"until\": \"" + until + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.closedUntil").exists());
+  }
+
+  @Test
+  void closeEarly_inThePastOrOverWeekAhead_isRefused() throws Exception {
+    String id = create("main");
+
+    for (String until :
+        List.of("2020-01-01T00:00:00Z", Instant.now().plus(Duration.ofDays(8)).toString())) {
+      as("OWNER", post(ADMIN + "/" + id + "/closure").content("{\"until\": \"" + until + "\"}"))
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("INVALID_CLOSURE"));
+    }
   }
 
   @Test
@@ -243,6 +299,20 @@ class LocationManagementIT {
     tenant = tenants.save(new Tenant("adm-" + UUID.randomUUID(), "Other restaurant"));
 
     as("OWNER", get(ADMIN + "/" + id)).andExpect(status().isNotFound());
+  }
+
+  private void allDayEveryDay(String id) throws Exception {
+    String windows =
+        Arrays.stream(DayOfWeek.values())
+            .map(day ->
+                "{\"day\": \"" + day + "\", \"opensAt\": \"00:00:00\", \"closesAt\": \"00:00:00\"}")
+            .collect(Collectors.joining(","));
+    as(
+            "OWNER",
+            put(ADMIN + "/" + id + "/hours")
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content("{\"windows\": [" + windows + "]}"))
+        .andExpect(status().isOk());
   }
 
   private String create(String slug) throws Exception {

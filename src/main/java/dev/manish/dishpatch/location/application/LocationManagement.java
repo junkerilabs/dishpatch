@@ -10,7 +10,10 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import java.time.Clock;
 import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -31,10 +34,12 @@ public class LocationManagement {
 
   private static final String TARGET = "location";
   private static final String SLUG_CONSTRAINT = "uq_locations_tenant_id_slug";
+  private static final Duration MAX_CLOSURE = Duration.ofDays(7);
 
   private final LocationRepository locations;
   private final SpecialHoursRepository specialHours;
   private final ApplicationEventPublisher events;
+  private final Clock clock;
 
   /**
    * Creates the use cases.
@@ -42,14 +47,17 @@ public class LocationManagement {
    * @param locations the location table
    * @param specialHours the special hours table
    * @param events publishes audit events
+   * @param clock the source of the current time
    */
   public LocationManagement(
       LocationRepository locations,
       SpecialHoursRepository specialHours,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      Clock clock) {
     this.locations = locations;
     this.specialHours = specialHours;
     this.events = events;
+    this.clock = clock;
   }
 
   /**
@@ -186,6 +194,53 @@ public class LocationManagement {
     load(id);
     removeSpecialHoursRow(id, date);
     audit("LOCATION_HOURS_CHANGED", id);
+  }
+
+  /**
+   * Closes a location early: until a given time, or for the rest of its own day. It reopens by
+   * itself when the time comes, with no job to reset it (KAN-81).
+   *
+   * @param id the location id
+   * @param until when the closure ends, or null for the end of the location's day
+   * @return the location after the change
+   * @throws DomainException with {@code INVALID_CLOSURE} when the time is not in the next week
+   */
+  @Transactional
+  @CacheEvict(
+      cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
+      allEntries = true)
+  public AdminLocation closeEarly(UUID id, Instant until) {
+    Location location = load(id);
+    Instant now = clock.instant();
+    if (until == null) {
+      location.closeForTheRestOfTheDay(now);
+    } else if (!until.isAfter(now) || until.isAfter(now.plus(MAX_CLOSURE))) {
+      throw new DomainException(
+          LocationErrorCode.INVALID_CLOSURE, "A closure must end after now and within a week");
+    } else {
+      location.closeUntil(until);
+    }
+    Location saved = save(location);
+    audit("LOCATION_CLOSED_EARLY", id);
+    return AdminLocation.of(saved);
+  }
+
+  /**
+   * Ends an early closure now.
+   *
+   * @param id the location id
+   * @return the location after the change
+   */
+  @Transactional
+  @CacheEvict(
+      cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
+      allEntries = true)
+  public AdminLocation reopen(UUID id) {
+    Location location = load(id);
+    location.reopen();
+    Location saved = save(location);
+    audit("LOCATION_REOPENED", id);
+    return AdminLocation.of(saved);
   }
 
   /**

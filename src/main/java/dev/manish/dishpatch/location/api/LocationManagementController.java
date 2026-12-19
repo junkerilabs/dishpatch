@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.api;
 
+import dev.manish.dishpatch.location.api.LocationRequests.ClosureRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.CreateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.SpecialHoursRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.UpdateLocationRequest;
@@ -256,6 +257,52 @@ public class LocationManagementController {
       @PathVariable UUID locationId, @PathVariable LocalDate date) {
     locations.removeSpecialHours(locationId, date);
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Closes a location early, such as for the rest of the day. It reopens by itself at the given
+   * time; the storefront shows it closed until then.
+   *
+   * @param locationId the location id
+   * @param request when it reopens, or nothing for the end of the location's day
+   * @return the location with its new {@code ETag}
+   */
+  @PostMapping("/{locationId}/closure")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "closeLocationEarly", summary = "Close a location early")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The closure does not end within the next week",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<AdminLocationResponse> closeEarly(
+      @PathVariable UUID locationId, @Valid @RequestBody ClosureRequest request) {
+    return respond(locations.closeEarly(locationId, request.until()));
+  }
+
+  /**
+   * Ends an early closure now.
+   *
+   * @param locationId the location id
+   * @return the location with its new {@code ETag}
+   */
+  @DeleteMapping("/{locationId}/closure")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "reopenLocation", summary = "End a location's early closure")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  public ResponseEntity<AdminLocationResponse> reopen(@PathVariable UUID locationId) {
+    return respond(locations.reopen(locationId));
   }
 
   /**

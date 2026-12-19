@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
@@ -140,6 +141,24 @@ class LocationTest {
 
     location.reopen();
     assertThat(location.getClosedUntil()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "an ordinary evening,2024-01-08T20:00:00-05:00,2024-01-09T00:00:00-05:00",
+    "just before midnight,2024-01-08T23:59:00-05:00,2024-01-09T00:00:00-05:00",
+    "just after midnight,2024-01-09T00:01:00-05:00,2024-01-10T00:00:00-05:00",
+    "the day clocks go forward,2027-03-14T01:30:00-05:00,2027-03-15T00:00:00-04:00",
+    "the day clocks go back,2027-11-07T01:30:00-05:00,2027-11-08T00:00:00-05:00",
+  })
+  void closeForTheRestOfTheDay_endsAtTheLocationsNextMidnight(
+      String name, String now, String expected) {
+    Location location = location("main");
+
+    Instant until = location.closeForTheRestOfTheDay(OffsetDateTime.parse(now).toInstant());
+
+    assertThat(until).isEqualTo(OffsetDateTime.parse(expected).toInstant());
+    assertThat(location.getClosedUntil()).contains(until);
   }
 
   private static Location location(String slug) {

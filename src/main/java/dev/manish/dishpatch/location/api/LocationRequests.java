@@ -22,6 +22,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -280,4 +281,13 @@ final class LocationRequests {
           || opensAt.equals(LocalTime.MIDNIGHT);
     }
   }
+
+  /**
+   * Closes a location early.
+   *
+   * @param until when it reopens, at most a week ahead; leave it out to close for the rest of the
+   *     location's day
+   */
+  @Schema(name = "ClosureRequest")
+  record ClosureRequest(Instant until) {}
 }

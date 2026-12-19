@@ -24,7 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Locations over real HTTP: KAN-74 (public locations and HTTP caching) and KAN-76 (staff location
- * management).
+ * management) and KAN-81 (closing early).
  */
 class LocationE2eIT extends ApiE2eTest {
 
@@ -133,6 +133,15 @@ class LocationE2eIT extends ApiE2eTest {
         .isEqualTo("Riverside")
         .jsonPath("$.weeklyHours[0].day")
         .isEqualTo("SATURDAY");
+
+    owner.post("/api/v1/admin/locations/" + id + "/closure", Map.of()).expectStatus().isOk();
+    browser(tenant)
+        .get("/api/v1/locations/" + id)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.openNow")
+        .isEqualTo(false);
   }
 
   private UUID saveLocation(Tenant tenant) {

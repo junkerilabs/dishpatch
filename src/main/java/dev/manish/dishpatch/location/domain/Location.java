@@ -216,6 +216,20 @@ public class Location extends TenantOwnedEntity {
     this.closedUntil = Objects.requireNonNull(until, "until");
   }
 
+  /**
+   * Closes the location for the rest of its own day: until the next midnight in its time zone,
+   * however long that day is on the days the clocks change.
+   *
+   * @param now the current time
+   * @return when the closure ends
+   */
+  public Instant closeForTheRestOfTheDay(Instant now) {
+    ZoneId zone = getTimeZone();
+    Instant until = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant();
+    closeUntil(until);
+    return until;
+  }
+
   /** Ends an early closure now. */
   public void reopen() {
     this.closedUntil = null;

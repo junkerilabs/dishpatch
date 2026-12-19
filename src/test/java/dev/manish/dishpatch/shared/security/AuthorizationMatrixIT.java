@@ -105,6 +105,8 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}", MANAGERS),
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}", OWNERS),
           new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}/hours", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/special-hours/{date}",

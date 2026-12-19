@@ -39,7 +39,7 @@ class LocationConfiguration {
       LocationRepository locations,
       SpecialHoursRepository specialHours,
       ApplicationEventPublisher events) {
-    return new LocationManagement(locations, specialHours, events);
+    return new LocationManagement(locations, specialHours, events, CLOCK);
   }
 
   /**

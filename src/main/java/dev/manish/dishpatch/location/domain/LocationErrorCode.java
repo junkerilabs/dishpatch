@@ -12,6 +12,9 @@ public enum LocationErrorCode implements ErrorCode {
   /** The time zone is not a known IANA zone id. */
   INVALID_TIME_ZONE(HttpStatus.BAD_REQUEST, "Unknown time zone"),
 
+  /** An early closure must end after now and within a week. */
+  INVALID_CLOSURE(HttpStatus.UNPROCESSABLE_CONTENT, "Closure must end within the next week"),
+
   /** The currency is not a known ISO 4217 code with a fixed number of decimal places. */
   INVALID_CURRENCY(HttpStatus.BAD_REQUEST, "Unknown currency");
 
