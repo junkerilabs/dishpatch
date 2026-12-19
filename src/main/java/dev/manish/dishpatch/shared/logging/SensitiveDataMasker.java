@@ -36,10 +36,13 @@ public final class SensitiveDataMasker {
       Pattern.compile("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]+");
   private static final Pattern JWT =
       Pattern.compile("\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*");
-  // Matched only from the start of the local part, and the domain label by label, so a long run of
-  // address-like characters is read once.
+  // Matched only from the start of the local part, and the domain label by label with possessive
+  // quantifiers, so a long run of address-like characters is read once and never recurses deeply.
+  // A dot counts as a label separator only when another label follows it.
   private static final Pattern EMAIL =
-      Pattern.compile("(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@(?:[A-Za-z0-9-]++\\.)+[A-Za-z]{2,}");
+      Pattern.compile(
+          "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@"
+              + "(?:[A-Za-z0-9-]++\\.(?=[A-Za-z0-9-]))++[A-Za-z]{2,}");
   private static final Pattern CARD =
       Pattern.compile("(?<![\\d-])\\d(?:[ -]?\\d){12,18}(?![\\d-])");
   // A plus sign and 7 to 15 digits (the E.164 range). Each repetition takes exactly one digit after

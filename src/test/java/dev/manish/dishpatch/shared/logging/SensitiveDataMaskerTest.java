@@ -123,6 +123,13 @@ class SensitiveDataMaskerTest {
   }
 
   @Test
+  void mask_emailWithManyDomainLabels_isMaskedWithoutOverflowingTheStack() {
+    String email = "ops@" + "a.".repeat(50_000) + "com";
+
+    assertThat(SensitiveDataMasker.mask("to " + email)).isEqualTo("to [masked]");
+  }
+
+  @Test
   void mask_springBootBindingReport_skipsSettingsThatAreNotSecret() {
     String report = "Property: app.name\n    Value: \"shop\"\nProperty: app.api-key Value: abc";
 
