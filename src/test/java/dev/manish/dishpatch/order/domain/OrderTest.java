@@ -1,0 +1,166 @@
+package dev.manish.dishpatch.order.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class OrderTest {
+
+  private static final UUID LOCATION = UUID.randomUUID();
+
+  @Test
+  void place_guestOrder_snapshotsEverythingAndStartsPending() {
+    NewOrder placed =
+        OrderFixtures.guestPickup(
+            LOCATION, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+
+    Order order = Order.place(placed);
+
+    assertThat(order.getLocationId()).isEqualTo(LOCATION);
+    assertThat(order.getOrderNumber()).isEqualTo("MS-1");
+    assertThat(order.getCustomer())
+        .isEqualTo(new OrderCustomer.Guest("Ana", "ana@example.com", "+12125550123"));
+    assertThat(order.getFulfillment()).isEqualTo(Fulfillment.PICKUP);
+    assertThat(order.getDeliveryAddress()).isEmpty();
+    assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING);
+    assertThat(order.getPaymentMethod()).isEqualTo(PaymentMethod.ONLINE);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PENDING);
+    assertThat(order.getTaxRate()).isEqualByComparingTo("0.08");
+    assertThat(order.getBreakdown()).isEqualTo(placed.breakdown());
+    assertThat(order.getTotal()).isEqualTo(placed.breakdown().total());
+    assertThat(order.getRefundedAmount()).isEqualTo(Money.of("0", "USD"));
+    assertThat(order.getCoupon()).isEqualTo(placed.coupon());
+    assertThat(order.getSpecialInstructions()).contains("Ring the bell");
+    assertThat(order.getPlacedAt()).isEqualTo(OrderFixtures.PLACED_AT);
+    assertThat(order.getVersion()).isZero();
+
+    OrderLine burger = order.getLines().get(0);
+    assertThat(burger.getLineNumber()).isEqualTo(1);
+    assertThat(burger.getItemName()).isEqualTo("Burger");
+    assertThat(burger.getItemPrice()).isEqualByComparingTo("9.50");
+    assertThat(burger.getUnitPrice()).isEqualByComparingTo("10.50");
+    assertThat(burger.getQuantity()).isEqualTo(2);
+    assertThat(burger.getLineTotal()).isEqualByComparingTo("21.00");
+    assertThat(burger.getDiscountShare().add(order.getLines().get(1).getDiscountShare()))
+        .isEqualByComparingTo("2.00");
+    assertThat(burger.getTaxShare()).isNotNull();
+    assertThat(burger.getRefundedQuantity()).isZero();
+    assertThat(burger.getSpecialInstructions()).contains("<no onions>");
+    assertThat(burger.getMenuItemId()).isEqualTo(placed.lines().get(0).menuItemId());
+    OrderLineModifier cheese = burger.getModifiers().get(0);
+    assertThat(cheese.getModifierChoiceId())
+        .isEqualTo(placed.lines().get(0).modifiers().get(0).choiceId());
+    assertThat(cheese.getGroupName()).isEqualTo("Extras");
+    assertThat(cheese.getChoiceName()).isEqualTo("Cheese");
+    assertThat(cheese.getPriceDelta()).isEqualByComparingTo("1.00");
+    assertThat(order.getLines().get(1).getSpecialInstructions()).isEmpty();
+  }
+
+  @Test
+  void place_customerDelivery_keepsTheCustomerAndAddress() {
+    UUID customer = UUID.randomUUID();
+
+    Order order =
+        Order.place(OrderFixtures.customerDelivery(LOCATION, customer, UUID.randomUUID(), "MS-2"));
+
+    assertThat(order.getCustomer()).isEqualTo(new OrderCustomer.SignedIn(customer));
+    assertThat(order.getDeliveryAddress())
+        .get()
+        .extracting(DeliveryAddress::countryCode)
+        .isEqualTo("US");
+    assertThat(order.getCoupon()).isEmpty();
+    assertThat(order.getSpecialInstructions()).isEmpty();
+  }
+
+  @Test
+  void newOrder_deliveryAndAddressMustAgree() {
+    NewOrder pickup =
+        OrderFixtures.guestPickup(
+            LOCATION, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+    DeliveryAddress address =
+        new DeliveryAddress("5 Elm St", null, "NYC", "NY", "10002", "US", null);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> withAddress(pickup, Fulfillment.PICKUP, Optional.of(address)));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> withAddress(pickup, Fulfillment.DELIVERY, Optional.empty()));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new NewOrder(
+                LOCATION,
+                "MS-1",
+                pickup.customer(),
+                Fulfillment.PICKUP,
+                Optional.empty(),
+                PaymentMethod.ONLINE,
+                BigDecimal.ZERO,
+                pickup.breakdown(),
+                List.of(),
+                Optional.empty(),
+                "",
+                Instant.now()));
+  }
+
+  @Test
+  void values_missingParts_areRefused() {
+    assertThatNullPointerException().isThrownBy(() -> new OrderCustomer.SignedIn(null));
+    assertThatNullPointerException().isThrownBy(() -> new OrderCustomer.Guest("Ana", null, "+1"));
+    assertThatNullPointerException()
+        .isThrownBy(() -> new DeliveryAddress(null, null, "NYC", "NY", "1", "US", null));
+    assertThatNullPointerException().isThrownBy(() -> new NewOrder.AppliedCoupon(null, "X"));
+    assertThatNullPointerException()
+        .isThrownBy(() -> new NewOrderLine.Modifier(UUID.randomUUID(), "G", "C", null));
+  }
+
+  @Test
+  void statusChange_factoriesRecordWhoAndWhy() {
+    UUID orderId = UUID.randomUUID();
+    UUID staff = UUID.randomUUID();
+    Instant now = Instant.parse("2026-12-19T18:00:00Z");
+
+    OrderStatusChange placed = OrderStatusChange.placed(orderId, now);
+    OrderStatusChange confirmed =
+        OrderStatusChange.byUser(
+            orderId, OrderStatus.PENDING, OrderStatus.CONFIRMED, staff, " ", now);
+    OrderStatusChange cancelled =
+        OrderStatusChange.bySystem(
+            orderId, OrderStatus.PENDING, OrderStatus.CANCELLED, " Payment never arrived ", now);
+
+    assertThat(placed.getOrderId()).isEqualTo(orderId);
+    assertThat(placed.getFromStatus()).isEmpty();
+    assertThat(placed.getToStatus()).isEqualTo(OrderStatus.PENDING);
+    assertThat(placed.getChangedBy()).isEmpty();
+    assertThat(placed.getChangedAt()).isEqualTo(now);
+    assertThat(confirmed.getChangedBy()).contains(staff);
+    assertThat(confirmed.getReason()).isEmpty();
+    assertThat(cancelled.getReason()).contains("Payment never arrived");
+    assertThat(cancelled.getFromStatus()).contains(OrderStatus.PENDING);
+  }
+
+  private static NewOrder withAddress(
+      NewOrder order, Fulfillment fulfillment, Optional<DeliveryAddress> address) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        fulfillment,
+        address,
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.placedAt());
+  }
+}

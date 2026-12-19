@@ -30,7 +30,8 @@ import java.util.UUID;
  *
  * <p>Not final: Hibernate subclasses it for lazy references.
  */
-@Entity
+// ORDER is a keyword in JPQL, so queries name the entity CustomerOrder.
+@Entity(name = "CustomerOrder")
 @Table(name = "orders")
 public class Order extends TenantOwnedEntity {
 
