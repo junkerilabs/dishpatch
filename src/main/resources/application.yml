@@ -121,6 +121,9 @@ dishpatch:
         max-lock: ${SIGN_IN_LOCKOUT_MAX:1h}
       # How long a signed-in session lasts without a refresh (KAN-60 rotates it on each refresh).
       refresh-token-time-to-live: ${REFRESH_TOKEN_TTL:30d}
+      # How long a used refresh token is still exchanged, so two tabs refreshing together stay
+      # signed in; after that, presenting it again ends the session as a likely stolen copy.
+      refresh-token-reuse-grace: ${REFRESH_TOKEN_REUSE_GRACE:10s}
 
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.

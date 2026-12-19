@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -39,18 +40,21 @@ import org.springframework.security.authentication.password.CompromisedPasswordD
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Sign-up and sign-in through the whole filter chain (security, tenant resolution) against
- * Postgres. Rows are committed, as in production, so each test uses its own tenant.
+ * Sign-up, sign-in, refresh and logout through the whole filter chain (security, tenant resolution)
+ * against Postgres. Rows are committed, as in production, so each test uses its own tenant.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
+@RecordApplicationEvents
 class SignInIT {
 
   private static final String PASSWORD = "correct horse battery";
@@ -60,6 +64,7 @@ class SignInIT {
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private ApplicationEvents events;
 
   // The Have I Been Pwned service is not called from tests.
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
@@ -280,6 +285,208 @@ class SignInIT {
     String stored = asTenant(() -> users.findById(user.getId()).orElseThrow().getPasswordHash());
     assertThat(stored).startsWith("{bcrypt}$2a$12$");
     assertThat(passwordEncoder.matches(PASSWORD, stored)).isTrue();
+  }
+
+  @Test
+  void refresh_rotatesTheRefreshToken() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie first = refreshCookie(login("ana@example.com", PASSWORD));
+
+    MvcResult result =
+        refresh(first)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.tokenType").value("Bearer"))
+            .andReturn();
+
+    Cookie second = result.getResponse().getCookie(SignInController.REFRESH_COOKIE);
+    assertThat(second.getValue()).isNotEqualTo(first.getValue());
+    assertThat(result.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(
+            jdbc.sql("select used_at is not null from refresh_tokens where token_hash = ?")
+                .param(sha256(first.getValue()))
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+    refresh(second).andExpect(status().isOk());
+  }
+
+  @Test
+  void refresh_withoutCsrfToken_isForbidden() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+
+    mvc.perform(post("/api/v1/auth/refresh").header("X-Tenant", slug).cookie(cookie))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void refresh_withoutCookie_isRefused() throws Exception {
+    mvc.perform(post("/api/v1/auth/refresh").header("X-Tenant", slug).with(csrf()))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+  }
+
+  @Test
+  void refresh_sameTokenTwiceWithinGrace_keepsBothTabsSignedIn() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie first = refreshCookie(login("ana@example.com", PASSWORD));
+
+    Cookie tabOne = refreshCookie(refresh(first).andExpect(status().isOk()));
+    Cookie tabTwo = refreshCookie(refresh(first).andExpect(status().isOk()));
+
+    refresh(tabOne).andExpect(status().isOk());
+    refresh(tabTwo).andExpect(status().isOk());
+  }
+
+  @Test
+  void refresh_usedTokenAfterGrace_endsTheWholeSession() throws Exception {
+    User user = saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie stolen = refreshCookie(login("ana@example.com", PASSWORD));
+    Cookie current = refreshCookie(refresh(stolen).andExpect(status().isOk()));
+    jdbc.sql(
+            "update refresh_tokens set used_at = used_at - interval '1 minute' where token_hash ="
+                + " ?")
+        .param(sha256(stolen.getValue()))
+        .update();
+
+    refresh(stolen)
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+    refresh(current).andExpect(status().isUnauthorized());
+    assertThat(
+            events.stream(RefreshTokenReused.class)
+                .filter(event -> event.userId().equals(user.getId())))
+        .hasSize(1);
+  }
+
+  @Test
+  void refresh_expiredToken_isRefused() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    jdbc.sql(
+            "update refresh_tokens set expires_at = now() - interval '1 second'"
+                + " where token_hash = ?")
+        .param(sha256(cookie.getValue()))
+        .update();
+
+    refresh(cookie).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void refresh_fromAnotherTenant_isRefused() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    String otherSlug = "t-" + UUID.randomUUID();
+    jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
+        .params(UUID.randomUUID(), otherSlug, otherSlug)
+        .update();
+
+    mvc.perform(
+            post("/api/v1/auth/refresh").header("X-Tenant", otherSlug).cookie(cookie).with(csrf()))
+        .andExpect(status().isUnauthorized());
+    refresh(cookie).andExpect(status().isOk());
+  }
+
+  @Test
+  void refresh_afterPasswordChange_isRefused() throws Exception {
+    User user = saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+
+    asTenant(() -> {
+      User stored = users.findById(user.getId()).orElseThrow();
+      stored.changePassword(passwordEncoder.encode("a brand new password"));
+      return users.save(stored);
+    });
+
+    refresh(cookie).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void refresh_afterRoleChange_isRefused() throws Exception {
+    User user = saveUser("chef@example.com", Role.STAFF);
+    Cookie cookie = refreshCookie(login("chef@example.com", PASSWORD));
+
+    asTenant(() -> {
+      User stored = users.findWithRolesById(user.getId()).orElseThrow();
+      stored.grant(Role.MANAGER);
+      return users.save(stored);
+    });
+
+    refresh(cookie).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void refresh_afterAccountDisabled_isRefused() throws Exception {
+    User user = saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+
+    asTenant(() -> {
+      User stored = users.findById(user.getId()).orElseThrow();
+      stored.disable();
+      return users.save(stored);
+    });
+
+    refresh(cookie).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void logout_endsTheSessionAndClearsTheCookie() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+
+    MvcResult result =
+        mvc.perform(
+                post("/api/v1/auth/logout").header("X-Tenant", slug).cookie(cookie).with(csrf()))
+            .andExpect(status().isNoContent())
+            .andReturn();
+
+    assertThat(result.getResponse().getHeader("Set-Cookie"))
+        .startsWith(SignInController.REFRESH_COOKIE + "=;")
+        .contains("Max-Age=0")
+        .contains("Path=/api/v1/auth");
+    refresh(cookie).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void logout_withoutCookie_stillSucceeds() throws Exception {
+    mvc.perform(post("/api/v1/auth/logout").header("X-Tenant", slug).with(csrf()))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void logoutAll_endsEverySessionOfTheUser() throws Exception {
+    saveUser("ana@example.com", Role.CUSTOMER);
+    MvcResult laptop = login("ana@example.com", PASSWORD).andReturn();
+    Cookie phone = refreshCookie(login("ana@example.com", PASSWORD));
+    String accessToken =
+        (String)
+            json.readValue(laptop.getResponse().getContentAsString(), Map.class).get("accessToken");
+
+    mvc.perform(
+            post("/api/v1/auth/logout-all")
+                .header("X-Tenant", slug)
+                .header("Authorization", "Bearer " + accessToken))
+        .andExpect(status().isNoContent());
+
+    refresh(laptop.getResponse().getCookie(SignInController.REFRESH_COOKIE))
+        .andExpect(status().isUnauthorized());
+    refresh(phone).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void logoutAll_withoutAccessToken_isUnauthorized() throws Exception {
+    mvc.perform(post("/api/v1/auth/logout-all").header("X-Tenant", slug).with(csrf()))
+        .andExpect(status().isUnauthorized());
+  }
+
+  private ResultActions refresh(Cookie cookie) throws Exception {
+    return mvc.perform(
+        post("/api/v1/auth/refresh").header("X-Tenant", slug).cookie(cookie).with(csrf()));
+  }
+
+  private static Cookie refreshCookie(ResultActions response) {
+    return response.andReturn().getResponse().getCookie(SignInController.REFRESH_COOKIE);
   }
 
   private ResultActions register(String email, String password) throws Exception {

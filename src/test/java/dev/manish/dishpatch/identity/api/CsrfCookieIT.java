@@ -28,8 +28,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The browser's CSRF flow for sign-in, with the real cookie store: fetch the XSRF-TOKEN cookie,
- * then send it back in the X-XSRF-TOKEN header.
+ * The browser's CSRF flow for sign-in and refresh, with the real cookie store: fetch the XSRF-TOKEN
+ * cookie, then send it back in the X-XSRF-TOKEN header.
  *
  * <p>A fresh context, because spring-security-test's {@code csrf()} helper, used by other tests,
  * swaps the CSRF token store of the shared filter for one that writes no cookie.
@@ -50,7 +50,7 @@ class CsrfCookieIT {
 
   @Test
   @SuppressWarnings("try")
-  void csrfCookieInHeader_letsTheBrowserSignIn() throws Exception {
+  void csrfCookieInHeader_letsTheBrowserSignInAndRefresh() throws Exception {
     String slug = "t-" + UUID.randomUUID();
     UUID tenantId = UUID.randomUUID();
     JdbcClient.create(dataSource)
@@ -73,19 +73,31 @@ class CsrfCookieIT {
     assertThat(setCookie).startsWith("XSRF-TOKEN=").doesNotContain("HttpOnly");
     String token = setCookie.substring("XSRF-TOKEN=".length(), setCookie.indexOf(';'));
 
+    Cookie xsrf = new Cookie("XSRF-TOKEN", token);
+    Cookie refresh =
+        mvc.perform(
+                post("/api/v1/auth/login")
+                    .header("X-Tenant", slug)
+                    .header("X-XSRF-TOKEN", token)
+                    .cookie(xsrf)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(credentials))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getCookie(SignInController.REFRESH_COOKIE);
+
     mvc.perform(
-            post("/api/v1/auth/login")
+            post("/api/v1/auth/refresh")
                 .header("X-Tenant", slug)
                 .header("X-XSRF-TOKEN", token)
-                .cookie(new Cookie("XSRF-TOKEN", token))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(credentials))
+                .cookie(refresh, xsrf))
         .andExpect(status().isOk());
     mvc.perform(
             post("/api/v1/auth/login")
                 .header("X-Tenant", slug)
                 .header("X-XSRF-TOKEN", "not-the-token")
-                .cookie(new Cookie("XSRF-TOKEN", token))
+                .cookie(xsrf)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(credentials))
         .andExpect(status().isForbidden());

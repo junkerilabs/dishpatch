@@ -11,9 +11,14 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Customer sign-up and sign-in for the tenant the request names.
+ * Customer sign-up, sign-in, refresh and logout for the tenant the request names.
  *
  * <p>Sign-in returns the access token in the body and sets the refresh token as an HttpOnly,
  * Secure, SameSite=Strict cookie that only the auth endpoints receive, so page scripts never see
@@ -42,7 +47,7 @@ public class SignInController {
   /**
    * The auth endpoints.
    *
-   * @param signIns sign-up and sign-in
+   * @param signIns sign-up, sign-in and sessions
    */
   SignInController(SignInService signIns) {
     this.signIns = signIns;
@@ -87,21 +92,101 @@ public class SignInController {
   @PermitAll
   @Operation(summary = "Sign in with email and password")
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
-    SignIn signIn = signIns.signIn(request.email(), request.password());
-    ResponseCookie cookie =
-        ResponseCookie.from(REFRESH_COOKIE, signIn.refreshToken().value())
-            .httpOnly(true)
-            .secure(true)
-            .sameSite("Strict")
-            .path(AUTH_PATH)
-            .maxAge(Duration.between(Instant.now(), signIn.refreshToken().expiresAt()))
-            .build();
+    return session(signIns.signIn(request.email(), request.password()));
+  }
+
+  /**
+   * Exchanges the refresh cookie for a new access token and a new refresh cookie. Needs the CSRF
+   * token from {@link #csrf} in the {@code X-XSRF-TOKEN} header, because the browser sends the
+   * cookie on its own.
+   *
+   * @param refreshToken the refresh cookie, if the browser sent one
+   * @return the new access token, with the next refresh token in a cookie
+   */
+  @PostMapping("/refresh")
+  @PermitAll
+  @Operation(summary = "Get a new access token with the refresh cookie")
+  public ResponseEntity<TokenResponse> refresh(
+      @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+    return session(signIns.refresh(refreshToken));
+  }
+
+  /**
+   * Ends this browser's session and clears the refresh cookie. Answers 204 even without a valid
+   * cookie. Needs the CSRF token, like {@link #refresh}.
+   *
+   * @param refreshToken the refresh cookie, if the browser sent one
+   * @return an empty 204 that clears the cookie
+   */
+  @PostMapping("/logout")
+  @PermitAll
+  @Operation(summary = "Sign out of this browser")
+  public ResponseEntity<Void> logout(
+      @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+    signIns.signOut(refreshToken);
+    return signedOut();
+  }
+
+  /**
+   * Ends every session of the signed-in user on every device and clears this browser's refresh
+   * cookie.
+   *
+   * @param accessToken the caller's access token, whose subject is the user id
+   * @return an empty 204 that clears the cookie
+   */
+  @PostMapping("/logout-all")
+  @PreAuthorize("isAuthenticated()")
+  @Operation(summary = "Sign out everywhere")
+  public ResponseEntity<Void> logoutEverywhere(@AuthenticationPrincipal Jwt accessToken) {
+    signIns.signOutEverywhere(UUID.fromString(accessToken.getSubject()));
+    return signedOut();
+  }
+
+  /**
+   * The answer to a sign-in or refresh: the access token in the body, the refresh token in the
+   * cookie, and nothing cached.
+   *
+   * @param signIn the issued tokens
+   * @return the response
+   */
+  private static ResponseEntity<TokenResponse> session(SignIn signIn) {
+    Duration maxAge = Duration.between(Instant.now(), signIn.refreshToken().expiresAt());
     return ResponseEntity.ok()
-        .header(HttpHeaders.SET_COOKIE, cookie.toString())
+        .header(
+            HttpHeaders.SET_COOKIE, refreshCookie(signIn.refreshToken().value(), maxAge).toString())
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
         .body(
             new TokenResponse(
                 signIn.accessToken().value(), "Bearer", signIn.accessToken().expiresAt()));
+  }
+
+  /**
+   * The answer to a logout: an empty 204 that tells the browser to drop the refresh cookie.
+   *
+   * @return the response
+   */
+  private static ResponseEntity<Void> signedOut() {
+    return ResponseEntity.noContent()
+        .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO).toString())
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .build();
+  }
+
+  /**
+   * The refresh cookie: HttpOnly, Secure, SameSite=Strict, and sent only to the auth endpoints.
+   *
+   * @param value the token value, or empty to clear it
+   * @param maxAge how long the browser keeps it; zero deletes it
+   * @return the cookie
+   */
+  private static ResponseCookie refreshCookie(String value, Duration maxAge) {
+    return ResponseCookie.from(REFRESH_COOKIE, value)
+        .httpOnly(true)
+        .secure(true)
+        .sameSite("Strict")
+        .path(AUTH_PATH)
+        .maxAge(maxAge)
+        .build();
   }
 
   /**
