@@ -20,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -80,6 +81,11 @@ class GlobalExceptionHandlerTest {
       throw new IllegalStateException("secret internal detail");
     }
 
+    @GetMapping("/items/stale")
+    String stale() {
+      throw new ObjectOptimisticLockingFailureException("Item", "42");
+    }
+
     @GetMapping("/items/count")
     String count(@RequestParam int limit) {
       return Integer.toString(limit);
@@ -120,6 +126,15 @@ class GlobalExceptionHandlerTest {
     mvc.perform(get("/items/locked"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("MENU_LOCKED"));
+  }
+
+  @Test
+  void optimisticLockFailure_returns409StaleVersion() throws Exception {
+    mvc.perform(get("/items/stale"))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentType(PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("STALE_VERSION"))
+        .andExpect(jsonPath("$.type").value("/problems/stale-version"));
   }
 
   @Test

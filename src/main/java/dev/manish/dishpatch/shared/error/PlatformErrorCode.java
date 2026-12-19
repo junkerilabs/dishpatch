@@ -24,6 +24,15 @@ public enum PlatformErrorCode implements ErrorCode {
   /** The endpoint cannot produce any media type the caller accepts. */
   NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "Not acceptable"),
 
+  /** The resource changed since the caller read it: {@code If-Match} names an older version. */
+  PRECONDITION_FAILED(HttpStatus.PRECONDITION_FAILED, "Resource changed since it was read"),
+
+  /** An update of an editable resource came without {@code If-Match}. */
+  PRECONDITION_REQUIRED(HttpStatus.PRECONDITION_REQUIRED, "If-Match header required"),
+
+  /** Another request changed the same resource while this one was saving it. */
+  STALE_VERSION(HttpStatus.CONFLICT, "Resource changed by another request"),
+
   /** The request body is larger than allowed. */
   PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "Payload too large"),
 

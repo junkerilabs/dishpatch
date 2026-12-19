@@ -308,7 +308,9 @@ the full rules and the reasoning.
   ids, is marked `@BoundedResult("why")`; a list of filter values does not count as a cap. The architecture tests enforce this, so repositories extend Spring
   Data's `Repository` rather than `ListCrudRepository`, whose `findAll()` is unbounded.
 - Editable resources return an `ETag`; updates require `If-Match`, with 428 when it is missing
-  and 412 when it is stale.
+  and 412 when it is stale. `IfMatch` in `shared.web` builds the tag from the entity's `@Version`
+  and checks the header; a save that loses a race with another request answers 409
+  `STALE_VERSION`.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A
   repeat with the same key returns the original result.
 - Every request outside `/api/v1/platform/` and `/webhooks/` names its tenant in the `X-Tenant`
