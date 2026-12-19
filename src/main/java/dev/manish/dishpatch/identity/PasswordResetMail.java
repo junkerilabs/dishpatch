@@ -31,6 +31,6 @@ public record PasswordResetMail(String to, String name, String link, Instant exp
   /** Leaves the address and the link out: the link resets the password until it is used. */
   @Override
   public String toString() {
-    return "PasswordResetMail[expiresAt=" + expiresAt + "]";
+    return "PasswordResetMail[expiresAt=%s]".formatted(expiresAt);
   }
 }

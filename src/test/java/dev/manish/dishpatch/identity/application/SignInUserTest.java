@@ -1,0 +1,37 @@
+package dev.manish.dishpatch.identity.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class SignInUserTest {
+
+  private static final UUID TENANT = UUID.randomUUID();
+
+  @Test
+  void equals_sameIdAndEmail_isEqualWithTheSameHashCode() {
+    UUID id = UUID.randomUUID();
+    SignInUser first = user(id, Set.of(Role.CUSTOMER));
+    SignInUser second = user(id, Set.of(Role.CUSTOMER));
+
+    assertThat(first).isEqualTo(second).hasSameHashCodeAs(second);
+  }
+
+  @Test
+  void equals_otherIdWithTheSameEmail_isNotEqual() {
+    assertThat(user(UUID.randomUUID(), Set.of(Role.CUSTOMER)))
+        .isNotEqualTo(user(UUID.randomUUID(), Set.of(Role.CUSTOMER)));
+  }
+
+  @Test
+  void equals_somethingElse_isNotEqual() {
+    assertThat(user(UUID.randomUUID(), Set.of(Role.CUSTOMER))).isNotEqualTo("ada@pasta.test");
+  }
+
+  private static SignInUser user(UUID id, Set<Role> roles) {
+    return new SignInUser(id, TENANT, "ada@pasta.test", "hash", true, false, roles);
+  }
+}
