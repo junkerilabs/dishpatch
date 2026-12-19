@@ -223,7 +223,9 @@ class OrderRepositoriesIT {
   @Test
   void sequenceAndIdempotencyTables_acceptTheirRowsAndKeepThemUnique() {
     UUID tenant = tenants.owner().getId();
-    jdbc.sql("insert into order_number_sequences (id, tenant_id, location_id) values (:id, :t, :l)")
+    jdbc.sql(
+            "insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)"
+                + " values (:id, :t, :l, current_date)")
         .param("id", UUID.randomUUID())
         .param("t", tenant)
         .param("l", locationId)
