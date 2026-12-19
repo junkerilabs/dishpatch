@@ -78,7 +78,7 @@ public class PrinterController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public PagedModel<PrinterResponse> list(
+  public PagedModel<PrinterResponse> listPrinters(
       @PathVariable UUID locationId, @ParameterObject Pageable pageable) {
     return new PagedModel<>(
         printers.list(locationId, SORTS.apply(pageable)).map(PrinterResponse::from));
@@ -104,7 +104,7 @@ public class PrinterController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public PrinterResponse get(@PathVariable UUID locationId, @PathVariable UUID printerId) {
+  public PrinterResponse getPrinter(@PathVariable UUID locationId, @PathVariable UUID printerId) {
     return PrinterResponse.from(printers.get(locationId, printerId));
   }
 
@@ -144,7 +144,7 @@ public class PrinterController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<PrinterResponse> add(
+  public ResponseEntity<PrinterResponse> addPrinter(
       @PathVariable UUID locationId, @RequestBody AddPrinterRequest request) {
     PrinterStatus added = printers.add(locationId, request.cpuId(), request.name(), request.role());
     URI location =
@@ -171,7 +171,8 @@ public class PrinterController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<Void> remove(@PathVariable UUID locationId, @PathVariable UUID printerId) {
+  public ResponseEntity<Void> removePrinter(
+      @PathVariable UUID locationId, @PathVariable UUID printerId) {
     printers.remove(locationId, printerId);
     return ResponseEntity.noContent().build();
   }
