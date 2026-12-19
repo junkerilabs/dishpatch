@@ -98,8 +98,7 @@ public class Profiles {
    */
   private User activeUser(UUID userId) {
     return users
-        .findById(userId)
-        .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+        .findByIdAndStatus(userId, UserStatus.ACTIVE)
         .orElseThrow(() ->
             new DomainException(
                 IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue."));

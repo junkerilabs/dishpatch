@@ -1,9 +1,11 @@
 package dev.manish.dishpatch.identity.api;
 
+import dev.manish.dishpatch.identity.application.EmailChanges;
 import dev.manish.dishpatch.identity.application.PasswordResets;
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -18,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,7 +34,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Customer sign-up, sign-in, refresh and logout for the tenant the request names.
+ * Customer sign-up, sign-in, refresh and logout for the tenant the request names, and the links
+ * that account emails carry.
  *
  * <p>Sign-in returns the access token in the body and sets the refresh token as an HttpOnly,
  * Secure, SameSite=Strict cookie that only the auth endpoints receive, so page scripts never see
@@ -49,16 +53,20 @@ public class SignInController {
 
   private final SignInService signIns;
   private final PasswordResets passwordResets;
+  private final EmailChanges emailChanges;
 
   /**
    * The auth endpoints.
    *
    * @param signIns sign-up, sign-in, sessions and password change
    * @param passwordResets forgot and reset password
+   * @param emailChanges confirms a new email address
    */
-  SignInController(SignInService signIns, PasswordResets passwordResets) {
+  SignInController(
+      SignInService signIns, PasswordResets passwordResets, EmailChanges emailChanges) {
     this.signIns = signIns;
     this.passwordResets = passwordResets;
+    this.emailChanges = emailChanges;
   }
 
   /**
@@ -193,6 +201,31 @@ public class SignInController {
   }
 
   /**
+   * Switches the sign-in email to the new address with the token from a confirmation link. Every
+   * session of the account ends; the user signs in again with the new address. It needs no access
+   * token, because the link may be opened on another device.
+   *
+   * @param request the token
+   * @return an empty 204
+   */
+  @PostMapping("/email/confirm")
+  @PermitAll
+  @Operation(summary = "Confirm a new sign-in email with the link from the email")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  @ApiResponse(
+      responseCode = "422",
+      description = "The link expired, was used, or can no longer change the email",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<Void> confirmEmail(@Valid @RequestBody ConfirmEmailRequest request) {
+    emailChanges.confirm(request.token());
+    return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+  }
+
+  /**
    * Changes the signed-in user's password. Every other session of the user ends; this browser gets
    * a new access token and refresh cookie.
    *
@@ -322,6 +355,19 @@ public class SignInController {
     @Override
     public String toString() {
       return "ResetPasswordRequest[]";
+    }
+  }
+
+  /**
+   * The token from an email change confirmation link.
+   *
+   * @param token the token
+   */
+  public record ConfirmEmailRequest(@NotBlank @Size(max = 100) String token) {
+
+    @Override
+    public String toString() {
+      return "ConfirmEmailRequest[]";
     }
   }
 

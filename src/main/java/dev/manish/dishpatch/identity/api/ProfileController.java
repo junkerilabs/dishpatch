@@ -2,9 +2,11 @@ package dev.manish.dishpatch.identity.api;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import dev.manish.dishpatch.identity.application.EmailChanges;
 import dev.manish.dishpatch.identity.application.Profiles;
 import dev.manish.dishpatch.identity.application.Profiles.Profile;
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
@@ -13,6 +15,8 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
@@ -25,6 +29,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,14 +48,17 @@ public class ProfileController {
   static final String MERGE_PATCH_JSON = "application/merge-patch+json";
 
   private final Profiles profiles;
+  private final EmailChanges emailChanges;
 
   /**
    * Creates the controller.
    *
    * @param profiles reads and changes profiles
+   * @param emailChanges asks for an email change
    */
-  public ProfileController(Profiles profiles) {
+  public ProfileController(Profiles profiles, EmailChanges emailChanges) {
     this.profiles = profiles;
+    this.emailChanges = emailChanges;
   }
 
   /**
@@ -110,6 +118,32 @@ public class ProfileController {
   }
 
   /**
+   * Asks to change the sign-in email. A confirmation link goes to the new address, and the email
+   * changes only when the user follows it. Answers 202 whether or not the new address already has
+   * an account, and sends nothing in that case.
+   *
+   * @param accessToken the caller's access token, whose subject is the user id
+   * @param request the new address and the current password
+   * @return an empty 202
+   */
+  @PostMapping("/email")
+  @Operation(summary = "Ask to change the sign-in email")
+  @ApiResponse(responseCode = "202", description = "Accepted")
+  @ApiResponse(
+      responseCode = "422",
+      description = "The current password is wrong, or the address is the current one",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<Void> changeEmail(
+      @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody ChangeEmailRequest request) {
+    emailChanges.request(userId(accessToken), request.newEmail(), request.currentPassword());
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
    * The signed-in user.
    *
    * @param accessToken the caller's access token
@@ -158,6 +192,22 @@ public class ProfileController {
     @JsonSetter(nulls = Nulls.FAIL)
     public void setName(String name) {
       this.name = name;
+    }
+  }
+
+  /**
+   * A request to change the sign-in email.
+   *
+   * @param newEmail the address to sign in with from now on
+   * @param currentPassword the password the user signs in with now
+   */
+  public record ChangeEmailRequest(
+      @NotBlank @Email @Size(max = 254) String newEmail,
+      @NotBlank @Size(max = 1000) String currentPassword) {
+
+    @Override
+    public String toString() {
+      return "ChangeEmailRequest[]";
     }
   }
 

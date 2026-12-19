@@ -7,10 +7,10 @@ import java.time.ZoneOffset;
 import org.springframework.stereotype.Component;
 
 /**
- * Deletes expired refresh and password reset token rows across every tenant, for the nightly
- * cleanup. Plain SQL through {@link TenantJdbc#acrossTenants(String)} on purpose: the token
- * repositories are tenant-filtered and refuse to run with no tenant bound, while this job belongs
- * to no tenant and touches no row that is still usable. The PostgreSQL driver binds {@code
+ * Deletes expired refresh token, password reset token and email change rows across every tenant,
+ * for the nightly cleanup. Plain SQL through {@link TenantJdbc#acrossTenants(String)} on purpose:
+ * the token repositories are tenant-filtered and refuse to run with no tenant bound, while this job
+ * belongs to no tenant and touches no row that is still usable. The PostgreSQL driver binds {@code
  * OffsetDateTime}, not {@code Instant}, so the cutoff is passed as UTC.
  */
 @Component
@@ -47,6 +47,18 @@ public class ExpiredTokenRows {
    */
   public int deleteResetTokensExpiredBefore(Instant cutoff) {
     return jdbc.acrossTenants("DELETE FROM password_reset_tokens WHERE expires_at < ?")
+        .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
+        .update();
+  }
+
+  /**
+   * Deletes email change requests that expired before the cutoff, in every tenant.
+   *
+   * @param cutoff requests that expired before this time are deleted
+   * @return the number of rows deleted
+   */
+  public int deleteEmailChangesExpiredBefore(Instant cutoff) {
+    return jdbc.acrossTenants("DELETE FROM email_changes WHERE expires_at < ?")
         .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
         .update();
   }

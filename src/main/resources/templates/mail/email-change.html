@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Confirm your new email address</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p>You asked to sign in with this email address from now on. Use the button below to confirm it.</p>
+    <p style="margin:24px 0;">
+      <a th:href="${link}" style="display:inline-block;padding:12px 20px;background:#18181b;color:#ffffff;border-radius:6px;text-decoration:none;">Confirm this address</a>
+    </p>
+    <p th:text="|The link works once and expires in ${hours} hours. Confirming signs you out everywhere, and you sign in again with this address.|">The link works once.</p>
+    <p>If you did not ask for this, you can ignore this email. Your sign-in email stays the same.</p>
+  </main>
+</body>
+</html>

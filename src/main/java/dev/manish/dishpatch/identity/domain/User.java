@@ -260,6 +260,25 @@ public class User extends TenantOwnedEntity {
     emailVerifiedAt = Objects.requireNonNull(verifiedAt, "verifiedAt");
   }
 
+  /**
+   * Switches the sign-in email to a new address the user just proved they own. Ends every session,
+   * because they were signed in under the old address, and records {@link EmailChanged} so the old
+   * address is told.
+   *
+   * @param newEmail the confirmed address, in any case; it is stored normalized
+   * @param verifiedAt when the user confirmed it
+   */
+  public void changeEmail(String newEmail, Instant verifiedAt) {
+    email = normalizeEmail(newEmail);
+    markEmailVerified(verifiedAt);
+    accessChanged();
+    UUID id = getId();
+    if (id != null) {
+      domainEvents.add(new EmailChanged(id));
+      domainEvents.add(AuditEvent.onUser("EMAIL_CHANGED", id));
+    }
+  }
+
   /** Stops the user from signing in while keeping the account and its history. */
   public void disable() {
     if (status != UserStatus.DISABLED) {
