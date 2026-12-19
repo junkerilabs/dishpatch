@@ -46,7 +46,7 @@ public class StripeWebhookController {
       operationId = "receiveStripeWebhook",
       summary = "Take a Stripe webhook for a location's account")
   @ApiResponse(responseCode = "200", description = "Stored, or already stored")
-  public ResponseEntity<Void> receive(
+  public ResponseEntity<Void> receiveStripeWebhook(
       @PathVariable UUID locationId,
       @RequestHeader(name = "Stripe-Signature", required = false) String signature,
       @RequestBody(required = false) byte[] body) {

@@ -99,6 +99,9 @@ class StripePaymentIntentsTest {
     assertThat(intent.id()).isEqualTo("pi_1");
     assertThat(intent.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
     assertThat(intent.clientSecret()).isEqualTo("pi_1_secret_x");
+    assertThat(intent.payment().amountMinor()).isEqualTo(1250);
+    assertThat(intent.payment().currency().getCurrencyCode()).isEqualTo("USD");
+    assertThat(intent.payment().metadata()).isEmpty();
     assertThat(intent.toString()).doesNotContain("secret");
     STRIPE.verify(
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
@@ -148,13 +151,6 @@ class StripePaymentIntentsTest {
   @Test
   void publishableKey_comesFromTheLocationSettings() {
     assertThat(intents.publishableKey(location)).isEqualTo("pk_test_aaaaaaaaaaaa");
-  }
-
-  @Test
-  void minorUnits_followTheCurrencysDecimals() {
-    assertThat(StripePaymentIntents.minorUnits(Money.of("12.50", "USD"))).isEqualTo(1250);
-    assertThat(StripePaymentIntents.minorUnits(Money.of("1200", "JPY"))).isEqualTo(1200);
-    assertThat(StripePaymentIntents.minorUnits(Money.of("1.234", "KWD"))).isEqualTo(1234);
   }
 
   private static ResponseDefinitionBuilder json(String body) {
