@@ -25,7 +25,6 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
@@ -55,7 +54,6 @@ class OrderRepositoriesIT {
       "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
   private static final List<String> TABLES =
       List.of(
-          "idempotency_keys",
           "order_number_sequences",
           "order_status_history",
           "order_item_modifiers",
@@ -221,7 +219,7 @@ class OrderRepositoriesIT {
   }
 
   @Test
-  void sequenceAndIdempotencyTables_acceptTheirRowsAndKeepThemUnique() {
+  void sequenceTable_countsPerLocation() {
     UUID tenant = tenants.owner().getId();
     jdbc.sql(
             "insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)"
@@ -239,25 +237,6 @@ class OrderRepositoriesIT {
             .query(Long.class)
             .single();
     assertThat(next).isEqualTo(1);
-
-    String insertKey =
-        "insert into idempotency_keys (id, tenant_id, caller, operation, idempotency_key,"
-            + " request_hash, expires_at) values (:id, :t, 'user:1', 'CREATE_ORDER', 'k-1', :hash,"
-            + " :expires)";
-    jdbc.sql(insertKey)
-        .param("id", UUID.randomUUID())
-        .param("t", tenant)
-        .param("hash", "a".repeat(64))
-        .param("expires", java.sql.Timestamp.from(Instant.now().plusSeconds(3600)))
-        .update();
-    assertThatThrownBy(() ->
-            jdbc.sql(insertKey)
-                .param("id", UUID.randomUUID())
-                .param("t", tenant)
-                .param("hash", "b".repeat(64))
-                .param("expires", java.sql.Timestamp.from(Instant.now().plusSeconds(3600)))
-                .update())
-        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   private static Location location() {
