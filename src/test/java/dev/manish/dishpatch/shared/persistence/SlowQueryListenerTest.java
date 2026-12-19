@@ -2,12 +2,15 @@ package dev.manish.dishpatch.shared.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import java.time.Duration;
 import java.util.List;
 import net.ttddyy.dsproxy.ExecutionInfo;
 import net.ttddyy.dsproxy.QueryInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -40,6 +43,20 @@ class SlowQueryListenerTest {
         .contains(
             "Slow query: 250 ms, failed, batch size 3: "
                 + "insert into a values (?); insert into b values (?)");
+  }
+
+  @Test
+  void afterQuery_warningsSwitchedOff_logsNothing(CapturedOutput output) {
+    Logger logger = (Logger) LoggerFactory.getLogger(SlowQueryListener.class);
+    Level level = logger.getLevel();
+    logger.setLevel(Level.ERROR);
+    try {
+      listener.afterQuery(execution(500, true, 0), List.of(query("select 3")));
+    } finally {
+      logger.setLevel(level);
+    }
+
+    assertThat(output).doesNotContain("Slow query");
   }
 
   private static ExecutionInfo execution(long elapsedMillis, boolean success, int batchSize) {

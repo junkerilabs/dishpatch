@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
@@ -14,6 +15,9 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -46,5 +50,32 @@ class SignInServiceTest {
         .satisfies(refusal ->
             assertThat(refusal.code()).isEqualTo(IdentityErrorCode.INVALID_REFRESH_TOKEN));
     verify(refreshTokens).endSession(familyId);
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "  "})
+  void refresh_noCookie_asksToSignInAgainWithoutTouchingSessions(String cookie) {
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() -> service.refresh(cookie))
+        .satisfies(refusal ->
+            assertThat(refusal.code()).isEqualTo(IdentityErrorCode.INVALID_REFRESH_TOKEN));
+    verifyNoInteractions(refreshTokens);
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "  "})
+  void signOut_noCookie_changesNothing(String cookie) {
+    service.signOut(cookie);
+
+    verifyNoInteractions(refreshTokens);
+  }
+
+  @Test
+  void signOut_cookie_endsItsSession() {
+    service.signOut("token");
+
+    verify(refreshTokens).endSession("token");
   }
 }
