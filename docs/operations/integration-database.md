@@ -24,9 +24,11 @@ limit, to its job summary.
    validates the applied migrations, and the application connects as its own login (KAN-209).
 4. The database and the login are dropped at the end, also when the run fails or is cancelled.
 
-Pull request runs are separate databases, so they can run side by side. Each run keeps at most a
-few connections open (pool of 3, at most 3 cached test contexts) to stay inside the free plan's
-connection limit.
+Pull request runs are separate databases, so they can run side by side. Within a run, the test
+contexts share the one database, so only one Spring test context is kept open at a time
+(`spring.test.context.cache.maxSize=1`). A second open context would run its own background-task
+scheduler on the same task table and could take another context's tasks. One pool of 3 connections
+at a time also keeps the run inside the free plan's connection limit.
 
 ## Not covered yet
 

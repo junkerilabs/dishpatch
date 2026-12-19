@@ -122,16 +122,18 @@ jobs:
               union all select 'Max connections', current_setting('max_connections')
               union all select 'Connections in use', count(*)::text from pg_stat_activity"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The whole build, with the tests pointed at this run's database instead of a container.
-      # Small pools and a small context cache keep the run within the free plan's connection limit.
+      # Each test context gets its own container on pull requests, but here they share one database,
+      # so only one context is kept open at a time: otherwise a cached context's background-task
+      # scheduler picks up tasks another context queued and sends their mail to its own mail server.
+      # One small pool at a time also keeps the run within the free plan's connection limit.
       - name: Migrate and run the integration tests
         env:
           DISHPATCH_TEST_EXTERNAL_DATABASE: "true"
           DATABASE_POOL_MAX_SIZE: "3"
-          SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
-        run: ./mvnw -B -ntp verify -Dspring.test.context.cache.maxSize=3
+        run: ./mvnw -B -ntp verify -Dspring.test.context.cache.maxSize=1
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
