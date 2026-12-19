@@ -187,6 +187,19 @@ public class User extends TenantOwnedEntity {
   }
 
   /**
+   * Changes the name people read.
+   *
+   * @param newName the new name, with at least one character that is not a space
+   * @throws IllegalArgumentException when the name is blank
+   */
+  public void rename(String newName) {
+    if (Objects.requireNonNull(newName, "newName").isBlank()) {
+      throw new IllegalArgumentException("A name needs at least one character that is not a space");
+    }
+    name = newName;
+  }
+
+  /**
    * Gives the user a role. Granting a role they already hold changes nothing.
    *
    * @param role the role to add

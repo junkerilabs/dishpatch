@@ -18,6 +18,15 @@ public interface UserRepository extends Repository<User, UUID> {
   User save(User user);
 
   /**
+   * Saves a user and writes the change to the database now, so the returned user carries the
+   * version the row has after the update.
+   *
+   * @param user the user
+   * @return the saved user
+   */
+  User saveAndFlush(User user);
+
+  /**
    * Finds a user by id.
    *
    * @param id the user id
