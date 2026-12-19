@@ -42,6 +42,7 @@
     <db-scheduler.version>17.3.0</db-scheduler.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
+    <tink.version>1.24.0</tink.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -111,6 +112,12 @@
       <groupId>com.googlecode.libphonenumber</groupId>
       <artifactId>libphonenumber</artifactId>
       <version>${libphonenumber.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Encrypts stored secrets with key ids and rotation (KAN-143). -->
+      <groupId>com.google.crypto.tink</groupId>
+      <artifactId>tink</artifactId>
+      <version>${tink.version}</version>
     </dependency>
     <dependency>
       <!-- Scheduled jobs and side-effect tasks on PostgreSQL (ADR 0013). -->
