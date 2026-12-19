@@ -73,12 +73,25 @@ final class TurnstileInterceptor implements HandlerInterceptor {
     }
   }
 
+  /**
+   * The handler's Turnstile rule.
+   *
+   * @param handler the handler Spring MVC picked
+   * @return the rule, or null when the handler has none
+   */
   private static RequiresTurnstile rule(Object handler) {
     return handler instanceof HandlerMethod method
         ? method.getMethodAnnotation(RequiresTurnstile.class)
         : null;
   }
 
+  /**
+   * Whether this request must carry a token.
+   *
+   * @param rule the handler's rule
+   * @param address the client address
+   * @return true for an always-checked handler, or once the address has too many refused sign-ins
+   */
   private boolean needsToken(RequiresTurnstile rule, String address) {
     if (rule.value() == RequiresTurnstile.When.ALWAYS) {
       return true;
@@ -87,6 +100,14 @@ final class TurnstileInterceptor implements HandlerInterceptor {
     return failures != null && failures >= properties.failedSignInsBeforeCheck();
   }
 
+  /**
+   * Asks Cloudflare about the token, and refuses the request unless it is valid.
+   *
+   * @param token the widget token, if the request sent one
+   * @param address the client address, which Cloudflare checks against the one that solved it
+   * @throws DomainException when the token is missing or refused, or Cloudflare is unreachable
+   *     while failing closed
+   */
   private void verify(String token, String address) {
     if (token == null || token.isBlank()) {
       throw new DomainException(
@@ -95,7 +116,7 @@ final class TurnstileInterceptor implements HandlerInterceptor {
     TurnstileClient.Verdict verdict;
     try {
       verdict =
-          client.verify(new TurnstileClient.Siteverify(properties.secretKey(), token, address));
+          client.siteverify(new TurnstileClient.Siteverify(properties.secretKey(), token, address));
     } catch (RestClientException e) {
       if (properties.failOpen()) {
         log.warn("Turnstile unreachable, letting the request through: {}", e.toString());

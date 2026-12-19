@@ -65,12 +65,12 @@ class TurnstileIT {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("TURNSTILE_REQUIRED"))
         .andExpect(matchesContract());
-    verify(cloudflare, never()).verify(any());
+    verify(cloudflare, never()).siteverify(any());
   }
 
   @Test
   void refusedToken_getsTurnstileFailed() throws Exception {
-    given(cloudflare.verify(any()))
+    given(cloudflare.siteverify(any()))
         .willReturn(new TurnstileClient.Verdict(false, List.of("timeout-or-duplicate")));
 
     forgot("used-token")
@@ -81,17 +81,17 @@ class TurnstileIT {
 
   @Test
   void validToken_reachesTheHandlerAndSendsSecretTokenAndAddress() throws Exception {
-    given(cloudflare.verify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
+    given(cloudflare.siteverify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
 
     forgot("good-token").andExpect(status().isAccepted()).andExpect(matchesContract());
 
     verify(cloudflare)
-        .verify(new TurnstileClient.Siteverify("test-secret", "good-token", "127.0.0.1"));
+        .siteverify(new TurnstileClient.Siteverify("test-secret", "good-token", "127.0.0.1"));
   }
 
   @Test
   void cloudflareUnreachable_failsClosedWith503() throws Exception {
-    given(cloudflare.verify(any())).willThrow(new ResourceAccessException("read timed out"));
+    given(cloudflare.siteverify(any())).willThrow(new ResourceAccessException("read timed out"));
 
     forgot("good-token")
         .andExpect(status().isServiceUnavailable())
@@ -110,10 +110,10 @@ class TurnstileIT {
     // Another address is not challenged.
     login("10.0.0.8", null).andExpect(status().isUnauthorized());
 
-    given(cloudflare.verify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
+    given(cloudflare.siteverify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
     login("10.0.0.7", "good-token").andExpect(status().isUnauthorized());
     verify(cloudflare)
-        .verify(new TurnstileClient.Siteverify("test-secret", "good-token", "10.0.0.7"));
+        .siteverify(new TurnstileClient.Siteverify("test-secret", "good-token", "10.0.0.7"));
   }
 
   private ResultActions forgot(String token) throws Exception {

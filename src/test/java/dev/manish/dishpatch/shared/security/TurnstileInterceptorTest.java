@@ -22,7 +22,7 @@ class TurnstileInterceptorTest {
 
   @Test
   void cloudflareUnreachable_failOpen_letsTheRequestThrough() throws Exception {
-    given(cloudflare.verify(any())).willThrow(new ResourceAccessException("connect timed out"));
+    given(cloudflare.siteverify(any())).willThrow(new ResourceAccessException("connect timed out"));
 
     assertThat(interceptor(true).preHandle(withToken(), new MockHttpServletResponse(), handler()))
         .isTrue();
@@ -30,7 +30,7 @@ class TurnstileInterceptorTest {
 
   @Test
   void cloudflareUnreachable_failClosed_answers503() throws Exception {
-    given(cloudflare.verify(any())).willThrow(new ResourceAccessException("connect timed out"));
+    given(cloudflare.siteverify(any())).willThrow(new ResourceAccessException("connect timed out"));
 
     assertThatThrownBy(() ->
             interceptor(false).preHandle(withToken(), new MockHttpServletResponse(), handler()))

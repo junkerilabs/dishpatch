@@ -18,7 +18,7 @@ interface TurnstileClient {
    * @return Cloudflare's verdict
    */
   @PostExchange("/turnstile/v0/siteverify")
-  Verdict verify(@RequestBody Siteverify request);
+  Verdict siteverify(@RequestBody Siteverify request);
 
   /**
    * The siteverify request.
