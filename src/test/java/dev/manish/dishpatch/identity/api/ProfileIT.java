@@ -16,6 +16,7 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.util.Map;
 import java.util.UUID;
@@ -92,7 +93,7 @@ class ProfileIT {
     MvcResult result =
         read()
             .andExpect(status().isOk())
-            .andExpect(header().string(HttpHeaders.ETAG, "\"" + version() + "\""))
+            .andExpect(header().string(HttpHeaders.ETAG, etag(version())))
             .andExpect(jsonPath("$.id").value(ana.getId().toString()))
             .andExpect(jsonPath("$.email").value("ana@example.com"))
             .andExpect(jsonPath("$.emailVerified").value(false))
@@ -128,10 +129,10 @@ class ProfileIT {
   void patch_changesTheName_andReturnsTheNewVersion() throws Exception {
     long before = version();
 
-    update("\"" + before + "\"", Map.of("name", "Ana Lima"))
+    update(etag(before), Map.of("name", "Ana Lima"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.name").value("Ana Lima"))
-        .andExpect(header().string(HttpHeaders.ETAG, "\"" + (before + 1) + "\""))
+        .andExpect(header().string(HttpHeaders.ETAG, etag(before + 1)))
         .andExpect(matchesContract());
 
     assertThat(currentName()).isEqualTo("Ana Lima");
@@ -141,10 +142,10 @@ class ProfileIT {
   void patch_withNoProperties_changesNothing() throws Exception {
     long before = version();
 
-    update("\"" + before + "\"", Map.of())
+    update(etag(before), Map.of())
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.name").value("Ana"))
-        .andExpect(header().string(HttpHeaders.ETAG, "\"" + before + "\""));
+        .andExpect(header().string(HttpHeaders.ETAG, etag(before)));
   }
 
   @Test
@@ -159,7 +160,7 @@ class ProfileIT {
 
   @Test
   void patch_withStaleVersion_isRefusedWith412() throws Exception {
-    update("\"" + (version() - 1) + "\"", Map.of("name", "Ana Lima"))
+    update(etag(version() - 1), Map.of("name", "Ana Lima"))
         .andExpect(status().isPreconditionFailed())
         .andExpect(jsonPath("$.code").value("PRECONDITION_FAILED"))
         .andExpect(matchesContract());
@@ -169,7 +170,7 @@ class ProfileIT {
 
   @Test
   void patch_cannotChangeTheEmailOrAnyOtherField() throws Exception {
-    String ifMatch = "\"" + version() + "\"";
+    String ifMatch = etag(version());
 
     update(ifMatch, Map.of("email", "eve@example.com")).andExpect(status().isBadRequest());
     update(ifMatch, Map.of("roles", new String[] {"OWNER"})).andExpect(status().isBadRequest());
@@ -184,7 +185,7 @@ class ProfileIT {
 
   @Test
   void patch_refusesNullOrBlankName() throws Exception {
-    String ifMatch = "\"" + version() + "\"";
+    String ifMatch = etag(version());
 
     update(ifMatch, "{\"name\": null}").andExpect(status().isBadRequest());
     update(ifMatch, Map.of("name", "   "))
@@ -202,7 +203,7 @@ class ProfileIT {
                 .with(csrf())
                 .header("X-Tenant", slug)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                .header(HttpHeaders.IF_MATCH, "\"" + version() + "\"")
+                .header(HttpHeaders.IF_MATCH, etag(version()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\": \"Ana Lima\"}"))
         .andExpect(status().isUnsupportedMediaType());
@@ -249,6 +250,10 @@ class ProfileIT {
             .andExpect(status().isOk())
             .andReturn();
     return json.readTree(result.getResponse().getContentAsString()).get("accessToken").asString();
+  }
+
+  private static String etag(long version) {
+    return IfMatch.etag(version).formattedTag();
   }
 
   private long version() {

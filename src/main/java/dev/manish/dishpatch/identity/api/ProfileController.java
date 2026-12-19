@@ -109,10 +109,22 @@ public class ProfileController {
         profiles.update(userId(accessToken), IfMatch.require(ifMatch), changes.getName()));
   }
 
+  /**
+   * The signed-in user.
+   *
+   * @param accessToken the caller's access token
+   * @return the user id, which is the token's subject
+   */
   private static UUID userId(Jwt accessToken) {
     return UUID.fromString(accessToken.getSubject());
   }
 
+  /**
+   * The 200 answer with the profile and its {@code ETag}.
+   *
+   * @param profile the profile
+   * @return the response
+   */
   private static ResponseEntity<ProfileResponse> respond(Profile profile) {
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(profile.version()).formattedTag())
