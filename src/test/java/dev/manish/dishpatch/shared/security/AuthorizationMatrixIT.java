@@ -188,7 +188,7 @@ class AuthorizationMatrixIT {
                   ? MediaType.valueOf("application/merge-patch+json")
                   : MediaType.APPLICATION_JSON)
           .header(HttpHeaders.IF_MATCH, "\"0\"")
-          .content("{}");
+          .content(endpoint.body());
     }
     return switch (caller) {
       case ANONYMOUS -> request.with(csrf());
@@ -227,13 +227,20 @@ class AuthorizationMatrixIT {
   }
 
   /**
-   * One endpoint and the callers it lets through.
+   * One endpoint, the callers it lets through, and a request body that passes its validation. Bean
+   * validation runs before method security, so a body that fails it would answer 400 to every
+   * caller and hide the role check; an endpoint that needs fields gets a sample body with them.
    *
    * @param method the HTTP method
    * @param path the path pattern as the handler mapping lists it
    * @param allowed the callers the security rules let through
+   * @param body the request body sent with any method but GET
    */
-  record Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+  record Endpoint(HttpMethod method, String path, Set<Caller> allowed, String body) {
+
+    Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+      this(method, path, allowed, "{}");
+    }
 
     @Override
     public String toString() {
