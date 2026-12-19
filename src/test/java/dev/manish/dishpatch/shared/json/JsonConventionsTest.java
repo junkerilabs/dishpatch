@@ -139,6 +139,13 @@ class JsonConventionsTest {
   }
 
   @Test
+  void read_decimalAsNumber_isRejectedWithTheReason() {
+    assertThatExceptionOfType(JacksonException.class)
+        .isThrownBy(() -> mapper.readValue("0.0825", BigDecimal.class))
+        .withMessageContaining("a decimal is written as a string");
+  }
+
+  @Test
   void read_moneyWithNonNumericAmountString_isRejected() {
     assertThatExceptionOfType(JacksonException.class)
         .isThrownBy(() ->
