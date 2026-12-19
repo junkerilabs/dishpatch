@@ -1,0 +1,44 @@
+# Secret encryption
+
+Secrets stored in the database, such as restaurants' SMTP passwords, are encrypted with
+[Google Tink](https://developers.google.com/tink) AEAD (AES-256-GCM) by `SecretCipher` (KAN-143).
+The key set comes from `SECRETS_KEYSET`. Each ciphertext starts with the id of the key that made it,
+and the key set keeps older keys for decryption, so keys rotate without downtime.
+
+Each value is bound to where it is stored (for example the tenant and field), so a value copied to
+another row does not decrypt.
+
+## Make a key set
+
+With [Tinkey](https://developers.google.com/tink/tinkey-overview), Tink's command-line tool:
+
+```sh
+tinkey create-keyset --key-template AES256_GCM --out-format json --out keyset.json
+```
+
+Put the file's contents into `SECRETS_KEYSET` in the environment's secret store, then delete the
+file. Never commit a key set. Each environment gets its own.
+
+## Rotate the key
+
+1. Add a new key and make it the primary one:
+
+   ```sh
+   tinkey add-key --key-template AES256_GCM --in keyset.json --in-format json \
+     --out keyset-new.json --out-format json
+   tinkey list-keyset --in keyset-new.json --in-format json      # note the new key's id
+   tinkey promote-key --key-id <new id> --in keyset-new.json --in-format json \
+     --out keyset-rotated.json --out-format json
+   ```
+
+2. Put `keyset-rotated.json` into `SECRETS_KEYSET` and deploy. New values use the new key; old
+   values still decrypt with the old one.
+3. The nightly re-encryption jobs move every stored value to the new key:
+   `notification-mail-password-key-rotation` at 03:30 UTC for SMTP passwords. Check that it ran
+   in `scheduled_tasks` (`last_success`) and in the log line `Moved N SMTP passwords to the primary
+   encryption key`.
+4. After the job has run once, remove the old key (`tinkey delete-key --key-id <old id> ...`),
+   update `SECRETS_KEYSET` and deploy again.
+
+Removing a key before the job has moved every value makes those values unreadable; each
+restaurant would then have to enter its password again.
