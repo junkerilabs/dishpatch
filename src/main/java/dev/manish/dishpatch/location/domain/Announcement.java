@@ -1,0 +1,150 @@
+package dev.manish.dishpatch.location.domain;
+
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * A notice a location shows in the storefront for a while, such as a holiday menu. The text is
+ * plain and the client encodes it; a line break is the only formatting.
+ *
+ * <p>Not final: Hibernate subclasses it for lazy references.
+ */
+@Entity
+@Table(name = "location_announcements")
+public class Announcement extends TenantOwnedEntity {
+
+  /** The most announcements one location may have, which keeps every list small. */
+  public static final int MAX_PER_LOCATION = 20;
+
+  @Column(nullable = false, updatable = false)
+  private UUID locationId;
+
+  private String title;
+
+  private String body;
+
+  private String imageUrl;
+
+  @Column(nullable = false)
+  private int priority;
+
+  @Column(nullable = false)
+  private boolean published;
+
+  private Instant startsAt;
+
+  private Instant endsAt;
+
+  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+
+  /** For Hibernate, which creates instances when it loads rows. */
+  protected Announcement() {}
+
+  /**
+   * A new announcement of a location.
+   *
+   * @param locationId the location
+   * @param content what it says and when it shows
+   */
+  public Announcement(UUID locationId, Content content) {
+    this.locationId = Objects.requireNonNull(locationId, "locationId");
+    change(content);
+  }
+
+  /**
+   * Replaces what the announcement says and when it shows.
+   *
+   * @param content the new content
+   */
+  public final void change(Content content) {
+    Objects.requireNonNull(content, "content");
+    this.title = content.title();
+    this.body = content.body();
+    this.imageUrl = content.imageUrl();
+    this.priority = content.priority();
+    this.published = content.published();
+    this.startsAt = content.startsAt();
+    this.endsAt = content.endsAt();
+  }
+
+  /**
+   * The location it belongs to.
+   *
+   * @return the location id
+   */
+  public UUID getLocationId() {
+    return locationId;
+  }
+
+  /**
+   * What it says and when it shows.
+   *
+   * @return the content
+   */
+  public Content getContent() {
+    return new Content(title, body, imageUrl, priority, published, startsAt, endsAt);
+  }
+
+  /**
+   * The version that If-Match checks.
+   *
+   * @return the version
+   */
+  public long getVersion() {
+    return version;
+  }
+
+  /**
+   * What an announcement says and when it shows.
+   *
+   * @param title the heading, or null
+   * @param body the text, or null; at least one of title and body is set
+   * @param imageUrl an https image address, or null
+   * @param priority higher shows first, from 0 to 1000
+   * @param published whether it may show at all
+   * @param startsAt when it starts showing, or null for now
+   * @param endsAt when it stops showing, or null for never
+   */
+  public record Content(
+      String title,
+      String body,
+      String imageUrl,
+      int priority,
+      boolean published,
+      Instant startsAt,
+      Instant endsAt) {
+
+    /**
+     * Checks there is some text and the times are in order.
+     *
+     * @throws IllegalArgumentException when both texts are missing or it ends before it starts
+     */
+    public Content {
+      if (title == null && body == null) {
+        throw new IllegalArgumentException("An announcement needs a title or a body");
+      }
+      if (startsAt != null && endsAt != null && !endsAt.isAfter(startsAt)) {
+        throw new IllegalArgumentException("An announcement must end after it starts");
+      }
+    }
+
+    /**
+     * Whether it shows at a time.
+     *
+     * @param now the time
+     * @return true when published and inside its start and end times
+     */
+    public boolean showsAt(Instant now) {
+      return published
+          && Optional.ofNullable(startsAt).map(start -> !start.isAfter(now)).orElse(true)
+          && Optional.ofNullable(endsAt).map(end -> end.isAfter(now)).orElse(true);
+    }
+  }
+}

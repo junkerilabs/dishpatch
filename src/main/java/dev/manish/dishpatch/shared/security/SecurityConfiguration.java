@@ -130,7 +130,9 @@ public class SecurityConfiguration {
    * Storefront reads anyone may make without signing in: published restaurant data such as
    * locations. Only {@code GET}; changes to the same resources need an access token.
    */
-  private static final String[] PUBLIC_API_READS = {"/api/v1/locations", "/api/v1/locations/*"};
+  private static final String[] PUBLIC_API_READS = {
+    "/api/v1/locations", "/api/v1/locations/*", "/api/v1/locations/*/announcements"
+  };
 
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
   private static final String ADMIN_PATHS = "/api/v1/admin/**";

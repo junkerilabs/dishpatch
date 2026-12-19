@@ -1,0 +1,274 @@
+package dev.manish.dishpatch.location.api;
+
+import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Location announcements through the whole filter chain against Postgres (KAN-78). */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(PostgresContainerConfiguration.class)
+class AnnouncementIT {
+
+  @Autowired private MockMvc mvc;
+  @Autowired private TenantRepository tenants;
+  @Autowired private AccessTokenIssuer tokens;
+  @Autowired private DataSource dataSource;
+  @Autowired private JsonMapper json;
+
+  private Tenant tenant;
+  private String location;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    tenant = tenants.save(new Tenant("news-" + UUID.randomUUID(), "News"));
+    location = createLocation();
+  }
+
+  @Test
+  void create_storesTheTextAsGivenAndAuditsIt() throws Exception {
+    String body = "Closed <b>Monday</b>\nBack Tuesday & open late";
+    MvcResult result =
+        as("MANAGER", post(admin()).content(announcement("Holiday", body, 5, null, null)))
+            .andExpect(status().isCreated())
+            .andExpect(matchesContract())
+            .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
+            .andExpect(jsonPath("$.title").value("Holiday"))
+            .andExpect(jsonPath("$.body").value(body))
+            .andExpect(jsonPath("$.priority").value(5))
+            .andExpect(jsonPath("$.published").value(true))
+            .andExpect(jsonPath("$.startsAt").doesNotExist())
+            .andReturn();
+    String id = idOf(result);
+
+    assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION)).endsWith(admin() + "/" + id);
+    assertThat(auditActions(id)).containsExactly("ANNOUNCEMENT_CREATED");
+  }
+
+  @Test
+  void storefront_showsOnlyCurrentPublishedOnesHighestPriorityFirst() throws Exception {
+    Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    create(announcement("Low", null, 1, null, null));
+    create(announcement("High", null, 9, now.minusSeconds(60), now.plusSeconds(3600)));
+    create(announcement("Later", null, 9, now.plusSeconds(3600), null));
+    create(announcement("Over", null, 9, now.minusSeconds(7200), now.minusSeconds(3600)));
+    create("{\"title\": \"Hidden\", \"published\": false}");
+
+    publicList()
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=60, public"))
+        .andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[0].title").value("High"))
+        .andExpect(jsonPath("$[1].title").value("Low"));
+    as("MANAGER", get(admin()))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.length()").value(5));
+  }
+
+  @Test
+  void storefront_repeatWithItsEtag_isNotModified() throws Exception {
+    create(announcement("Holiday", null, 0, null, null));
+    String etag = publicList().andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+    mvc.perform(
+            get("/api/v1/locations/{id}/announcements", location)
+                .header("X-Tenant", tenant.getSlug())
+                .header(HttpHeaders.IF_NONE_MATCH, etag))
+        .andExpect(status().isNotModified());
+  }
+
+  @Test
+  void updateAndDelete_needIfMatchAndAreAudited() throws Exception {
+    String id = idOf(create(announcement("Holiday", null, 0, null, null)));
+
+    as("MANAGER", put(admin() + "/" + id).content(announcement("Changed", null, 0, null, null)))
+        .andExpect(status().isPreconditionRequired());
+    as(
+            "MANAGER",
+            put(admin() + "/" + id)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(announcement("Changed", "New text", 3, null, null)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
+        .andExpect(jsonPath("$.title").value("Changed"));
+    as("MANAGER", delete(admin() + "/" + id)).andExpect(status().isNoContent());
+    as("MANAGER", delete(admin() + "/" + id))
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract());
+
+    assertThat(auditActions(id))
+        .containsExactly("ANNOUNCEMENT_CREATED", "ANNOUNCEMENT_UPDATED", "ANNOUNCEMENT_DELETED");
+  }
+
+  @Test
+  void create_withoutTextOrEndingBeforeItStarts_isInvalid() throws Exception {
+    Instant now = Instant.now();
+    for (String body :
+        List.of(
+            "{\"priority\": 1}",
+            "{\"title\": \"  \", \"body\": \" \"}",
+            announcement("Backwards", null, 0, now, now.minusSeconds(1)))) {
+      as("MANAGER", post(admin()).content(body))
+          .andExpect(status().isBadRequest())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("INVALID_ANNOUNCEMENT"));
+    }
+  }
+
+  @Test
+  void create_badImageOrPriority_isValidationFailed() throws Exception {
+    as(
+            "MANAGER",
+            post(admin())
+                .content(
+                    "{\"title\": \"A\", \"imageUrl\": \"http://example.com/a.png\","
+                        + " \"priority\": 1001}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+        .andExpect(jsonPath("$.errors.length()").value(2));
+  }
+
+  @Test
+  void create_pastTheLimit_isConflict() throws Exception {
+    for (int i = 0; i < 20; i++) {
+      create(announcement("News " + i, null, 0, null, null));
+    }
+
+    as("MANAGER", post(admin()).content(announcement("One more", null, 0, null, null)))
+        .andExpect(status().isConflict())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("ANNOUNCEMENT_LIMIT_REACHED"));
+  }
+
+  @Test
+  void unknownLocation_isNotFound() throws Exception {
+    UUID unknown = UUID.randomUUID();
+    mvc.perform(
+            get("/api/v1/locations/{id}/announcements", unknown)
+                .header("X-Tenant", tenant.getSlug()))
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract());
+    as("MANAGER", get("/api/v1/admin/locations/" + unknown + "/announcements"))
+        .andExpect(status().isNotFound());
+    as(
+            "MANAGER",
+            put(admin() + "/" + unknown)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(announcement("A", null, 0, null, null)))
+        .andExpect(status().isNotFound());
+  }
+
+  private ResultActions publicList() throws Exception {
+    return mvc.perform(
+        get("/api/v1/locations/{id}/announcements", location).header("X-Tenant", tenant.getSlug()));
+  }
+
+  private MvcResult create(String body) throws Exception {
+    return as("MANAGER", post(admin()).content(body)).andExpect(status().isCreated()).andReturn();
+  }
+
+  private String admin() {
+    return "/api/v1/admin/locations/" + location + "/announcements";
+  }
+
+  private String idOf(MvcResult result) throws Exception {
+    return json.readTree(result.getResponse().getContentAsString()).get("id").asString();
+  }
+
+  private String createLocation() throws Exception {
+    MvcResult result =
+        as(
+                "OWNER",
+                post("/api/v1/admin/locations")
+                    .content(
+                        """
+                        {"slug": "main", "name": "Main",
+                         "address": {"line1": "1 Main St", "city": "Austin", "region": "TX",
+                                     "postalCode": "78701", "countryCode": "US"},
+                         "phone": "+15125550123", "timeZone": "America/Chicago",
+                         "currency": "USD", "orderPrefix": "M-"}
+                        """))
+            .andExpect(status().isCreated())
+            .andReturn();
+    return idOf(result);
+  }
+
+  private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+    String token =
+        tokens
+            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role))
+            .value();
+    return mvc.perform(
+        request
+            .header("X-Tenant", tenant.getSlug())
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .contentType(MediaType.APPLICATION_JSON)
+            .with(csrf()));
+  }
+
+  private List<String> auditActions(String id) {
+    return JdbcClient.create(dataSource)
+        .sql(
+            "select action from audit_events where target_type = 'announcement'"
+                + " and target_id = :id order by created_at, id")
+        .param("id", id)
+        .query(String.class)
+        .list();
+  }
+
+  private String announcement(
+      String title, String body, int priority, Instant startsAt, Instant endsAt) {
+    StringBuilder text = new StringBuilder("{\"title\": ").append(quoted(title));
+    if (body != null) {
+      text.append(", \"body\": ").append(quoted(body));
+    }
+    text.append(", \"priority\": ").append(priority);
+    if (startsAt != null) {
+      text.append(", \"startsAt\": \"").append(startsAt).append('"');
+    }
+    if (endsAt != null) {
+      text.append(", \"endsAt\": \"").append(endsAt).append('"');
+    }
+    return text.append('}').toString();
+  }
+
+  private String quoted(String text) {
+    return json.writeValueAsString(text);
+  }
+}

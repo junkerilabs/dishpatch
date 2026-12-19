@@ -106,6 +106,19 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/locations/{locationId}/delivery-check", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/announcements", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/announcements", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/announcements", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/locations", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations", OWNERS),

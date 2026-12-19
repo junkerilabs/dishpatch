@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.infrastructure.AnnouncementRepository;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
@@ -114,5 +115,21 @@ class LocationConfiguration {
       Geocoder geocoder,
       ApplicationEventPublisher events) {
     return new DeliveryZones(zones, matches, locations, geocoder, events);
+  }
+
+  /**
+   * Location announcements.
+   *
+   * @param announcements the announcement table
+   * @param locations the location table
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  Announcements announcements(
+      AnnouncementRepository announcements,
+      LocationRepository locations,
+      ApplicationEventPublisher events) {
+    return new Announcements(announcements, locations, events, CLOCK);
   }
 }
