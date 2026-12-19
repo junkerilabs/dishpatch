@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.security;
 
+import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -76,5 +77,31 @@ public record StaffMember(UUID userId, boolean everyLocation, Set<UUID> location
    */
   public boolean worksAt(UUID locationId) {
     return everyLocation || locationIds.contains(locationId);
+  }
+
+  /**
+   * Checks that the worker may act at a location.
+   *
+   * @param locationId the location
+   * @throws DomainException with {@link LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} when they may
+   *     not
+   */
+  public void requireWorksAt(UUID locationId) {
+    if (!worksAt(locationId)) {
+      throw new DomainException(
+          LocationScopeErrorCode.LOCATION_NOT_ASSIGNED, "You can act only at your own locations");
+    }
+  }
+
+  /**
+   * Checks that the worker acts at every location, as an owner does.
+   *
+   * @throws DomainException with {@link LocationScopeErrorCode#OWNERS_ONLY} when they do not
+   */
+  public void requireEveryLocation() {
+    if (!everyLocation) {
+      throw new DomainException(
+          LocationScopeErrorCode.OWNERS_ONLY, "Only owners change what every location shares");
+    }
   }
 }
