@@ -1,6 +1,10 @@
 package dev.manish.dishpatch.coupon.infrastructure;
 
+import dev.manish.dishpatch.coupon.domain.CouponStats;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.util.Currency;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -78,5 +82,43 @@ public class CouponUses {
             """)
         .param("couponId", couponId)
         .update();
+  }
+
+  /**
+   * How a coupon has been used, added up in the database.
+   *
+   * @param couponId the coupon
+   * @return the counts by status and the discount kept by paid orders, per currency
+   */
+  public CouponStats stats(UUID couponId) {
+    CouponStats counts =
+        jdbc.sql(
+                """
+                select count(*) filter (where status = 'RESERVED') as held,
+                       count(*) filter (where status = 'USED') as used,
+                       count(*) filter (where status = 'RELEASED') as released
+                  from coupon_redemptions
+                 where tenant_id = :tenantId and coupon_id = :couponId
+                """)
+            .param("couponId", couponId)
+            .query((row, n) ->
+                new CouponStats(
+                    row.getLong("held"), row.getLong("used"), row.getLong("released"), List.of()))
+            .single();
+    List<Money> discounts =
+        jdbc.sql(
+                """
+                select currency, sum(discount) as total
+                  from coupon_redemptions
+                 where tenant_id = :tenantId and coupon_id = :couponId and status = 'USED'
+                 group by currency
+                 order by currency
+                """)
+            .param("couponId", couponId)
+            .query((row, n) ->
+                new Money(
+                    row.getBigDecimal("total"), Currency.getInstance(row.getString("currency"))))
+            .list();
+    return new CouponStats(counts.held(), counts.used(), counts.released(), discounts);
   }
 }
