@@ -27,6 +27,15 @@ class SignInUserTest {
   }
 
   @Test
+  void equals_sameIdWithAnotherEmail_isNotEqual() {
+    UUID id = UUID.randomUUID();
+    SignInUser other =
+        new SignInUser(id, TENANT, "bob@pasta.test", "hash", true, false, Set.of(Role.CUSTOMER));
+
+    assertThat(user(id, Set.of(Role.CUSTOMER))).isNotEqualTo(other);
+  }
+
+  @Test
   void equals_somethingElse_isNotEqual() {
     assertThat(user(UUID.randomUUID(), Set.of(Role.CUSTOMER))).isNotEqualTo("ada@pasta.test");
   }

@@ -29,4 +29,12 @@ class AuthorizationDeniedLoggerTest {
 
     assertThat(output).contains("with [ROLE_STAFF] on String");
   }
+
+  @Test
+  void onDenied_noCaller_isNotWarned(CapturedOutput output) {
+    logger.onDenied(
+        new AuthorizationDeniedEvent<>(() -> null, "report", new AuthorizationDecision(false)));
+
+    assertThat(output).doesNotContain("Authorization denied for null");
+  }
 }

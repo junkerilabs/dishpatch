@@ -165,7 +165,8 @@ class SensitiveDataMaskerTest {
     "4242424242424242, true",
     "4242424242424241, false",
     "79927398713, true",
-    "'4242 4242-4242 4242', true"
+    "'4242 4242-4242 4242', true",
+    "'79927398713x', true"
   })
   void passesLuhn_knownNumbers(String number, boolean valid) {
     assertThat(SensitiveDataMasker.passesLuhn(number)).isEqualTo(valid);
