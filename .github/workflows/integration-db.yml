@@ -9,8 +9,8 @@ name: Aiven integration
 # migration is left pending.
 #
 # It runs on pull requests, so it can be made a required check, and after every merge to main.
-# The DATABASE_URL secret holds the server's admin URI as Aiven shows it:
-#   postgres://USER:PASSWORD@HOST:PORT/DATABASE?sslmode=require
+# The DATABASE_URL secret holds the server's admin service URI exactly as the Aiven console shows
+# it (the postgres:// form, with the login, host, port, database and sslmode=require).
 # Dependabot pull requests read Dependabot secrets only, so the secret is needed there too
 # (docs/operations/branch-protection.md).
 on:
@@ -63,7 +63,7 @@ jobs:
           import os, urllib.parse
           url = urllib.parse.urlsplit(os.environ["AIVEN_DATABASE_URL"].strip())
           if url.scheme not in ("postgres", "postgresql") or not (url.username and url.password and url.hostname):
-              print("::error::DATABASE_URL must look like postgres://USER:PASSWORD@HOST:PORT/DATABASE?sslmode=require")
+              print("::error::DATABASE_URL must be the service URI from the Aiven console, in the postgres:// form with the login and host.")
               raise SystemExit(1)
           user = urllib.parse.unquote(url.username)
           password = urllib.parse.unquote(url.password)

@@ -14,9 +14,9 @@ limit, to its job summary.
 
 ## How a run works
 
-1. The `DATABASE_URL` secret holds the Aiven admin URI
-   (`postgres://USER:PASSWORD@HOST:PORT/DATABASE?sslmode=require`). The workflow turns it into the
-   JDBC settings the application reads and masks the password.
+1. The `DATABASE_URL` secret holds the admin service URI exactly as the Aiven console shows it
+   (the `postgres://` form, with the login, host, port, database and `sslmode=require`). The
+   workflow turns it into the JDBC settings the application reads and masks the password and host.
 2. It creates a database named after the run from `template0` and a login for the application
    with `deploy/postgres/create-runtime-login.sh`, the script the Compose files use.
 3. `./mvnw verify` runs with `dishpatch.test.external-database=true`, so the tests use that
