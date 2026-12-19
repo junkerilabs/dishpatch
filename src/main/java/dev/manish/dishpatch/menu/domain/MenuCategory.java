@@ -40,9 +40,18 @@ public class MenuCategory extends TenantOwnedEntity {
   /** For Hibernate, which creates instances when it loads rows. */
   protected MenuCategory() {}
 
+  /**
+   * The checked parts of a new category.
+   *
+   * @param locationId the location, or null for brand-wide
+   * @param name the name
+   * @param description the description; blank for none
+   * @param sortOrder the position
+   */
   private MenuCategory(UUID locationId, String name, String description, int sortOrder) {
     this.locationId = locationId;
-    rename(name, description);
+    this.name = MenuRules.name(name, NAME_MAX);
+    this.description = MenuRules.optionalText(description, DESCRIPTION_MAX);
     this.sortOrder = MenuRules.sortOrder(sortOrder);
   }
 
@@ -79,7 +88,7 @@ public class MenuCategory extends TenantOwnedEntity {
    * @param name the name, 1 to 100 characters
    * @param description the description, up to 500 characters; blank for none
    */
-  public final void rename(String name, String description) {
+  public void rename(String name, String description) {
     this.name = MenuRules.name(name, NAME_MAX);
     this.description = MenuRules.optionalText(description, DESCRIPTION_MAX);
   }

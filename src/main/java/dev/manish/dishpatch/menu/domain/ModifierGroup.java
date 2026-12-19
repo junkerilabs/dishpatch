@@ -54,6 +54,12 @@ public class ModifierGroup extends TenantOwnedEntity {
   /** For Hibernate, which creates instances when it loads rows. */
   protected ModifierGroup() {}
 
+  /**
+   * The checked parts of a new group.
+   *
+   * @param locationId the location, or null for brand-wide
+   * @param name the name
+   */
   private ModifierGroup(UUID locationId, String name) {
     this.locationId = locationId;
     this.name = MenuRules.name(name, NAME_MAX);
