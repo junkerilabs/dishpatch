@@ -71,7 +71,9 @@ class SmtpSendersTest {
         "10.1.2.3",
         "172.16.0.1",
         "192.168.1.1",
-        "169.254.169.254"
+        "169.254.169.254",
+        "0.0.0.0",
+        "224.0.0.251"
       })
   void forAccount_onPrivateNetwork_isRefused(String host) {
     SmtpAccount account = account(host, TlsMode.STARTTLS);
@@ -112,6 +114,18 @@ class SmtpSendersTest {
 
     assertThat(sender.getUsername()).isNull();
     assertThat(sender.getJavaMailProperties()).containsEntry("mail.smtp.auth", "false");
+  }
+
+  @Test
+  void forAccount_systemAccountWithoutTimeouts_addsNone() {
+    SmtpSenders noTimeouts = new SmtpSenders(Map.of(), false);
+
+    JavaMailSenderImpl sender =
+        (JavaMailSenderImpl) noTimeouts.forAccount(account("203.0.113.10", TlsMode.STARTTLS));
+
+    assertThat(sender.getJavaMailProperties())
+        .doesNotContainKeys(
+            "mail.smtp.connectiontimeout", "mail.smtp.timeout", "mail.smtp.writetimeout");
   }
 
   @Test

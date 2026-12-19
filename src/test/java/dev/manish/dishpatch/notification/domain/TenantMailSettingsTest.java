@@ -53,4 +53,9 @@ class TenantMailSettingsTest {
     assertThat(new Credentials("shop-user", "encrypted").toString())
         .isEqualTo("Credentials[signsIn=true]");
   }
+
+  @Test
+  void credentials_none_toString_saysItDoesNotSignIn() {
+    assertThat(Credentials.NONE.toString()).isEqualTo("Credentials[signsIn=false]");
+  }
 }

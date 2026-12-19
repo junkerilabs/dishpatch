@@ -132,8 +132,8 @@ public class TenantJdbc {
   private static boolean bindsTenantAgain(String method, Object[] args) {
     return switch (method) {
       case "param" -> args.length >= 2 && TENANT_PARAMETER.equals(args[0]);
-      case "params" ->
-          args.length == 1 && args[0] instanceof Map<?, ?> map && map.containsKey(TENANT_PARAMETER);
+      // Every params overload takes exactly one argument, so only its type needs checking.
+      case "params" -> args[0] instanceof Map<?, ?> map && map.containsKey(TENANT_PARAMETER);
       case "paramSource", "batch" -> true;
       default -> false;
     };

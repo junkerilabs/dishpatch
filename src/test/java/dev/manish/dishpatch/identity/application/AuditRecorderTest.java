@@ -1,27 +1,39 @@
 package dev.manish.dishpatch.identity.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.identity.domain.AuditEntry;
+import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
+import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 // The scope variables are only closed, never read, which javac's "try" lint reports.
 @SuppressWarnings("try")
@@ -29,6 +41,11 @@ class AuditRecorderTest {
 
   private final AuditEntryRepository entries = mock();
   private final AuditRecorder recorder = new AuditRecorder(entries);
+
+  @AfterEach
+  void clearCaller() {
+    SecurityContextHolder.clearContext();
+  }
 
   @Test
   void onAuditEvent_outsideTenant_isNotRecorded() {
@@ -75,6 +92,122 @@ class AuditRecorderTest {
     assertThat(entry.getActorId()).contains(userId);
     assertThat(entry.getTargetType()).contains("request");
     assertThat(entry.getTargetId()).contains("DELETE /api/v1/menu");
+  }
+
+  @Test
+  void onAuditEvent_actorNamedByTheEvent_isRecordedAsTheActor() {
+    UUID actorId = UUID.randomUUID();
+    SecurityContextHolder.getContext().setAuthentication(staff(UUID.randomUUID().toString()));
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(
+          new AuditEvent("ROLE_GRANTED", AuditEvent.Outcome.SUCCESS, actorId, "user_role", "x"));
+    }
+
+    assertThat(saved().getActorId()).contains(actorId);
+  }
+
+  @Test
+  void onAuditEvent_signedInCaller_isRecordedAsTheActor() {
+    UUID callerId = UUID.randomUUID();
+    SecurityContextHolder.getContext().setAuthentication(staff(callerId.toString()));
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(AuditEvent.onUser("PASSWORD_CHANGED", UUID.randomUUID()));
+    }
+
+    assertThat(saved().getActorId()).contains(callerId);
+  }
+
+  @ParameterizedTest
+  @MethodSource("callersWhoAreNotSignedIn")
+  void onAuditEvent_callerNotSignedIn_isRecordedWithoutActor(Authentication caller) {
+    SecurityContextHolder.getContext().setAuthentication(caller);
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(AuditEvent.onUser("PASSWORD_CHANGED", UUID.randomUUID()));
+    }
+
+    assertThat(saved().getActorId()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @MethodSource("callersWhoAreNotSignedIn")
+  void onDenied_callerNotSignedIn_isNotRecorded(Authentication caller) {
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onDenied(denied(caller, new MockHttpServletRequest("GET", "/api/v1/staff")));
+    }
+
+    verify(entries, never()).save(any());
+  }
+
+  @Test
+  void onDenied_longPath_isCutToTheColumnSize() {
+    String path = "/api/v1/" + "a".repeat(400);
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onDenied(
+          denied(staff(UUID.randomUUID().toString()), new MockHttpServletRequest("GET", path)));
+    }
+
+    assertThat(saved().getTargetId())
+        .hasValueSatisfying(id -> assertThat(id).hasSize(254).startsWith("GET /api/v1/aaa"));
+  }
+
+  @Test
+  void onSignIn_account_isRecordedAsItsOwnActor() {
+    UUID userId = UUID.randomUUID();
+    SignInUser user =
+        new SignInUser(
+            userId,
+            UUID.randomUUID(),
+            "ada@pasta.test",
+            "hash",
+            true,
+            false,
+            Set.of(Role.CUSTOMER));
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onSignIn(
+          new AuthenticationSuccessEvent(
+              UsernamePasswordAuthenticationToken.authenticated(user, null, List.of())));
+    }
+
+    AuditEntry entry = saved();
+    assertThat(entry.getAction()).isEqualTo("SIGN_IN_SUCCEEDED");
+    assertThat(entry.getActorId()).contains(userId);
+  }
+
+  @Test
+  void onSignIn_principalThatIsNotAnAccount_isNotRecorded() {
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onSignIn(
+          new AuthenticationSuccessEvent(new TestingAuthenticationToken("someone", "secret")));
+    }
+
+    verifyNoInteractions(entries);
+  }
+
+  @Test
+  void onSignInFailed_blankEmail_isRecordedWithPlaceholderTarget() {
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onSignInFailed(
+          new AuthenticationFailureBadCredentialsEvent(
+              UsernamePasswordAuthenticationToken.unauthenticated("  ", "wrong"),
+              new BadCredentialsException("no")));
+    }
+
+    AuditEntry entry = saved();
+    assertThat(entry.getAction()).isEqualTo("SIGN_IN_FAILED");
+    assertThat(entry.getTargetId()).contains("-");
+  }
+
+  static List<Authentication> callersWhoAreNotSignedIn() {
+    return Arrays.asList(
+        null,
+        new AnonymousAuthenticationToken(
+            "key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")),
+        UsernamePasswordAuthenticationToken.unauthenticated(UUID.randomUUID().toString(), "x"));
   }
 
   private AuditEntry saved() {
