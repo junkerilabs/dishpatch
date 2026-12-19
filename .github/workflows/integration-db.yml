@@ -68,6 +68,8 @@ jobs:
           user = urllib.parse.unquote(url.username)
           password = urllib.parse.unquote(url.password)
           print(f"::add-mask::{password}")
+          # The repository is public, so its logs are too: the host stays out of them as well.
+          print(f"::add-mask::{url.hostname}")
           sslmode = urllib.parse.parse_qs(url.query).get("sslmode", ["require"])[0]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"PGHOST={url.hostname}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
@@ -121,6 +123,11 @@ jobs:
               union all select 'Time zone', current_setting('TimeZone')
               union all select 'Max connections', current_setting('max_connections')
               union all select 'Connections in use', count(*)::text from pg_stat_activity"
+            echo
+            echo "Connections by login and state:"
+            psql -v ON_ERROR_STOP=1 --no-psqlrc --dbname "$RUN_DATABASE" -A -t -F ': ' -c "
+              select coalesce(usename, '(server)') || ' ' || coalesce(state, backend_type), count(*)
+                from pg_stat_activity group by 1 order by 2 desc"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 

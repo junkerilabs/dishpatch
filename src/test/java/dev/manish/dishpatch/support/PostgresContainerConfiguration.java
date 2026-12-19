@@ -1,12 +1,16 @@
 package dev.manish.dishpatch.support;
 
 import java.util.UUID;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationInitializer;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
@@ -22,13 +26,14 @@ import org.testcontainers.utility.MountableFile;
  * <p>With {@code dishpatch.test.external-database=true} no container starts: the tests use the
  * database the application's own settings name ({@code DATABASE_URL} and the login variables), as
  * the Aiven integration workflow does. Migrations still run as the owner and the app as its login.
+ * Test contexts then share that database, one at a time (the workflow keeps one cached context), so
+ * each context empties the background-task queue it inherits, as a new container would.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@ConditionalOnBooleanProperty(
-    name = "dishpatch.test.external-database",
-    havingValue = false,
-    matchIfMissing = true)
 public class PostgresContainerConfiguration {
+
+  /** Set to {@code true} to use the configured database instead of a container. */
+  static final String EXTERNAL_DATABASE = "dishpatch.test.external-database";
 
   /**
    * The PostgreSQL major version every test database runs: this container on pull requests and the
@@ -49,6 +54,10 @@ public class PostgresContainerConfiguration {
 
   @Bean
   @ServiceConnection(type = FlywayConnectionDetails.class)
+  @ConditionalOnBooleanProperty(
+      name = EXTERNAL_DATABASE,
+      havingValue = false,
+      matchIfMissing = true)
   PostgreSQLContainer postgresContainer() {
     return new PostgreSQLContainer(POSTGIS_IMAGE)
         .withEnv("APP_DB_USERNAME", RUNTIME_LOGIN)
@@ -65,6 +74,10 @@ public class PostgresContainerConfiguration {
    * @return the details Spring Boot builds the application's data source from
    */
   @Bean
+  @ConditionalOnBooleanProperty(
+      name = EXTERNAL_DATABASE,
+      havingValue = false,
+      matchIfMissing = true)
   JdbcConnectionDetails runtimeLoginConnectionDetails(PostgreSQLContainer postgres) {
     return new JdbcConnectionDetails() {
       @Override
@@ -82,5 +95,21 @@ public class PostgresContainerConfiguration {
         return RUNTIME_PASSWORD;
       }
     };
+  }
+
+  /**
+   * On a shared database, drops the background tasks an earlier test context queued, so this
+   * context's scheduler does not send their mail to this context's test mail server. Runs after the
+   * migrations and before the scheduler starts, which waits for the context to be ready.
+   *
+   * @param migrations the finished migrations, so the task table exists
+   * @param dataSource the application's data source
+   * @return a bean that empties the task table when it is initialized
+   */
+  @Bean
+  @ConditionalOnBooleanProperty(name = EXTERNAL_DATABASE)
+  InitializingBean emptyInheritedTaskQueue(
+      FlywayMigrationInitializer migrations, DataSource dataSource) {
+    return () -> JdbcClient.create(dataSource).sql("delete from scheduled_tasks").update();
   }
 }
