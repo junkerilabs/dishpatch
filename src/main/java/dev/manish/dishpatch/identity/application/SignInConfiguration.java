@@ -38,7 +38,7 @@ public class SignInConfiguration {
    * @param passwordPolicy the rules a new password must meet
    * @param passwordEncoder checks and hashes passwords
    * @param accessTokens issues access tokens
-   * @param refreshTokens starts sessions
+   * @param refreshTokens starts, refreshes and ends sessions
    * @param events receives the authentication events
    * @param transactions runs password upgrades
    * @return the service
@@ -61,7 +61,7 @@ public class SignInConfiguration {
     ProviderManager manager = new ProviderManager(provider);
     manager.setAuthenticationEventPublisher(new DefaultAuthenticationEventPublisher(events));
     return new SignInService(
-        users, passwordPolicy, passwordEncoder, manager, accessTokens, refreshTokens);
+        users, accounts, passwordPolicy, passwordEncoder, manager, accessTokens, refreshTokens);
   }
 
   /**
@@ -80,11 +80,15 @@ public class SignInConfiguration {
    * Issues refresh tokens.
    *
    * @param tokens the refresh token table
-   * @param properties how long a refresh token lasts
-   * @return the issuer
+   * @param events receives reports of reused tokens
+   * @param properties how long a refresh token lasts and the reuse grace window
+   * @return the sessions
    */
   @Bean
-  RefreshTokens refreshTokens(RefreshTokenRepository tokens, SignInProperties properties) {
-    return new RefreshTokens(tokens, properties, CLOCK);
+  RefreshTokens refreshTokens(
+      RefreshTokenRepository tokens,
+      ApplicationEventPublisher events,
+      SignInProperties properties) {
+    return new RefreshTokens(tokens, events, properties, CLOCK);
   }
 }
