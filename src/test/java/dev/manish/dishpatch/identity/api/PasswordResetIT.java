@@ -259,6 +259,19 @@ class PasswordResetIT {
   }
 
   @Test
+  void changePassword_afterTheAccountWasDisabled_isRefusedAndChangesNothing() throws Exception {
+    User user = saveUser();
+    String accessToken = accessToken(login(PASSWORD).andReturn());
+    jdbc.sql("update users set status = 'DISABLED' where id = ?").param(user.getId()).update();
+
+    change(accessToken, PASSWORD, NEW_PASSWORD)
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    jdbc.sql("update users set status = 'ACTIVE' where id = ?").param(user.getId()).update();
+    login(PASSWORD).andExpect(status().isOk());
+  }
+
+  @Test
   void changePassword_withoutAccessToken_isUnauthorized() throws Exception {
     mvc.perform(
             post("/api/v1/auth/password/change")

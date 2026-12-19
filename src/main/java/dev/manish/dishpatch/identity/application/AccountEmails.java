@@ -92,6 +92,7 @@ public class AccountEmails {
      * @return the data
      */
     static UserEmail of(UUID userId) {
+      // skipcq: JAVA-W1035 a record with three fields, not a class of static members
       return new UserEmail(
           userId, TenantTaskData.currentTenantId(), RequestIdTaskData.currentRequestId());
     }
