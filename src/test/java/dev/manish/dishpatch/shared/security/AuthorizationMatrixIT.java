@@ -9,12 +9,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
@@ -87,6 +91,12 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
+
+  /** Routes that accept operator tokens only (AccessTokenConfiguration.PLATFORM_PATHS). */
+  private static final String PLATFORM_PREFIX = "/api/v1/platform/";
+
+  /** A path variable such as {@code {id}}, as the handler mapping lists it. */
+  private static final Pattern PATH_VARIABLE = Pattern.compile("\\{([^}/]+)}");
 
   /** A password the policy accepts; the leaked-password check is stubbed below. */
   private static final String PASSWORD = "long enough password";
@@ -217,6 +227,11 @@ class AuthorizationMatrixIT {
       assertThat(SECURITY_REFUSALS)
           .as("%s as %s should be refused, got %s", endpoint, caller, answer)
           .contains(code(response));
+      assertThat(response.getStatus())
+          .as(
+              "%s as %s should be refused with %s, got %s",
+              endpoint, caller, refusalStatus(endpoint, caller), answer)
+          .isEqualTo(refusalStatus(endpoint, caller));
     }
   }
 
@@ -268,9 +283,39 @@ class AuthorizationMatrixIT {
         .isEqualTo(readBody);
   }
 
+  /**
+   * The status a refused caller gets: 401 when the caller holds no token this route accepts
+   * (anonymous, an operator token on a tenant route, a tenant token on a platform route), and 403
+   * when a signed-in caller's token fits the route but lacks the role.
+   */
+  private static int refusalStatus(Endpoint endpoint, Caller caller) {
+    boolean platformRoute = endpoint.path().startsWith(PLATFORM_PREFIX);
+    boolean operator = caller == Caller.PLATFORM_OPERATOR;
+    if (caller == Caller.ANONYMOUS || platformRoute != operator) {
+      return 401;
+    }
+    return 403;
+  }
+
+  /**
+   * The path with each {@code {variable}} filled in: today's date for a variable named like a date,
+   * a random id otherwise, so the request reaches the security rules and the handler.
+   */
+  private static String concrete(String path) {
+    Matcher variable = PATH_VARIABLE.matcher(path);
+    StringBuilder filled = new StringBuilder();
+    while (variable.find()) {
+      String name = variable.group(1).toLowerCase(Locale.ROOT);
+      String value =
+          name.contains("date") ? LocalDate.now().toString() : UUID.randomUUID().toString();
+      variable.appendReplacement(filled, value);
+    }
+    return variable.appendTail(filled).toString();
+  }
+
   private MockHttpServletRequestBuilder call(Endpoint endpoint, Caller caller) {
     MockHttpServletRequestBuilder request =
-        request(endpoint.method(), endpoint.path()).header("X-Tenant", slug);
+        request(endpoint.method(), concrete(endpoint.path())).header("X-Tenant", slug);
     if (endpoint.method() != HttpMethod.GET) {
       boolean patch = endpoint.method() == HttpMethod.PATCH;
       request
@@ -327,7 +372,8 @@ class AuthorizationMatrixIT {
    * @param method the HTTP method
    * @param path the path pattern as the handler mapping lists it
    * @param allowed the callers the security rules let through
-   * @param body a request body that passes validation, or {@code null} when the endpoint reads none
+   * @param body a request body that passes validation, as JSON text (a text block suits nested
+   *     bodies; {@link #json} builds flat ones), or {@code null} when the endpoint reads none
    */
   record Endpoint(HttpMethod method, String path, Set<Caller> allowed, String body) {
 
