@@ -25,7 +25,7 @@ public final class CouponRules {
    * Finds the first reason an order cannot use a coupon, checked in the order of {@link
    * CouponErrorCode}.
    *
-   * @param status whether the coupon is switched on
+   * @param archived whether the coupon is archived
    * @param terms the coupon's terms
    * @param scopes who and what the coupon is limited to
    * @param usesCount the uses all orders hold now
@@ -35,14 +35,14 @@ public final class CouponRules {
    * @return the reason, or empty when the order may use the coupon
    */
   public static Optional<CouponErrorCode> refusal(
-      CouponStatus status,
+      boolean archived,
       CouponTerms terms,
       CouponScopes scopes,
       int usesCount,
       int customerUses,
       CouponCheck check,
       Instant now) {
-    if (status != CouponStatus.ACTIVE
+    if (archived
         || now.isBefore(terms.validFrom())
         || (terms.validUntil() != null && now.isAfter(terms.validUntil()))
         || (terms.maxUses() != null && usesCount >= terms.maxUses())) {

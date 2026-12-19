@@ -43,10 +43,6 @@ public class Coupon extends TenantOwnedEntity {
   @Column(nullable = false)
   private CouponType type;
 
-  @Enumerated(EnumType.STRING)
-  @Column(nullable = false)
-  private CouponStatus status;
-
   private BigDecimal percentOff;
   private BigDecimal amountOff;
   private BigDecimal minimumSpend;
@@ -69,6 +65,8 @@ public class Coupon extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean firstOrderOnly;
 
+  private Instant archivedAt;
+
   @OneToMany(mappedBy = "coupon", cascade = CascadeType.ALL, orphanRemoval = true)
   // The limits have no version of their own, so changing them raises the coupon's.
   @OptimisticLock(excluded = false)
@@ -82,12 +80,11 @@ public class Coupon extends TenantOwnedEntity {
   private Coupon(String code, String description, CouponTerms terms) {
     this.code = code(code);
     this.description = description(description);
-    this.status = CouponStatus.ACTIVE;
     apply(terms);
   }
 
   /**
-   * Creates an active coupon.
+   * Creates a coupon that orders can use within its dates.
    *
    * @param code the code, without spaces, up to 50 characters
    * @param description a note for staff; blank for none
@@ -122,12 +119,12 @@ public class Coupon extends TenantOwnedEntity {
   }
 
   /**
-   * Whether the coupon is switched on.
+   * Whether the coupon is archived, so no order can use it.
    *
-   * @return the status
+   * @return true when archived
    */
-  public CouponStatus getStatus() {
-    return status;
+  public boolean isArchived() {
+    return archivedAt != null;
   }
 
   /**

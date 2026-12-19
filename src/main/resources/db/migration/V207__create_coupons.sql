@@ -13,7 +13,6 @@ CREATE TABLE coupons (
     code                  text           NOT NULL,
     description           text,
     type                  text           NOT NULL,
-    status                text           NOT NULL DEFAULT 'ACTIVE',
     -- PERCENTAGE: the share taken off, 0 to 100.
     percent_off           numeric(5, 2),
     -- FIXED_AMOUNT: the amount taken off. SPEND_X_GET_Y: the amount taken off once the eligible
@@ -32,6 +31,8 @@ CREATE TABLE coupons (
     -- 1 makes a one-time coupon. Any limit per customer needs a signed-in customer.
     max_uses_per_customer integer,
     first_order_only      boolean        NOT NULL DEFAULT false,
+    -- An archived coupon is kept for past orders and reports but no order can use it.
+    archived_at           timestamptz,
     created_at            timestamptz    NOT NULL DEFAULT now(),
     updated_at            timestamptz    NOT NULL DEFAULT now(),
     version               bigint         NOT NULL DEFAULT 0,
@@ -45,7 +46,6 @@ CREATE TABLE coupons (
     CONSTRAINT ck_coupons_description CHECK (length(description) <= 500),
     CONSTRAINT ck_coupons_type
         CHECK (type IN ('PERCENTAGE', 'FIXED_AMOUNT', 'SPEND_X_GET_Y', 'FREE_ITEM')),
-    CONSTRAINT ck_coupons_status CHECK (status IN ('ACTIVE', 'INACTIVE')),
     CONSTRAINT ck_coupons_terms CHECK (
         CASE type
             WHEN 'PERCENTAGE' THEN percent_off IS NOT NULL AND amount_off IS NULL

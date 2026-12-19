@@ -50,7 +50,7 @@ public class CouponValidation implements CouponChecks {
         check.customerId().map(customer -> uses.byCustomer(coupon.getId(), customer)).orElse(0);
     Optional<CouponErrorCode> refusal =
         CouponRules.refusal(
-            coupon.getStatus(),
+            coupon.isArchived(),
             terms,
             scopes,
             coupon.getUsesCount(),

@@ -12,7 +12,6 @@ import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.domain.Coupon;
 import dev.manish.dishpatch.coupon.domain.CouponRules;
 import dev.manish.dishpatch.coupon.domain.CouponScopes;
-import dev.manish.dishpatch.coupon.domain.CouponStatus;
 import dev.manish.dishpatch.coupon.domain.CouponTerms;
 import dev.manish.dishpatch.coupon.domain.CouponType;
 import dev.manish.dishpatch.coupon.infrastructure.CouponRepository;
@@ -110,8 +109,9 @@ class CouponScenarioTest {
     ReflectionTestUtils.setField(coupon, "id", UUID.randomUUID());
     ReflectionTestUtils.setField(
         coupon, "usesCount", Integer.parseInt(columns.get(row, "current_uses")));
+    // A legacy inactive or expired status is an archived coupon here; expiry comes from the dates.
     if (!"active".equals(columns.get(row, "status"))) {
-      ReflectionTestUtils.setField(coupon, "status", CouponStatus.INACTIVE);
+      ReflectionTestUtils.setField(coupon, "archivedAt", NOW);
     }
     CouponRepository coupons = mock(CouponRepository.class);
     when(coupons.findByCode("save10"))

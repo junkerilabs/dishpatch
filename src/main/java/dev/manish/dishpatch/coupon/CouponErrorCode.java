@@ -9,7 +9,7 @@ public enum CouponErrorCode implements ErrorCode {
   /** No coupon with that code, in any case. */
   COUPON_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon not found"),
 
-  /** The coupon is switched off, outside its dates, or every use is taken. */
+  /** The coupon is archived, outside its dates, or every use is taken. */
   COUPON_NOT_VALID(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon is not valid now"),
 
   /** The coupon is limited to other locations. */

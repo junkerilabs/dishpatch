@@ -39,7 +39,7 @@ class CouponTest {
 
     assertThat(coupon.getCode()).isEqualTo("Spring10");
     assertThat(coupon.getDescription()).contains("For the spring menu");
-    assertThat(coupon.getStatus()).isEqualTo(CouponStatus.ACTIVE);
+    assertThat(coupon.isArchived()).isFalse();
     assertThat(coupon.getUsesCount()).isZero();
     assertThat(coupon.terms()).isEqualTo(TERMS);
     assertThat(coupon.scopes()).isEqualTo(scopes);

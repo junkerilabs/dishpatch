@@ -99,7 +99,7 @@ class CouponRulesTest {
   private static Optional<CouponErrorCode> refusal(
       CouponTerms terms, CouponScopes scopes, Optional<UUID> customer, boolean firstOrder) {
     return CouponRules.refusal(
-        CouponStatus.ACTIVE,
+        false,
         terms,
         scopes,
         0,
