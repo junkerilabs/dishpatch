@@ -1,11 +1,14 @@
 package dev.manish.dishpatch.coupon.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import dev.manish.dishpatch.coupon.CouponErrorCode;
+import dev.manish.dishpatch.shared.error.DomainException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import org.assertj.core.api.ThrowableTypeAssert;
 import org.junit.jupiter.api.Test;
 
 class CouponTermsTest {
@@ -15,13 +18,11 @@ class CouponTermsTest {
 
   @Test
   void create_refusesTermsThatDoNotFitTheType() {
-    assertThatIllegalArgumentException()
-        .isThrownBy(() -> terms(CouponType.PERCENTAGE, null, TWO, null, null));
-    assertThatIllegalArgumentException()
+    assertInvalid().isThrownBy(() -> terms(CouponType.PERCENTAGE, null, TWO, null, null));
+    assertInvalid()
         .isThrownBy(() -> terms(CouponType.FIXED_AMOUNT, BigDecimal.TEN, null, null, null));
-    assertThatIllegalArgumentException()
-        .isThrownBy(() -> terms(CouponType.SPEND_X_GET_Y, null, TWO, null, null));
-    assertThatIllegalArgumentException()
+    assertInvalid().isThrownBy(() -> terms(CouponType.SPEND_X_GET_Y, null, TWO, null, null));
+    assertInvalid()
         .isThrownBy(() -> terms(CouponType.FREE_ITEM, null, TWO, null, UUID.randomUUID()));
   }
 
@@ -37,22 +38,22 @@ class CouponTermsTest {
 
   @Test
   void create_keepsThePercentageBetweenZeroAndHundred() {
-    assertThatIllegalArgumentException()
+    assertInvalid()
         .isThrownBy(() -> terms(CouponType.PERCENTAGE, new BigDecimal("-1"), null, null, null));
-    assertThatIllegalArgumentException()
+    assertInvalid()
         .isThrownBy(() -> terms(CouponType.PERCENTAGE, new BigDecimal("100.01"), null, null, null));
   }
 
   @Test
   void create_refusesNegativeAmounts() {
-    assertThatIllegalArgumentException()
+    assertInvalid()
         .isThrownBy(
             () -> terms(CouponType.FIXED_AMOUNT, null, new BigDecimal("-0.01"), null, null));
   }
 
   @Test
   void create_refusesAnEndBeforeTheStart() {
-    assertThatIllegalArgumentException()
+    assertInvalid()
         .isThrownBy(() ->
             new CouponTerms(
                 CouponType.FIXED_AMOUNT,
@@ -71,8 +72,8 @@ class CouponTermsTest {
 
   @Test
   void create_refusesUseLimitsBelowOne() {
-    assertThatIllegalArgumentException().isThrownBy(() -> limits(0, null));
-    assertThatIllegalArgumentException().isThrownBy(() -> limits(null, 0));
+    assertInvalid().isThrownBy(() -> limits(0, null));
+    assertInvalid().isThrownBy(() -> limits(null, 0));
     assertThat(limits(5, 1).maxUsesPerCustomer()).isOne();
   }
 
@@ -96,6 +97,18 @@ class CouponTermsTest {
                     true)
                 .needsCustomer())
         .isTrue();
+  }
+
+  @Test
+  void create_refusesWithTheTermsCode() {
+    assertInvalid()
+        .isThrownBy(() -> terms(CouponType.PERCENTAGE, null, null, null, null))
+        .satisfies(
+            error -> assertThat(error.code()).isEqualTo(CouponErrorCode.COUPON_TERMS_INVALID));
+  }
+
+  private static ThrowableTypeAssert<DomainException> assertInvalid() {
+    return assertThatExceptionOfType(DomainException.class);
   }
 
   private static CouponTerms limits(Integer maxUses, Integer perCustomer) {

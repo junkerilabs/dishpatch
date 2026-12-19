@@ -3,7 +3,10 @@ package dev.manish.dishpatch.coupon;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
-/** Why an order cannot use a coupon. Checks run in the order listed here. */
+/**
+ * Why an order cannot use a coupon, checked in the order listed here, and why a coupon's terms
+ * cannot be saved.
+ */
 public enum CouponErrorCode implements ErrorCode {
 
   /** No coupon with that code, in any case. */
@@ -35,7 +38,13 @@ public enum CouponErrorCode implements ErrorCode {
 
   /** The coupon is limited to items or categories the order does not have. */
   COUPON_NO_ELIGIBLE_ITEMS(
-      HttpStatus.UNPROCESSABLE_CONTENT, "Coupon does not apply to these items");
+      HttpStatus.UNPROCESSABLE_CONTENT, "Coupon does not apply to these items"),
+
+  /**
+   * Coupon terms that do not fit the coupon's type, or amounts, dates or limits that make no sense.
+   * Not a reason to refuse an order: it comes from creating or changing a coupon.
+   */
+  COUPON_TERMS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon terms are not valid");
 
   private final HttpStatus status;
   private final String title;

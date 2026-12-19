@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.coupon.domain;
 
+import dev.manish.dishpatch.coupon.CouponErrorCode;
+import dev.manish.dishpatch.shared.error.DomainException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
@@ -43,7 +45,7 @@ public record CouponTerms(
   /**
    * Checks that the terms fit the type and the amounts and limits make sense.
    *
-   * @throws IllegalArgumentException if they do not
+   * @throws DomainException with {@link CouponErrorCode#COUPON_TERMS_INVALID} if they do not
    */
   public CouponTerms {
     Objects.requireNonNull(type, "type");
@@ -60,24 +62,28 @@ public record CouponTerms(
               freeItemId != null && percentOff == null && amountOff == null && minimumSpend == null;
         };
     if (!fits) {
-      throw new IllegalArgumentException("The terms do not fit a " + type + " coupon");
+      throw invalid("The terms do not fit a " + type + " coupon");
     }
     if (percentOff != null && (percentOff.signum() < 0 || percentOff.compareTo(HUNDRED) > 0)) {
-      throw new IllegalArgumentException("The percentage off must be 0 to 100");
+      throw invalid("The percentage off must be 0 to 100");
     }
     for (BigDecimal amount :
         new BigDecimal[] {amountOff, minimumSpend, maximumDiscount, minimumOrder}) {
       if (amount != null && amount.signum() < 0) {
-        throw new IllegalArgumentException("Coupon amounts cannot be negative");
+        throw invalid("Coupon amounts cannot be negative");
       }
     }
     if (validUntil != null && !validUntil.isAfter(validFrom)) {
-      throw new IllegalArgumentException("A coupon must end after it starts");
+      throw invalid("A coupon must end after it starts");
     }
     if ((maxUses != null && maxUses < 1)
         || (maxUsesPerCustomer != null && maxUsesPerCustomer < 1)) {
-      throw new IllegalArgumentException("Use limits must be at least 1");
+      throw invalid("Use limits must be at least 1");
     }
+  }
+
+  private static DomainException invalid(String detail) {
+    return new DomainException(CouponErrorCode.COUPON_TERMS_INVALID, detail + ".");
   }
 
   /**
