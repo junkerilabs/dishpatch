@@ -69,11 +69,13 @@ public class SignInConfiguration {
    *
    * @param lockouts writes the counts and locks
    * @param properties the lockout settings
+   * @param events records each lock in the audit log
    * @return the event listener
    */
   @Bean
-  FailedSignIns failedSignIns(SignInLockouts lockouts, SignInProperties properties) {
-    return new FailedSignIns(lockouts, properties, CLOCK);
+  FailedSignIns failedSignIns(
+      SignInLockouts lockouts, SignInProperties properties, ApplicationEventPublisher events) {
+    return new FailedSignIns(lockouts, properties, CLOCK, events);
   }
 
   /**
