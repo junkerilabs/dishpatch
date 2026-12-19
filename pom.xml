@@ -206,6 +206,26 @@
     </dependency>
   </dependencies>
 
+  <!--
+    The Checkstyle plugin pulls in javax.xml.bind:jaxb-api on JDK 9+, and its parent POMs
+    (net.java:jvnet-parent) declare the long-retired maven.java.net repository. Maven and IDEs then
+    try to reach that host, whose certificate expired. Redefining the repository id here overrides
+    the inherited one and switches it off; every artifact still comes from Maven Central. Remove
+    this when no build plugin depends on javax.xml.bind any more.
+  -->
+  <pluginRepositories>
+    <pluginRepository>
+      <releases>
+        <enabled>false</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>jvnet-nexus-releases</id>
+      <url>https://repo.maven.apache.org/maven2</url>
+    </pluginRepository>
+  </pluginRepositories>
+
   <build>
     <plugins>
       <!--
