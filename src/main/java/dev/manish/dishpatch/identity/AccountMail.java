@@ -1,0 +1,23 @@
+package dev.manish.dishpatch.identity;
+
+/**
+ * Sends the emails identity owes a user about their account. Identity calls it from its own
+ * side-effect tasks; the notification module implements it, so identity never depends on how mail
+ * is sent (ADR 0002). A failure is thrown, and the calling task retries.
+ */
+public interface AccountMail {
+
+  /**
+   * Sends the link that lets a user choose a new password.
+   *
+   * @param mail the recipient and the link
+   */
+  void sendPasswordReset(PasswordResetMail mail);
+
+  /**
+   * Tells a user their password was changed, so they notice when it was not them.
+   *
+   * @param mail the recipient
+   */
+  void sendPasswordChanged(PasswordChangedMail mail);
+}

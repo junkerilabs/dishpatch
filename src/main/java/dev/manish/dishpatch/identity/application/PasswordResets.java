@@ -1,0 +1,145 @@
+package dev.manish.dishpatch.identity.application;
+
+import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
+import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Forgotten passwords in the request's tenant: asking for a reset link, and choosing a new password
+ * with it.
+ *
+ * <p>Asking never tells the caller whether the email has an account. A link is single-use, works
+ * for {@link PasswordResetProperties#tokenTimeToLive()}, and one account gets at most {@link
+ * PasswordResetProperties#maxEmailsPerHour()} of them an hour. A reset ends every session of the
+ * user and clears any sign-in lock; {@link AccountEmails} confirms it by email.
+ */
+public class PasswordResets {
+
+  private static final Logger LOG = LoggerFactory.getLogger(PasswordResets.class);
+  private static final Duration EMAIL_WINDOW = Duration.ofHours(1);
+
+  private final UserRepository users;
+  private final PasswordResetTokenRepository tokens;
+  private final AccountEmails emails;
+  private final PasswordPolicy passwordPolicy;
+  private final PasswordEncoder passwordEncoder;
+  private final SignInLockouts lockouts;
+  private final PasswordResetProperties properties;
+  private final Clock clock;
+
+  /**
+   * Creates the use cases.
+   *
+   * @param users the user table
+   * @param tokens the reset token table
+   * @param emails schedules the reset email
+   * @param passwordPolicy the rules a new password must meet
+   * @param passwordEncoder hashes the new password
+   * @param lockouts clears a sign-in lock after a reset
+   * @param properties the cap on reset emails
+   * @param clock the time source
+   */
+  @SuppressWarnings("java:S107") // Each collaborator is a separate concern of the reset flow.
+  public PasswordResets(
+      UserRepository users,
+      PasswordResetTokenRepository tokens,
+      AccountEmails emails,
+      PasswordPolicy passwordPolicy,
+      PasswordEncoder passwordEncoder,
+      SignInLockouts lockouts,
+      PasswordResetProperties properties,
+      Clock clock) {
+    this.users = users;
+    this.tokens = tokens;
+    this.emails = emails;
+    this.passwordPolicy = passwordPolicy;
+    this.passwordEncoder = passwordEncoder;
+    this.lockouts = lockouts;
+    this.properties = properties;
+    this.clock = clock;
+  }
+
+  /**
+   * Emails a reset link when the email belongs to an active account and the account has not had too
+   * many links this hour. Returns the same way in every case.
+   *
+   * @param email the email the caller typed
+   */
+  @Transactional
+  public void requestReset(String email) {
+    Instant now = clock.instant();
+    users
+        .findByEmail(User.normalizeEmail(email))
+        .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+        .ifPresent(user -> {
+          long recent =
+              tokens.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(EMAIL_WINDOW));
+          if (recent >= properties.maxEmailsPerHour()) {
+            LOG.atWarn()
+                .setMessage("Password reset email skipped: hourly limit reached")
+                .addKeyValue("userId", user.getId())
+                .log();
+            return;
+          }
+          emails.scheduleReset(user.getId(), now);
+          LOG.atInfo()
+              .setMessage("Password reset requested")
+              .addKeyValue("userId", user.getId())
+              .log();
+        });
+  }
+
+  /**
+   * Sets a new password with a reset link's token.
+   *
+   * @param token the token from the link
+   * @param newPassword the chosen password
+   * @throws DomainException with {@link IdentityErrorCode#INVALID_RESET_TOKEN} when the token is
+   *     unknown, expired or used, or its account is disabled; or a password policy code
+   */
+  @Transactional
+  public void reset(String token, String newPassword) {
+    Instant now = clock.instant();
+    PasswordResetToken found =
+        tokens
+            .findLockedByTokenHash(OpaqueTokens.hash(token))
+            .filter(t -> t.getUsedAt().isEmpty() && t.getExpiresAt().isAfter(now))
+            .orElseThrow(PasswordResets::invalidToken);
+    passwordPolicy.check(newPassword);
+    // Cleared before the user is loaded, so saving the user does not write the old lock back.
+    lockouts.clear(found.getUserId());
+    User user =
+        users
+            .findById(found.getUserId())
+            .filter(u -> u.getStatus() == UserStatus.ACTIVE)
+            .orElseThrow(PasswordResets::invalidToken);
+    user.changePassword(passwordEncoder.encode(newPassword));
+    users.save(user);
+    found.markUsed(now);
+    tokens.spendUnusedForUser(user.getId(), now);
+    LOG.atInfo().setMessage("Password reset").addKeyValue("userId", user.getId()).log();
+  }
+
+  /**
+   * The refusal for a token that cannot reset a password.
+   *
+   * @return the exception to throw
+   */
+  private static DomainException invalidToken() {
+    return new DomainException(
+        IdentityErrorCode.INVALID_RESET_TOKEN,
+        "This reset link has expired or was already used. Ask for a new one.");
+  }
+}

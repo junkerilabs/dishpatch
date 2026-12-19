@@ -1,8 +1,13 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves password reset tokens. */
@@ -23,4 +28,36 @@ public interface PasswordResetTokenRepository extends Repository<PasswordResetTo
    * @return the token, or empty when no token has that hash
    */
   Optional<PasswordResetToken> findByTokenHash(String tokenHash);
+
+  /**
+   * Finds the token a user presented and locks its row until the transaction ends, so two resets
+   * with the same token cannot both use it.
+   *
+   * @param tokenHash the SHA-256 hash of the presented value
+   * @return the token, or empty when no token has that hash
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<PasswordResetToken> findLockedByTokenHash(String tokenHash);
+
+  /**
+   * Counts the tokens issued to a user since a time, to cap how many reset emails one account gets.
+   *
+   * @param userId the user
+   * @param since the start of the window
+   * @return the number of tokens created after {@code since}
+   */
+  long countByUserIdAndCreatedAtAfter(UUID userId, Instant since);
+
+  /**
+   * Spends every unused token of a user, so only the newest link, or none after a reset, works.
+   *
+   * @param userId the user
+   * @param now the time to record as their use
+   * @return the number of tokens spent
+   */
+  @Modifying(flushAutomatically = true)
+  @Query(
+      "update PasswordResetToken t set t.usedAt = :now"
+          + " where t.userId = :userId and t.usedAt is null")
+  int spendUnusedForUser(UUID userId, Instant now);
 }

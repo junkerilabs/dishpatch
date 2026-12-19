@@ -1,10 +1,10 @@
 package dev.manish.dishpatch.identity.api;
 
+import dev.manish.dishpatch.identity.application.PasswordResets;
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
-import dev.manish.dishpatch.shared.web.ProblemSchema;
+import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -18,7 +18,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -49,14 +48,17 @@ public class SignInController {
   public static final String REFRESH_COOKIE = "refresh_token";
 
   private final SignInService signIns;
+  private final PasswordResets passwordResets;
 
   /**
    * The auth endpoints.
    *
-   * @param signIns sign-up, sign-in and sessions
+   * @param signIns sign-up, sign-in, sessions and password change
+   * @param passwordResets forgot and reset password
    */
-  SignInController(SignInService signIns) {
+  SignInController(SignInService signIns, PasswordResets passwordResets) {
     this.signIns = signIns;
+    this.passwordResets = passwordResets;
   }
 
   /**
@@ -85,14 +87,7 @@ public class SignInController {
   @Operation(summary = "Create a customer account")
   // Listing any response replaces the one springdoc infers, so the success response is listed too.
   @ApiResponse(responseCode = "200", description = "OK")
-  @ApiResponse(
-      responseCode = "429",
-      description = "Too many attempts from this address. Try again after Retry-After seconds.",
-      headers = @Header(name = HttpHeaders.RETRY_AFTER, schema = @Schema(type = "integer")),
-      content =
-          @Content(
-              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
   public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
     signIns.register(request.email(), request.password(), request.name());
     return ResponseEntity.accepted().build();
@@ -111,14 +106,7 @@ public class SignInController {
       responseCode = "200",
       description = "OK",
       content = @Content(schema = @Schema(implementation = TokenResponse.class)))
-  @ApiResponse(
-      responseCode = "429",
-      description = "Too many attempts from this address. Try again after Retry-After seconds.",
-      headers = @Header(name = HttpHeaders.RETRY_AFTER, schema = @Schema(type = "integer")),
-      content =
-          @Content(
-              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
-              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
     return session(signIns.signIn(request.email(), request.password()));
   }
@@ -168,6 +156,65 @@ public class SignInController {
   public ResponseEntity<Void> logoutEverywhere(@AuthenticationPrincipal Jwt accessToken) {
     signIns.signOutEverywhere(UUID.fromString(accessToken.getSubject()));
     return signedOut();
+  }
+
+  /**
+   * Emails a password reset link when the email has an active account. Answers 202 in every case,
+   * so the answer does not tell whether the email has an account.
+   *
+   * @param request the email
+   * @return an empty 202
+   */
+  @PostMapping("/password/forgot")
+  @PermitAll
+  @Operation(summary = "Email a password reset link")
+  @ApiResponse(responseCode = "202", description = "Accepted")
+  @RateLimitedResponse
+  public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+    passwordResets.requestReset(request.email());
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
+   * Sets a new password with the token from a reset link. Every session of the account ends; the
+   * user signs in again with the new password.
+   *
+   * @param request the token and the new password
+   * @return an empty 204
+   */
+  @PostMapping("/password/reset")
+  @PermitAll
+  @Operation(summary = "Choose a new password with a reset link")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  @RateLimitedResponse
+  public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+    passwordResets.reset(request.token(), request.password());
+    return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+  }
+
+  /**
+   * Changes the signed-in user's password. Every other session of the user ends; this browser gets
+   * a new access token and refresh cookie.
+   *
+   * @param accessToken the caller's access token, whose subject is the user id
+   * @param request the current and the new password
+   * @return the new access token, with the new refresh token in a cookie
+   */
+  @PostMapping("/password/change")
+  @PreAuthorize("isAuthenticated()")
+  @Operation(summary = "Change the password and sign out other devices")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = TokenResponse.class)))
+  @RateLimitedResponse
+  public ResponseEntity<TokenResponse> changePassword(
+      @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody ChangePasswordRequest request) {
+    return session(
+        signIns.changePassword(
+            UUID.fromString(accessToken.getSubject()),
+            request.currentPassword(),
+            request.newPassword()));
   }
 
   /**
@@ -247,6 +294,50 @@ public class SignInController {
     @Override
     public String toString() {
       return "LoginRequest[email=" + email + "]";
+    }
+  }
+
+  /**
+   * A request for a password reset link.
+   *
+   * @param email the account's email
+   */
+  public record ForgotPasswordRequest(@NotBlank @Size(max = 254) String email) {
+
+    @Override
+    public String toString() {
+      return "ForgotPasswordRequest[]";
+    }
+  }
+
+  /**
+   * A new password chosen with a reset link.
+   *
+   * @param token the token from the link
+   * @param password the new password
+   */
+  public record ResetPasswordRequest(
+      @NotBlank @Size(max = 100) String token, @NotNull @Size(max = 1000) String password) {
+
+    @Override
+    public String toString() {
+      return "ResetPasswordRequest[]";
+    }
+  }
+
+  /**
+   * A password change by the signed-in user.
+   *
+   * @param currentPassword the password the user signs in with now
+   * @param newPassword the new password
+   */
+  public record ChangePasswordRequest(
+      @NotBlank @Size(max = 1000) String currentPassword,
+      @NotNull @Size(max = 1000) String newPassword) {
+
+    @Override
+    public String toString() {
+      return "ChangePasswordRequest[]";
     }
   }
 
