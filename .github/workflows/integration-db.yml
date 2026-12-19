@@ -122,12 +122,11 @@ jobs:
                 where datname = current_database()
               union all select 'Time zone', current_setting('TimeZone')
               union all select 'Max connections', current_setting('max_connections')
-              union all select 'Connections in use', count(*)::text from pg_stat_activity"
-            echo
-            echo "Connections by login and state:"
-            psql -v ON_ERROR_STOP=1 --no-psqlrc --dbname "$RUN_DATABASE" -A -t -F ': ' -c "
-              select coalesce(usename, '(server)') || ' ' || coalesce(state, backend_type), count(*)
-                from pg_stat_activity group by 1 order by 2 desc"
+              union all select 'Reserved for admins',
+                (current_setting('superuser_reserved_connections')::int
+                 + current_setting('reserved_connections')::int)::text
+              union all select 'Client connections in use', count(*)::text from pg_stat_activity
+                where backend_type = 'client backend'"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
