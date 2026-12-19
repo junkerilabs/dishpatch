@@ -73,6 +73,11 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** A coupon that passes validation. */
+  private static final String SAMPLE_COUPON =
+      "{\"code\":\"SAVE10\",\"type\":\"PERCENTAGE\",\"percentOff\":10,"
+          + "\"validFrom\":\"2027-01-01T00:00:00Z\"}";
+
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
   private static final List<Endpoint> MATRIX =
       List.of(
@@ -101,7 +106,19 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/staff/{userId}",
               EnumSet.of(Caller.OWNER)),
           new Endpoint(
-              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)));
+              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/coupons/{couponId}",
+              EnumSet.of(Caller.OWNER),
+              SAMPLE_COUPON),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/coupons/{couponId}/archive", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/coupons/{couponId}/restore", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
