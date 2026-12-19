@@ -11,6 +11,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The Cloudflare Turnstile bot check over real HTTP (KAN-59). The application's HTTP client calls a
  * stand-in for Cloudflare's siteverify endpoint, run on the JDK's built-in HTTP server, which
- * accepts only the token {@value #GOOD_TOKEN}. Turnstile is switched on here, so this class needs
+ * accepts only the token {@link #GOOD_TOKEN}. Turnstile is switched on here, so this class needs
  * its own application context.
  */
 @TestPropertySource(
@@ -35,8 +36,9 @@ import tools.jackson.databind.json.JsonMapper;
     })
 class TurnstileE2eIT extends ApiE2eTest {
 
-  private static final String SECRET = "e2e-turnstile-secret";
-  private static final String GOOD_TOKEN = "good-token";
+  // Made up for each run, so no credential-like value is written in the code.
+  private static final String SECRET = UUID.randomUUID().toString();
+  private static final String GOOD_TOKEN = UUID.randomUUID().toString();
   private static final String AUTH = SignInController.AUTH_PATH;
 
   /** The last siteverify request the application sent. */
