@@ -462,8 +462,9 @@ Tests are written with the code, in the same pull request. From most to fewest:
   the "Test results" check.
 - Never skip, disable or weaken a test to get a green build. A flaky test is fixed, or quarantined
   with a Jira ticket the same day.
-- The build enforces 80% line and 70% branch coverage overall and 90% line coverage for the
-  pricing, payment, loyalty and order domain packages. The SonarCloud quality gate requires 80%
+- The build enforces 80% line and 70% branch coverage overall, 90% line coverage for the
+  pricing, payment, loyalty and order domain packages, and 90% line and 80% branch coverage for
+  each identity, platform and tenancy package. The SonarCloud quality gate requires 80%
   coverage on new code.
 
 ## Code quality tools
