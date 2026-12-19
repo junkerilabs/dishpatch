@@ -4,7 +4,10 @@ import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Counts the uses of a coupon that orders hold. */
+/**
+ * Counts and moves the uses of a coupon that orders hold. The counter changes with one conditional
+ * statement each, so concurrent checkouts can never take more uses than a coupon allows (KAN-103).
+ */
 @Component
 public class CouponUses {
 
@@ -39,5 +42,41 @@ public class CouponUses {
         .param("customerId", customerId)
         .query(Integer.class)
         .single();
+  }
+
+  /**
+   * Takes one use of a coupon if one is left. The statement locks the coupon's row until the
+   * transaction ends, so concurrent checkouts of the same coupon wait for each other.
+   *
+   * @param couponId the coupon
+   * @return true when a use was taken; false when the coupon is archived, used up or not there
+   */
+  public boolean take(UUID couponId) {
+    return jdbc.sql(
+                """
+                update coupons set uses_count = uses_count + 1
+                 where tenant_id = :tenantId
+                   and id = :couponId
+                   and archived_at is null
+                   and (max_uses is null or uses_count < max_uses)
+                """)
+            .param("couponId", couponId)
+            .update()
+        == 1;
+  }
+
+  /**
+   * Gives one use of a coupon back.
+   *
+   * @param couponId the coupon
+   */
+  public void giveBack(UUID couponId) {
+    jdbc.sql(
+            """
+            update coupons set uses_count = uses_count - 1
+             where tenant_id = :tenantId and id = :couponId and uses_count > 0
+            """)
+        .param("couponId", couponId)
+        .update();
   }
 }

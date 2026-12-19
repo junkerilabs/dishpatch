@@ -66,12 +66,12 @@ class CouponValidationIT {
   private static final List<String> TABLES =
       List.of(
           "coupon_redemptions",
-          "coupon_scopes",
-          "coupons",
           "order_status_history",
           "order_item_modifiers",
           "order_items",
           "orders",
+          "coupon_scopes",
+          "coupons",
           "menu_item_modifier_groups",
           "menu_modifier_choices",
           "menu_modifier_groups",
@@ -248,7 +248,7 @@ class CouponValidationIT {
                 .save(
                     Order.place(
                         OrderFixtures.guestPickup(
-                            locationId, burgerId, colaId, cheeseId, orderNumber)))
+                            locationId, burgerId, colaId, cheeseId, orderNumber, couponId)))
                 .getId());
     jdbc.sql(
             """

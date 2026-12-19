@@ -66,6 +66,7 @@ class OrderStatusesIT {
           "order_item_modifiers",
           "order_items",
           "orders",
+          "coupons",
           "user_roles",
           "users",
           "locations");
@@ -81,6 +82,7 @@ class OrderStatusesIT {
   @Autowired private ApplicationEvents events;
 
   private JdbcClient jdbc;
+  private UUID couponId;
   private TwoTenants tenants;
   private UUID locationId;
   private UUID customerId;
@@ -91,6 +93,7 @@ class OrderStatusesIT {
     jdbc = JdbcClient.create(dataSource);
     tenants =
         TwoTenants.create(tenantRepository, "sts-" + UUID.randomUUID().toString().substring(0, 8));
+    couponId = OrderFixtures.saveCoupon(jdbc, tenants.owner().getId());
     inOwner(() -> {
       locationId = locations.save(location()).getId();
       customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
@@ -232,7 +235,8 @@ class OrderStatusesIT {
                             UUID.randomUUID(),
                             UUID.randomUUID(),
                             UUID.randomUUID(),
-                            "MS-2")))
+                            "MS-2",
+                            couponId)))
                 .getId());
 
     assertCode(
@@ -283,7 +287,8 @@ class OrderStatusesIT {
                             UUID.randomUUID(),
                             UUID.randomUUID(),
                             UUID.randomUUID(),
-                            "MS-3")))
+                            "MS-3",
+                            couponId)))
                 .getId());
 
     assertCode(

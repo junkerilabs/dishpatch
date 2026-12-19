@@ -13,10 +13,12 @@ import dev.manish.dishpatch.pricing.PricedOrder;
 import dev.manish.dishpatch.pricing.PricingRequest;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Orders priced by the real calculator, for the order tests. */
 public final class OrderFixtures {
@@ -40,6 +42,27 @@ public final class OrderFixtures {
    */
   public static NewOrder guestPickup(
       UUID locationId, UUID burgerId, UUID colaId, UUID cheeseId, String orderNumber) {
+    return guestPickup(locationId, burgerId, colaId, cheeseId, orderNumber, UUID.randomUUID());
+  }
+
+  /**
+   * The same guest pickup order with a coupon the database has, for tests that save it.
+   *
+   * @param locationId the location
+   * @param burgerId the burger menu item
+   * @param colaId the cola menu item
+   * @param cheeseId the cheese modifier choice
+   * @param orderNumber the order number
+   * @param couponId the coupon, such as one from {@link #saveCoupon}
+   * @return the order to write
+   */
+  public static NewOrder guestPickup(
+      UUID locationId,
+      UUID burgerId,
+      UUID colaId,
+      UUID cheeseId,
+      String orderNumber,
+      UUID couponId) {
     PricedOrder priced =
         new OrderPricing()
             .price(
@@ -72,7 +95,7 @@ public final class OrderFixtures {
                 priced.lines().get(0)),
             new NewOrderLine(
                 colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(1))),
-        Optional.of(new NewOrder.AppliedCoupon(UUID.randomUUID(), "SAVE2")),
+        Optional.of(new NewOrder.AppliedCoupon(couponId, "SAVE2")),
         "Ring the bell",
         PLACED_AT);
   }
@@ -116,5 +139,26 @@ public final class OrderFixtures {
 
   private static Money usd(String amount) {
     return Money.of(amount, "USD");
+  }
+
+  /**
+   * Writes the 2.00 coupon the guest pickup order uses, so an order that names it can be saved.
+   *
+   * @param jdbc runs the insert
+   * @param tenantId the tenant
+   * @return the coupon's id
+   */
+  public static UUID saveCoupon(JdbcClient jdbc, UUID tenantId) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into coupons (id, tenant_id, code, type, amount_off, valid_from)
+            values (:id, :tenantId, 'SAVE2', 'FIXED_AMOUNT', 2.00, :from)
+            """)
+        .param("id", id)
+        .param("tenantId", tenantId)
+        .param("from", Timestamp.from(PLACED_AT))
+        .update();
+    return id;
   }
 }

@@ -1,0 +1,285 @@
+package dev.manish.dishpatch.coupon.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.manish.dishpatch.coupon.CouponErrorCode;
+import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Coupon uses against the real schema (KAN-103): the counter moves with each use, limits hold under
+ * concurrent checkouts, and a given-back use frees a place (BR-014).
+ */
+@SpringBootTest
+@Import(PostgresContainerConfiguration.class)
+class CouponReservationsIT {
+
+  private static final String HASH =
+      "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
+  private static final List<String> TABLES =
+      List.of(
+          "coupon_redemptions",
+          "order_status_history",
+          "order_item_modifiers",
+          "order_items",
+          "orders",
+          "coupon_scopes",
+          "coupons",
+          "user_roles",
+          "users",
+          "locations");
+
+  @Autowired private CouponUsage usage;
+  @Autowired private OrderRepository orders;
+  @Autowired private LocationRepository locations;
+  @Autowired private UserRepository users;
+  @Autowired private TenantRepository tenantRepository;
+  @Autowired private TransactionTemplate transaction;
+  @Autowired private DataSource dataSource;
+
+  private JdbcClient jdbc;
+  private TwoTenants tenants;
+  private UUID locationId;
+  private UUID customerId;
+  private int orderNumber;
+
+  @BeforeEach
+  void createLocation() {
+    jdbc = JdbcClient.create(dataSource);
+    tenants =
+        TwoTenants.create(tenantRepository, "use-" + UUID.randomUUID().toString().substring(0, 8));
+    inOwner(() -> {
+      locationId = locations.save(location()).getId();
+      customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
+      return null;
+    });
+  }
+
+  @AfterEach
+  void removeTenants() {
+    List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
+    for (String table : TABLES) {
+      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+    }
+    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+  }
+
+  @Test
+  void use_isHeldKeptAndGivenBackOnce() {
+    UUID coupon = coupon(null, null);
+    UUID order = order(coupon);
+
+    inOwner(() -> {
+      usage.reserve(coupon, order, Optional.of(customerId));
+      return null;
+    });
+    assertThat(usesCount(coupon)).isOne();
+    assertThat(status(order)).isEqualTo("RESERVED");
+
+    inOwner(() -> {
+      usage.markUsed(order);
+      return null;
+    });
+    assertThat(status(order)).isEqualTo("USED");
+
+    inOwner(() -> {
+      usage.release(order);
+      usage.release(order);
+      usage.markUsed(order);
+      return null;
+    });
+    assertThat(status(order)).isEqualTo("RELEASED");
+    assertThat(usesCount(coupon)).isZero();
+  }
+
+  @Test
+  void reserve_refusesTheUseAfterTheLast() {
+    UUID coupon = coupon(1, null);
+    UUID first = order(coupon);
+    UUID second = order(coupon);
+    inOwner(() -> {
+      usage.reserve(coupon, first, Optional.empty());
+      return null;
+    });
+
+    assertRefused(
+        () -> reserve(coupon, second, Optional.empty()), CouponErrorCode.COUPON_NOT_VALID);
+    assertThat(usesCount(coupon)).isOne();
+
+    inOwner(() -> {
+      usage.release(first);
+      return null;
+    });
+    reserve(coupon, second, Optional.empty());
+    assertThat(usesCount(coupon)).isOne();
+  }
+
+  @Test
+  void reserve_refusesSecondUseOfOneTimeCoupons_andTakesNothing() {
+    UUID coupon = coupon(null, 1);
+    UUID first = order(coupon);
+    UUID second = order(coupon);
+    reserve(coupon, first, Optional.of(customerId));
+
+    assertRefused(
+        () -> reserve(coupon, second, Optional.of(customerId)),
+        CouponErrorCode.COUPON_ALREADY_USED);
+    assertThat(usesCount(coupon)).isOne();
+    reserve(coupon, second, Optional.empty());
+    assertThat(usesCount(coupon)).isEqualTo(2);
+  }
+
+  @Test
+  void reserve_refusesArchivedOrMissingCoupons() {
+    UUID coupon = coupon(null, null);
+    UUID order = order(coupon);
+    jdbc.sql("update coupons set archived_at = now() where id = ?").param(coupon).update();
+
+    assertRefused(() -> reserve(coupon, order, Optional.empty()), CouponErrorCode.COUPON_NOT_VALID);
+    assertRefused(
+        () -> reserve(UUID.randomUUID(), order, Optional.empty()),
+        CouponErrorCode.COUPON_NOT_VALID);
+  }
+
+  @Test
+  void reserve_neverTakesMoreUsesThanTheLimit_underConcurrentCheckouts() throws Exception {
+    int limit = 3;
+    int checkouts = 10;
+    UUID coupon = coupon(limit, null);
+    List<UUID> orderIds = new ArrayList<>();
+    for (int i = 0; i < checkouts; i++) {
+      orderIds.add(order(coupon));
+    }
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(checkouts);
+    try {
+      List<Future<Boolean>> results = new ArrayList<>();
+      for (UUID orderId : orderIds) {
+        results.add(
+            pool.submit(() -> {
+              start.await();
+              try {
+                reserve(coupon, orderId, Optional.empty());
+                return true;
+              } catch (DomainException refused) {
+                return false;
+              }
+            }));
+      }
+      start.countDown();
+      int taken = 0;
+      for (Future<Boolean> result : results) {
+        taken += result.get() ? 1 : 0;
+      }
+
+      assertThat(taken).isEqualTo(limit);
+      assertThat(usesCount(coupon)).isEqualTo(limit);
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  private void reserve(UUID coupon, UUID order, Optional<UUID> customer) {
+    inOwner(() -> {
+      usage.reserve(coupon, order, customer);
+      return null;
+    });
+  }
+
+  private UUID coupon(Integer maxUses, Integer perCustomer) {
+    UUID id = OrderFixtures.saveCoupon(jdbc, tenants.owner().getId());
+    jdbc.sql(
+            "update coupons set code = :code, max_uses = :max, max_uses_per_customer = :per"
+                + " where id = :id")
+        .param("code", "C" + id.toString().substring(0, 8))
+        .param("max", maxUses)
+        .param("per", perCustomer)
+        .param("id", id)
+        .update();
+    return id;
+  }
+
+  private UUID order(UUID coupon) {
+    String number = "MS-" + ++orderNumber;
+    return inOwner(() ->
+        orders
+            .save(
+                Order.place(
+                    OrderFixtures.guestPickup(
+                        locationId,
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        number,
+                        coupon)))
+            .getId());
+  }
+
+  private int usesCount(UUID coupon) {
+    return jdbc.sql("select uses_count from coupons where id = ?")
+        .param(coupon)
+        .query(Integer.class)
+        .single();
+  }
+
+  private String status(UUID order) {
+    return jdbc.sql("select status from coupon_redemptions where order_id = ?")
+        .param(order)
+        .query(String.class)
+        .single();
+  }
+
+  private static void assertRefused(Runnable attempt, CouponErrorCode code) {
+    assertThatThrownBy(attempt::run)
+        .isInstanceOfSatisfying(
+            DomainException.class, error -> assertThat(error.code()).isEqualTo(code));
+  }
+
+  private static Location location() {
+    return new Location(
+        "main-street",
+        "Main Street",
+        new PostalAddress("1 Main St", null, "New York", "NY", "10001", "US"),
+        "+12125550123",
+        ZoneId.of("America/New_York"),
+        Currency.getInstance("USD"),
+        "MS-");
+  }
+
+  private <T> T inOwner(Supplier<T> work) {
+    return TwoTenants.as(tenants.owner(), () -> transaction.execute(status -> work.get()));
+  }
+}

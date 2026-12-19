@@ -59,6 +59,7 @@ class OrderRepositoriesIT {
           "order_item_modifiers",
           "order_items",
           "orders",
+          "coupons",
           "menu_item_modifier_groups",
           "menu_modifier_choices",
           "menu_modifier_groups",
@@ -80,6 +81,7 @@ class OrderRepositoriesIT {
   @Autowired private DataSource dataSource;
 
   private JdbcClient jdbc;
+  private UUID couponId;
   private TwoTenants tenants;
   private UUID locationId;
   private UUID burgerId;
@@ -91,6 +93,7 @@ class OrderRepositoriesIT {
     jdbc = JdbcClient.create(dataSource);
     tenants =
         TwoTenants.create(tenantRepository, "ord-" + UUID.randomUUID().toString().substring(0, 8));
+    couponId = OrderFixtures.saveCoupon(jdbc, tenants.owner().getId());
     inOwner(() -> {
       locationId = locations.save(location()).getId();
       UUID category = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
@@ -117,7 +120,8 @@ class OrderRepositoriesIT {
 
   @Test
   void save_guestOrder_roundTripsWithLinesModifiersAndHistory() {
-    NewOrder placed = OrderFixtures.guestPickup(locationId, burgerId, colaId, cheeseId, "MS-1");
+    NewOrder placed =
+        OrderFixtures.guestPickup(locationId, burgerId, colaId, cheeseId, "MS-1", couponId);
 
     UUID id =
         inOwner(() -> {
@@ -167,14 +171,15 @@ class OrderRepositoriesIT {
     inOwner(() ->
         orders.save(
             Order.place(
-                OrderFixtures.guestPickup(locationId, burgerId, colaId, cheeseId, "MS-1"))));
+                OrderFixtures.guestPickup(
+                    locationId, burgerId, colaId, cheeseId, "MS-1", couponId))));
 
     assertThatThrownBy(() ->
             inOwner(() ->
                 orders.save(
                     Order.place(
                         OrderFixtures.guestPickup(
-                            locationId, burgerId, colaId, cheeseId, "MS-1")))))
+                            locationId, burgerId, colaId, cheeseId, "MS-1", couponId)))))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
 
@@ -185,7 +190,8 @@ class OrderRepositoriesIT {
             orders
                 .save(
                     Order.place(
-                        OrderFixtures.guestPickup(locationId, burgerId, colaId, cheeseId, "MS-1")))
+                        OrderFixtures.guestPickup(
+                            locationId, burgerId, colaId, cheeseId, "MS-1", couponId)))
                 .getId());
 
     assertThatThrownBy(() ->
@@ -202,7 +208,8 @@ class OrderRepositoriesIT {
             orders
                 .save(
                     Order.place(
-                        OrderFixtures.guestPickup(locationId, burgerId, colaId, cheeseId, "MS-1")))
+                        OrderFixtures.guestPickup(
+                            locationId, burgerId, colaId, cheeseId, "MS-1", couponId)))
                 .getId());
 
     assertThat(TwoTenants.as(tenants.other(), () -> orders.findById(id))).isEmpty();
@@ -214,7 +221,7 @@ class OrderRepositoriesIT {
                         orders.save(
                             Order.place(
                                 OrderFixtures.guestPickup(
-                                    locationId, burgerId, colaId, cheeseId, "MS-9"))))))
+                                    locationId, burgerId, colaId, cheeseId, "MS-9", couponId))))))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
 
