@@ -5,7 +5,7 @@
   <html th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">.
   Thymeleaf escapes every th:text value, so customer-entered text cannot add markup.
 -->
-<html xmlns:th="http://www.thymeleaf.org" th:fragment="email(title, content)">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="email(title, content)">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

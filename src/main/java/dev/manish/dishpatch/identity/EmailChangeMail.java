@@ -31,6 +31,6 @@ public record EmailChangeMail(String to, String name, String link, Instant expir
   /** Leaves the address and the link out: the link changes the sign-in email until it is used. */
   @Override
   public String toString() {
-    return "EmailChangeMail[expiresAt=" + expiresAt + "]";
+    return "EmailChangeMail[expiresAt=%s]".formatted(expiresAt);
   }
 }
