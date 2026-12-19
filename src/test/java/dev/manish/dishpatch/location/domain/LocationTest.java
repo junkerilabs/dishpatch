@@ -97,6 +97,30 @@ class LocationTest {
   }
 
   @Test
+  void relocate_toAnotherAddress_clearsThePointUntilGeocoded() {
+    Location location = location("main");
+    location.locateAt(40.7, -74.0);
+    PostalAddress moved = new PostalAddress("9 Elm St", null, "Boston", "MA", "02108", "US");
+
+    location.relocate("Elm", address(), "+16175550123", ZoneId.of("America/New_York"));
+    assertThat(location.getPoint()).isPresent();
+
+    location.relocate("Elm", moved, "+16175550123", ZoneId.of("America/New_York"));
+    assertThat(location.getPoint()).isEmpty();
+    assertThat(location.getName()).isEqualTo("Elm");
+    assertThat(location.getAddress()).isEqualTo(moved);
+  }
+
+  @Test
+  void acceptOrders_false_pausesOrdering() {
+    Location location = location("main");
+
+    location.acceptOrders(false);
+
+    assertThat(location.isAcceptingOrders()).isFalse();
+  }
+
+  @Test
   void changeLegalText_replacesBothTexts() {
     Location location = location("main");
 

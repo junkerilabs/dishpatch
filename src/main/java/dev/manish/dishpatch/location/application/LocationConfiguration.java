@@ -3,6 +3,7 @@ package dev.manish.dishpatch.location.application;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import java.time.Clock;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -23,6 +24,32 @@ class LocationConfiguration {
   PublicLocationCache publicLocationCache(
       LocationRepository locations, SpecialHoursRepository specialHours) {
     return new PublicLocationCache(locations, specialHours, CLOCK);
+  }
+
+  /**
+   * Staff location use cases.
+   *
+   * @param locations the location table
+   * @param specialHours the special hours table
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationManagement locationManagement(
+      LocationRepository locations,
+      SpecialHoursRepository specialHours,
+      ApplicationEventPublisher events) {
+    return new LocationManagement(locations, specialHours, events);
+  }
+
+  /**
+   * The rule method security checks for location-scoped endpoints, named {@code locationAccess}.
+   *
+   * @return the rule
+   */
+  @Bean(LocationAccess.NAME)
+  LocationAccess locationAccess() {
+    return new LocationAccess();
   }
 
   /**

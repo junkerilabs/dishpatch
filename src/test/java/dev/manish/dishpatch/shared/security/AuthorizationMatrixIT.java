@@ -73,6 +73,11 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** Managers and owners: everyone who runs a location. */
+  private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
+
+  private static final Set<Caller> OWNERS = EnumSet.of(Caller.OWNER);
+
   private static final Pattern PATH_VARIABLE = Pattern.compile("\\{[^}]+}");
 
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
@@ -91,9 +96,23 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", OWNERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
-          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC));
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations", OWNERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}", MANAGERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}", MANAGERS),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}", OWNERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}/hours", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/special-hours/{date}",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/special-hours/{date}",
+              MANAGERS));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

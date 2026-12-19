@@ -1,0 +1,35 @@
+package dev.manish.dishpatch.location.domain;
+
+import dev.manish.dishpatch.shared.error.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+/** The location module's problem codes (CONTRIBUTING, Errors). */
+public enum LocationErrorCode implements ErrorCode {
+
+  /** Another location of the restaurant, archived or not, already uses the slug. */
+  LOCATION_SLUG_TAKEN(HttpStatus.CONFLICT, "Location URL name already used"),
+
+  /** The time zone is not a known IANA zone id. */
+  INVALID_TIME_ZONE(HttpStatus.BAD_REQUEST, "Unknown time zone"),
+
+  /** The currency is not a known ISO 4217 code with a fixed number of decimal places. */
+  INVALID_CURRENCY(HttpStatus.BAD_REQUEST, "Unknown currency");
+
+  private final HttpStatus status;
+  private final String title;
+
+  LocationErrorCode(HttpStatus status, String title) {
+    this.status = status;
+    this.title = title;
+  }
+
+  @Override
+  public HttpStatus status() {
+    return status;
+  }
+
+  @Override
+  public String title() {
+    return title;
+  }
+}
