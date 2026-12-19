@@ -4,15 +4,9 @@ import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
 import dev.manish.dishpatch.identity.domain.UserAccessChanged;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -31,14 +25,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class RefreshTokens {
 
   private static final Logger LOG = LoggerFactory.getLogger(RefreshTokens.class);
-  private static final int TOKEN_BYTES = 32;
 
   private final RefreshTokenRepository tokens;
   private final ApplicationEventPublisher events;
   private final Duration timeToLive;
   private final Duration reuseGrace;
   private final Clock clock;
-  private final SecureRandom random = new SecureRandom();
 
   /**
    * Sign-in sessions.
@@ -82,7 +74,7 @@ public class RefreshTokens {
   @Transactional
   public Optional<Rotation> rotate(String value) {
     Instant now = clock.instant();
-    Optional<RefreshToken> found = tokens.findLockedByTokenHash(hash(value));
+    Optional<RefreshToken> found = tokens.findLockedByTokenHash(OpaqueTokens.hash(value));
     if (found.isEmpty()) {
       return Optional.empty();
     }
@@ -115,7 +107,7 @@ public class RefreshTokens {
   @Transactional
   public void endSession(String value) {
     tokens
-        .findByTokenHash(hash(value))
+        .findByTokenHash(OpaqueTokens.hash(value))
         .ifPresent(token -> tokens.revokeFamily(token.getFamilyId(), clock.instant()));
   }
 
@@ -160,28 +152,10 @@ public class RefreshTokens {
    * @return the token value for the client and when it expires
    */
   private IssuedRefreshToken issue(UUID userId, UUID familyId, Instant now) {
-    byte[] bytes = new byte[TOKEN_BYTES];
-    random.nextBytes(bytes);
-    String value = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    String value = OpaqueTokens.generate();
     Instant expiresAt = now.plus(timeToLive);
-    tokens.save(new RefreshToken(userId, familyId, hash(value), expiresAt));
+    tokens.save(new RefreshToken(userId, familyId, OpaqueTokens.hash(value), expiresAt));
     return new IssuedRefreshToken(value, expiresAt);
-  }
-
-  /**
-   * The stored form of a token value.
-   *
-   * @param value the value the client holds
-   * @return its SHA-256 hash as 64 lower-case hex digits
-   */
-  static String hash(String value) {
-    try {
-      byte[] digest =
-          MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII));
-      return HexFormat.of().formatHex(digest);
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException("SHA-256 is required on every Java platform", e);
-    }
   }
 
   /**

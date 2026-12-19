@@ -19,7 +19,13 @@ public enum IdentityErrorCode implements ErrorCode {
   INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Invalid email or password"),
 
   /** The refresh cookie is missing, unknown, expired, ended or was already used. */
-  INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Session expired");
+  INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Session expired"),
+
+  /** The password reset token is unknown, expired or already used. */
+  INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
+
+  /** A password change named the wrong current password. */
+  CURRENT_PASSWORD_INCORRECT(HttpStatus.UNPROCESSABLE_CONTENT, "Current password is incorrect");
 
   private final HttpStatus status;
   private final String title;
