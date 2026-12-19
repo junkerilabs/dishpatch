@@ -44,12 +44,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
-    properties = {
-      "db-scheduler.polling-interval=200ms",
-      "CORS_ALLOWED_ORIGINS=" + ApiE2eTest.ALLOWED_ORIGIN
-    })
+    properties = "db-scheduler.polling-interval=200ms")
 @AutoConfigureRestTestClient
-@Import({PostgresContainerConfiguration.class, ApiE2eTest.Smtp.class})
+@Import({PostgresContainerConfiguration.class, ApiE2eTest.Settings.class})
 abstract class ApiE2eTest {
 
   static final String PASSWORD = "correct horse battery";
@@ -106,9 +103,12 @@ abstract class ApiE2eTest {
                 users.save(new User(email, passwordEncoder.encode(PASSWORD), "Ana", role))));
   }
 
-  /** Starts one SMTP server with the application and points the mail settings at it. */
+  /**
+   * Starts one SMTP server with the application and points the mail settings at it, and allows
+   * {@link #ALLOWED_ORIGIN} as a browser origin.
+   */
   @TestConfiguration(proxyBeanMethods = false)
-  static class Smtp {
+  static class Settings {
 
     @Bean(initMethod = "start", destroyMethod = "stop")
     GreenMail greenMail() {
@@ -122,6 +122,11 @@ abstract class ApiE2eTest {
         registry.add("spring.mail.host", () -> "127.0.0.1");
         registry.add("spring.mail.port", () -> greenMail.getSmtp().getPort());
       };
+    }
+
+    @Bean
+    DynamicPropertyRegistrar corsProperties() {
+      return registry -> registry.add("CORS_ALLOWED_ORIGINS", () -> ALLOWED_ORIGIN);
     }
   }
 }
