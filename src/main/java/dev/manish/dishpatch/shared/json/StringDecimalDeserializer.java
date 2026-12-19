@@ -23,14 +23,14 @@ final class StringDecimalDeserializer extends StdScalarDeserializer<BigDecimal> 
   @Override
   public BigDecimal deserialize(JsonParser parser, DeserializationContext context) {
     if (!parser.hasToken(JsonToken.VALUE_STRING)) {
-      return (BigDecimal) context.handleUnexpectedToken(BigDecimal.class, parser);
+      throw context.wrongTokenException(
+          parser, BigDecimal.class, JsonToken.VALUE_STRING, "a decimal is written as a string");
     }
     String text = parser.getString().trim();
     try {
       return new BigDecimal(text);
     } catch (NumberFormatException malformed) {
-      return (BigDecimal)
-          context.handleWeirdStringValue(BigDecimal.class, text, "not a decimal number");
+      throw context.weirdStringException(text, BigDecimal.class, "not a decimal number");
     }
   }
 }

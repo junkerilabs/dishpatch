@@ -82,6 +82,16 @@ class SmtpSendersTest {
   }
 
   @Test
+  void forAccount_hostThatDoesNotResolve_isRefused() {
+    // The .invalid top-level domain never resolves (RFC 2606).
+    SmtpAccount account = account("smtp.dishpatch.invalid", TlsMode.STARTTLS);
+
+    assertThatThrownBy(() -> safe.forAccount(account))
+        .isInstanceOf(MailSendException.class)
+        .hasMessageContaining("could not be resolved");
+  }
+
+  @Test
   void forAccount_unsafeAllowed_acceptsLocalServerWithoutTls() {
     SmtpSenders unsafe = new SmtpSenders(SYSTEM_PROPERTIES, true);
 
