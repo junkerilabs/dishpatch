@@ -5,6 +5,7 @@ import dev.manish.dishpatch.identity.application.PasswordResets;
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -96,6 +97,7 @@ public class SignInController {
   // Listing any response replaces the one springdoc infers, so the success response is listed too.
   @ApiResponse(responseCode = "200", description = "OK")
   @RateLimitedResponse
+  @RequiresTurnstile
   public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
     signIns.register(request.email(), request.password(), request.name());
     return ResponseEntity.accepted().build();
@@ -115,6 +117,7 @@ public class SignInController {
       description = "OK",
       content = @Content(schema = @Schema(implementation = TokenResponse.class)))
   @RateLimitedResponse
+  @RequiresTurnstile(RequiresTurnstile.When.AFTER_FAILED_SIGN_INS)
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
     return session(signIns.signIn(request.email(), request.password()));
   }
@@ -178,6 +181,7 @@ public class SignInController {
   @Operation(summary = "Email a password reset link")
   @ApiResponse(responseCode = "202", description = "Accepted")
   @RateLimitedResponse
+  @RequiresTurnstile
   public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
     passwordResets.requestReset(request.email());
     return ResponseEntity.accepted().build();
