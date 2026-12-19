@@ -2,7 +2,9 @@ package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -66,6 +68,22 @@ class StaffMemberTest {
         .subject(USER.toString())
         .claim(AccessTokenIssuer.ROLES_CLAIM, roles)
         .build();
+  }
+
+  @Test
+  void requireChecks_refuseWithTheirOwnCodes() {
+    StaffMember manager = StaffMember.at(USER, Set.of(MAIN_STREET));
+    manager.requireWorksAt(MAIN_STREET);
+    StaffMember.owner(USER).requireEveryLocation();
+
+    assertThatThrownBy(() -> manager.requireWorksAt(HARBOR))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(LocationScopeErrorCode.LOCATION_NOT_ASSIGNED));
+    assertThatThrownBy(manager::requireEveryLocation)
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(LocationScopeErrorCode.OWNERS_ONLY));
   }
 
   @Test
