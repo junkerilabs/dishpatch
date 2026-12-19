@@ -230,14 +230,15 @@ CREATE TRIGGER trg_order_status_history_set_updated_at
 CREATE INDEX ix_order_status_history_tenant_id_order_id ON order_status_history (tenant_id, order_id);
 CREATE INDEX ix_order_status_history_tenant_id_changed_by ON order_status_history (tenant_id, changed_by);
 
--- The last order number given out per location (KAN-94), raised with one UPDATE ... RETURNING
--- inside the order transaction. last_reset_on is the location's local date of the last daily reset.
+-- The last order number given out per location (KAN-94), raised with one atomic statement inside
+-- the order transaction. last_issued_on is the location's local date when it was given out, so a
+-- location that resets its numbers daily starts again at 1 on a new date.
 CREATE TABLE order_number_sequences (
-    id            uuid        NOT NULL,
-    tenant_id     uuid        NOT NULL,
-    location_id   uuid        NOT NULL,
-    last_number   bigint      NOT NULL DEFAULT 0,
-    last_reset_on date,
+    id             uuid        NOT NULL,
+    tenant_id      uuid        NOT NULL,
+    location_id    uuid        NOT NULL,
+    last_number    bigint      NOT NULL DEFAULT 0,
+    last_issued_on date        NOT NULL,
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT pk_order_number_sequences PRIMARY KEY (id),
