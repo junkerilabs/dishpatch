@@ -16,7 +16,16 @@ public enum LocationErrorCode implements ErrorCode {
   INVALID_CLOSURE(HttpStatus.UNPROCESSABLE_CONTENT, "Closure must end within the next week"),
 
   /** The currency is not a known ISO 4217 code with a fixed number of decimal places. */
-  INVALID_CURRENCY(HttpStatus.BAD_REQUEST, "Unknown currency");
+  INVALID_CURRENCY(HttpStatus.BAD_REQUEST, "Unknown currency"),
+
+  /** Google found no place for the address. */
+  ADDRESS_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "Address not found on the map"),
+
+  /** No Google Maps server key is configured, so addresses cannot be looked up. */
+  MAPS_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "Maps not set up"),
+
+  /** Google Maps could not be reached or refused the request. */
+  MAPS_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Maps service unavailable");
 
   private final HttpStatus status;
   private final String title;

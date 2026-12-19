@@ -1,6 +1,9 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
+import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -61,5 +64,33 @@ class LocationConfiguration {
   @Bean
   PublicLocations publicLocations(PublicLocationCache cache) {
     return new PublicLocations(cache, CLOCK);
+  }
+
+  /**
+   * Finds where addresses are, with stored answers.
+   *
+   * @param stored the stored answers
+   * @param google looks addresses up
+   * @param properties the Google Maps settings
+   * @return the geocoder
+   */
+  @Bean
+  Geocoder geocoder(
+      GeocodedAddressRepository stored, GoogleGeocoding google, MapsProperties properties) {
+    return new Geocoder(stored, google, properties, CLOCK);
+  }
+
+  /**
+   * Puts locations on the map and gives the staff map its key.
+   *
+   * @param locations the staff location use cases
+   * @param geocoder finds where addresses are
+   * @param properties the Google Maps settings
+   * @return the use cases
+   */
+  @Bean
+  LocationGeocoding locationGeocoding(
+      LocationManagement locations, Geocoder geocoder, MapsProperties properties) {
+    return new LocationGeocoding(locations, geocoder, properties);
   }
 }

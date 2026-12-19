@@ -144,6 +144,31 @@ class LocationE2eIT extends ApiE2eTest {
         .isEqualTo(false);
   }
 
+  @Test
+  void manager_withoutGoogleKeys_getsNoMapKeyAndClearGeocodingAnswer() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    saveUser(tenant, email, Role.MANAGER);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    String id = saveLocation(tenant).toString();
+
+    manager
+        .get("/api/v1/admin/locations/" + id + "/maps-config")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.browserKey")
+        .doesNotExist();
+    manager
+        .post("/api/v1/admin/locations/" + id + "/geocode", Map.of())
+        .expectStatus()
+        .isEqualTo(503)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("MAPS_NOT_CONFIGURED");
+  }
+
   private UUID saveLocation(Tenant tenant) {
     return TwoTenants.as(
         tenant,
