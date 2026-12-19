@@ -32,7 +32,7 @@ public record MailSettings(
     @NotBlank @Email String fromAddress,
     @NotBlank @Size(max = 100) @Pattern(regexp = "[^\\p{Cntrl}]*") String fromName,
     @NotBlank @Size(min = 32) String settingsEncryptionKey,
-    @NotBlank @Pattern(regexp = "(?:[0-9a-fA-F]{2}){8,}") String settingsEncryptionSalt,
+    @NotBlank @Pattern(regexp = "(?:[0-9a-fA-F]{2}){8,}+") String settingsEncryptionSalt,
     @DefaultValue("false") boolean allowUnsafeTenantServers) {
 
   /** Leaves the key and salt out, so they never reach a log or an error report. */
