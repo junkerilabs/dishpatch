@@ -20,6 +20,11 @@ spring:
         await-termination: true
         await-termination-period: ${SHUTDOWN_TIMEOUT:30s}
   http:
+    clients:
+      imperative:
+        # Keep the JDK client for our HTTP service clients; Cloudinary's SDK brings Apache
+        # HttpClient, which Spring would otherwise pick.
+        factory: jdk
     serviceclient:
       # Cloudflare Turnstile's siteverify call (TurnstileClient). Cloudflare suggests about 10s in
       # total; a sign-up should not wait that long, so the read timeout is shorter.
@@ -114,6 +119,12 @@ spring:
       max-request-size: 8MB
 
 dishpatch:
+  media:
+    # Direct image uploads to Cloudinary (KAN-82). The URL holds the API secret; without it image
+    # uploads answer 503.
+    cloudinary-url: ${CLOUDINARY_URL:}
+    max-size: ${MEDIA_MAX_SIZE:5MB}
+    max-dimension: ${MEDIA_MAX_DIMENSION:6000}
   location:
     maps:
       # Google Maps keys. The server key geocodes addresses and never leaves the server; without

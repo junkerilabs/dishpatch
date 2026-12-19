@@ -11,18 +11,20 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.authentication.password.CompromisedPasswordChecker;
 import org.springframework.security.authentication.password.CompromisedPasswordDecision;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -45,8 +47,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "db-scheduler.polling-interval=200ms")
-@AutoConfigureRestTestClient
-@Import({PostgresContainerConfiguration.class, ApiE2eTest.Settings.class})
+@Import({
+  PostgresContainerConfiguration.class,
+  ApiE2eTest.Settings.class,
+  FakeImageStore.Config.class
+})
 abstract class ApiE2eTest {
 
   static final String PASSWORD = "correct horse battery";
@@ -54,7 +59,12 @@ abstract class ApiE2eTest {
   /** The one browser origin allowed to call the API cross-origin. */
   static final String ALLOWED_ORIGIN = "https://shop.e2e.test";
 
-  @Autowired RestTestClient client;
+  // Built here with the JDK client, as a browser keeps no cookie jar the tests do not control.
+  // Spring would otherwise pick Apache HttpClient, which Cloudinary's SDK brings, and that client
+  // stores cookies itself, so one session's CSRF cookie would leak into another.
+  RestTestClient client;
+
+  @LocalServerPort private int port;
   @Autowired GreenMail smtp;
   @Autowired private TenantRepository tenants;
   @Autowired private UserRepository users;
@@ -63,6 +73,14 @@ abstract class ApiE2eTest {
 
   // The Have I Been Pwned service is not called from tests; it is a boundary we do not own.
   @MockitoBean CompromisedPasswordChecker compromisedPasswords;
+
+  @BeforeEach
+  void connect() {
+    client =
+        RestTestClient.bindToServer(new JdkClientHttpRequestFactory())
+            .baseUrl("http://localhost:" + port)
+            .build();
+  }
 
   @BeforeEach
   void passwordsAreNotCompromised() {

@@ -42,6 +42,7 @@
     <db-scheduler.version>17.3.0</db-scheduler.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
+    <cloudinary.version>2.7.0</cloudinary.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -123,6 +124,12 @@
       <groupId>com.github.kagkarlsson</groupId>
       <artifactId>db-scheduler-spring-boot-4-starter</artifactId>
       <version>${db-scheduler.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Signed direct uploads, asset lookups and deletes on Cloudinary (KAN-82). -->
+      <groupId>com.cloudinary</groupId>
+      <artifactId>cloudinary-http5</artifactId>
+      <version>${cloudinary.version}</version>
     </dependency>
     <!-- Request rate limits (KAN-65): token buckets held in memory, in a Caffeine cache that
          drops idle buckets. Caffeine's version comes from the Spring Boot parent. -->
