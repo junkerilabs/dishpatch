@@ -1,0 +1,116 @@
+package dev.manish.dishpatch.notification.infrastructure;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.manish.dishpatch.notification.domain.SmtpAccount;
+import dev.manish.dishpatch.notification.domain.TlsMode;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
+
+class SmtpSendersTest {
+
+  private static final Map<String, String> SYSTEM_PROPERTIES =
+      Map.of(
+          "mail.smtp.connectiontimeout", "5000",
+          "mail.smtp.timeout", "10000",
+          "mail.smtp.writetimeout", "10000",
+          "mail.smtp.starttls.enable", "false");
+
+  private final SmtpSenders safe = new SmtpSenders(SYSTEM_PROPERTIES, false);
+
+  @Test
+  void forAccount_starttls_requiresTheUpgradeAndChecksTheCertificateName() {
+    JavaMailSenderImpl sender =
+        (JavaMailSenderImpl) safe.forAccount(account("203.0.113.10", TlsMode.STARTTLS));
+
+    assertThat(sender.getJavaMailProperties())
+        .containsEntry("mail.smtp.starttls.enable", "true")
+        .containsEntry("mail.smtp.starttls.required", "true")
+        .containsEntry("mail.smtp.ssl.checkserveridentity", "true")
+        .containsEntry("mail.smtp.auth", "true")
+        .containsEntry("mail.smtp.connectiontimeout", "5000")
+        .containsEntry("mail.smtp.timeout", "10000")
+        .containsEntry("mail.smtp.writetimeout", "10000")
+        .doesNotContainKey("mail.smtp.ssl.enable");
+    assertThat(sender.getHost()).isEqualTo("203.0.113.10");
+    assertThat(sender.getPort()).isEqualTo(587);
+    assertThat(sender.getUsername()).isEqualTo("shop-user");
+    assertThat(sender.getPassword()).isEqualTo("s3cret");
+  }
+
+  @Test
+  void forAccount_implicitTls_usesTlsFromTheFirstByte() {
+    JavaMailSenderImpl sender =
+        (JavaMailSenderImpl) safe.forAccount(account("203.0.113.10", TlsMode.IMPLICIT_TLS));
+
+    assertThat(sender.getJavaMailProperties())
+        .containsEntry("mail.smtp.ssl.enable", "true")
+        .containsEntry("mail.smtp.ssl.checkserveridentity", "true")
+        .doesNotContainKey("mail.smtp.starttls.enable");
+  }
+
+  @Test
+  void forAccount_withoutTls_isRefused() {
+    SmtpAccount account = account("203.0.113.10", TlsMode.NONE);
+
+    assertThatThrownBy(() -> safe.forAccount(account))
+        .isInstanceOf(MailSendException.class)
+        .hasMessageContaining("no TLS");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "localhost",
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.169.254"
+      })
+  void forAccount_onPrivateNetwork_isRefused(String host) {
+    SmtpAccount account = account(host, TlsMode.STARTTLS);
+
+    assertThatThrownBy(() -> safe.forAccount(account))
+        .isInstanceOf(MailSendException.class)
+        .hasMessageContaining("private network");
+  }
+
+  @Test
+  void forAccount_unsafeAllowed_acceptsLocalServerWithoutTls() {
+    SmtpSenders unsafe = new SmtpSenders(SYSTEM_PROPERTIES, true);
+
+    JavaMailSenderImpl sender =
+        (JavaMailSenderImpl) unsafe.forAccount(account("localhost", TlsMode.NONE));
+
+    assertThat(sender.getJavaMailProperties())
+        .doesNotContainKeys("mail.smtp.starttls.enable", "mail.smtp.ssl.enable");
+  }
+
+  @Test
+  void forAccount_withoutSignIn_setsNoCredentials() {
+    SmtpAccount account =
+        new SmtpAccount(
+            "203.0.113.10", 25, TlsMode.STARTTLS, "", "", "orders@pasta.test", "Pasta Place");
+
+    JavaMailSenderImpl sender = (JavaMailSenderImpl) safe.forAccount(account);
+
+    assertThat(sender.getUsername()).isNull();
+    assertThat(sender.getJavaMailProperties()).containsEntry("mail.smtp.auth", "false");
+  }
+
+  @Test
+  void smtpAccount_toString_leavesThePasswordOut() {
+    assertThat(account("203.0.113.10", TlsMode.STARTTLS).toString()).doesNotContain("s3cret");
+  }
+
+  private static SmtpAccount account(String host, TlsMode tlsMode) {
+    return new SmtpAccount(
+        host, 587, tlsMode, "shop-user", "s3cret", "orders@pasta.test", "Pasta Place");
+  }
+}

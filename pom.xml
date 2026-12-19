@@ -41,6 +41,7 @@
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
     <db-scheduler.version>17.3.0</db-scheduler.version>
     <bucket4j.version>8.23.0</bucket4j.version>
+    <greenmail.version>2.1.18</greenmail.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -124,6 +125,16 @@
       <artifactId>caffeine</artifactId>
     </dependency>
     <dependency>
+      <!-- Email over SMTP through JavaMailSender (KAN-61). -->
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-mail</artifactId>
+    </dependency>
+    <dependency>
+      <!-- Email templates; output is escaped by default (KAN-61). -->
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-thymeleaf</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.springdoc</groupId>
       <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
       <version>${springdoc.version}</version>
@@ -167,6 +178,20 @@
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
       <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- In-process SMTP server the mail tests send to and read back from. -->
+      <groupId>com.icegreen</groupId>
+      <artifactId>greenmail-junit5</artifactId>
+      <version>${greenmail.version}</version>
+      <scope>test</scope>
+      <exclusions>
+        <!-- The same classes come from angus-mail through spring-boot-starter-mail. -->
+        <exclusion>
+          <groupId>org.eclipse.angus</groupId>
+          <artifactId>jakarta.mail</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>com.tngtech.archunit</groupId>
