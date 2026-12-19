@@ -348,6 +348,12 @@ the full rules and the reasoning.
   for one method and path, per client address and, when signed in, per user. Over the limit the
   answer is 429 with `Retry-After`. A story that adds a sensitive endpoint adds its policy there
   and lists the 429 in its OpenAPI annotations.
+- Bot checks use Cloudflare Turnstile. Mark a handler `@RequiresTurnstile` (every request) or
+  `@RequiresTurnstile(AFTER_FAILED_SIGN_INS)` (only once the client address has had refused
+  sign-ins), and the browser sends the widget token in `X-Turnstile-Token`. A missing or refused
+  token gets 400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. When Cloudflare can't be reached the
+  answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`
+  shows how to stub Cloudflare.
 - CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
   and a preflight cached for an hour. An origin is a scheme, host and optional port, with no
   wildcard, path or trailing slash; anything else stops the application at startup. A new request

@@ -6,6 +6,9 @@ dishpatch:
       customer-keys: test-only-customer-signing-key-0000000000
       staff-keys: test-only-staff-signing-key-000000000000000
       operator-keys: test-only-operator-signing-key-0000000000
+    # TurnstileIT switches the bot checks on with a stubbed Cloudflare client.
+    turnstile:
+      enabled: false
   rate-limit:
     # Integration tests sign in many times from one address; RateLimitIT sets its own low limits.
     policies:

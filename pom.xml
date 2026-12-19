@@ -130,6 +130,11 @@
       <artifactId>caffeine</artifactId>
     </dependency>
     <dependency>
+      <!-- RestClient and HTTP service clients with timeouts from spring.http.serviceclient.* (KAN-59). -->
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
+    </dependency>
+    <dependency>
       <!-- Email over SMTP through JavaMailSender (KAN-61). -->
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-mail</artifactId>

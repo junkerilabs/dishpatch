@@ -83,6 +83,7 @@ public class SecurityConfiguration {
           "Idempotency-Key",
           "X-Request-Id",
           "X-Tenant",
+          RequiresTurnstile.HEADER,
           "X-XSRF-TOKEN");
 
   /** Response headers a browser script may read cross-origin. */
