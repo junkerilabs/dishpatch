@@ -78,6 +78,8 @@ public class SignInController {
   @PostMapping("/register")
   @PermitAll
   @Operation(summary = "Create a customer account")
+  // Listing any response replaces the one springdoc infers, so the success response is listed too.
+  @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
       responseCode = "429",
       description = "Too many attempts from this address. Try again after Retry-After seconds.",
@@ -100,6 +102,10 @@ public class SignInController {
   @PostMapping("/login")
   @PermitAll
   @Operation(summary = "Sign in with email and password")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = TokenResponse.class)))
   @ApiResponse(
       responseCode = "429",
       description = "Too many attempts from this address. Try again after Retry-After seconds.",
