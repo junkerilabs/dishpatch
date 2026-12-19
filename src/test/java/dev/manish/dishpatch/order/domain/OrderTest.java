@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;

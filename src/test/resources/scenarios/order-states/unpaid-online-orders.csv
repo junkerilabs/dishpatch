@@ -1,0 +1,6 @@
+scenario,description,verdict,fulfillment,payment_status,from_status,to_status,outcome,legacy_value,reason,decision,source
+unpaid-01,an online order with a pending payment cannot be confirmed (BR-023),fix,delivery,pending,pending,confirmed,REJECTED,ALLOWED,staff wait for the payment,BR-023 answered 2026-12-19,legacy code services/order.service.ts validateStatusTransition looks only at status and fulfillment
+unpaid-02,an online order with a failed payment cannot be confirmed (BR-023),fix,pickup,failed,pending,confirmed,REJECTED,ALLOWED,staff wait for the payment,BR-023 answered 2026-12-19,legacy code services/order.service.ts validateStatusTransition looks only at status and fulfillment
+unpaid-03,an online order with a pending payment cannot go straight to preparing (BR-023),fix,delivery,pending,pending,preparing,REJECTED,ALLOWED,staff wait for the payment,BR-023 answered 2026-12-19,legacy code services/order.service.ts validateStatusTransition looks only at status and fulfillment
+unpaid-04,an online order with a pending payment can be cancelled,keep,delivery,pending,pending,cancelled,ALLOWED,,,,legacy code services/order.service.ts validateStatusTransition looks only at status and fulfillment
+unpaid-05,a paid online order can be confirmed,keep,delivery,paid,pending,confirmed,ALLOWED,,,,legacy code services/order.service.ts validateStatusTransition

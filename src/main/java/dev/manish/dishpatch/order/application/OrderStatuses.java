@@ -1,0 +1,163 @@
+package dev.manish.dishpatch.order.application;
+
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderStatusChanged;
+import dev.manish.dishpatch.order.StaffMember;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.web.IfMatch;
+import java.time.Clock;
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Changes order statuses for staff, customers and the system. Each change checks who is asking, the
+ * order's version and {@code OrderTransitions}, then writes the status history entry and publishes
+ * {@link OrderStatusChanged} in the same transaction.
+ *
+ * <p>Two people changing one order at once cannot both win: a caller holding an older version gets
+ * 412 from its {@code If-Match}, and of two requests that read the same version, the second to
+ * commit fails Hibernate's version check and gets 409.
+ */
+@Service
+public class OrderStatuses {
+
+  private static final Clock CLOCK = Clock.systemUTC();
+
+  private final OrderRepository orders;
+  private final OrderStatusChangeRepository history;
+  private final ApplicationEventPublisher events;
+
+  /**
+   * Creates the service.
+   *
+   * @param orders reads and saves orders
+   * @param history writes status history
+   * @param events publishes the changes
+   */
+  OrderStatuses(
+      OrderRepository orders,
+      OrderStatusChangeRepository history,
+      ApplicationEventPublisher events) {
+    this.orders = orders;
+    this.history = history;
+    this.events = events;
+  }
+
+  /**
+   * Moves an order for a restaurant worker. Staff and managers act only at their own locations
+   * (BR-007); an order elsewhere reads as not found, so its existence is not revealed.
+   *
+   * @param orderId the order
+   * @param to the status asked for
+   * @param precondition the version the worker read
+   * @param reason why, such as a cancellation reason; blank for none
+   * @param staff who is asking and where they work
+   * @return the order after the change
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
+   *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED}, {@link OrderErrorCode#ORDER_NOT_PAID} or a
+   *     precondition code
+   */
+  @Transactional
+  public Order changeByStaff(
+      UUID orderId, OrderStatus to, IfMatch precondition, String reason, StaffMember staff) {
+    Order order = find(orderId);
+    if (!staff.worksAt(order.getLocationId())) {
+      throw notFound();
+    }
+    precondition.check(order.getVersion());
+    OrderStatus from = order.moveTo(to);
+    return record(
+        order,
+        OrderStatusChange.byUser(orderId, from, to, staff.userId(), reason, CLOCK.instant()));
+  }
+
+  /**
+   * Cancels an order for the signed-in customer who placed it, before the kitchen starts.
+   *
+   * @param orderId the order
+   * @param customerId the signed-in customer
+   * @param precondition the version the customer read
+   * @param reason why; blank for none
+   * @return the order after the change
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND} when the order is not
+   *     theirs, {@link OrderErrorCode#ORDER_CANCEL_TOO_LATE} or a precondition code
+   */
+  @Transactional
+  public Order cancelByCustomer(
+      UUID orderId, UUID customerId, IfMatch precondition, String reason) {
+    Order order = find(orderId);
+    if (!(order.getCustomer() instanceof OrderCustomer.SignedIn signedIn)
+        || !signedIn.userId().equals(customerId)) {
+      throw notFound();
+    }
+    precondition.check(order.getVersion());
+    OrderStatus from = order.cancelForCustomer();
+    return record(
+        order,
+        OrderStatusChange.byUser(
+            orderId, from, OrderStatus.CANCELLED, customerId, reason, CLOCK.instant()));
+  }
+
+  /**
+   * Moves an order for the system, such as the job that cancels abandoned online orders. Runs in
+   * the caller's transaction.
+   *
+   * @param orderId the order
+   * @param to the status asked for
+   * @param reason why, kept in the history
+   * @return the order after the change
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
+   *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED} or {@link OrderErrorCode#ORDER_NOT_PAID}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Order changeBySystem(UUID orderId, OrderStatus to, String reason) {
+    Order order = find(orderId);
+    OrderStatus from = order.moveTo(to);
+    return record(order, OrderStatusChange.bySystem(orderId, from, to, reason, CLOCK.instant()));
+  }
+
+  /**
+   * Records that an order's payment arrived, so staff can accept it (BR-023). Runs in the caller's
+   * transaction, such as the one that handles the payment provider's webhook.
+   *
+   * @param orderId the order
+   * @return the order after the change
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Order recordPaymentReceived(UUID orderId) {
+    Order order = find(orderId);
+    order.recordPaymentReceived();
+    return orders.saveAndFlush(order);
+  }
+
+  private Order record(Order order, OrderStatusChange change) {
+    Order saved = orders.saveAndFlush(order);
+    history.save(change);
+    events.publishEvent(
+        new OrderStatusChanged(
+            saved.getId(),
+            saved.getLocationId(),
+            change.getFromStatus().orElseThrow(),
+            change.getToStatus(),
+            change.getChangedAt()));
+    return saved;
+  }
+
+  private Order find(UUID orderId) {
+    return orders.findById(orderId).orElseThrow(OrderStatuses::notFound);
+  }
+
+  private static DomainException notFound() {
+    return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
+  }
+}

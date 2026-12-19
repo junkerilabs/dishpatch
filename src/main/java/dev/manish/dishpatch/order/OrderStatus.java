@@ -1,6 +1,9 @@
-package dev.manish.dishpatch.order.domain;
+package dev.manish.dishpatch.order;
 
-/** Where an order is in its life. The allowed moves between them come with KAN-98. */
+/**
+ * Where an order is in its life. The allowed moves between them are in {@code OrderTransitions} and
+ * drawn in docs/architecture/order-states.md.
+ */
 public enum OrderStatus {
   /** Placed, waiting for the location to accept it (and for an online payment). */
   PENDING,
