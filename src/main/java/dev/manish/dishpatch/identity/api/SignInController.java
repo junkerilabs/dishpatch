@@ -2,7 +2,12 @@ package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -13,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -77,6 +83,16 @@ public class SignInController {
   @PostMapping("/register")
   @PermitAll
   @Operation(summary = "Create a customer account")
+  // Listing any response replaces the one springdoc infers, so the success response is listed too.
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "429",
+      description = "Too many attempts from this address. Try again after Retry-After seconds.",
+      headers = @Header(name = HttpHeaders.RETRY_AFTER, schema = @Schema(type = "integer")),
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
     signIns.register(request.email(), request.password(), request.name());
     return ResponseEntity.accepted().build();
@@ -91,6 +107,18 @@ public class SignInController {
   @PostMapping("/login")
   @PermitAll
   @Operation(summary = "Sign in with email and password")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = TokenResponse.class)))
+  @ApiResponse(
+      responseCode = "429",
+      description = "Too many attempts from this address. Try again after Retry-After seconds.",
+      headers = @Header(name = HttpHeaders.RETRY_AFTER, schema = @Schema(type = "integer")),
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
     return session(signIns.signIn(request.email(), request.password()));
   }

@@ -1,6 +1,6 @@
 # 8. Rate limiting with Bucket4j on PostgreSQL
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR 0016
 - **Date:** 2026-12-18
 - **Story:** KAN-65
 

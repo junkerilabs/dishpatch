@@ -13,7 +13,7 @@ from the [template](template.md).
 | [0005](0005-postgres-notify-outbox.md) | PostgreSQL outbox with LISTEN/NOTIFY wake-ups instead of polling; no message broker | Superseded in part by 0013 |
 | [0006](0006-in-process-cache.md) | In-process Caffeine cache evicted by NOTIFY; no Redis | Accepted |
 | [0007](0007-resilience4j.md) | Resilience4j timeouts, retries and circuit breakers for every outbound call | Superseded by 0014 |
-| [0008](0008-rate-limits-on-postgres.md) | Rate limiting with Bucket4j on PostgreSQL | Accepted |
+| [0008](0008-rate-limits-on-postgres.md) | Rate limiting with Bucket4j on PostgreSQL | Superseded by 0016 |
 | [0009](0009-fresh-start-instead-of-side-by-side.md) | Launch fresh instead of running old and new side by side; import parked | Accepted |
 | [0010](0010-verification-strategy.md) | Verify business behaviour with golden scenarios, contract tests and data reconciliation | Superseded in part by 0015 |
 | [0011](0011-database-conventions.md) | Database conventions: keys, tenancy, types, delete rules and migrations, checked by a schema test | Accepted |
@@ -21,3 +21,4 @@ from the [template](template.md).
 | [0013](0013-db-scheduler.md) | db-scheduler for side effects and scheduled jobs | Accepted |
 | [0014](0014-built-in-timeouts-and-retry.md) | Spring's built-in timeouts and retry for outbound calls; no circuit breaker library | Accepted |
 | [0015](0015-golden-scenarios-without-capture.md) | Golden scenarios as plain JUnit parameterized tests, with expected values from the legacy tests and code; no capture tool | Accepted |
+| [0016](0016-rate-limits-in-memory.md) | Rate limiting with Bucket4j in memory while there is one instance | Accepted |
