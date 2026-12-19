@@ -1,0 +1,55 @@
+package dev.manish.dishpatch.printing.infrastructure;
+
+import java.time.Duration;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.utility.MountableFile;
+
+/**
+ * The local broker from {@code docker-compose.yml} (same image, configuration, access rules and
+ * start script), so tests run against the authentication and topic rules developers use.
+ */
+public final class MosquittoContainer extends GenericContainer<MosquittoContainer> {
+
+  /** The pinned image from docker-compose.yml. */
+  public static final String IMAGE = "eclipse-mosquitto:2.0.23";
+
+  public static final String WORKER = "dishpatch-worker";
+  public static final String WORKER_PASSWORD = "worker-test-password";
+  public static final String PRINTER = "TESTPRINTER1";
+  public static final String PRINTER_PASSWORD = "printer-test-password";
+  public static final String OTHER_PRINTER = "TESTPRINTER2";
+
+  /** Creates the container with a worker account and two printer accounts. */
+  public MosquittoContainer() {
+    super(IMAGE);
+    withEnv("MQTT_WORKER_USERNAME", WORKER);
+    withEnv("MQTT_WORKER_PASSWORD", WORKER_PASSWORD);
+    withEnv(
+        "MQTT_PRINTER_ACCOUNTS",
+        PRINTER + ":" + PRINTER_PASSWORD + " " + OTHER_PRINTER + ":" + PRINTER_PASSWORD);
+    for (String file : new String[] {"mosquitto.conf", "acl", "start.sh"}) {
+      withCopyFileToContainer(
+          MountableFile.forHostPath("docker/mosquitto/" + file), "/mosquitto/config/" + file);
+    }
+    withCreateContainerCmdModifier(
+        cmd -> cmd.withEntrypoint("/bin/sh", "/mosquitto/config/start.sh"));
+    withExposedPorts(1883);
+    waitingFor(Wait.forListeningPort());
+    withStartupTimeout(Duration.ofSeconds(60));
+  }
+
+  /** Settings that point the application at this broker. */
+  public PrintingSettings settings(Duration ackTimeout, int maxAttempts) {
+    return new PrintingSettings(
+        true,
+        getHost(),
+        getMappedPort(1883),
+        false,
+        WORKER,
+        WORKER_PASSWORD,
+        "PrintSuccess",
+        ackTimeout,
+        maxAttempts);
+  }
+}

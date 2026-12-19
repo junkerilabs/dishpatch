@@ -61,6 +61,14 @@ services:
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
       MAIL_SETTINGS_ENCRYPTION_KEY: ${MAIL_SETTINGS_ENCRYPTION_KEY:?Set MAIL_SETTINGS_ENCRYPTION_KEY in deploy/.env}
       MAIL_SETTINGS_ENCRYPTION_SALT: ${MAIL_SETTINGS_ENCRYPTION_SALT:?Set MAIL_SETTINGS_ENCRYPTION_SALT in deploy/.env}
+      # The printers' MQTT broker (KAN-205) and the worker account on it. Printing stays off until
+      # PRINTING_ENABLED=true; TLS on 8883 is the default.
+      PRINTING_ENABLED: ${PRINTING_ENABLED:-false}
+      MQTT_HOST: ${MQTT_HOST:-}
+      MQTT_PORT: ${MQTT_PORT:-8883}
+      MQTT_TLS: ${MQTT_TLS:-true}
+      MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:-}
+      MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:-}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:

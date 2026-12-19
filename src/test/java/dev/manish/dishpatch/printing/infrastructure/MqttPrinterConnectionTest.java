@@ -1,0 +1,31 @@
+package dev.manish.dishpatch.printing.infrastructure;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
+
+/** The connection without a broker; the broker tests are in PrintJobsIT. */
+class MqttPrinterConnectionTest {
+
+  private static PrintingSettings settings(boolean tls) {
+    return new PrintingSettings(
+        true, "127.0.0.1", 1, tls, "worker", "secret", "PrintSuccess", Duration.ofMillis(200), 1);
+  }
+
+  @Test
+  void constructor_withTls_doesNotConnectUntilStarted() {
+    MqttPrinterConnection connection = new MqttPrinterConnection(settings(true));
+
+    assertThat(connection.isRunning()).isFalse();
+    assertThat(connection.isConnected()).isFalse();
+  }
+
+  @Test
+  void subscribe_notConnected_logsInsteadOfFailing() {
+    MqttPrinterConnection connection = new MqttPrinterConnection(settings(false));
+
+    assertThatNoException().isThrownBy(connection::subscribe);
+  }
+}

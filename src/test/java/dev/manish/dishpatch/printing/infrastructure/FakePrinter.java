@@ -1,0 +1,108 @@
+package dev.manish.dishpatch.printing.infrastructure;
+
+import com.hivemq.client.mqtt.MqttClient;
+import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
+import com.hivemq.client.mqtt.datatypes.MqttQos;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient;
+import com.hivemq.client.mqtt.mqtt3.message.publish.Mqtt3Publish;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
+
+/**
+ * Stands in for a cloud printer: signs in with its own account, reads its command topic, and
+ * answers each job with the recorded replies the test chooses. Replies use the formats from the
+ * Cloud Printer User Manual V2, section 8.2.
+ */
+public final class FakePrinter implements AutoCloseable {
+
+  /** A job as the printer read it, with its ESC/POS content in hex. */
+  public record Job(String replyTopic, String ticketId, String contentHex, MqttQos qos) {}
+
+  private final String printerId;
+  private final Mqtt3BlockingClient client;
+  private final List<Job> jobs = new CopyOnWriteArrayList<>();
+
+  /**
+   * Connects and starts answering.
+   *
+   * @param answers for the n-th job (counted from 1) and its ticket id, the payloads to publish on
+   *     the job's reply topic, in order
+   */
+  public FakePrinter(
+      MosquittoContainer broker,
+      String printerId,
+      BiFunction<Integer, String, List<String>> answers) {
+    this.printerId = printerId;
+    this.client =
+        MqttClient.builder()
+            .useMqttVersion3()
+            .identifier("fake-" + printerId)
+            .serverHost(broker.getHost())
+            .serverPort(broker.getMappedPort(1883))
+            .buildBlocking();
+    client
+        .toAsync()
+        .publishes(
+            MqttGlobalPublishFilter.SUBSCRIBED,
+            publish -> {
+              Job job = read(publish);
+              jobs.add(job);
+              for (String payload : answers.apply(jobs.size(), job.ticketId())) {
+                client
+                    .publishWith()
+                    .topic(job.replyTopic().isEmpty() ? "PrintSuccess" : job.replyTopic())
+                    .qos(MqttQos.AT_LEAST_ONCE)
+                    .payload(payload.getBytes(StandardCharsets.US_ASCII))
+                    .send();
+              }
+            });
+    client
+        .connectWith()
+        .simpleAuth()
+        .username(printerId)
+        .password(MosquittoContainer.PRINTER_PASSWORD.getBytes(StandardCharsets.UTF_8))
+        .applySimpleAuth()
+        .send();
+    client.subscribeWith().topicFilter("Prn" + printerId).qos(MqttQos.EXACTLY_ONCE).send();
+  }
+
+  /** A recorded reply of the given type for a ticket, as this printer sends it. */
+  public String reply(int type, String ticketId) {
+    String ticket = type == 3 ? ticketId + "-Received" : ticketId;
+    return type + ";[" + printerId + "];9800;" + ticket;
+  }
+
+  /** The jobs read so far. */
+  public List<Job> jobs() {
+    return List.copyOf(jobs);
+  }
+
+  @Override
+  public void close() {
+    client.disconnect();
+  }
+
+  /** Splits a frame into reply topic, ticket id and content. */
+  private static Job read(Mqtt3Publish publish) {
+    byte[] frame = publish.getPayloadAsBytes();
+    int topicEnd = indexOfZero(frame, 1);
+    int ticketEnd = indexOfZero(frame, topicEnd + 1);
+    return new Job(
+        new String(frame, 1, topicEnd - 1, StandardCharsets.US_ASCII),
+        new String(frame, topicEnd + 1, ticketEnd - topicEnd - 1, StandardCharsets.US_ASCII),
+        HexFormat.of().formatHex(frame, ticketEnd + 1, frame.length),
+        publish.getQos());
+  }
+
+  private static int indexOfZero(byte[] bytes, int from) {
+    for (int i = from; i < bytes.length; i++) {
+      if (bytes[i] == 0) {
+        return i;
+      }
+    }
+    throw new IllegalArgumentException("frame field is not terminated");
+  }
+}

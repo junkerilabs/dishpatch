@@ -90,6 +90,15 @@ fake those headers.
   `MAIL_SETTINGS_ENCRYPTION_SALT` (hex, `openssl rand -hex 16`) encrypt restaurants' SMTP
   passwords in the database. Use different values per environment and keep them: changing either
   makes the stored passwords unreadable, and every restaurant has to enter its password again.
+- `PRINTING_ENABLED` turns printing on. `MQTT_HOST`, `MQTT_PORT` (8883 by default) and
+  `MQTT_TLS` (on by default) point at the printers' broker, and `MQTT_WORKER_USERNAME` and
+  `MQTT_WORKER_PASSWORD` are the application's account there. With printing on, a missing host or
+  account stops the application at startup. Each printer signs in with its own account named after
+  its printer id; it reads only its command topic `Prn<printer id>` and writes the shared
+  `PrintSuccess` reply topic and `heartbeat` topic (the local rules are in
+  `docker/mosquitto/acl`). `PRINT_ACK_TIMEOUT` (15s) and `PRINT_MAX_ATTEMPTS` (3) tune how long
+  the application waits for each printer acknowledgement and how often it sends a job no printer
+  confirmed receiving.
 
 ## Health checks
 

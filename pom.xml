@@ -42,6 +42,7 @@
     <db-scheduler.version>17.3.0</db-scheduler.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
+    <hivemq-mqtt-client.version>1.4.2</hivemq-mqtt-client.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -111,6 +112,12 @@
       <groupId>com.googlecode.libphonenumber</groupId>
       <artifactId>libphonenumber</artifactId>
       <version>${libphonenumber.version}</version>
+    </dependency>
+    <dependency>
+      <!-- MQTT 3.1.1 client for the in-store cloud printers (KAN-138): QoS 2 and reconnects. -->
+      <groupId>com.hivemq</groupId>
+      <artifactId>hivemq-mqtt-client</artifactId>
+      <version>${hivemq-mqtt-client.version}</version>
     </dependency>
     <dependency>
       <!-- Scheduled jobs and side-effect tasks on PostgreSQL (ADR 0013). -->

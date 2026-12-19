@@ -206,6 +206,21 @@ dishpatch:
     # Lets a restaurant's account send unencrypted or to a private network address, such as
     # Mailpit on localhost. Local development only; always off under the prod profile.
     allow-unsafe-tenant-servers: ${MAIL_ALLOW_UNSAFE_TENANT_SERVERS:false}
+  printing:
+    # The MQTT broker the in-store cloud printers connect to. Off by default; local development
+    # uses the Mosquitto container from docker-compose.yml, without TLS.
+    enabled: ${PRINTING_ENABLED:false}
+    host: ${MQTT_HOST:localhost}
+    port: ${MQTT_PORT:1883}
+    tls: ${MQTT_TLS:false}
+    username: ${MQTT_WORKER_USERNAME:}
+    password: ${MQTT_WORKER_PASSWORD:}
+    # Where printers report on jobs; acknowledgements are matched by ticket id.
+    reply-topic: ${MQTT_REPLY_TOPIC:PrintSuccess}
+    # How long to wait for each printer acknowledgement, and how often a job that no printer
+    # confirmed receiving is sent again.
+    ack-timeout: ${PRINT_ACK_TIMEOUT:15s}
+    max-attempts: ${PRINT_MAX_ATTEMPTS:3}
 
 db-scheduler:
   # Scheduled jobs and side-effect tasks (ADR 0013), stored in scheduled_tasks. Every instance runs
@@ -347,6 +362,11 @@ dishpatch:
   mail:
     from-address: ${MAIL_FROM_ADDRESS:}
     allow-unsafe-tenant-servers: false
+  printing:
+    # TLS on 8883 by default; the broker host has no development default.
+    host: ${MQTT_HOST:}
+    port: ${MQTT_PORT:8883}
+    tls: ${MQTT_TLS:true}
 
 springdoc:
   api-docs:

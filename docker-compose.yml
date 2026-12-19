@@ -38,6 +38,7 @@ services:
     environment:
       MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:?Set MQTT_WORKER_USERNAME in .env}
       MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:?Set MQTT_WORKER_PASSWORD in .env}
+      MQTT_PRINTER_ACCOUNTS: ${MQTT_PRINTER_ACCOUNTS:-}
     entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
     ports:
       - "127.0.0.1:${MQTT_PORT:-1883}:1883"

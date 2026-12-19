@@ -1,0 +1,220 @@
+package dev.manish.dishpatch.printing.infrastructure;
+
+import com.hivemq.client.mqtt.MqttClient;
+import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
+import com.hivemq.client.mqtt.datatypes.MqttQos;
+import com.hivemq.client.mqtt.exceptions.ConnectionFailedException;
+import com.hivemq.client.mqtt.exceptions.MqttClientStateException;
+import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedContext;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3ClientBuilder;
+import com.hivemq.client.mqtt.mqtt3.exceptions.Mqtt3ConnAckException;
+import com.hivemq.client.mqtt.mqtt3.exceptions.Mqtt3SubAckException;
+import com.hivemq.client.mqtt.mqtt3.message.publish.Mqtt3Publish;
+import dev.manish.dishpatch.printing.domain.PrinterMessage;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.SmartLifecycle;
+
+/**
+ * The application's connection to the printers' MQTT broker (MQTT 3.1.1, HiveMQ client). It
+ * publishes job frames at QoS 2, as the printers require, and hands each printer reply to whoever
+ * waits for that ticket id. The client reconnects on its own and subscribes again on every connect.
+ */
+public final class MqttPrinterConnection implements SmartLifecycle {
+
+  private static final Logger log = LoggerFactory.getLogger(MqttPrinterConnection.class);
+
+  private final PrintingSettings settings;
+  private final Mqtt3AsyncClient client;
+  private final ConcurrentHashMap<String, BlockingQueue<PrinterMessage>> waiting =
+      new ConcurrentHashMap<>();
+  private volatile boolean running;
+
+  /** Builds the client; it connects when the application starts. */
+  public MqttPrinterConnection(PrintingSettings settings) {
+    this.settings = settings;
+    Mqtt3ClientBuilder builder =
+        MqttClient.builder()
+            .useMqttVersion3()
+            .identifier("dishpatch-" + UUID.randomUUID())
+            .serverHost(settings.host())
+            .serverPort(settings.port())
+            .automaticReconnectWithDefaultConfig()
+            // Subscribe on a thread of its own: the listener runs on the client's I/O thread.
+            .addConnectedListener(context -> Thread.ofVirtual().start(this::subscribe))
+            .addDisconnectedListener(this::onDisconnected);
+    if (settings.tls()) {
+      builder = builder.sslWithDefaultConfig();
+    }
+    this.client =
+        builder
+            .simpleAuth()
+            .username(settings.username())
+            .password(settings.password().getBytes(StandardCharsets.UTF_8))
+            .applySimpleAuth()
+            .buildAsync();
+    client.publishes(MqttGlobalPublishFilter.SUBSCRIBED, this::onReply);
+  }
+
+  /**
+   * Connects in the background, so the application starts even while the broker is down; the client
+   * keeps retrying on its own.
+   */
+  @Override
+  public void start() {
+    running = true;
+    Thread.ofVirtual().name("printer-broker-connect").start(this::connect);
+  }
+
+  /**
+   * Disconnects; jobs waiting for a reply then time out. A disconnect alone does not end the
+   * client's reconnect attempts, so the next failed attempt after a stop also cancels them.
+   */
+  @Override
+  public void stop() {
+    running = false;
+    try {
+      client.toBlocking().disconnect();
+    } catch (MqttClientStateException e) {
+      log.debug("Printer broker was not connected at shutdown");
+    }
+  }
+
+  @Override
+  public boolean isRunning() {
+    return running;
+  }
+
+  /** Whether the broker connection is up right now. */
+  public boolean isConnected() {
+    return client.getState().isConnected();
+  }
+
+  /**
+   * Starts collecting the printer replies for one ticket id. Call it before publishing, so a fast
+   * reply is not missed, and close it when the job has ended.
+   */
+  public Replies expect(String ticketId) {
+    BlockingQueue<PrinterMessage> queue = new LinkedBlockingQueue<>();
+    waiting.put(ticketId, queue);
+    return new Replies(ticketId, queue);
+  }
+
+  /**
+   * Publishes a frame to a printer's command topic at QoS 2 and waits until the broker has it.
+   *
+   * @return whether the broker took the frame within the acknowledgement timeout
+   */
+  public boolean publish(String commandTopic, byte[] frame) {
+    try {
+      client
+          .publishWith()
+          .topic(commandTopic)
+          .qos(MqttQos.EXACTLY_ONCE)
+          .payload(frame)
+          .send()
+          .get(settings.ackTimeout().toMillis(), TimeUnit.MILLISECONDS);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    } catch (ExecutionException | TimeoutException e) {
+      log.warn("Publishing a print job to {} failed: {}", commandTopic, e.getMessage());
+      return false;
+    }
+  }
+
+  /**
+   * The first connect. It returns once connected, however many automatic retries that takes, and
+   * fails only when the connection is stopped before it succeeds.
+   */
+  private void connect() {
+    try {
+      client.toBlocking().connectWith().cleanSession(true).send();
+    } catch (ConnectionFailedException | Mqtt3ConnAckException e) {
+      log.debug("Stopped connecting to the printer broker: {}", e.getMessage());
+    }
+  }
+
+  /** Logs a failed or lost connection while running; after a stop, ends the retries instead. */
+  private void onDisconnected(MqttClientDisconnectedContext context) {
+    if (running) {
+      log.warn(
+          "Printer broker connection failed or lost; retrying: {}",
+          context.getCause().getMessage());
+    } else {
+      context.getReconnector().reconnect(false);
+    }
+  }
+
+  /** Subscribes to the reply topic; runs on every connect, the first and each reconnect. */
+  void subscribe() {
+    try {
+      client
+          .toBlocking()
+          .subscribeWith()
+          .topicFilter(settings.replyTopic())
+          .qos(MqttQos.AT_LEAST_ONCE)
+          .send();
+    } catch (Mqtt3SubAckException | MqttClientStateException e) {
+      log.warn("Subscribing to printer replies failed: {}", e.getMessage());
+    }
+  }
+
+  /** Hands a reply to the job waiting for its ticket id; other traffic is ignored. */
+  private void onReply(Mqtt3Publish publish) {
+    String payload =
+        publish
+            .getPayload()
+            .map(bytes -> StandardCharsets.UTF_8.decode(bytes).toString())
+            .orElse("");
+    PrinterMessage.parse(payload)
+        .filter(message -> !message.ticketId().isEmpty())
+        .ifPresent(message -> {
+          BlockingQueue<PrinterMessage> queue = waiting.get(message.ticketId());
+          if (queue != null) {
+            queue.add(message);
+          }
+        });
+  }
+
+  /** The replies to one ticket id, in the order they arrive. */
+  public final class Replies implements AutoCloseable {
+
+    private final String ticketId;
+    private final BlockingQueue<PrinterMessage> queue;
+
+    /** Wraps the queue registered for a ticket id. */
+    private Replies(String ticketId, BlockingQueue<PrinterMessage> queue) {
+      this.ticketId = ticketId;
+      this.queue = queue;
+    }
+
+    /** The next reply, or empty when none arrives within the timeout. */
+    public Optional<PrinterMessage> next(Duration timeout) {
+      try {
+        return Optional.ofNullable(queue.poll(timeout.toMillis(), TimeUnit.MILLISECONDS));
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return Optional.empty();
+      }
+    }
+
+    /** Stops collecting replies for this ticket id. */
+    @Override
+    public void close() {
+      waiting.remove(ticketId, queue);
+    }
+  }
+}
