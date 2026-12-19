@@ -447,28 +447,28 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 | Trivy | Known vulnerabilities with a fix available in the container image | Yes, CI job fails |
 | SonarCloud | Quality gate on new code: coverage, duplication, reliability, security | Yes |
 | DeepSource | Review comments on pull requests, secret scanning, coverage history | No |
-| CodeRabbit | Review comments on pull requests: design, correctness and the rules in this guide | No |
-| Greptile | The same review, as a second reviewer that runs on each push | No |
-| PR-Agent | Fallback review on request, when CodeRabbit and Greptile do not review | No |
+| CodePeel | Review comments on pull requests: design, correctness and the rules in this guide | No |
+| PR-Agent | Fallback review on request, when CodePeel does not review | No |
 
 - Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
-  and `.coderabbit.yaml` and `.pr_agent.toml` tell the review tools not to comment on formatting
-  or style.
-- CodeRabbit, Greptile and PR-Agent are advisory. Answer or resolve their comments like any other review
-  comment, since conversation resolution is required before merge; they never decide whether a
-  change can merge.
+  CodePeel ignores formatting by default, and `.pr_agent.toml` tells PR-Agent not to comment on
+  formatting or style.
+- CodePeel's pre-merge check (`codepeel/premerge`) is required on `main`, so a CodePeel finding
+  blocks the merge until it is fixed. Fix findings by hand in the same pull request;
+  `.codepeel.yml` turns off CodePeel's own fix and test pull requests, and any that appear are
+  closed unmerged. PR-Agent is advisory. Answer or resolve both bots' comments like any other
+  review comment, since conversation resolution is required before merge.
 - PR-Agent runs in `.github/workflows/pr-agent.yml` with the provider key from the
   `DEEPSEEK_API_KEY` repository secret. The `PR_AGENT_MODEL` and `PR_AGENT_FALLBACK_MODELS`
   repository variables choose the model without a commit; another provider also needs its key
   secret added to the workflow. PR-Agent never runs on its own: the owner or a collaborator
   comments `/review` on the pull request, or runs the workflow with the pull request number, when
-  CodeRabbit and Greptile have not reviewed it.
+  CodePeel has not reviewed it.
 - Both services read the same JaCoCo report. Coverage exclusions live in two places that must match:
   `sonar.coverage.exclusions` and the `jacoco-maven-plugin` excludes in `pom.xml`.
 - Analysis exclusions live in `sonar.exclusions` in `pom.xml`, `exclude_patterns` in
-  `.deepsource.toml`, `path_filters` in `.coderabbit.yaml` and `[ignore]` in `.pr_agent.toml`, and
-  must match, with two exceptions. CodeRabbit and PR-Agent still review Flyway migrations, because
-  the static analyzers cannot parse them.
+  `.deepsource.toml` and `[ignore]` in `.pr_agent.toml`, and must match, with two exceptions.
+  PR-Agent still reviews Flyway migrations, because the static analyzers cannot parse them.
   `sonar.exclusions` leaves out `target/**`, because the SonarCloud Maven scanner only reads the
   source directories and never build output.
 - Fix a finding in the code wherever possible. When a finding is a false positive, mark it in the
