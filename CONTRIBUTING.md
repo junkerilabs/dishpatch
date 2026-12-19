@@ -423,11 +423,18 @@ Tests are written with the code, in the same pull request. From most to fewest:
 | Slice | One layer with Spring, such as a controller with `@WebMvcTest` | Spring Boot test slices | `*Test`, or `*IT` with a database |
 | Integration | Repositories, SQL, migrations, transactions, background tasks, messaging | Testcontainers PostgreSQL and MQTT | `*IT` |
 | API and contract | Status codes, payloads and problem responses match the OpenAPI contract | MockMvc | `*IT` |
+| API end-to-end | A card's endpoints work from outside: real HTTP to the running application, the CSRF cookie, bearer tokens, the tenant header, emails sent by the background tasks | `RestTestClient` on a random port, `ApiE2eTest` and `ApiSession` in `dev.manish.dishpatch.e2e` | `*E2eIT` |
 | Architecture | Module boundaries, layering, coding rules | ArchUnit | `*Test` |
 
+- Definition of done for every card that changes behaviour or the API: JUnit tests for its logic
+  (unit or slice tests, `*Test`), and an API end-to-end test (`*E2eIT`) for each endpoint it adds
+  or changes, covering the main journey and its most important refusals. Edge cases stay in the
+  faster unit and MockMvc tests, so the end-to-end tests do not repeat them. Documentation and
+  planning cards need neither.
 - Every controller test ends with `.andExpect(matchesContract())` from `OpenApiContract`. It fails
   when the route, method or status is missing from `docs/api/openapi.json`, or when the body does
-  not match the documented schema.
+  not match the documented schema. End-to-end tests send every request through `ApiSession`,
+  which checks each response, errors included, the same way.
 - Test method names follow `methodName_condition_expectedResult`, for example
   `placeOrder_emptyCart_throwsEmptyCartException`. For HTTP tests the method is the verb:
   `get_anonymous_isForbidden`.
