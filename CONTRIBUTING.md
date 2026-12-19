@@ -255,6 +255,22 @@ on the platform account, so a bad setting shows up instead of mail quietly chang
 - A restaurant's SMTP password is stored encrypted and never returned, logged or put in task
   data. Its server must use TLS and may not be on a private network outside local development.
 
+## Security audit log
+
+Security-relevant actions go into the tenant's append-only `audit_events` table (KAN-176). Owners
+read it at `GET /api/v1/audit-events`.
+
+- To record an action, publish a `shared.security.AuditEvent` with Spring's
+  `ApplicationEventPublisher` (or register it as a domain event on the aggregate). The action is
+  upper snake case, such as `ROLE_GRANTED`; name the target by type and id. The listener writes
+  the row synchronously, in the publisher's transaction, and adds the tenant, the signed-in actor,
+  the client address, the user agent and the request id. Never put passwords, tokens or other
+  secrets in an event.
+- Sign-ins, lockouts, reused refresh tokens, password and role changes, disabled users and
+  requests refused to a signed-in caller are already recorded. Anonymous refusals are not.
+- Rows are never updated or deleted: database triggers refuse it. Retention and archiving are
+  future work (the future improvements epic).
+
 ## API conventions
 
 These rules apply to every endpoint. [ADR 0012](docs/decisions/0012-api-conventions.md) records

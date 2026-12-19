@@ -26,19 +26,29 @@ public final class SensitiveDataMasker {
   // line breaks included, between the property name and its "Origin:" and "Reason:" lines. Those
   // lines can be faked from inside the value, so the mask runs from the value to the report's
   // "Action:" section, which Boot prints after every value, or to the end of the text.
-  private static final Pattern REJECTED_SECRET =
-      Pattern.compile("(?i)Property:[ \\t]*\\S*(?:password|secret|token|key)\\S*\\s+Value:[ \\t]*");
+  // Possessive quantifiers keep these linear: the name is one run of non-space characters, and
+  // whether it names a secret is checked separately.
+  private static final Pattern REPORTED_PROPERTY =
+      Pattern.compile("(?i)Property:[ \\t]*+(\\S++)\\s++Value:[ \\t]*+");
+  private static final Pattern SECRET_NAME = Pattern.compile("(?i)password|secret|token|key");
   private static final Pattern REPORT_ACTION = Pattern.compile("(?m)^[ \\t]*Action:");
   private static final Pattern BEARER =
       Pattern.compile("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9._~+/=-]+");
   private static final Pattern JWT =
       Pattern.compile("\\beyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*");
+  // Matched only from the start of the local part, and the domain label by label with possessive
+  // quantifiers, so a long run of address-like characters is read once and never recurses deeply.
+  // A dot counts as a label separator only when another label follows it.
   private static final Pattern EMAIL =
-      Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+      Pattern.compile(
+          "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@"
+              + "(?:[A-Za-z0-9-]++\\.(?=[A-Za-z0-9-]))++[A-Za-z]{2,}");
   private static final Pattern CARD =
       Pattern.compile("(?<![\\d-])\\d(?:[ -]?\\d){12,18}(?![\\d-])");
+  // A plus sign and 7 to 15 digits (the E.164 range). Each repetition takes exactly one digit after
+  // at most one separator, so no run of digits can be split in more than one way.
   private static final Pattern INTERNATIONAL_PHONE =
-      Pattern.compile("(?<![\\w+])\\+\\d{1,3}(?:[ .-]?\\(?\\d+\\)?){2,6}(?!\\w)");
+      Pattern.compile("(?<![\\w+])\\+\\d(?:(?:[ .-]|\\)[ .-]?|[ .-]?\\()?\\d){6,14}(?!\\w)");
   private static final Pattern NORTH_AMERICAN_PHONE =
       Pattern.compile("(?<![\\w-])(?:\\(\\d{3}\\)\\s?|\\d{3}[ .-])\\d{3}[ .-]\\d{4}(?![\\w-])");
 
@@ -77,20 +87,36 @@ public final class SensitiveDataMasker {
    * @return the text with the rejected secret masked
    */
   private static String maskRejectedSecret(String text) {
-    Matcher secret = REJECTED_SECRET.matcher(text);
-    if (!secret.find()) {
+    int valueStart = rejectedSecretValueStart(text);
+    if (valueStart < 0) {
       return text;
     }
     int end = text.length();
     Matcher action = REPORT_ACTION.matcher(text);
-    int from = secret.end();
+    int from = valueStart;
     while (action.find(from)) {
       // The last Action: heading is Boot's own; an earlier one can only come from the value.
       end = action.start();
       from = action.end();
     }
     String tail = end < text.length() ? System.lineSeparator() + text.substring(end) : "";
-    return text.substring(0, secret.end()) + REPLACEMENT + tail;
+    return text.substring(0, valueStart) + REPLACEMENT + tail;
+  }
+
+  /**
+   * Finds the first setting in the report whose name looks like a secret.
+   *
+   * @param text the text to scan
+   * @return where its value starts, or -1 when the report lists no such setting
+   */
+  private static int rejectedSecretValueStart(String text) {
+    Matcher property = REPORTED_PROPERTY.matcher(text);
+    while (property.find()) {
+      if (SECRET_NAME.matcher(property.group(1)).find()) {
+        return property.end();
+      }
+    }
+    return -1;
   }
 
   /**
@@ -116,18 +142,17 @@ public final class SensitiveDataMasker {
     boolean doubleIt = false;
     for (int i = candidate.length() - 1; i >= 0; i--) {
       char c = candidate.charAt(i);
-      if (c < '0' || c > '9') {
-        continue;
-      }
-      int digit = c - '0';
-      if (doubleIt) {
-        digit *= 2;
-        if (digit > 9) {
-          digit -= 9;
+      if (c >= '0' && c <= '9') {
+        int digit = c - '0';
+        if (doubleIt) {
+          digit *= 2;
+          if (digit > 9) {
+            digit -= 9;
+          }
         }
+        sum += digit;
+        doubleIt = !doubleIt;
       }
-      sum += digit;
-      doubleIt = !doubleIt;
     }
     return sum % 10 == 0;
   }

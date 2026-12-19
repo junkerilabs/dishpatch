@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.domain;
 
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -195,6 +196,7 @@ public class User extends TenantOwnedEntity {
     if (!getRoles().contains(role)) {
       roles.add(new UserRole(this, role));
       accessChanged();
+      audit("ROLE_GRANTED", role);
     }
   }
 
@@ -206,18 +208,24 @@ public class User extends TenantOwnedEntity {
   public void revoke(Role role) {
     if (roles.removeIf(assignment -> assignment.getRole() == role)) {
       accessChanged();
+      audit("ROLE_REVOKED", role);
     }
   }
 
   /**
    * Sets a new password chosen by the user or set by a reset. Ends every session signed in with the
-   * old one.
+   * old one, and records {@link PasswordChanged} so the user is told.
    *
    * @param newPasswordHash the encoded new password, with its scheme prefix
    */
   public void changePassword(String newPasswordHash) {
     passwordHash = Objects.requireNonNull(newPasswordHash, "newPasswordHash");
     accessChanged();
+    UUID id = getId();
+    if (id != null) {
+      domainEvents.add(new PasswordChanged(id));
+      domainEvents.add(AuditEvent.onUser("PASSWORD_CHANGED", id));
+    }
   }
 
   /**
@@ -244,6 +252,10 @@ public class User extends TenantOwnedEntity {
     if (status != UserStatus.DISABLED) {
       status = UserStatus.DISABLED;
       accessChanged();
+      UUID id = getId();
+      if (id != null) {
+        domainEvents.add(AuditEvent.onUser("USER_DISABLED", id));
+      }
     }
   }
 
@@ -263,11 +275,21 @@ public class User extends TenantOwnedEntity {
     domainEvents.clear();
   }
 
+  // Records a role change in the audit log. The target names the user and the role, so the entry
+  // says which role without a separate column. A user not yet saved records nothing.
+  private void audit(String action, Role role) {
+    UUID id = getId();
+    if (id != null) {
+      domainEvents.add(
+          new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, "user_role", id + ":" + role));
+    }
+  }
+
   // A user not yet saved has no sessions to end, so a change made before the first save records
   // nothing. One pending event is enough however many changes are made before the save.
   private void accessChanged() {
     UUID id = getId();
-    if (id != null && domainEvents.isEmpty()) {
+    if (id != null && !domainEvents.contains(new UserAccessChanged(id))) {
       domainEvents.add(new UserAccessChanged(id));
     }
   }
