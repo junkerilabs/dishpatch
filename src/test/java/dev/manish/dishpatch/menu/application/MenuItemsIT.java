@@ -18,6 +18,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
@@ -166,8 +167,8 @@ class MenuItemsIT {
   @Test
   void archiveRestoreAndReorder_keepPositionsWithoutGaps() {
     MenuItem a = create(owner, shared, null, "A");
-    MenuItem b = create(owner, shared, null, "B");
-    MenuItem c = create(owner, shared, null, "C");
+    final MenuItem b = create(owner, shared, null, "B");
+    final MenuItem c = create(owner, shared, null, "C");
 
     MenuItem archived = as(() -> items.archive(owner, a.getId(), ifMatch(a.getVersion())));
     assertThat(positions()).containsExactly("B:0", "C:1", "A:-");
@@ -185,7 +186,7 @@ class MenuItemsIT {
   }
 
   @Test
-  void locationSettings_overrideASharedItem_andCanBeCleared() {
+  void locationSettings_overrideSharedItem_andCanBeCleared() {
     MenuItem item = create(owner, shared, null, "Dal");
     Instant later = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
 
@@ -218,7 +219,7 @@ class MenuItemsIT {
   }
 
   @Test
-  void locationSettings_forALocationsOwnItem_isRefused() {
+  void locationSettings_forLocationsOwnItem_isRefused() {
     MenuItem own = create(owner, shared, main, "Local special");
 
     assertCode(
@@ -250,19 +251,19 @@ class MenuItemsIT {
     assertThat(as(() -> items.locationSettings(manager, sharedItem.getId())))
         .extracting(MenuItemLocationOverride::getLocationId)
         .containsExactly(main);
-    assertCode(() -> create(manager, shared, null, "Mine"), PlatformErrorCode.ACCESS_DENIED);
+    assertCode(() -> create(manager, shared, null, "Mine"), LocationScopeErrorCode.OWNERS_ONLY);
     assertCode(
         () -> items.archive(manager, sharedItem.getId(), ifMatch(sharedItem.getVersion())),
-        PlatformErrorCode.ACCESS_DENIED);
+        LocationScopeErrorCode.OWNERS_ONLY);
     assertCode(
         () -> items.archive(manager, airportItem.getId(), ifMatch(airportItem.getVersion())),
-        PlatformErrorCode.ACCESS_DENIED);
+        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
     assertCode(
         () ->
             items.setLocationSettings(
                 manager, sharedItem.getId(), airport, new LocationSettings(PRICE, null, null)),
-        PlatformErrorCode.ACCESS_DENIED);
-    assertCode(() -> items.reorder(manager, shared, List.of()), PlatformErrorCode.ACCESS_DENIED);
+        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
+    assertCode(() -> items.reorder(manager, shared, List.of()), LocationScopeErrorCode.OWNERS_ONLY);
   }
 
   @Test

@@ -5,6 +5,7 @@ import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
@@ -48,8 +49,8 @@ public class MenuCategories {
    * @param staff the signed-in owner or manager
    * @param locationId the location, or empty for the brand-wide menu
    * @return the categories
-   * @throws DomainException with {@link PlatformErrorCode#ACCESS_DENIED} for a manager reading
-   *     another location, or {@link PlatformErrorCode#NOT_FOUND} for an unknown location
+   * @throws DomainException with {@link LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} for a manager
+   *     reading another location, or {@link PlatformErrorCode#NOT_FOUND} for an unknown location
    */
   @Transactional(readOnly = true)
   public List<MenuCategory> list(StaffMember staff, Optional<UUID> locationId) {

@@ -41,7 +41,7 @@ class MenuAccess {
    */
   void requireEditor(StaffMember staff, UUID locationId) {
     if (locationId == null) {
-      requireOwner(staff);
+      staff.requireEveryLocation();
     } else {
       requireLocation(staff, locationId);
     }
@@ -56,9 +56,9 @@ class MenuAccess {
    */
   void requireEditorOf(StaffMember staff, UUID locationId) {
     if (locationId == null) {
-      requireOwner(staff);
+      staff.requireEveryLocation();
     } else {
-      requireWorksAt(staff, locationId);
+      staff.requireWorksAt(locationId);
     }
   }
 
@@ -69,7 +69,7 @@ class MenuAccess {
    * @param locationId the location
    */
   void requireLocation(StaffMember staff, UUID locationId) {
-    requireWorksAt(staff, locationId);
+    staff.requireWorksAt(locationId);
     boolean exists =
         Boolean.TRUE.equals(
             jdbc.sql(LOCATION_EXISTS).param("id", locationId).query(Boolean.class).single());
@@ -96,19 +96,5 @@ class MenuAccess {
    */
   static DomainException notFound(String detail) {
     return new DomainException(PlatformErrorCode.NOT_FOUND, detail);
-  }
-
-  private static void requireWorksAt(StaffMember staff, UUID locationId) {
-    if (!staff.worksAt(locationId)) {
-      throw new DomainException(
-          PlatformErrorCode.ACCESS_DENIED, "You can change the menu only at your own locations");
-    }
-  }
-
-  private static void requireOwner(StaffMember staff) {
-    if (!staff.everyLocation()) {
-      throw new DomainException(
-          PlatformErrorCode.ACCESS_DENIED, "Only owners change the menu every location shares");
-    }
   }
 }

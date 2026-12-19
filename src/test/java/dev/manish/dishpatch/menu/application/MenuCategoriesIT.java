@@ -13,6 +13,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
@@ -189,20 +190,23 @@ class MenuCategoriesIT {
 
     assertThat(own.getLocationId()).contains(main);
     assertThat(as(() -> categories.list(manager, Optional.empty()))).hasSize(1);
-    assertCode(() -> categories.create(manager, null, "Mine", ""), PlatformErrorCode.ACCESS_DENIED);
     assertCode(
-        () -> categories.create(manager, airport, "Mine", ""), PlatformErrorCode.ACCESS_DENIED);
+        () -> categories.create(manager, null, "Mine", ""), LocationScopeErrorCode.OWNERS_ONLY);
+    assertCode(
+        () -> categories.create(manager, airport, "Mine", ""),
+        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
     assertCode(
         () -> categories.archive(manager, shared.getId(), ifMatch(shared)),
-        PlatformErrorCode.ACCESS_DENIED);
+        LocationScopeErrorCode.OWNERS_ONLY);
     assertCode(
         () -> categories.archive(manager, elsewhere.getId(), ifMatch(elsewhere)),
-        PlatformErrorCode.ACCESS_DENIED);
+        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
     assertCode(
         () -> categories.reorder(manager, null, List.of(shared.getId())),
-        PlatformErrorCode.ACCESS_DENIED);
+        LocationScopeErrorCode.OWNERS_ONLY);
     assertCode(
-        () -> categories.list(manager, Optional.of(airport)), PlatformErrorCode.ACCESS_DENIED);
+        () -> categories.list(manager, Optional.of(airport)),
+        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
   }
 
   @Test

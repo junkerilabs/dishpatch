@@ -10,6 +10,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuItemLocationOverrideReposito
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.math.BigDecimal;
@@ -69,7 +70,7 @@ public class MenuItems {
    * @param categoryId the category
    * @return the items
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} for an unknown category, or
-   *     {@link PlatformErrorCode#ACCESS_DENIED} for another location's category
+   *     {@link LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} for another location's category
    */
   @Transactional(readOnly = true)
   public List<MenuItem> list(StaffMember staff, UUID categoryId) {
