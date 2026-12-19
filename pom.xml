@@ -42,6 +42,8 @@
     <db-scheduler.version>17.3.0</db-scheduler.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
+    <commons-csv.version>1.14.1</commons-csv.version>
+    <spotbugs-annotations.version>4.10.5</spotbugs-annotations.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -112,6 +114,20 @@
       <groupId>net.ttddyy</groupId>
       <artifactId>datasource-proxy</artifactId>
       <version>${datasource-proxy.version}</version>
+    </dependency>
+    <dependency>
+      <!-- CSV exports (KAN-211): quoting and escaping by a proven writer, streamed row by row. -->
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-csv</artifactId>
+      <version>${commons-csv.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Commons CSV's classes carry SpotBugs annotations; without them on the compile path javac
+           warns that it cannot read them, which -Werror turns into a failure. Compile only. -->
+      <groupId>com.github.spotbugs</groupId>
+      <artifactId>spotbugs-annotations</artifactId>
+      <version>${spotbugs-annotations.version}</version>
+      <scope>provided</scope>
     </dependency>
     <dependency>
       <groupId>com.googlecode.libphonenumber</groupId>
