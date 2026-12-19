@@ -1,0 +1,175 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import dev.manish.dishpatch.identity.api.SignInController;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.security.RequiresTurnstile;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The Cloudflare Turnstile bot check over real HTTP (KAN-59): the application calls a stand-in
+ * siteverify endpoint on a local port through its real HTTP service client, timeouts included.
+ *
+ * <p>The stand-in answers like Cloudflare: token {@code good} passes, {@code slow} answers after
+ * the read timeout, and any other token is refused with {@code invalid-input-response}.
+ */
+class TurnstileE2eIT extends ApiE2eTest {
+
+  private static final String AUTH = SignInController.AUTH_PATH;
+
+  private static final List<JsonNode> SITEVERIFY_CALLS = new CopyOnWriteArrayList<>();
+  private static final HttpServer CLOUDFLARE = startCloudflare();
+
+  @DynamicPropertySource
+  static void turnstile(DynamicPropertyRegistry registry) {
+    registry.add("dishpatch.security.turnstile.enabled", () -> "true");
+    registry.add("dishpatch.security.turnstile.secret-key", () -> "e2e-secret");
+    registry.add("dishpatch.security.turnstile.failed-sign-ins-before-check", () -> "2");
+    registry.add(
+        "spring.http.serviceclient.turnstile.base-url",
+        () -> "http://127.0.0.1:" + CLOUDFLARE.getAddress().getPort());
+    registry.add("spring.http.serviceclient.turnstile.read-timeout", () -> "1s");
+  }
+
+  @AfterAll
+  static void stopCloudflare() {
+    CLOUDFLARE.stop(0);
+  }
+
+  @BeforeEach
+  void forgetCalls() {
+    SITEVERIFY_CALLS.clear();
+  }
+
+  @Test
+  void forgotPassword_withoutToken_isRefused() {
+    String code =
+        problemCode(
+            browser(newTenant())
+                .post(AUTH + "/password/forgot", Map.of("email", newEmail()))
+                .expectStatus()
+                .isBadRequest());
+
+    assertThat(code).isEqualTo("TURNSTILE_REQUIRED");
+    assertThat(SITEVERIFY_CALLS).isEmpty();
+  }
+
+  @Test
+  void forgotPassword_withGoodToken_goesThroughAndSendsSecretAndToken() {
+    forgot(browser(newTenant()), "good").expectStatus().isAccepted();
+
+    assertThat(SITEVERIFY_CALLS)
+        .singleElement()
+        .satisfies(call -> {
+          assertThat(call.path("secret").asString()).isEqualTo("e2e-secret");
+          assertThat(call.path("response").asString()).isEqualTo("good");
+          assertThat(call.path("remoteip").asString()).isEqualTo("127.0.0.1");
+        });
+  }
+
+  @Test
+  void forgotPassword_withRefusedToken_isRefused() {
+    assertThat(problemCode(forgot(browser(newTenant()), "used").expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_FAILED");
+  }
+
+  @Test
+  void cloudflarePastTheReadTimeout_answers503() {
+    assertThat(problemCode(forgot(browser(newTenant()), "slow").expectStatus().isEqualTo(503)))
+        .isEqualTo("SERVICE_UNAVAILABLE");
+  }
+
+  @Test
+  void signIn_asksForTokenOnlyAfterRefusedSignIns() {
+    Tenant tenant = newTenant();
+    ApiSession browser = browser(tenant);
+    Map<String, String> wrong = Map.of("email", newEmail(), "password", "not the password");
+
+    browser.post(AUTH + "/login", wrong).expectStatus().isUnauthorized();
+    browser.post(AUTH + "/login", wrong).expectStatus().isUnauthorized();
+
+    assertThat(problemCode(browser.post(AUTH + "/login", wrong).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    browser
+        .send(
+            HttpMethod.POST,
+            AUTH + "/login",
+            wrong,
+            headers -> headers.set(RequiresTurnstile.HEADER, "good"))
+        .expectStatus()
+        .isUnauthorized();
+  }
+
+  private static ResponseSpec forgot(ApiSession browser, String token) {
+    return browser.send(
+        HttpMethod.POST,
+        AUTH + "/password/forgot",
+        Map.of("email", newEmail()),
+        headers -> headers.set(RequiresTurnstile.HEADER, token));
+  }
+
+  private static String problemCode(ResponseSpec response) {
+    byte[] body = response.expectBody().returnResult().getResponseBody();
+    return JsonMapper.shared().readTree(body).path("code").asString();
+  }
+
+  /** A stand-in for Cloudflare's siteverify endpoint on a free local port. */
+  private static HttpServer startCloudflare() {
+    try {
+      HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      server.createContext("/turnstile/v0/siteverify", TurnstileE2eIT::siteverify);
+      // One thread per call, so a slow answer does not hold up the next test's call.
+      server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+      server.start();
+      return server;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static void siteverify(HttpExchange exchange) throws IOException {
+    JsonNode call = JsonMapper.shared().readTree(exchange.getRequestBody());
+    SITEVERIFY_CALLS.add(call);
+    String token = call.path("response").asString();
+    if ("slow".equals(token)) {
+      try {
+        Thread.sleep(3_000);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    String answer =
+        "good".equals(token)
+            ? "{\"success\":true,\"error-codes\":[]}"
+            : "{\"success\":false,\"error-codes\":[\"invalid-input-response\"]}";
+    byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
+    exchange.getResponseHeaders().set("Content-Type", "application/json");
+    try {
+      exchange.sendResponseHeaders(200, bytes.length);
+      exchange.getResponseBody().write(bytes);
+    } catch (IOException clientGone) {
+      // The application stopped waiting after its read timeout, which is the point of "slow".
+    } finally {
+      exchange.close();
+    }
+  }
+}
