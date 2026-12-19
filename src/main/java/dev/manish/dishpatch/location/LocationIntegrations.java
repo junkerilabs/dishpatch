@@ -32,4 +32,13 @@ public interface LocationIntegrations {
    * @throws IllegalStateException if a stored secret cannot be decrypted
    */
   Optional<IntegrationCredentials> credentials(UUID locationId, IntegrationProvider provider);
+
+  /**
+   * The tenant a location belongs to, for a provider's callback that names only the location. Call
+   * it with no tenant bound; the callback then acts in the tenant it returns.
+   *
+   * @param locationId the location
+   * @return the tenant, or empty when there is no such location
+   */
+  Optional<UUID> tenantOf(UUID locationId);
 }

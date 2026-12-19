@@ -88,7 +88,8 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)));
+          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.POST, "/webhooks/stripe/{locationId}", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
