@@ -25,6 +25,6 @@ forks.
 """
 
 [ignore]
-# Keep in sync with path_filters in .coderabbit.yaml, exclude_patterns in .deepsource.toml and
-# sonar.exclusions in pom.xml. Flyway migrations stay in review, as in .coderabbit.yaml.
+# Keep in sync with exclude_patterns in .deepsource.toml and sonar.exclusions in pom.xml.
+# Flyway migrations stay in review, because the static analyzers cannot parse them.
 glob = ["target/**", ".mvn/**", "mvnw", "mvnw.cmd"]

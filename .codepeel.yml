@@ -1,0 +1,6 @@
+# CodePeel review settings. Findings are fixed by hand in the pull request that raised them,
+# so CodePeel opens no fix or test pull requests of its own.
+auto_fix:
+  enabled: false
+auto_test:
+  enabled: false
