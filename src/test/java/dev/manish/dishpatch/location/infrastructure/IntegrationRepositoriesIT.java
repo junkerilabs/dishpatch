@@ -40,7 +40,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainerConfiguration.class)
 class IntegrationRepositoriesIT {
 
-  private static final String KEY = "pk_test_51AbCdEfGhIj";
+  private static final String KEY = "pk_test_aaaaaaaaaaaa";
 
   @Autowired private LocationIntegrationRepository integrations;
   @Autowired private IntegrationEventRepository events;

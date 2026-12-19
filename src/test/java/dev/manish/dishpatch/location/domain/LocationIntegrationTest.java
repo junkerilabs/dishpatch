@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class LocationIntegrationTest {
 
-  private static final String KEY = "pk_test_51AbCdEfGhIj";
+  private static final String KEY = "pk_test_aaaaaaaaaaaa";
 
   @Test
   void newIntegration_isOffAndEmpty() {
@@ -33,7 +33,7 @@ class LocationIntegrationTest {
     stripe.replaceSettings(Map.of("publishableKey", KEY));
 
     assertCode(
-        () -> stripe.replaceSettings(Map.of("publishableKey", "sk_live_secret_by_mistake")),
+        () -> stripe.replaceSettings(Map.of("publishableKey", "sk_not_publishable")),
         IntegrationErrorCode.INTEGRATION_SETTING_INVALID);
     assertThat(stripe.getSettings()).containsExactlyEntriesOf(Map.of("publishableKey", KEY));
   }

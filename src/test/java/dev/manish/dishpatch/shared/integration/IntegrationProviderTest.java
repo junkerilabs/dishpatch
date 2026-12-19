@@ -20,7 +20,7 @@ class IntegrationProviderTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"pk_test_51AbCdEfGhIj", "pk_live_0123456789abcdefXYZ"})
+  @ValueSource(strings = {"pk_test_aaaaaaaaaaaa", "pk_live_bbbbbbbbbbbb"})
   void checkSetting_publishableKeyInForm_passes(String key) {
     assertThatCode(() -> IntegrationProvider.STRIPE.checkSetting("publishableKey", key))
         .doesNotThrowAnyException();
@@ -28,7 +28,7 @@ class IntegrationProviderTest {
 
   @ParameterizedTest
   @NullSource
-  @ValueSource(strings = {"", "sk_test_51AbCdEfGhIj", "pk_test_short", "pk_test_51AbCdEfGhIj!"})
+  @ValueSource(strings = {"", "sk_not_publishable", "pk_test_short", "pk_test_aaaaaaaaaaaa!"})
   void checkSetting_valueOutOfForm_isRefused(String key) {
     assertInvalid(() -> IntegrationProvider.STRIPE.checkSetting("publishableKey", key));
   }
