@@ -1,0 +1,122 @@
+package dev.manish.dishpatch.coupon.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class CouponTermsTest {
+
+  private static final Instant FROM = Instant.parse("2027-01-01T00:00:00Z");
+  private static final BigDecimal TWO = new BigDecimal("2.00");
+
+  @Test
+  void create_refusesTermsThatDoNotFitTheType() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> terms(CouponType.PERCENTAGE, null, TWO, null, null));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> terms(CouponType.FIXED_AMOUNT, BigDecimal.TEN, null, null, null));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> terms(CouponType.SPEND_X_GET_Y, null, TWO, null, null));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> terms(CouponType.FREE_ITEM, null, TWO, null, UUID.randomUUID()));
+  }
+
+  @Test
+  void create_acceptsEachTypeWithItsOwnTerms() {
+    assertThat(terms(CouponType.PERCENTAGE, BigDecimal.TEN, null, null, null).type())
+        .isEqualTo(CouponType.PERCENTAGE);
+    assertThat(terms(CouponType.SPEND_X_GET_Y, null, TWO, BigDecimal.TEN, null).minimumSpend())
+        .isEqualTo(BigDecimal.TEN);
+    assertThat(terms(CouponType.FREE_ITEM, null, null, null, UUID.randomUUID()).freeItemId())
+        .isNotNull();
+  }
+
+  @Test
+  void create_keepsThePercentageBetweenZeroAndHundred() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> terms(CouponType.PERCENTAGE, new BigDecimal("-1"), null, null, null));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> terms(CouponType.PERCENTAGE, new BigDecimal("100.01"), null, null, null));
+  }
+
+  @Test
+  void create_refusesNegativeAmounts() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> terms(CouponType.FIXED_AMOUNT, null, new BigDecimal("-0.01"), null, null));
+  }
+
+  @Test
+  void create_refusesAnEndBeforeTheStart() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            new CouponTerms(
+                CouponType.FIXED_AMOUNT,
+                null,
+                TWO,
+                null,
+                null,
+                null,
+                null,
+                FROM,
+                FROM,
+                null,
+                null,
+                false));
+  }
+
+  @Test
+  void create_refusesUseLimitsBelowOne() {
+    assertThatIllegalArgumentException().isThrownBy(() -> limits(0, null));
+    assertThatIllegalArgumentException().isThrownBy(() -> limits(null, 0));
+    assertThat(limits(5, 1).maxUsesPerCustomer()).isOne();
+  }
+
+  @Test
+  void needsCustomer_isTrueForPerCustomerLimitsAndFirstOrders() {
+    assertThat(limits(5, null).needsCustomer()).isFalse();
+    assertThat(limits(null, 2).needsCustomer()).isTrue();
+    assertThat(
+            new CouponTerms(
+                    CouponType.FIXED_AMOUNT,
+                    null,
+                    TWO,
+                    null,
+                    null,
+                    null,
+                    null,
+                    FROM,
+                    null,
+                    null,
+                    null,
+                    true)
+                .needsCustomer())
+        .isTrue();
+  }
+
+  private static CouponTerms limits(Integer maxUses, Integer perCustomer) {
+    return new CouponTerms(
+        CouponType.FIXED_AMOUNT,
+        null,
+        TWO,
+        null,
+        null,
+        null,
+        null,
+        FROM,
+        null,
+        maxUses,
+        perCustomer,
+        false);
+  }
+
+  private static CouponTerms terms(
+      CouponType type, BigDecimal percent, BigDecimal amount, BigDecimal spend, UUID freeItem) {
+    return new CouponTerms(
+        type, percent, amount, spend, freeItem, null, null, FROM, null, null, null, false);
+  }
+}
