@@ -87,6 +87,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Every handler states who may call it, and the build fails when one doesn't | `HandlerAuthorizationIT`, `HandlerAuthorizationRulesTest` | Met |
 | Every endpoint is checked for every caller: anonymous, customer, staff, manager, owner, platform operator | `AuthorizationMatrixIT` (fails when an endpoint is missing from the matrix, so each phase adds its own) | Met for phase 2; enforced for later phases |
 | Anything not opened is refused: unknown API paths, paths outside the API, handlers without a rule | `SecurityConfigurationTest` | Met |
+| A caller without the role is refused even when the request body is invalid. Method security runs after Spring binds and validates the body, so such a caller can get 400 instead of 403. No data is read or changed either way, and the field rules are in the API contract. To prove the refusal, the matrix sends a body that passes validation for each endpoint that takes one | `AuthorizationMatrixIT` (each phase adds a valid sample body for its endpoints) | Met for phase 2; enforced for later phases |
 | Operator tokens are accepted only on platform routes | `AuthorizationMatrixIT`, `AccessTokenTest.issueForTenant_operatorAudience_isRefused` | Met |
 | Refused calls by signed-in users are audited, and the audit log can't be changed | `AuditLogIT`, `AuthorizationDeniedLoggerTest`, `RuntimeLoginIT` | Met |
 
