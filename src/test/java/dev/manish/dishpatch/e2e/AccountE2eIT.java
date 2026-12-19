@@ -181,7 +181,8 @@ class AccountE2eIT extends ApiE2eTest {
   }
 
   private static JsonNode claims(String accessToken) {
-    String payload = accessToken.split("\\.")[1];
+    // A JWT is header.payload.signature; the limit keeps empty parts instead of dropping them.
+    String payload = accessToken.split("\\.", -1)[1];
     return JsonMapper.shared()
         .readTree(new String(Base64.getUrlDecoder().decode(payload), StandardCharsets.UTF_8));
   }
