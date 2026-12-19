@@ -7,7 +7,8 @@ The migrations and the database and API integration tests run against two Postgr
 | `Build, test and analyze` (`ci.yml`) | A throwaway Testcontainers database per build | Every pull request and every merge |
 | `Aiven integration tests` (`integration-db.yml`) | The shared Aiven server, a new empty database per run | Every pull request, every merge to `main`, and by hand from the Actions tab |
 
-Both use the major version in `PostgresContainerConfiguration.POSTGRES_MAJOR`, and
+Both use the major version in `PostgresContainerConfiguration.POSTGRES_MAJOR`; the Compose files
+for local development and deployment use the same image (`ComposeImagesTest` checks it), and
 `DishpatchApplicationIT` fails when a server runs another one. Aiven picks the minor version and the
 PostGIS version; each run writes them, with the encoding, collation, time zone and connection
 limit, to its job summary.
@@ -36,7 +37,5 @@ at a time also keeps the run inside the free plan's connection limit.
 
 ## Not covered yet
 
-- Local development and the deployment Compose files still run PostgreSQL 17. Moving them to 18
-  needs a dump and restore of existing volumes, so it is a separate change.
 - A run that is killed before its last step leaves its `ci_<run id>_<attempt>` database behind.
   Drop such databases from the Aiven console when they show up.
