@@ -95,6 +95,7 @@ public class AuditController {
      * @return the response row
      */
     static AuditEventResponse from(AuditEntry entry) {
+      // skipcq: JAVA-W1035 a record with ten fields, not a class of static members
       return new AuditEventResponse(
           entry.getId(),
           entry.getCreatedAt(),
