@@ -30,6 +30,21 @@ class CommonPasswordsTest {
   }
 
   @Test
+  void load_blankLines_areSkipped() {
+    CommonPasswords list =
+        new CommonPasswords(
+            new ByteArrayResource("\n  \nHunter2\n".getBytes(StandardCharsets.UTF_8)));
+
+    assertThat(list.check("hunter2").isCompromised()).isTrue();
+    assertThat(list.check("").isCompromised()).isFalse();
+  }
+
+  @Test
+  void check_null_isNotCompromised() {
+    assertThat(passwords.check(null).isCompromised()).isFalse();
+  }
+
+  @Test
   void load_emptyList_isRefused() {
     assertThatThrownBy(() ->
             new CommonPasswords(
