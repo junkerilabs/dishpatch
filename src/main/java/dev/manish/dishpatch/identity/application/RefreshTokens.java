@@ -151,6 +151,14 @@ public class RefreshTokens {
     endAllSessions(event.userId());
   }
 
+  /**
+   * Creates and stores a new refresh token in a family.
+   *
+   * @param userId the user the token signs in
+   * @param familyId the session the token belongs to
+   * @param now the time of issue
+   * @return the token value for the client and when it expires
+   */
   private IssuedRefreshToken issue(UUID userId, UUID familyId, Instant now) {
     byte[] bytes = new byte[TOKEN_BYTES];
     random.nextBytes(bytes);
