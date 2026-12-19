@@ -37,9 +37,11 @@ names which. No row holds real customer data.
 | `pricing/line-items.csv` | 12 | Unit price is the item price plus its chosen modifiers' prices; line total is unit price times quantity | KAN-93 |
 | `pricing/minimum-order.csv` | 8 | Pickup and delivery minimums, each falling back to the shared minimum; equal to the minimum is enough | KAN-95 |
 | `pricing/order-totals.csv` | 8 | Total is subtotal plus tax, service fee, delivery fee and tip, less the discount | KAN-93 |
-| `pricing/order-quotes.csv` | 9 | A whole order: tax on the subtotal less the store's coupon, service fee on every order, delivery fee on delivery only | KAN-93 |
+| `pricing/order-quotes.csv` | 8 | A whole order with no coupon: tax on the subtotal only, service fee on every order, delivery fee on delivery only | KAN-93 |
+| `pricing/order-quotes-corrected.csv` | 1 | Tax on what is left after the store's coupon ([BR-017](business-rules-log.md#br-017-tax-is-charged-on-the-subtotal-before-the-coupon)) | KAN-93 |
 | `tax/tax.csv` | 13 | Tax is the subtotal times the location's tax rate, rounded once to the cent, half up | KAN-93 |
-| `tips/tips.csv` | 9 | A missing tip is zero; a tip of zero or more in whole cents is kept as given; a negative tip or one with more than two decimals is refused | KAN-93, KAN-95 |
+| `tips/tips.csv` | 8 | A missing tip is zero; a tip of zero or more in whole cents is kept as given; a negative tip is refused | KAN-93, KAN-95 |
+| `tips/tips-corrected.csv` | 1 | A tip with more than two decimals is refused ([BR-019](business-rules-log.md#br-019-tips-with-fractions-of-a-cent)) | KAN-93, KAN-95 |
 | `delivery-fees/delivery-fees.csv` | 6 | In-house delivery charges the location's flat fee; pickup pays none; delivery is refused where the location does not deliver | KAN-93 |
 | `coupons/discounts.csv` | 23 | Percentage, fixed amount, spend x get y and free item discounts, the maximum discount, and never more than the subtotal | KAN-100 |
 | `coupons/eligibility.csv` | 25 | Which coupons an order may use: status, dates, uses left, location, targeted customers, guests, per-customer limits and the coupon's minimum order | KAN-100 |
@@ -63,7 +65,7 @@ delivery only.
 ### Decided by the product owner
 
 The product owner answered the held questions on 2026-12-19, and their rows are now in the files.
-Rows that differ from legacy are `fix` rows and name their entry.
+Rows that differ from legacy are `fix` rows in the matching `-corrected.csv` file and name their entry.
 
 | Entry | Rows |
 | --- | --- |
@@ -90,10 +92,12 @@ Rows that differ from legacy are `fix` rows and name their entry.
 | `refunds/amount-refunds.csv` | 19 | Full and partial refunds: only paid online orders, whole cents, never more than what is left, and the payment status after | KAN-116 |
 | `refunds/item-refunds.csv` | 17 | Refunds by item: each line's share of tax and discounts, rounded so refunding in steps gives the same total as all at once, and the refused selections | KAN-116 |
 | `order-states/staff-transitions.csv` | 90 | Every status change staff can make, for delivery and pickup orders | KAN-98 |
-| `order-states/unpaid-online-orders.csv` | 5 | An online order whose payment is not paid can only wait or be cancelled | KAN-98, KAN-112 |
+| `order-states/unpaid-online-orders.csv` | 2 | An online order with a pending payment can be cancelled, and a paid one confirmed | KAN-98, KAN-112 |
+| `order-states/unpaid-online-orders-corrected.csv` | 3 | An online order whose payment is not paid cannot be confirmed or moved forward ([BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward)) | KAN-98, KAN-112 |
 | `order-states/customer-cancel.csv` | 12 | A customer can cancel only a pending or confirmed order | KAN-98 |
 | `order-states/abandoned-orders.csv` | 11 | Unpaid online orders older than the limit are cancelled, unless the payment provider says the payment succeeded or is still going through | KAN-108 |
-| `business-hours/open-now.csv` | 33 | Whether a location takes orders now: its hours in its own time zone, the last order buffer, late hours past midnight, closing at midnight, days with no hours and the days the clocks change | KAN-75 |
+| `business-hours/open-now.csv` | 28 | Whether a location takes orders now: its hours in its own time zone, the last order buffer, late hours past midnight and the days the clocks change | KAN-75 |
+| `business-hours/open-now-corrected.csv` | 5 | Days with no hours, late hours that belong to the day they started on, and a 00:00 close ([BR-009](business-rules-log.md#br-009-a-location-with-no-hours-is-open-all-the-time), [BR-020](business-rules-log.md#br-020-late-hours-after-midnight-are-judged-by-the-next-days-hours), [BR-021](business-rules-log.md#br-021-closing-at-midnight-with-a-last-order-time-opens-nearly-all-day)) | KAN-75 |
 
 How to read these files:
 
@@ -102,7 +106,7 @@ How to read these files:
   the money earlier item refunds paid out. The `expected_line`, `expected_tax_share` and
   `expected_discount_share` columns are filled when one line is refunded.
 - **Unpaid online orders.** `staff-transitions.csv` covers orders whose payment is settled or
-  that are paid in person. `unpaid-online-orders.csv` adds the payment status for online orders
+  that are paid in person. `unpaid-online-orders.csv` and its corrected file add the payment status for online orders
   that are not paid yet, using the legacy values `pending`, `paid` and `failed`.
 - **Abandoned orders.** The rows run with a limit of 720 minutes, the legacy default, and
   `age_minutes` is how old the order is when the job runs. `provider_payment_status` is what the
@@ -141,3 +145,15 @@ The product owner answered or approved these entries on 2026-12-19.
 | [BR-021](business-rules-log.md#br-021-closing-at-midnight-with-a-last-order-time-opens-nearly-all-day) | `hours-32`, `hours-33`: a 00:00 close is the end of the day |
 | [BR-022](business-rules-log.md#br-022-closed-for-today-follows-the-servers-date) | None: each row runs with the clock at the time checked, so the server's zone cannot change it |
 | [BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward) | `unpaid-01` to `unpaid-05` |
+
+## Sign-in (KAN-68)
+
+| File | Rows | What it pins | Run by |
+| --- | --- | --- | --- |
+| `auth/passwords.csv` | 4 | At least 8 characters; no password is refused; 72 characters is still accepted | KAN-68 |
+| `auth/passwords-corrected.csv` | 6 | Length rules instead of composition rules: any symbol, plain passphrases and emoji are accepted; more than 72 bytes is refused, counting two bytes for an accented letter ([BR-003](business-rules-log.md#br-003-password-rules)) | KAN-68 |
+| `auth/sign-up-role.csv` | 1 | A sign-up without a role field creates a customer | KAN-68 |
+| `auth/sign-up-role-corrected.csv` | 4 | A sign-up that sends a role field is refused instead of quietly creating a customer ([BR-005](business-rules-log.md#br-005-sign-up-accepts-a-role-field-and-ignores-it)) | KAN-68 |
+
+The legacy service has no account lockout, so lockout has no golden rows; `SignInIT` tests it.
+The leaked-password check is new too and is tested in `PasswordPolicyTest`.
