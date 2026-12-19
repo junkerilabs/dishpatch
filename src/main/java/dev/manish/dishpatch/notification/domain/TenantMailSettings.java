@@ -53,7 +53,7 @@ public class TenantMailSettings extends TenantOwnedEntity {
    * @param sender who the mail is from
    */
   public TenantMailSettings(Server server, Credentials credentials, Sender sender) {
-    change(server, credentials, sender);
+    apply(server, credentials, sender);
   }
 
   /**
@@ -63,7 +63,12 @@ public class TenantMailSettings extends TenantOwnedEntity {
    * @param credentials the sign-in, or {@link Credentials#NONE}
    * @param sender who the mail is from
    */
-  public final void change(Server server, Credentials credentials, Sender sender) {
+  public void change(Server server, Credentials credentials, Sender sender) {
+    apply(server, credentials, sender);
+  }
+
+  // Private, so the constructor calls no method a Hibernate proxy could override.
+  private void apply(Server server, Credentials credentials, Sender sender) {
     Objects.requireNonNull(server, "server");
     Objects.requireNonNull(credentials, "credentials");
     Objects.requireNonNull(sender, "sender");

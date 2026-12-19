@@ -8,7 +8,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import org.springframework.core.style.ToStringCreator;
 
 /**
  * A restaurant's SMTP account as entered by its staff.
@@ -33,10 +32,6 @@ public record SaveMailSettings(
   /** Leaves the password out, so it never reaches a log or an error report. */
   @Override
   public String toString() {
-    return new ToStringCreator(this)
-        .append("host", host)
-        .append("port", port)
-        .append("tlsMode", tlsMode)
-        .toString();
+    return "SaveMailSettings[host=%s, port=%d, tlsMode=%s]".formatted(host, port, tlsMode);
   }
 }

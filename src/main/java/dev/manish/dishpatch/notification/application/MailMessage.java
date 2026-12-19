@@ -6,7 +6,6 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Map;
-import org.springframework.core.style.ToStringCreator;
 
 /**
  * One email to send.
@@ -20,7 +19,7 @@ import org.springframework.core.style.ToStringCreator;
 public record MailMessage(
     @NotBlank @Email @Size(max = 320) String to,
     @NotBlank @Size(max = 200) @Pattern(regexp = "[^\\p{Cntrl}]*") String subject,
-    @NotBlank @Pattern(regexp = "[a-z0-9]+(?:-[a-z0-9]+)*") String template,
+    @NotBlank @Pattern(regexp = "[a-z0-9]++(?:-[a-z0-9]++)*+") String template,
     @NotNull Map<String, Object> variables) {
 
   /** Keeps the variables immutable. */
@@ -31,6 +30,6 @@ public record MailMessage(
   /** Leaves the recipient and the variables out, which can hold personal data. */
   @Override
   public String toString() {
-    return new ToStringCreator(this).append("template", template).toString();
+    return "MailMessage[template=%s]".formatted(template);
   }
 }

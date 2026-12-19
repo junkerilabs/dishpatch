@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.notification.domain;
 
 import java.util.Objects;
-import org.springframework.core.style.ToStringCreator;
 
 /**
  * An SMTP account with its password in plain text, held in memory only while one message is sent.
@@ -45,10 +44,6 @@ public record SmtpAccount(
   /** Leaves the password out, so it never reaches a log or an error report. */
   @Override
   public String toString() {
-    return new ToStringCreator(this)
-        .append("host", host)
-        .append("port", port)
-        .append("tlsMode", tlsMode)
-        .toString();
+    return "SmtpAccount[host=%s, port=%d, tlsMode=%s]".formatted(host, port, tlsMode);
   }
 }
