@@ -1,0 +1,158 @@
+package dev.manish.dishpatch.shared.tenancy;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import dev.manish.dishpatch.platform.api.TenantFilter;
+import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Stream;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.WebApplicationContext;
+
+/**
+ * Proves that one tenant cannot read another tenant's resources over the API: both tenants get the
+ * same data, and asking for the owner's id as the other tenant answers 404 (ADR 0012), exactly as
+ * for an id that does not exist.
+ *
+ * <p>Every module adds a {@link CrossTenantCase} to {@link #cases()} for each endpoint that reads a
+ * tenant-owned resource by id. The probe cases below cover the two ways data is read: JPA through
+ * Hibernate's tenant filter and raw SQL through {@link TenantJdbc}. MockMvc runs with the tenant
+ * filter only, so sign-in rules do not hide the answers. Requests run outside a test transaction,
+ * as real ones do, and the tenants are removed afterwards.
+ */
+@SpringBootTest
+@Import({PostgresContainerConfiguration.class, CrossTenantIT.ProbeController.class})
+class CrossTenantIT {
+
+  @Autowired private WebApplicationContext context;
+  @Autowired private FilterRegistrationBean<TenantFilter> tenantFilter;
+  @Autowired private TenantRepository tenantRepository;
+  @Autowired private TenancyProbeRepository probes;
+  @Autowired private TransactionTemplate transaction;
+  @Autowired private DataSource dataSource;
+
+  private MockMvc mvc;
+  private TwoTenants tenants;
+
+  /**
+   * One endpoint that reads a tenant-owned resource by id.
+   *
+   * @param name what the endpoint reads, shown in the test name
+   * @param seed creates the resource for the bound tenant and returns its id
+   * @param path the endpoint's path as a URI template with one {@code {id}} variable
+   */
+  record CrossTenantCase(String name, Function<CrossTenantIT, UUID> seed, String path) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  static Stream<CrossTenantCase> cases() {
+    return Stream.of(
+        new CrossTenantCase("probe read with JPA", CrossTenantIT::seedProbe, "/api/v1/probes/{id}"),
+        new CrossTenantCase(
+            "probe read with raw SQL", CrossTenantIT::seedProbe, "/api/v1/probes/{id}/name"));
+  }
+
+  /** Reads probes the two ways module code reads tenant-owned data. */
+  @RestController
+  static class ProbeController {
+
+    private final TenancyProbeRepository probes;
+    private final TenantJdbc tenantJdbc;
+    private final TransactionTemplate transaction;
+
+    ProbeController(
+        TenancyProbeRepository probes, TenantJdbc tenantJdbc, TransactionTemplate transaction) {
+      this.probes = probes;
+      this.tenantJdbc = tenantJdbc;
+      this.transaction = transaction;
+    }
+
+    @GetMapping("/api/v1/probes/{id}")
+    String byJpa(@PathVariable UUID id) {
+      return transaction
+          .execute(status -> probes.findById(id))
+          .map(TenancyProbe::getName)
+          .orElseThrow(CrossTenantIT::notFound);
+    }
+
+    @GetMapping("/api/v1/probes/{id}/name")
+    String byRawSql(@PathVariable UUID id) {
+      return tenantJdbc
+          .sql("select name from tenancy_probes where tenant_id = :tenantId and id = :id")
+          .param("id", id)
+          .query(String.class)
+          .optional()
+          .orElseThrow(CrossTenantIT::notFound);
+    }
+  }
+
+  @BeforeEach
+  void setUp() {
+    mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(tenantFilter.getFilter()).build();
+    tenants = TwoTenants.create(tenantRepository, "cross-tenant");
+  }
+
+  @AfterEach
+  void removeTenants() {
+    // Deleting a tenant cascades to its rows.
+    JdbcClient.create(dataSource)
+        .sql("delete from tenants where id in (:ids)")
+        .param("ids", List.of(tenants.owner().getId(), tenants.other().getId()))
+        .update();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("cases")
+  void otherTenantsId_isNotFound_whileTheOwnerReadsIt(CrossTenantCase endpoint) throws Exception {
+    UUID[] ids = tenants.seedBoth(() -> endpoint.seed().apply(this));
+    UUID ownersId = ids[0];
+
+    mvc.perform(
+            get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.owner().getSlug()))
+        .andExpect(status().isOk());
+    mvc.perform(
+            get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.other().getSlug()))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    mvc.perform(
+            get(endpoint.path(), UUID.randomUUID())
+                .header(TenantFilter.HEADER, tenants.other().getSlug()))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+  }
+
+  private UUID seedProbe() {
+    return transaction.execute(status -> probes.save(new TenancyProbe("same name")).getId());
+  }
+
+  private static DomainException notFound() {
+    return new DomainException(PlatformErrorCode.NOT_FOUND, "No such probe.");
+  }
+}

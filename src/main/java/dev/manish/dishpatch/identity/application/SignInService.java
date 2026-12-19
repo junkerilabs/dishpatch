@@ -1,0 +1,188 @@
+package dev.manish.dishpatch.identity.application;
+
+import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.IssuedAccessToken;
+import dev.manish.dishpatch.shared.security.TokenAudience;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Customer sign-up and sign-in for the request's tenant. Staff accounts are invited, not
+ * registered.
+ *
+ * <p>Neither use case tells a caller whether an email has an account: sign-up answers the same way
+ * for a taken email, and every failed sign-in gets the same refusal. Spring Security's
+ * authentication manager runs the password check, including a dummy check for unknown emails so
+ * both take the same time.
+ */
+public class SignInService {
+
+  private final UserRepository users;
+  private final SignInAccounts accounts;
+  private final PasswordPolicy passwordPolicy;
+  private final PasswordEncoder passwordEncoder;
+  private final AuthenticationManager authenticationManager;
+  private final AccessTokenIssuer accessTokens;
+  private final RefreshTokens refreshTokens;
+
+  /**
+   * Sign-up and sign-in.
+   *
+   * @param users the user table
+   * @param accounts loads the account a refresh belongs to
+   * @param passwordPolicy the rules a new password must meet
+   * @param passwordEncoder hashes new passwords
+   * @param authenticationManager checks a sign-in's password and lockout
+   * @param accessTokens issues the access token
+   * @param refreshTokens starts, refreshes and ends sessions
+   */
+  public SignInService(
+      UserRepository users,
+      SignInAccounts accounts,
+      PasswordPolicy passwordPolicy,
+      PasswordEncoder passwordEncoder,
+      AuthenticationManager authenticationManager,
+      AccessTokenIssuer accessTokens,
+      RefreshTokens refreshTokens) {
+    this.users = users;
+    this.accounts = accounts;
+    this.passwordPolicy = passwordPolicy;
+    this.passwordEncoder = passwordEncoder;
+    this.authenticationManager = authenticationManager;
+    this.accessTokens = accessTokens;
+    this.refreshTokens = refreshTokens;
+  }
+
+  /**
+   * Creates a customer account in the request's tenant. A taken email changes nothing and looks the
+   * same to the caller; the password is checked and hashed either way, so the two cases take the
+   * same time.
+   *
+   * @param email the email to sign in with
+   * @param password the chosen password
+   * @param name the name people read
+   * @throws DomainException when the password breaks the policy
+   */
+  @Transactional
+  public void register(String email, String password, String name) {
+    passwordPolicy.check(password);
+    String hash = passwordEncoder.encode(password);
+    String normalized = User.normalizeEmail(email);
+    if (users.findByEmail(normalized).isEmpty()) {
+      users.save(new User(normalized, hash, name.strip(), Role.CUSTOMER));
+    }
+  }
+
+  /**
+   * Signs a user in to the request's tenant. Not one transaction: a wrong password must be counted
+   * even though the sign-in fails.
+   *
+   * @param email the email
+   * @param password the password
+   * @return the access token and the refresh token for the cookie
+   * @throws DomainException with {@link IdentityErrorCode#INVALID_CREDENTIALS} for an unknown
+   *     email, a wrong password, or a locked or disabled account alike
+   */
+  public SignIn signIn(String email, String password) {
+    SignInUser user;
+    try {
+      user =
+          (SignInUser)
+              authenticationManager
+                  .authenticate(
+                      UsernamePasswordAuthenticationToken.unauthenticated(email, password))
+                  .getPrincipal();
+    } catch (AuthenticationException e) {
+      throw new DomainException(
+          IdentityErrorCode.INVALID_CREDENTIALS, "The email or password is incorrect.");
+    }
+    return new SignIn(issueAccessToken(user), refreshTokens.startSession(user));
+  }
+
+  /**
+   * Exchanges the refresh cookie for a new access token and a new refresh token. The roles in the
+   * new access token are read again, so a role change shows up at the next refresh. Not one
+   * transaction: a reused token must stay revoked even though the refresh fails.
+   *
+   * @param refreshToken the refresh cookie's value, or {@code null} when the request had none
+   * @return the new access token and the next refresh token
+   * @throws DomainException with {@link IdentityErrorCode#INVALID_REFRESH_TOKEN} when there is no
+   *     valid session, including when the account was disabled or removed
+   */
+  public SignIn refresh(String refreshToken) {
+    if (refreshToken == null || refreshToken.isBlank()) {
+      throw invalidRefreshToken();
+    }
+    RefreshTokens.Rotation rotation =
+        refreshTokens.rotate(refreshToken).orElseThrow(SignInService::invalidRefreshToken);
+    Optional<SignInUser> user = accounts.loadById(rotation.userId()).filter(SignInUser::isEnabled);
+    if (user.isEmpty()) {
+      refreshTokens.endSession(rotation.familyId());
+      throw invalidRefreshToken();
+    }
+    return new SignIn(issueAccessToken(user.get()), rotation.next());
+  }
+
+  /**
+   * Ends the session the refresh cookie belongs to. A missing or unknown cookie changes nothing, so
+   * logout always succeeds.
+   *
+   * @param refreshToken the refresh cookie's value, or {@code null} when the request had none
+   */
+  public void signOut(String refreshToken) {
+    if (refreshToken != null && !refreshToken.isBlank()) {
+      refreshTokens.endSession(refreshToken);
+    }
+  }
+
+  /**
+   * Ends every session of a user on every device. Access tokens already issued keep working until
+   * they expire a few minutes later.
+   *
+   * @param userId the signed-in user
+   */
+  public void signOutEverywhere(UUID userId) {
+    refreshTokens.endAllSessions(userId);
+  }
+
+  /**
+   * Issues an access token for the user's tenant, with the audience their roles call for.
+   *
+   * @param user the signed-in user
+   * @return the access token
+   */
+  private IssuedAccessToken issueAccessToken(SignInUser user) {
+    TokenAudience audience = user.isStaff() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
+    return accessTokens.issueForTenant(
+        audience, user.getId(), user.getTenantId(), user.roleNames());
+  }
+
+  /**
+   * The refusal for a refresh without a valid session.
+   *
+   * @return the exception to throw
+   */
+  private static DomainException invalidRefreshToken() {
+    return new DomainException(
+        IdentityErrorCode.INVALID_REFRESH_TOKEN, "Sign in again to continue.");
+  }
+
+  /**
+   * What a successful sign-in hands back.
+   *
+   * @param accessToken the bearer token for API calls
+   * @param refreshToken the token for the refresh cookie
+   */
+  public record SignIn(
+      IssuedAccessToken accessToken, RefreshTokens.IssuedRefreshToken refreshToken) {}
+}

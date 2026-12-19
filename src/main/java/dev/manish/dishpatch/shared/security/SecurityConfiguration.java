@@ -10,12 +10,13 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
@@ -35,13 +36,17 @@ import tools.jackson.databind.json.JsonMapper;
  * are the health and info endpoints, which load balancers and the container runtime call without
  * credentials and which reveal only a status, and the OpenAPI document and its browser UI, which
  * exist only when API documentation is switched on (local development); otherwise those paths have
- * no handler. Sessions, form login and HTTP basic are off because the API is stateless and
- * authenticates requests with a bearer access token ({@link AccessTokenConfiguration}). A request
- * without a valid token gets 401.
+ * no handler. On the API, only the sign-up, sign-in, refresh and logout paths ({@link
+ * #PUBLIC_API_PATHS}) admit anonymous callers; every other API path needs a valid access token, and
+ * then its handler's own rule decides. Sessions, form login and HTTP basic are off because the API
+ * is stateless and authenticates requests with a bearer access token ({@link
+ * AccessTokenConfiguration}). A request without a valid token gets 401.
  *
- * <p>CSRF protection stays on. Spring's resource-server support skips the check for requests that
- * carry a bearer token, because a browser never adds one by itself; requests authenticated by a
- * cookie, such as refreshing a session, still need the CSRF token.
+ * <p>CSRF protection stays on, in Spring Security's single-page-app setup: the token sits in a
+ * readable {@code XSRF-TOKEN} cookie and comes back in the {@code X-XSRF-TOKEN} header. Spring's
+ * resource-server support skips the check for requests that carry a bearer token, because a browser
+ * never adds one by itself. Every other unsafe request needs the token, sign-up and sign-in
+ * included, so another site cannot sign a browser in to an account it chose.
  *
  * <p>Every response carries the security headers: HSTS on HTTPS requests, no content sniffing, no
  * framing, no referrer and a Content-Security-Policy that lets a JSON response load nothing. The
@@ -49,7 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  * browser calls are allowed only from the exact origins in {@link CorsProperties}.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(CorsProperties.class)
+@EnableConfigurationProperties({CorsProperties.class, RateLimitProperties.class})
 public class SecurityConfiguration {
 
   /** Content-Security-Policy for API responses, which are data and never a page. */
@@ -100,6 +105,20 @@ public class SecurityConfiguration {
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
+  /**
+   * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, and the
+   * refresh and logout endpoints, which a browser calls with the refresh cookie instead of an
+   * access token. Every other API path needs a valid access token before its handler's own rule is
+   * even checked.
+   */
+  private static final String[] PUBLIC_API_PATHS = {
+    "/api/v1/auth/csrf",
+    "/api/v1/auth/register",
+    "/api/v1/auth/login",
+    "/api/v1/auth/refresh",
+    "/api/v1/auth/logout"
+  };
+
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
   };
@@ -110,7 +129,8 @@ public class SecurityConfiguration {
    * @param http the security builder supplied by Spring Security
    * @param cors the cross-origin rules
    * @param accessTokens picks the access-token verifier for a request
-   * @param jsonMapper the application's JSON mapper, for the 401 and 403 problem documents
+   * @param jsonMapper the application's JSON mapper, for the 401, 403 and 429 problem documents
+   * @param rateLimits the request rate limits
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
@@ -119,7 +139,8 @@ public class SecurityConfiguration {
       HttpSecurity http,
       CorsConfigurationSource cors,
       AuthenticationManagerResolver<HttpServletRequest> accessTokens,
-      JsonMapper jsonMapper)
+      JsonMapper jsonMapper,
+      RateLimitProperties rateLimits)
       throws Exception {
     RequestMatcher docs = docsRequests();
     SecurityProblems problems = new SecurityProblems(jsonMapper);
@@ -138,7 +159,7 @@ public class SecurityConfiguration {
                         new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(csrf -> csrf.csrfTokenRepository(new CookieCsrfTokenRepository()))
+        .csrf(CsrfConfigurer::spa)
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
@@ -156,13 +177,20 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
                 .permitAll()
-                // Each API handler states its own rule with method security
-                // (AuthorizationConfiguration), and a test fails the build for a handler without
-                // one. A path with no handler answers 404.
-                .requestMatchers(API_PATHS)
+                .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
+                // Deny by default: the rest of the API needs a valid access token first. Each
+                // handler then states its own rule with method security
+                // (AuthorizationConfiguration),
+                // and a test fails the build for a handler without one. A path with no handler
+                // answers 404 to a signed-in caller.
+                .requestMatchers(API_PATHS)
+                .authenticated()
                 .anyRequest()
                 .denyAll())
+        // After the access token is read, so a signed-in caller is also limited per user.
+        .addFilterAfter(
+            new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
         .build();
   }
 

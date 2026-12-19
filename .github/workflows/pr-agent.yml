@@ -1,7 +1,7 @@
 name: PR review fallback
 
-# PR-Agent is the fallback reviewer for when CodeRabbit and Greptile do not review a pull request,
-# for example when they are rate limited or out of credits. It never runs on its own. Ask for a
+# PR-Agent is the fallback reviewer for when CodePeel does not review a pull request,
+# for example when it is rate limited or out of credits. It never runs on its own. Ask for a
 # review in one of two ways:
 #   - comment "/review" on the pull request (owner or collaborator only), or
 #   - run this workflow from the Actions tab, or through the API, with the pull request number.

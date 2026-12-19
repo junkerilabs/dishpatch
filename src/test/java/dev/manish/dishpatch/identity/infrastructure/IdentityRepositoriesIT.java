@@ -161,7 +161,7 @@ class IdentityRepositoriesIT {
           user.grant(Role.MANAGER);
           user.grant(Role.MANAGER);
           user.revoke(Role.STAFF);
-          user.changePasswordHash("{bcrypt}new");
+          user.changePassword("{bcrypt}new");
           user.markEmailVerified(NOW);
           user.disable();
           return null;

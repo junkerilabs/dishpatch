@@ -51,13 +51,13 @@ public final class SideEffectRetries {
   }
 
   /**
-   * Logs, with the task's request id, that a task ran out of retries and is kept.
+   * Logs, with the task's request id and tenant, that a task ran out of retries and is kept.
    *
    * @param complete the last failed run
    */
   private static void logGaveUp(ExecutionComplete complete) {
     var instance = complete.getExecution().taskInstance;
-    RequestIdExecutionInterceptor.withRequestIdOf(
+    TaskContextInterceptor.withContextOf(
         instance,
         () ->
             LOG.atError()

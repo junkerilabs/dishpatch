@@ -1,8 +1,11 @@
 package dev.manish.dishpatch.platform.infrastructure;
 
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.domain.TenantStatus;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.ScrollPosition;
+import org.springframework.data.domain.Window;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves tenants. */
@@ -31,4 +34,13 @@ public interface TenantRepository extends Repository<Tenant, UUID> {
    * @return the tenant, or empty when there is none
    */
   Optional<Tenant> findBySlug(String slug);
+
+  /**
+   * One page of up to 100 tenants with a status, in id order, for keyset scrolling.
+   *
+   * @param status the status to match
+   * @param position where the previous page ended, or {@code ScrollPosition.keyset()} for the start
+   * @return the page and the position to continue from
+   */
+  Window<Tenant> findFirst100ByStatusOrderById(TenantStatus status, ScrollPosition position);
 }
