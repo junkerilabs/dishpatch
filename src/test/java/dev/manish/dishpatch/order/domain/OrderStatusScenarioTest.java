@@ -24,6 +24,8 @@ class OrderStatusScenarioTest {
   private static final String STAFF = "/scenarios/order-states/staff-transitions.csv";
   private static final String CUSTOMER = "/scenarios/order-states/customer-cancel.csv";
   private static final String UNPAID = "/scenarios/order-states/unpaid-online-orders.csv";
+  private static final String UNPAID_CORRECTED =
+      "/scenarios/order-states/unpaid-online-orders-corrected.csv";
 
   @ParameterizedTest(name = "{0}")
   @CsvFileSource(resources = STAFF, numLinesToSkip = 1)
@@ -71,11 +73,9 @@ class OrderStatusScenarioTest {
 
   @Tag("corrected-expectation")
   @ParameterizedTest(name = "{0}")
-  @CsvFileSource(resources = UNPAID, numLinesToSkip = 1)
+  @CsvFileSource(resources = UNPAID_CORRECTED, numLinesToSkip = 1)
   void unpaidOnlineOrdersCorrectedByDecisionLog(ArgumentsAccessor row) {
-    ScenarioColumns columns = ScenarioColumns.of(UNPAID);
-    assumeTrue(!"keep".equals(columns.get(row, "verdict")));
-    assertUnpaid(columns, row);
+    assertUnpaid(ScenarioColumns.of(UNPAID_CORRECTED), row);
   }
 
   private static void assertUnpaid(ScenarioColumns columns, ArgumentsAccessor row) {
