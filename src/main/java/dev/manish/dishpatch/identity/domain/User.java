@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.domain;
 
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -195,6 +196,7 @@ public class User extends TenantOwnedEntity {
     if (!getRoles().contains(role)) {
       roles.add(new UserRole(this, role));
       accessChanged();
+      audit("ROLE_GRANTED", role);
     }
   }
 
@@ -206,6 +208,7 @@ public class User extends TenantOwnedEntity {
   public void revoke(Role role) {
     if (roles.removeIf(assignment -> assignment.getRole() == role)) {
       accessChanged();
+      audit("ROLE_REVOKED", role);
     }
   }
 
@@ -221,6 +224,7 @@ public class User extends TenantOwnedEntity {
     UUID id = getId();
     if (id != null) {
       domainEvents.add(new PasswordChanged(id));
+      domainEvents.add(AuditEvent.onUser("PASSWORD_CHANGED", id));
     }
   }
 
@@ -248,6 +252,10 @@ public class User extends TenantOwnedEntity {
     if (status != UserStatus.DISABLED) {
       status = UserStatus.DISABLED;
       accessChanged();
+      UUID id = getId();
+      if (id != null) {
+        domainEvents.add(AuditEvent.onUser("USER_DISABLED", id));
+      }
     }
   }
 
@@ -265,6 +273,16 @@ public class User extends TenantOwnedEntity {
   @AfterDomainEventPublication
   void clearDomainEvents() {
     domainEvents.clear();
+  }
+
+  // Records a role change in the audit log. The target names the user and the role, so the entry
+  // says which role without a separate column. A user not yet saved records nothing.
+  private void audit(String action, Role role) {
+    UUID id = getId();
+    if (id != null) {
+      domainEvents.add(
+          new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, "user_role", id + ":" + role));
+    }
   }
 
   // A user not yet saved has no sessions to end, so a change made before the first save records

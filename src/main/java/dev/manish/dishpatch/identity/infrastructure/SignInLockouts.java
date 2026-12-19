@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -37,9 +38,10 @@ public class SignInLockouts {
    * @param threshold the count at which the first lock starts
    * @param firstLock how long the first lock lasts
    * @param maxLock the longest lock
-   * @return 1 when the current tenant has the account, otherwise 0
+   * @return the account's count of wrong passwords after this one, or empty when the current tenant
+   *     has no such account
    */
-  public int recordFailure(
+  public Optional<Integer> recordFailure(
       String email, Instant now, int threshold, Duration firstLock, Duration maxLock) {
     return jdbc.sql(
             """
@@ -53,13 +55,15 @@ public class SignInLockouts {
                     ELSE locked_until
                 END
             WHERE tenant_id = :tenantId AND email = :email
+            RETURNING failed_login_count
             """)
         .param("email", email)
         .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
         .param("threshold", threshold)
         .param("firstLockSeconds", firstLock.toSeconds())
         .param("maxLockSeconds", maxLock.toSeconds())
-        .update();
+        .query(Integer.class)
+        .optional();
   }
 
   /**

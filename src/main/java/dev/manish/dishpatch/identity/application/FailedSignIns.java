@@ -2,8 +2,10 @@ package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
@@ -24,6 +26,7 @@ public class FailedSignIns {
   private final SignInLockouts lockouts;
   private final SignInProperties.Lockout lockout;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   /**
    * Tracks failed sign-ins.
@@ -31,15 +34,22 @@ public class FailedSignIns {
    * @param lockouts counts wrong passwords and clears the count
    * @param properties the lockout settings
    * @param clock the time of each attempt
+   * @param events records each lock in the audit log
    */
-  public FailedSignIns(SignInLockouts lockouts, SignInProperties properties, Clock clock) {
+  public FailedSignIns(
+      SignInLockouts lockouts,
+      SignInProperties properties,
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.lockouts = lockouts;
+    this.events = events;
     this.lockout = properties.lockout();
     this.clock = clock;
   }
 
   /**
-   * Counts a wrong password and locks the account at the threshold.
+   * Counts a wrong password and locks the account at the threshold. Each lock goes in the audit
+   * log; a sign-in while locked never reaches here, so every lock recorded is a new one.
    *
    * @param event published by the sign-in authentication manager
    */
@@ -47,12 +57,15 @@ public class FailedSignIns {
   @Transactional
   public void onWrongPassword(AuthenticationFailureBadCredentialsEvent event) {
     if (TenantContext.current().isPresent()) {
-      lockouts.recordFailure(
-          User.normalizeEmail(event.getAuthentication().getName()),
-          clock.instant(),
-          lockout.threshold(),
-          lockout.firstLock(),
-          lockout.maxLock());
+      String email = User.normalizeEmail(event.getAuthentication().getName());
+      lockouts
+          .recordFailure(
+              email, clock.instant(), lockout.threshold(), lockout.firstLock(), lockout.maxLock())
+          .filter(count -> count >= lockout.threshold())
+          .ifPresent(count ->
+              events.publishEvent(
+                  new AuditEvent(
+                      "ACCOUNT_LOCKED", AuditEvent.Outcome.SUCCESS, null, "email", email)));
     }
   }
 
