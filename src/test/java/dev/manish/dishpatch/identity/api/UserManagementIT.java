@@ -1,0 +1,321 @@
+package dev.manish.dishpatch.identity.api;
+
+import static dev.manish.dishpatch.support.Mailbox.text;
+import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.icegreen.greenmail.configuration.GreenMailConfiguration;
+import com.icegreen.greenmail.junit5.GreenMailExtension;
+import com.icegreen.greenmail.util.ServerSetupTest;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.Mailbox;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.authentication.password.CompromisedPasswordChecker;
+import org.springframework.security.authentication.password.CompromisedPasswordDecision;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Owners and managers manage the restaurant's users (KAN-70). */
+@SpringBootTest(properties = "db-scheduler.polling-interval=200ms")
+@AutoConfigureMockMvc
+@Import(PostgresContainerConfiguration.class)
+class UserManagementIT {
+
+  private static final String USERS = "/api/v1/admin/users";
+  private static final String PASSWORD = "correct horse battery";
+  private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+
+  @RegisterExtension
+  static final GreenMailExtension SMTP =
+      new GreenMailExtension(ServerSetupTest.SMTP.dynamicPort())
+          .withConfiguration(GreenMailConfiguration.aConfig().withDisabledAuthentication())
+          .withPerMethodLifecycle(false);
+
+  @Autowired private MockMvc mvc;
+  @Autowired private TenantRepository tenants;
+  @Autowired private UserRepository users;
+  @Autowired private PasswordEncoder passwordEncoder;
+  @Autowired private AccessTokenIssuer tokens;
+  @Autowired private DataSource dataSource;
+  @Autowired private JsonMapper json;
+
+  @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
+
+  private Tenant tenant;
+  private User owner;
+  private User manager;
+  private User staff;
+  private User customer;
+
+  @DynamicPropertySource
+  static void smtp(DynamicPropertyRegistry registry) {
+    registry.add("spring.mail.host", () -> "127.0.0.1");
+    registry.add("spring.mail.port", () -> SMTP.getSmtp().getPort());
+  }
+
+  @BeforeEach
+  void setUp() {
+    given(compromisedPasswords.check(anyString()))
+        .willReturn(new CompromisedPasswordDecision(false));
+    tenant = tenants.save(new Tenant("users-" + UUID.randomUUID(), "Users"));
+    owner = save("olga@example.com", "Olga Owner", Role.OWNER);
+    manager = save("max@example.com", "Max Manager", Role.MANAGER);
+    staff = save("sam@example.com", "Sam Staff", Role.STAFF);
+    customer = save("cara_50%@example.com", "Cara Customer", Role.CUSTOMER);
+  }
+
+  @Test
+  void list_filtersByRoleStatusAndText() throws Exception {
+    as(manager, get(USERS))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.page.totalElements").value(4))
+        .andExpect(jsonPath("$.content[0].name").value("Cara Customer"));
+    as(manager, get(USERS).param("role", "MANAGER"))
+        .andExpect(jsonPath("$.page.totalElements").value(1))
+        .andExpect(jsonPath("$.content[0].email").value("max@example.com"));
+    as(manager, get(USERS).param("q", "SAM"))
+        .andExpect(jsonPath("$.content[0].roles[0]").value("STAFF"));
+    as(manager, get(USERS).param("q", "_50%"))
+        .andExpect(jsonPath("$.page.totalElements").value(1))
+        .andExpect(jsonPath("$.content[0].name").value("Cara Customer"));
+    as(manager, get(USERS).param("q", "%")).andExpect(jsonPath("$.page.totalElements").value(1));
+    as(manager, get(USERS).param("status", "DISABLED"))
+        .andExpect(jsonPath("$.page.totalElements").value(0));
+    as(manager, get(USERS + "/" + staff.getId()))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.status").value("ACTIVE"));
+  }
+
+  @Test
+  void invite_emailsLinkThatSetsThePasswordAndVerifiesTheEmail() throws Exception {
+    String email = "nina-" + UUID.randomUUID() + "@example.com";
+
+    String id =
+        id(
+            as(owner, post(USERS + "/invitations").content(invite(email, "Nina", "MANAGER")))
+                .andExpect(status().isCreated())
+                .andExpect(matchesContract())
+                .andExpect(jsonPath("$.roles[0]").value("MANAGER"))
+                .andExpect(jsonPath("$.emailVerified").value(false)));
+
+    String mail = text(new Mailbox(SMTP).await("You're invited to join the team", email));
+    assertThat(mail).contains("http://localhost:5173/accept-invite?token=").contains("manager");
+    reset(Mailbox.find(TOKEN, mail), "nina's own passphrase").andExpect(status().isNoContent());
+    login(email, "nina's own passphrase").andExpect(status().isOk());
+    as(owner, get(USERS + "/" + id)).andExpect(jsonPath("$.emailVerified").value(true));
+    assertThat(auditActions(id)).contains("USER_INVITED");
+  }
+
+  @Test
+  void invite_takenEmailOrRoleAboveTheCaller_isRefused() throws Exception {
+    as(manager, post(USERS + "/invitations").content(invite("SAM@example.com", "Sam", "STAFF")))
+        .andExpect(status().isConflict())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("USER_ALREADY_EXISTS"));
+    for (String role : List.of("OWNER", "CUSTOMER")) {
+      as(manager, post(USERS + "/invitations").content(invite("new@example.com", "New", role)))
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+    }
+  }
+
+  @Test
+  void changeRole_replacesTheStaffRoleAndEndsSessions() throws Exception {
+    login("sam@example.com", PASSWORD).andExpect(status().isOk());
+
+    as(owner, put(USERS + "/" + staff.getId() + "/role").content("{\"role\": \"MANAGER\"}"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.roles.length()").value(1))
+        .andExpect(jsonPath("$.roles[0]").value("MANAGER"));
+
+    assertThat(auditActions(staff.getId() + ":MANAGER")).containsExactly("ROLE_GRANTED");
+    assertThat(auditActions(staff.getId() + ":STAFF")).containsExactly("ROLE_REVOKED");
+    assertThat(liveSessions(staff.getId())).isZero();
+  }
+
+  @Test
+  void changeRole_aboveTheCallerOrOnThemselves_isRefused() throws Exception {
+    as(manager, put(USERS + "/" + staff.getId() + "/role").content("{\"role\": \"OWNER\"}"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+    as(manager, put(USERS + "/" + owner.getId() + "/role").content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isForbidden());
+    as(owner, put(USERS + "/" + owner.getId() + "/role").content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void changeRole_ofAnotherOwner_isAllowedWhileOneStays() throws Exception {
+    User second = save("otto@example.com", "Otto Owner", Role.OWNER);
+
+    as(owner, put(USERS + "/" + second.getId() + "/role").content("{\"role\": \"MANAGER\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.roles[0]").value("MANAGER"));
+  }
+
+  @Test
+  void status_disableStopsSignInAndEnableRestoresIt() throws Exception {
+    as(manager, put(USERS + "/" + customer.getId() + "/status").content(disabled()))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.status").value("DISABLED"));
+    login("cara_50%@example.com", PASSWORD).andExpect(status().isUnauthorized());
+
+    as(manager, put(USERS + "/" + customer.getId() + "/status").content("{\"status\": \"ACTIVE\"}"))
+        .andExpect(status().isOk());
+    login("cara_50%@example.com", PASSWORD).andExpect(status().isOk());
+    assertThat(auditActions(customer.getId().toString()))
+        .filteredOn(action -> action.startsWith("USER_"))
+        .containsExactly("USER_DISABLED", "USER_ENABLED");
+  }
+
+  @Test
+  void status_onOwnerByManagerOrOnThemselves_isRefused() throws Exception {
+    as(manager, put(USERS + "/" + owner.getId() + "/status").content(disabled()))
+        .andExpect(status().isForbidden());
+    as(manager, put(USERS + "/" + manager.getId() + "/status").content(disabled()))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void caller_demotedSinceTheTokenWasIssued_isRefusedAtOnce() throws Exception {
+    String token = tokenOf(manager);
+    as(owner, put(USERS + "/" + manager.getId() + "/status").content(disabled()))
+        .andExpect(status().isOk());
+
+    mvc.perform(authorized(put(USERS + "/" + staff.getId() + "/status").content(disabled()), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+  }
+
+  @Test
+  void unknownUser_isNotFound() throws Exception {
+    UUID unknown = UUID.randomUUID();
+    as(manager, get(USERS + "/" + unknown))
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract());
+    as(manager, put(USERS + "/" + unknown + "/role").content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isNotFound());
+  }
+
+  private ResultActions as(User caller, MockHttpServletRequestBuilder request) throws Exception {
+    return mvc.perform(authorized(request, tokenOf(caller)));
+  }
+
+  private MockHttpServletRequestBuilder authorized(
+      MockHttpServletRequestBuilder request, String token) {
+    return request
+        .header("X-Tenant", tenant.getSlug())
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .contentType(MediaType.APPLICATION_JSON)
+        .with(csrf());
+  }
+
+  private String tokenOf(User caller) {
+    List<String> roles = caller.getRoles().stream().map(Role::name).toList();
+    TokenAudience audience =
+        caller.getStaffRole().isPresent() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
+    return tokens.issueForTenant(audience, caller.getId(), tenant.getId(), roles).value();
+  }
+
+  private ResultActions login(String email, String password) throws Exception {
+    return mvc.perform(
+        post("/api/v1/auth/login")
+            .with(csrf())
+            .header("X-Tenant", tenant.getSlug())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("email", email, "password", password))));
+  }
+
+  private ResultActions reset(String token, String password) throws Exception {
+    return mvc.perform(
+        post("/api/v1/auth/password/reset")
+            .with(csrf())
+            .header("X-Tenant", tenant.getSlug())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("token", token, "password", password))));
+  }
+
+  private String id(ResultActions result) throws Exception {
+    return json.readTree(result.andReturn().getResponse().getContentAsString())
+        .get("id")
+        .asString();
+  }
+
+  private User save(String email, String name, Role role) {
+    return asTenant(
+        () -> users.saveAndFlush(new User(email, passwordEncoder.encode(PASSWORD), name, role)));
+  }
+
+  @SuppressWarnings("try")
+  private <T> T asTenant(Supplier<T> work) {
+    try (TenantContext.Scope scope = TenantContext.open(tenant.getId())) {
+      return work.get();
+    }
+  }
+
+  private List<String> auditActions(String target) {
+    return JdbcClient.create(dataSource)
+        .sql("select action from audit_events where target_id = :id order by created_at, id")
+        .param("id", target)
+        .query(String.class)
+        .list();
+  }
+
+  private long liveSessions(UUID userId) {
+    return JdbcClient.create(dataSource)
+        .sql("select count(*) from refresh_tokens where user_id = ? and revoked_at is null")
+        .param(userId)
+        .query(Long.class)
+        .single();
+  }
+
+  private String invite(String email, String name, String role) {
+    return json.writeValueAsString(Map.of("email", email, "name", name, "role", role));
+  }
+
+  private static String disabled() {
+    return "{\"status\": \"DISABLED\"}";
+  }
+}

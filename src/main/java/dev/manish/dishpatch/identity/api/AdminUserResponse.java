@@ -1,0 +1,41 @@
+package dev.manish.dishpatch.identity.api;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.domain.UserStatus;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * A user, for owners and managers.
+ *
+ * @param id the user id
+ * @param email the sign-in email
+ * @param name the name people read
+ * @param roles every role the user holds, lowest first
+ * @param status whether they may sign in
+ * @param emailVerified whether they proved they own the email; false for an invitation not yet
+ *     accepted
+ * @param createdAt when the account was created
+ */
+public record AdminUserResponse(
+    UUID id,
+    String email,
+    String name,
+    List<Role> roles,
+    UserStatus status,
+    boolean emailVerified,
+    Instant createdAt) {
+
+  static AdminUserResponse of(User user) {
+    return new AdminUserResponse(
+        user.getId(),
+        user.getEmail(),
+        user.getName(),
+        user.getRoles().stream().sorted().toList(),
+        user.getStatus(),
+        user.getEmailVerifiedAt().isPresent(),
+        user.getCreatedAt());
+  }
+}

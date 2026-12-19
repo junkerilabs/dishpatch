@@ -169,6 +169,12 @@ dishpatch:
       # How long a reset link works, and how many reset emails one account gets an hour.
       token-time-to-live: ${PASSWORD_RESET_TTL:30m}
       max-emails-per-hour: ${PASSWORD_RESET_MAX_EMAILS_PER_HOUR:3}
+    invitations:
+      # The web app page where an invited staff member chooses a password; the email links to it
+      # with ?token=... and the page sends the token to the password reset endpoint.
+      url: ${INVITATION_URL:http://localhost:5173/accept-invite}
+      # How long an invitation link works (1h to 14d).
+      token-time-to-live: ${INVITATION_TTL:7d}
     email-change:
       # The web app page that confirms a new email address; the email links to it with ?token=...
       url: ${EMAIL_CHANGE_URL:http://localhost:5173/confirm-email}

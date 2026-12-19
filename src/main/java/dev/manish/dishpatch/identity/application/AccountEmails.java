@@ -23,6 +23,10 @@ public class AccountEmails {
   public static final TaskDescriptor<UserEmail> PASSWORD_RESET =
       TaskDescriptor.of("identity-password-reset-email", UserEmail.class);
 
+  /** The task that invites a person to the staff. */
+  public static final TaskDescriptor<UserEmail> INVITATION =
+      TaskDescriptor.of("identity-invitation-email", UserEmail.class);
+
   /** The task that confirms a password change or reset. */
   public static final TaskDescriptor<UserEmail> PASSWORD_CHANGED =
       TaskDescriptor.of("identity-password-changed-email", UserEmail.class);
@@ -57,6 +61,16 @@ public class AccountEmails {
    */
   public void scheduleReset(UUID userId, Instant now) {
     schedule(PASSWORD_RESET, userId, now);
+  }
+
+  /**
+   * Schedules the invitation of a new staff member in the current tenant.
+   *
+   * @param userId the invited user
+   * @param now the time of the invitation
+   */
+  public void scheduleInvitation(UUID userId, Instant now) {
+    schedule(INVITATION, userId, now);
   }
 
   /**
