@@ -39,6 +39,7 @@ public record LocationSettings(
    * @param cashOnDelivery cash to the driver
    * @param cashOnPickup cash at the counter
    */
+  // skipcq: JAVA-W1035 a record of three flags with one shared value, not a class of constants
   public record PaymentMethods(boolean online, boolean cashOnDelivery, boolean cashOnPickup) {
 
     /** Online payment only. */
@@ -70,6 +71,7 @@ public record LocationSettings(
    * @param instagram its Instagram profile
    * @param x its X (formerly Twitter) profile
    */
+  // skipcq: JAVA-W1035 a record of four links with one shared value, not a class of constants
   public record SocialLinks(String website, String facebook, String instagram, String x) {
 
     /** No links. */
