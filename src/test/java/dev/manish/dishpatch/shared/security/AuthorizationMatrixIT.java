@@ -73,6 +73,9 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** Owners and managers, who organize the menu. */
+  private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
+
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
   private static final List<Endpoint> MATRIX =
       List.of(
@@ -101,7 +104,15 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/staff/{userId}",
               EnumSet.of(Caller.OWNER)),
           new Endpoint(
-              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)));
+              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/menu/categories", MENU_EDITORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/menu/categories", MENU_EDITORS),
+          new Endpoint(HttpMethod.PATCH, "/api/v1/menu/categories/{categoryId}", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/archive", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/restore", MENU_EDITORS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/menu/categories/order", MENU_EDITORS));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
