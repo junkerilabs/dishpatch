@@ -135,11 +135,16 @@ jobs:
       # so only one context is kept open at a time: otherwise a cached context's background-task
       # scheduler picks up tasks another context queued and sends their mail to its own mail server.
       # One small pool at a time also keeps the run within the free plan's connection limit.
+      # Over the network the first start migrates from empty in about 10 seconds, so the app the
+      # OpenAPI export starts gets two minutes (240 checks, 500 ms apart) instead of the default 30s.
       - name: Migrate and run the integration tests
         env:
           DISHPATCH_TEST_EXTERNAL_DATABASE: "true"
           DATABASE_POOL_MAX_SIZE: "3"
-        run: ./mvnw -B -ntp verify -Dspring.test.context.cache.maxSize=1
+        run: >-
+          ./mvnw -B -ntp verify
+          -Dspring.test.context.cache.maxSize=1
+          -Dspring-boot.start.maxAttempts=240
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
