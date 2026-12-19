@@ -1,0 +1,126 @@
+# Go-live security checklist
+
+The focused checklist agreed in the Dec 18 re-plan (KAN-167). It covers authentication, sessions
+and tokens, input validation, secrets, tenant isolation and authorization on every route. Each
+item names the evidence that proves it: an automated test, a configuration check, a scan or a
+review. The full ASVS 4.0.3 Level 2 requirement-to-evidence matrix comes after launch.
+
+How to keep it current:
+
+- Each phase's test story adds the items its phase touches and links the evidence.
+- An item counts as met only when its evidence runs in CI or is a dated review.
+- Before go-live every item is met, or recorded under "Accepted risks" with the owner's sign-off.
+- The manual review at the end covers what tools can't check.
+
+Status: **Met** (evidence in CI), **After launch** (a deferred story, accepted for launch only
+once the owner signs it off below) or **Open** (still to do before go-live).
+
+## Authentication
+
+| Item | Evidence | Status |
+|---|---|---|
+| Passwords are 8 to 72 bytes, with no composition rules, and leaked passwords are refused (Have I Been Pwned, with a bundled list when it can't be reached) | `PasswordPolicyTest`, `CommonPasswordsTest`, `PasswordScenariosTest`, `SignInIT.register_shortPassword_isRefusedByThePolicy` | Met |
+| Passwords are stored as bcrypt hashes, and a weaker stored hash is upgraded at the next sign-in | `PasswordConfigurationTest`, `SignInIT.login_weakerStoredHash_isUpgradedAfterSignIn` | Met |
+| Sign-in, sign-up, password reset and email change give the same answer whether or not an account exists | `SignInIT.login_wrongPasswordAndUnknownEmail_getTheSameRefusal`, `SignInIT.register_takenEmail_answersTheSameAndKeepsTheFirstAccount`, `PasswordResetIT.forgot_unknownEmail_answersLikeKnownEmail_andSendsNothing`, `EmailChangeIT.request_forAnAddressWithAnAccount_answersTheSameAndSendsNothing` | Met |
+| Five wrong passwords lock the account for a while, per tenant | `SignInIT.login_fiveWrongPasswords_locksTheAccountUntilTheLockRunsOut`, `SignInIT.login_wrongPasswords_leaveTheSameEmailInAnotherTenantAlone`, `FailedSignInsTest` | Met |
+| Sign-in endpoints are rate limited and answer 429 with `Retry-After` | `RateLimitIT`, `RateLimitFilterTest`, `RateLimitE2eIT` | Met |
+| Sign-up and password reset always need a Turnstile bot check, and sign-in needs one after repeated failures from an address; an unreachable Cloudflare fails closed | `TurnstileIT`, `TurnstileInterceptorTest`, `TurnstileE2eIT` (PR #81) | Met. Production needs its own `TURNSTILE_SECRET_KEY` at deploy time |
+| Reset links are single-use and expire, a reset ends every session and is confirmed by email, and reset emails are limited per hour | `PasswordResetIT` | Met |
+| Changing a password needs the current one and ends the user's other sessions | `PasswordResetIT.changePassword_*` | Met |
+| A new email address is confirmed by a link, and the old address is told | `EmailChangeIT` | Met |
+| Disabled accounts can't sign in or use a token they still hold | `SignInIT.login_disabledUser_isRefused`, `ProfileIT.disabledAccount_cannotReadItsProfile` | Met |
+| Platform operators sign in with a second factor | KAN-199 (phase 10) | Open |
+| Restaurant owners and staff can turn on a second factor | KAN-182 | After launch |
+
+## Sessions and tokens
+
+| Item | Evidence | Status |
+|---|---|---|
+| Access tokens are short-lived (15 minutes), signed per audience (customer, staff, operator) with separate keys, and rotate without signing anyone out | `AccessTokenTest`, `AccessTokenKeysTest`, `AccessTokenPropertiesTest` | Met |
+| Unsigned, tampered, expired, wrong-audience and other-algorithm tokens are refused | `AccessTokenTest.decode_*` | Met |
+| Refresh tokens are random, kept only as SHA-256 hashes, sent in an `HttpOnly` cookie, bound to one tenant and rotated on every use | `OpaqueTokensTest`, `RefreshTokensTest`, `SignInIT.refresh_rotatesTheRefreshToken`, `SignInIT.refresh_fromAnotherTenant_isRefused` | Met |
+| Reusing an old refresh token ends the whole session and is audited | `SignInIT.refresh_usedTokenAfterGrace_endsTheWholeSession`, `AuditLogIT.reusedRefreshToken_isRecorded` | Met |
+| A password or role change makes existing refresh tokens useless | `SignInIT.refresh_afterPasswordChange_isRefused`, `SignInIT.refresh_afterRoleChange_isRefused` | Met |
+| Logout ends the session and clears the cookie, and logout-all ends every session | `SignInIT.logout_endsTheSessionAndClearsTheCookie`, `SignInIT.logoutAll_endsEverySessionOfTheUser`, `AccountE2eIT` | Met |
+| Cookie-carrying requests need the CSRF token | `SignInIT.login_withoutCsrfToken_isForbidden`, `SignInIT.refresh_withoutCsrfToken_isForbidden`, `CsrfCookieIT` | Met |
+| The server keeps no session | `SecurityConfiguration` (stateless session policy) | Met |
+
+## Input validation and errors
+
+| Item | Evidence | Status |
+|---|---|---|
+| Unknown or misspelt JSON fields, trailing data and nulls for required numbers are refused, so a field like `role` can't be slipped into sign-up | `JsonConventionsTest.read_unknownProperty_isRejected`, `SignUpRoleScenariosTest` | Met |
+| JSON bodies, headers and uploads have size limits, and deeply nested JSON is refused | `RequestSizeLimitsTest` | Met |
+| Validation failures come back as problem documents that name the fields | `ValidationProblemsTest`, `GlobalExceptionHandlerTest` | Met |
+| Lists are paged with a maximum page size, and sorting is limited to allowed fields | `PagingConventionsTest`, `SortAllowlistTest` | Met |
+| Errors reveal no internals: unexpected errors return a generic 500 with the request id, and no response names the server or framework | `GlobalExceptionHandlerTest.unexpectedException_returnsGeneric500WithRequestIdOnly`, `HttpEdgeIT.responses_nameNoServerOrFramework`, `HttpEdgeIT.malformedRequest_errorPageNamesNoServerVersion` | Met |
+| Every end-to-end response matches the published API contract | `ApiSession` (each `*E2eIT` checks against `docs/api/openapi.json`) | Met |
+| Queries use bound parameters only, never text built from input | Manual review before go-live (below) | Open |
+
+## Secrets
+
+| Item | Evidence | Status |
+|---|---|---|
+| Under the `prod` profile a missing or weak setting stops startup: database logins, token keys, mail encryption key, CORS origins | `DeploymentDatabaseSettingsTest`, `AccessTokenPropertiesTest`, `CorsPropertiesTest`, `ArchitectureRulesTest` (every settings class is validated) | Met |
+| Secret values never reach logs or `toString` | `SensitiveDataMaskerTest`, the `toString` tests of each settings and token class | Met |
+| Restaurants' SMTP passwords are encrypted in the database | `TenantMailSettingsTest`, `TenantMailSettingsServiceTest` | Met |
+| Payment and integration keys are encrypted in the database | KAN-143 (in progress) | Open |
+| Secrets live only in environment variables and `deploy/.env`; the whole Git history is scanned for secrets in CI | `docs/operations/security-scanning.md`, required check "Scan history for secrets" | Met |
+| The application's database login can't change the schema, the audit log or Flyway's history | `RuntimeLoginIT` (PR #85, KAN-209) | Met once PR #85 merges |
+
+## Tenant isolation
+
+| Item | Evidence | Status |
+|---|---|---|
+| The tenant comes from the `X-Tenant` header or a registered domain, and suspended tenants are refused | `TenantFilterIT` | Met |
+| A token works only for the tenant it was issued for | `TenantMatchIT`, `TenantMatchFilterTest`, `SignInIT.login_accountOfAnotherTenant_isRefused` | Met |
+| Repositories stamp and filter by the bound tenant, refuse to save one tenant's row under another, and fail when no tenant is bound | `TenantIsolationIT`, `TenantRepositoryGuardTest`, `TenantJdbcIT` | Met |
+| Another tenant's record answers 404, as if it didn't exist | `CrossTenantIT`, `TenancyE2eIT` | Met |
+| Foreign keys between tenant tables carry `tenant_id`, so the database refuses cross-tenant references | `SchemaConventionsIT` | Met |
+| Background jobs run bound to their tenant | `TenantTasksIT`, `TenantJobsTest` | Met |
+| PostgreSQL row-level security as a further guard | KAN-181 | After launch |
+
+## Authorization on every route
+
+| Item | Evidence | Status |
+|---|---|---|
+| Every handler states who may call it, and the build fails when one doesn't | `HandlerAuthorizationIT`, `HandlerAuthorizationRulesTest` | Met |
+| Every endpoint is checked for every caller: anonymous, customer, staff, manager, owner, platform operator | `AuthorizationMatrixIT` (fails when an endpoint is missing from the matrix, so each phase adds its own) | Met for phase 2; enforced for later phases |
+| Anything not opened is refused: unknown API paths, paths outside the API, handlers without a rule | `SecurityConfigurationTest` | Met |
+| Operator tokens are accepted only on platform routes | `AuthorizationMatrixIT`, `AccessTokenTest.issueForTenant_operatorAudience_isRefused` | Met |
+| Refused calls by signed-in users are audited, and the audit log can't be changed | `AuditLogIT`, `AuthorizationDeniedLoggerTest`, `RuntimeLoginIT` | Met |
+
+## Transport and browser
+
+| Item | Evidence | Status |
+|---|---|---|
+| HSTS on HTTPS, and forwarded headers trusted only from `TRUSTED_PROXIES` | `HttpEdgeIT` | Met |
+| Every response carries the security headers: Content-Security-Policy, no framing, no content sniffing, no referrer | `SecurityConfigurationTest.get_anyRequest_carriesSecurityHeaders`, `HttpEdgeE2eIT.apiResponses_carryTheSecurityHeaders` | Met |
+| CORS allows only exact, configured origins | `CorsPropertiesTest`, `SecurityConfigurationTest.get_otherOrigin_isRefusedWithoutCorsHeaders` | Met |
+| API documentation is off in production | `ApiDocsAccessIT.getOpenApiDocument_docsDisabled_returnsNotFound` | Met |
+
+## Scanning
+
+Owned by KAN-198; listed here so the checklist shows the whole picture.
+
+| Item | Evidence | Status |
+|---|---|---|
+| Container image (Trivy), secrets in history (Gitleaks), dependencies (Dependabot), code (SonarCloud, DeepSource) on every pull request | Required checks on `main` (`docs/operations/branch-protection.md`) | Met |
+| OWASP ZAP API scan against staging, signed in as a tenant user and an operator | KAN-198, needs staging | Open |
+
+## Manual review before go-live
+
+To be done and dated just before launch, by someone other than the author of the code reviewed:
+
+- Business logic abuse in ordering, coupons, refunds and payments: price tampering, coupon reuse,
+  refunds above the amount paid, and steps done out of order.
+- Authorization on every route added in phases 3 to 10, checked against `AuthorizationMatrixIT`.
+- Tenant isolation of every table added after phase 2, including reports and exports.
+- Secret handling for Stripe, DoorDash and Google Maps keys, and webhook signature checks.
+- Uploaded files: type and content checks, and where they are stored.
+- Queries built from text: none take user input.
+
+## Accepted risks
+
+None yet. Each entry names the item, the reason, the story that closes it, and the owner's
+sign-off with its date.

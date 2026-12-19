@@ -446,6 +446,10 @@ Tests are written with the code, in the same pull request. From most to fewest:
   outcome (an amount, a state, points or a time) other than the legacy one points to its approved
   entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
+- A card that touches authentication, sessions, input validation, secrets, tenant isolation or
+  authorization adds or updates its rows in the
+  [go-live security checklist](docs/security/go-live-checklist.md), each with the test that
+  proves it.
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
 - Every endpoint that reads a tenant-owned resource by id adds a case to `CrossTenantIT`: both
   tenants of `TwoTenants` get the same data, and the other tenant gets 404 for the owner's id.
