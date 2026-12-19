@@ -20,7 +20,7 @@ the table below lists the current plan.
 | Language | Java 21 |
 | Framework | Spring Boot 4.2 (Spring Framework 7, Spring MVC on virtual threads) |
 | Build | Maven, through the included wrapper (`./mvnw`) |
-| Database | PostgreSQL 17 with PostGIS, Flyway migrations |
+| Database | PostgreSQL with PostGIS, Flyway migrations; tests run on 18 (see `docs/operations/integration-database.md`) |
 | Testing | JUnit Jupiter 6, AssertJ, Mockito, Testcontainers 2, ArchUnit |
 | Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource, CodePeel, PR-Agent |
 | CI | GitHub Actions |

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.support;
 
 import java.util.UUID;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -16,14 +17,29 @@ import org.testcontainers.utility.MountableFile;
  * schema, and the application connects as a separate login that can only read and write rows.
  *
  * <p>The login is created by the same script the Compose files use, so the tests exercise it too.
- * The image tag is pinned to the same PostgreSQL major version as every other environment.
+ * The image tag is pinned to the same PostgreSQL major version as the shared integration database.
+ *
+ * <p>With {@code dishpatch.test.external-database=true} no container starts: the tests use the
+ * database the application's own settings name ({@code DATABASE_URL} and the login variables), as
+ * the Aiven integration workflow does. Migrations still run as the owner and the app as its login.
  */
 @TestConfiguration(proxyBeanMethods = false)
+@ConditionalOnBooleanProperty(
+    name = "dishpatch.test.external-database",
+    havingValue = false,
+    matchIfMissing = true)
 public class PostgresContainerConfiguration {
 
-  /** PostgreSQL 17 with PostGIS, the version used locally, in CI and on the hosted database. */
+  /**
+   * The PostgreSQL major version every test database runs: this container on pull requests and the
+   * shared Aiven database after merges. {@code DishpatchApplicationIT} checks it on both.
+   */
+  public static final int POSTGRES_MAJOR = 18;
+
+  /** PostgreSQL with PostGIS, on {@link #POSTGRES_MAJOR}. */
   public static final DockerImageName POSTGIS_IMAGE =
-      DockerImageName.parse("postgis/postgis:17-3.5").asCompatibleSubstituteFor("postgres");
+      DockerImageName.parse(String.format("postgis/postgis:%d-3.7", POSTGRES_MAJOR))
+          .asCompatibleSubstituteFor("postgres");
 
   /** The login the application connects with in tests. */
   public static final String RUNTIME_LOGIN = "dishpatch_app";

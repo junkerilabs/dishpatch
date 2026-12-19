@@ -12,10 +12,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * The application connects as its own login, which reads and writes rows and changes nothing else
@@ -28,7 +29,8 @@ class RuntimeLoginIT {
 
   @Autowired private JdbcClient jdbc;
 
-  @Autowired private PostgreSQLContainer postgres;
+  @Autowired private FlywayConnectionDetails schemaOwner;
+  @Autowired private JdbcConnectionDetails applicationLogin;
 
   private UUID tenantId;
 
@@ -48,7 +50,8 @@ class RuntimeLoginIT {
   @Test
   void application_connectsAsTheRuntimeLogin() {
     assertThat(jdbc.sql("select current_user").query(String.class).single())
-        .isEqualTo(PostgresContainerConfiguration.RUNTIME_LOGIN);
+        .isEqualTo(applicationLogin.getUsername())
+        .isNotEqualTo(schemaOwner.getUsername());
   }
 
   @Test
@@ -120,7 +123,7 @@ class RuntimeLoginIT {
   void schemaOwner_isStillStoppedByTheAuditTriggers() throws Exception {
     try (Connection owner =
             DriverManager.getConnection(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                schemaOwner.getJdbcUrl(), schemaOwner.getUsername(), schemaOwner.getPassword());
         PreparedStatement update =
             owner.prepareStatement(
                 "update audit_events set action = 'NOTHING' where tenant_id = ?")) {

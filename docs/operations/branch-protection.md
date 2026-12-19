@@ -29,6 +29,11 @@ so requiring it never blocks a pull request that leaves the API alone. A pull re
 the contract on purpose carries the `api-breaking-change` label, which turns the failure into a
 notice. The other DeepSource checks are not required.
 
+`Aiven integration tests` comes from `.github/workflows/integration-db.yml`. It runs the migrations
+and the integration tests against the shared Aiven PostgreSQL 18 server on every pull request and
+after every merge (see `integration-database.md`). It is not required yet; add it to the list once
+it has passed reliably.
+
 ## Related repository settings
 
 - **Settings > General > Pull Requests:** only "Allow squash merging" is enabled, and
@@ -42,8 +47,10 @@ notice. The other DeepSource checks are not required.
 too. Dependabot workflows read only the Dependabot secrets, so `SONAR_TOKEN` and
 `DEEPSOURCE_DSN` are stored under both **Settings > Secrets and variables > Actions** and
 **Settings > Secrets and variables > Dependabot**. See `sonarcloud-token.md` for rotation.
+`DATABASE_URL`, which `Aiven integration tests` needs, is stored in both places too.
 
 ## Changing the check names
 
-If a job name in `.github/workflows/ci.yml` or `.github/workflows/api-contract.yml` changes,
+If a job name in `.github/workflows/ci.yml`, `.github/workflows/api-contract.yml` or
+`.github/workflows/integration-db.yml` changes,
 update the required check in the ruleset in the same pull request, or merges will be blocked waiting for a check that never runs.

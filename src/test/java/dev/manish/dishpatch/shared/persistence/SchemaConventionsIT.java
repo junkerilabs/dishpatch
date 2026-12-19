@@ -11,13 +11,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Checks every table that the migrations create against the database conventions in ADR 0011, so a
@@ -75,7 +75,7 @@ class SchemaConventionsIT {
   private static final int ROW_BEFORE_UPDATE = 1 | 2 | 16;
 
   @Autowired private DataSource dataSource;
-  @Autowired private PostgreSQLContainer postgres;
+  @Autowired private FlywayConnectionDetails schemaOwner;
 
   private JdbcClient jdbc;
 
@@ -296,7 +296,10 @@ class SchemaConventionsIT {
     // Creating tables takes the schema owner; the application's login may not (KAN-209).
     DataSource owner =
         new SimpleDriverDataSource(
-            new Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+            new Driver(),
+            schemaOwner.getJdbcUrl(),
+            schemaOwner.getUsername(),
+            schemaOwner.getPassword());
     JdbcClient asOwner = JdbcClient.create(owner);
     TransactionTemplate rolledBack =
         new TransactionTemplate(new DataSourceTransactionManager(owner));

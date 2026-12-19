@@ -1,0 +1,36 @@
+# Integration database (Aiven)
+
+The migrations and the database and API integration tests run against two PostgreSQL 18 servers:
+
+| Where | Database | When |
+| --- | --- | --- |
+| `Build, test and analyze` (`ci.yml`) | A throwaway Testcontainers database per build | Every pull request and every merge |
+| `Aiven integration tests` (`integration-db.yml`) | The shared Aiven server, a new empty database per run | Every pull request, every merge to `main`, and by hand from the Actions tab |
+
+Both use the major version in `PostgresContainerConfiguration.POSTGRES_MAJOR`, and
+`DishpatchApplicationIT` fails when a server runs another one. Aiven picks the minor version and the
+PostGIS version; each run writes them, with the encoding, collation, time zone and connection
+limit, to its job summary.
+
+## How a run works
+
+1. The `DATABASE_URL` secret holds the Aiven admin URI
+   (`postgres://USER:PASSWORD@HOST:PORT/DATABASE?sslmode=require`). The workflow turns it into the
+   JDBC settings the application reads and masks the password.
+2. It creates a database named after the run from `template0` and a login for the application
+   with `deploy/postgres/create-runtime-login.sh`, the script the Compose files use.
+3. `./mvnw verify` runs with `dishpatch.test.external-database=true`, so the tests use that
+   database instead of starting a container. Flyway migrates it from empty as the admin login,
+   validates the applied migrations, and the application connects as its own login (KAN-209).
+4. The database and the login are dropped at the end, also when the run fails or is cancelled.
+
+Pull request runs are separate databases, so they can run side by side. Each run keeps at most a
+few connections open (pool of 3, at most 3 cached test contexts) to stay inside the free plan's
+connection limit.
+
+## Not covered yet
+
+- Local development and the deployment Compose files still run PostgreSQL 17. Moving them to 18
+  needs a dump and restore of existing volumes, so it is a separate change.
+- A run that is killed before its last step leaves its `ci_<run id>_<attempt>` database behind.
+  Drop such databases from the Aiven console when they show up.
