@@ -255,6 +255,22 @@ on the platform account, so a bad setting shows up instead of mail quietly chang
 - A restaurant's SMTP password is stored encrypted and never returned, logged or put in task
   data. Its server must use TLS and may not be on a private network outside local development.
 
+## Security audit log
+
+Security-relevant actions go into the tenant's append-only `audit_events` table (KAN-176). Owners
+read it at `GET /api/v1/audit-events`.
+
+- To record an action, publish a `shared.security.AuditEvent` with Spring's
+  `ApplicationEventPublisher` (or register it as a domain event on the aggregate). The action is
+  upper snake case, such as `ROLE_GRANTED`; name the target by type and id. The listener writes
+  the row synchronously, in the publisher's transaction, and adds the tenant, the signed-in actor,
+  the client address, the user agent and the request id. Never put passwords, tokens or other
+  secrets in an event.
+- Sign-ins, lockouts, reused refresh tokens, password and role changes, disabled users and
+  requests refused to a signed-in caller are already recorded. Anonymous refusals are not.
+- Rows are never updated or deleted: database triggers refuse it. Retention and archiving are
+  future work (the future improvements epic).
+
 ## API conventions
 
 These rules apply to every endpoint. [ADR 0012](docs/decisions/0012-api-conventions.md) records
@@ -292,7 +308,9 @@ the full rules and the reasoning.
   ids, is marked `@BoundedResult("why")`; a list of filter values does not count as a cap. The architecture tests enforce this, so repositories extend Spring
   Data's `Repository` rather than `ListCrudRepository`, whose `findAll()` is unbounded.
 - Editable resources return an `ETag`; updates require `If-Match`, with 428 when it is missing
-  and 412 when it is stale.
+  and 412 when it is stale. `IfMatch` in `shared.web` builds the tag from the entity's `@Version`
+  and checks the header; a save that loses a race with another request answers 409
+  `STALE_VERSION`.
 - `POST` endpoints that create orders, payments or refunds require an `Idempotency-Key` header. A
   repeat with the same key returns the original result.
 - Every request outside `/api/v1/platform/` and `/webhooks/` names its tenant in the `X-Tenant`
@@ -330,6 +348,12 @@ the full rules and the reasoning.
   for one method and path, per client address and, when signed in, per user. Over the limit the
   answer is 429 with `Retry-After`. A story that adds a sensitive endpoint adds its policy there
   and lists the 429 in its OpenAPI annotations.
+- Bot checks use Cloudflare Turnstile. Mark a handler `@RequiresTurnstile` (every request) or
+  `@RequiresTurnstile(AFTER_FAILED_SIGN_INS)` (only once the client address has had refused
+  sign-ins), and the browser sends the widget token in `X-Turnstile-Token`. A missing or refused
+  token gets 400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. When Cloudflare can't be reached the
+  answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`
+  shows how to stub Cloudflare.
 - CORS answers only the exact origins in `CORS_ALLOWED_ORIGINS`, comma-separated, with credentials
   and a preflight cached for an hour. An origin is a scheme, host and optional port, with no
   wildcard, path or trailing slash; anything else stops the application at startup. A new request
@@ -431,8 +455,9 @@ Tests are written with the code, in the same pull request. From most to fewest:
   the "Test results" check.
 - Never skip, disable or weaken a test to get a green build. A flaky test is fixed, or quarantined
   with a Jira ticket the same day.
-- The build enforces 80% line and 70% branch coverage overall and 90% line coverage for the
-  pricing, payment, loyalty and order domain packages. The SonarCloud quality gate requires 80%
+- The build enforces 80% line and 70% branch coverage overall, 90% line coverage for the
+  pricing, payment, loyalty and order domain packages, and 90% line and 80% branch coverage for
+  each identity, platform and tenancy package. The SonarCloud quality gate requires 80%
   coverage on new code.
 
 ## Code quality tools

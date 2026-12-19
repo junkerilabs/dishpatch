@@ -19,6 +19,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotations;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -87,6 +88,26 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler({AccessDeniedException.class, AuthenticationException.class})
   void rethrowSecurityFailure(Exception exception) throws Exception {
     throw exception;
+  }
+
+  /**
+   * Answers an optimistic lock failure with a 409: another request saved the same row between this
+   * request reading it and saving it, so the change was not applied and the caller reads again.
+   *
+   * @param exception the failure Hibernate raised at the version check
+   * @param request the current request
+   * @return the 409 problem response
+   */
+  @ExceptionHandler(OptimisticLockingFailureException.class)
+  ResponseEntity<Object> handleStaleVersion(
+      OptimisticLockingFailureException exception, WebRequest request) {
+    PlatformErrorCode code = PlatformErrorCode.STALE_VERSION;
+    return handleExceptionInternal(
+        exception,
+        code.toProblem("Another request changed this resource at the same time. Read it again."),
+        new HttpHeaders(),
+        code.status(),
+        request);
   }
 
   /**

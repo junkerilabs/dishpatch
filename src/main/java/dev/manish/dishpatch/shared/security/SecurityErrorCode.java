@@ -4,8 +4,8 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
 /**
- * Error codes for requests that the security filters refuse before a handler runs. A refusal by
- * role uses {@link dev.manish.dishpatch.shared.error.PlatformErrorCode#ACCESS_DENIED}.
+ * Error codes for requests that the security filters and interceptors refuse before a handler runs.
+ * A refusal by role uses {@link dev.manish.dishpatch.shared.error.PlatformErrorCode#ACCESS_DENIED}.
  */
 public enum SecurityErrorCode implements ErrorCode {
 
@@ -13,7 +13,13 @@ public enum SecurityErrorCode implements ErrorCode {
   UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "Authentication required"),
 
   /** The caller sent more requests to a rate-limited endpoint than its policy allows. */
-  RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests");
+  RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests"),
+
+  /** The endpoint needs a Cloudflare Turnstile token and the request sent none. */
+  TURNSTILE_REQUIRED(HttpStatus.BAD_REQUEST, "Bot check required"),
+
+  /** Cloudflare refused the request's Turnstile token: invalid, expired or already used. */
+  TURNSTILE_FAILED(HttpStatus.BAD_REQUEST, "Bot check failed");
 
   private final HttpStatus status;
   private final String title;

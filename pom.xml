@@ -49,6 +49,11 @@
     <sonar.host.url>https://sonarcloud.io</sonar.host.url>
     <sonar.java.source>21</sonar.java.source>
     <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+    <!--
+      Resources are scanned too, so the Thymeleaf mail templates are indexed and the Java XSS rules
+      can follow data into them. pom.xml stays listed because setting sources replaces the default.
+    -->
+    <sonar.sources>src/main/java,src/main/resources,pom.xml</sonar.sources>
     <!-- Keep in sync with exclude_patterns in .deepsource.toml. -->
     <sonar.exclusions>mvnw,mvnw.cmd,.mvn/**,src/main/resources/db/migration/**</sonar.exclusions>
     <!-- Duplication is measured on production code only. -->
@@ -123,6 +128,11 @@
     <dependency>
       <groupId>com.github.ben-manes.caffeine</groupId>
       <artifactId>caffeine</artifactId>
+    </dependency>
+    <dependency>
+      <!-- RestClient and HTTP service clients with timeouts from spring.http.serviceclient.* (KAN-59). -->
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
     </dependency>
     <dependency>
       <!-- Email over SMTP through JavaMailSender (KAN-61). -->
@@ -200,6 +210,26 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <!--
+    The Checkstyle plugin pulls in javax.xml.bind:jaxb-api on JDK 9+, and its parent POMs
+    (net.java:jvnet-parent) declare the long-retired maven.java.net repository. Maven and IDEs then
+    try to reach that host, whose certificate expired. Redefining the repository id here overrides
+    the inherited one and switches it off; every artifact still comes from Maven Central. Remove
+    this when no build plugin depends on javax.xml.bind any more.
+  -->
+  <pluginRepositories>
+    <pluginRepository>
+      <releases>
+        <enabled>false</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>jvnet-nexus-releases</id>
+      <url>https://repo.maven.apache.org/maven2</url>
+    </pluginRepository>
+  </pluginRepositories>
 
   <build>
     <plugins>
@@ -529,6 +559,30 @@ org.checkstyle.google.suppressionfilter.config=config/checkstyle/checkstyle-supp
                       <counter>LINE</counter>
                       <value>COVEREDRATIO</value>
                       <minimum>0.90</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+                <!--
+                  Sign-in and tenancy (KAN-68): a gap here lets one restaurant's data or accounts
+                  reach another. Each package needs 90% lines and 80% branches of its own.
+                -->
+                <rule>
+                  <element>PACKAGE</element>
+                  <includes>
+                    <include>dev.manish.dishpatch.identity*</include>
+                    <include>dev.manish.dishpatch.platform*</include>
+                    <include>dev.manish.dishpatch.shared.tenancy*</include>
+                  </includes>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.90</minimum>
+                    </limit>
+                    <limit>
+                      <counter>BRANCH</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.80</minimum>
                     </limit>
                   </limits>
                 </rule>

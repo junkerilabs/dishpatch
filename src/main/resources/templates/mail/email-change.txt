@@ -1,0 +1,11 @@
+Hi [(${name})],
+
+You asked to sign in with this email address from now on. Open this link to confirm it:
+
+[(${link})]
+
+The link works once and expires in [(${hours})] hours. Confirming signs you out everywhere, and you sign in again with this address.
+
+If you did not ask for this, you can ignore this email. Your sign-in email stays the same.
+
+[(${brandName})]

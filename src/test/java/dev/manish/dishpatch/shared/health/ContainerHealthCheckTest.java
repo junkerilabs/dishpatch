@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class ContainerHealthCheckTest {
@@ -55,6 +57,29 @@ class ContainerHealthCheckTest {
     int result = ContainerHealthCheck.run(new String[] {target.toString()});
 
     assertThat(result).isEqualTo(ContainerHealthCheck.HEALTHY);
+  }
+
+  @Test
+  void run_noArgument_checksTheDefaultTarget() throws IOException {
+    // Serves the default port itself; skipped where something else already holds it.
+    try {
+      server =
+          HttpServer.create(
+              new InetSocketAddress(
+                  InetAddress.getLoopbackAddress(), ContainerHealthCheck.DEFAULT_TARGET.getPort()),
+              0);
+    } catch (BindException e) {
+      Assumptions.abort("port 8080 is in use");
+    }
+    server.createContext(
+        "/readyz",
+        exchange -> {
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    server.start();
+
+    assertThat(ContainerHealthCheck.run(new String[0])).isEqualTo(ContainerHealthCheck.HEALTHY);
   }
 
   @Test

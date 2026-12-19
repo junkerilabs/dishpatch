@@ -29,6 +29,9 @@ class SensitiveDataMaskerTest {
           card 378282246310005 declined                                 | card [masked] declined
           call +44 20 7946 0958 now                                     | call [masked] now
           call +1-212-555-0100 now                                      | call [masked] now
+          call +1 (212) 555-0100 now                                    | call [masked] now
+          call +442079460958 now                                        | call [masked] now
+          write to ops@mail.example.com.                                | write to [masked].
           call (212) 555-0100 now                                       | call [masked] now
           call 212-555-0100 now                                         | call [masked] now
           call 212.555.0100 now                                         | call [masked] now
@@ -112,6 +115,30 @@ class SensitiveDataMaskerTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"Property: app.key key", "+1", "a.b-c_d%e+f", "+1-", "Property: "})
+  void mask_longRepeatedInput_finishesQuickly(String unit) {
+    String text = unit.repeat(20_000) + "!";
+
+    assertTimeoutPreemptively(Duration.ofSeconds(2), () -> SensitiveDataMasker.mask(text));
+  }
+
+  @Test
+  void mask_emailWithManyDomainLabels_isMaskedWithoutOverflowingTheStack() {
+    String email = "ops@" + "a.".repeat(50_000) + "com";
+
+    assertThat(SensitiveDataMasker.mask("to " + email)).isEqualTo("to [masked]");
+  }
+
+  @Test
+  void mask_springBootBindingReport_skipsSettingsThatAreNotSecret() {
+    String report = "Property: app.name\n    Value: \"shop\"\nProperty: app.api-key Value: abc";
+
+    assertThat(SensitiveDataMasker.mask(report))
+        .contains("Value: \"shop\"")
+        .endsWith("app.api-key Value: [masked]");
+  }
+
+  @ParameterizedTest
   @ValueSource(
       strings = {
         "Request completed in 1234 ms",
@@ -120,7 +147,8 @@ class SensitiveDataMaskerTest {
         "id 1234567890123 is not a card because it fails the Luhn check",
         "version 4.2.1 on port 8080",
         "SELECT * FROM orders WHERE id = ?",
-        "tokens remaining: 5"
+        "tokens remaining: 5",
+        "dial +1 2 3 for support"
       })
   void mask_ordinaryText_isUnchanged(String input) {
     assertThat(SensitiveDataMasker.mask(input)).isEqualTo(input);
@@ -137,7 +165,8 @@ class SensitiveDataMaskerTest {
     "4242424242424242, true",
     "4242424242424241, false",
     "79927398713, true",
-    "'4242 4242-4242 4242', true"
+    "'4242 4242-4242 4242', true",
+    "'79927398713x', true"
   })
   void passesLuhn_knownNumbers(String number, boolean valid) {
     assertThat(SensitiveDataMasker.passesLuhn(number)).isEqualTo(valid);

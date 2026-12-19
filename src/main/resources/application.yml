@@ -19,6 +19,14 @@ spring:
       shutdown:
         await-termination: true
         await-termination-period: ${SHUTDOWN_TIMEOUT:30s}
+  http:
+    serviceclient:
+      # Cloudflare Turnstile's siteverify call (TurnstileClient). Cloudflare suggests about 10s in
+      # total; a sign-up should not wait that long, so the read timeout is shorter.
+      turnstile:
+        base-url: https://challenges.cloudflare.com
+        connect-timeout: ${TURNSTILE_CONNECT_TIMEOUT:2s}
+        read-timeout: ${TURNSTILE_READ_TIMEOUT:5s}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     username: ${DATABASE_USERNAME:dishpatch}
@@ -92,7 +100,7 @@ spring:
     multipart:
       # File uploads, such as menu images.
       max-file-size: 5MB
-      max-request-size: 10MB
+      max-request-size: 8MB
 
 dishpatch:
   database:
@@ -112,6 +120,17 @@ dishpatch:
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
       staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
       operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
+    turnstile:
+      # Cloudflare Turnstile bot checks on sign-up, forgot password, and sign-in after refused
+      # attempts. The default secret is Cloudflare's test key that passes every token; the prod
+      # profile has no default.
+      enabled: ${TURNSTILE_ENABLED:true}
+      secret-key: ${TURNSTILE_SECRET_KEY:1x0000000000000000000000000000000AA}
+      # Whether requests go through while Cloudflare cannot be reached (otherwise they get 503).
+      fail-open: ${TURNSTILE_FAIL_OPEN:false}
+      # Refused sign-ins from one address, within the window, before sign-in needs a token.
+      failed-sign-ins-before-check: ${TURNSTILE_FAILED_SIGN_INS:3}
+      failed-sign-in-window: ${TURNSTILE_FAILED_SIGN_IN_WINDOW:15m}
   identity:
     sign-in:
       lockout:
@@ -124,10 +143,21 @@ dishpatch:
       # How long a used refresh token is still exchanged, so two tabs refreshing together stay
       # signed in; after that, presenting it again ends the session as a likely stolen copy.
       refresh-token-reuse-grace: ${REFRESH_TOKEN_REUSE_GRACE:10s}
+    password-reset:
+      # The web app page that takes the new password; the email links to it with ?token=...
+      url: ${PASSWORD_RESET_URL:http://localhost:5173/reset-password}
+      # How long a reset link works, and how many reset emails one account gets an hour.
+      token-time-to-live: ${PASSWORD_RESET_TTL:30m}
+      max-emails-per-hour: ${PASSWORD_RESET_MAX_EMAILS_PER_HOUR:3}
+    email-change:
+      # The web app page that confirms a new email address; the email links to it with ?token=...
+      url: ${EMAIL_CHANGE_URL:http://localhost:5173/confirm-email}
+      # How long a confirmation link works.
+      token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
   rate-limit:
     # Requests allowed per period for each client address, and for each user when signed in. Over
-    # the limit, the answer is 429 with Retry-After. Stories that add password reset and order
-    # creation add their policy here.
+    # the limit, the answer is 429 with Retry-After. The story that adds order creation adds its
+    # policy here.
     policies:
       - name: sign-in
         method: POST
@@ -139,6 +169,31 @@ dishpatch:
         path: /api/v1/auth/register
         capacity: ${RATE_LIMIT_SIGN_UP:5}
         period: 1m
+      - name: password-forgot
+        method: POST
+        path: /api/v1/auth/password/forgot
+        capacity: ${RATE_LIMIT_PASSWORD_FORGOT:5}
+        period: 15m
+      - name: password-reset
+        method: POST
+        path: /api/v1/auth/password/reset
+        capacity: ${RATE_LIMIT_PASSWORD_RESET:10}
+        period: 15m
+      - name: password-change
+        method: POST
+        path: /api/v1/auth/password/change
+        capacity: ${RATE_LIMIT_PASSWORD_CHANGE:5}
+        period: 15m
+      - name: email-change
+        method: POST
+        path: /api/v1/me/email
+        capacity: ${RATE_LIMIT_EMAIL_CHANGE:5}
+        period: 15m
+      - name: email-confirm
+        method: POST
+        path: /api/v1/auth/email/confirm
+        capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
+        period: 15m
 
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.
@@ -287,6 +342,8 @@ dishpatch:
   security:
     access-tokens:
       issuer: ${ACCESS_TOKEN_ISSUER:}
+    turnstile:
+      secret-key: ${TURNSTILE_SECRET_KEY:}
   mail:
     from-address: ${MAIL_FROM_ADDRESS:}
     allow-unsafe-tenant-servers: false

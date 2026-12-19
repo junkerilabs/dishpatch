@@ -13,8 +13,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Removes refresh and password reset tokens that have expired, once a night. An expired token is
- * refused anyway, so keeping its row only grows the tables.
+ * Removes refresh tokens, password reset tokens and email change requests that have expired, once a
+ * night. An expired token is refused anyway, so keeping its row only grows the tables.
  *
  * <p>The delete runs across tenants, with no tenant bound, so it goes through plain SQL rather than
  * the tenant-filtered token repositories.
@@ -43,7 +43,7 @@ public class ExpiredTokenCleanup {
    * The removal itself, kept apart from the schedule so it can be tested directly.
    *
    * @param rows deletes the rows in every tenant
-   * @param transactions runs both deletes in one transaction
+   * @param transactions runs the deletes in one transaction
    * @return the removal
    */
   @Bean
@@ -52,8 +52,13 @@ public class ExpiredTokenCleanup {
         transactions.execute(status -> {
           int refresh = rows.deleteRefreshTokensExpiredBefore(cutoff);
           int reset = rows.deleteResetTokensExpiredBefore(cutoff);
-          LOG.info("Removed {} expired refresh tokens and {} reset tokens", refresh, reset);
-          return refresh + reset;
+          int emailChanges = rows.deleteEmailChangesExpiredBefore(cutoff);
+          LOG.info(
+              "Removed {} expired refresh tokens, {} reset tokens and {} email changes",
+              refresh,
+              reset,
+              emailChanges);
+          return refresh + reset + emailChanges;
         });
   }
 
@@ -62,7 +67,8 @@ public class ExpiredTokenCleanup {
   public interface ExpiredTokens {
 
     /**
-     * Removes every refresh and password reset token that expired before the cutoff.
+     * Removes every refresh token, password reset token and email change that expired before the
+     * cutoff.
      *
      * @param cutoff tokens that expired before this time are removed
      * @return the number of rows removed

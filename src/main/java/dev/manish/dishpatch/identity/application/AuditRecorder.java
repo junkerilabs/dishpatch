@@ -1,0 +1,236 @@
+package dev.manish.dishpatch.identity.application;
+
+import dev.manish.dishpatch.identity.domain.AuditEntry;
+import dev.manish.dishpatch.identity.domain.AuditEntry.RequestDetails;
+import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
+import dev.manish.dishpatch.shared.logging.LogFields;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Optional;
+import java.util.UUID;
+import org.aopalliance.intercept.MethodInvocation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.AuthenticationTrustResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
+import org.springframework.security.authentication.event.AuthenticationFailureDisabledEvent;
+import org.springframework.security.authentication.event.AuthenticationFailureLockedEvent;
+import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import org.springframework.security.authorization.event.AuthorizationDeniedEvent;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+/**
+ * Writes the security audit log (KAN-176). Listeners run synchronously, so an entry for an action
+ * inside a transaction is written in that transaction and kept exactly when the action is.
+ *
+ * <p>Sources: {@link AuditEvent}s published by any module (and by {@code User} for password, role
+ * and status changes), Spring Security's sign-in success and failure events for password sign-ins,
+ * refused requests and method calls by a signed-in caller, and reused refresh tokens. Anonymous
+ * refusals are left out: every request without a token to a protected path is one, and anyone could
+ * fill the log with them. Nothing is written outside a tenant.
+ */
+public class AuditRecorder {
+
+  private static final Logger LOG = LoggerFactory.getLogger(AuditRecorder.class);
+  private static final AuthenticationTrustResolver TRUST = new AuthenticationTrustResolverImpl();
+  private static final int MAX_TARGET_ID = 254;
+
+  private final AuditEntryRepository entries;
+
+  /**
+   * Creates the recorder.
+   *
+   * @param entries the audit table
+   */
+  public AuditRecorder(AuditEntryRepository entries) {
+    this.entries = entries;
+  }
+
+  /**
+   * Records an action a module reported.
+   *
+   * @param event what happened
+   */
+  @EventListener
+  @Transactional
+  public void onAuditEvent(AuditEvent event) {
+    record(event, event.actorId() != null ? event.actorId() : currentActor().orElse(null));
+  }
+
+  /**
+   * Records a password sign-in. Sign-ins with an access token are not recorded: they happen on
+   * every request.
+   *
+   * @param event published by the sign-in authentication manager
+   */
+  @EventListener
+  @Transactional
+  public void onSignIn(AuthenticationSuccessEvent event) {
+    if (event.getAuthentication().getPrincipal() instanceof SignInUser user) {
+      record(AuditEvent.onUser("SIGN_IN_SUCCEEDED", user.getId()), user.getId());
+    }
+  }
+
+  /**
+   * Records a refused password sign-in under the email it named, which may belong to no account.
+   *
+   * @param event published by the sign-in authentication manager
+   */
+  @EventListener
+  @Transactional
+  public void onSignInFailed(AbstractAuthenticationFailureEvent event) {
+    if (!(event.getAuthentication() instanceof UsernamePasswordAuthenticationToken attempt)) {
+      return;
+    }
+    String action =
+        switch (event) {
+          case AuthenticationFailureLockedEvent locked -> "SIGN_IN_WHILE_LOCKED";
+          case AuthenticationFailureDisabledEvent disabled -> "SIGN_IN_WHILE_DISABLED";
+          default -> "SIGN_IN_FAILED";
+        };
+    String email = User.normalizeEmail(attempt.getName());
+    record(
+        new AuditEvent(action, Outcome.FAILURE, null, "email", fit(email.isEmpty() ? "-" : email)),
+        null);
+  }
+
+  /**
+   * Records a request or method call refused to a signed-in caller.
+   *
+   * @param event published by Spring Security's authorization managers
+   */
+  @EventListener
+  @Transactional
+  public void onDenied(AuthorizationDeniedEvent<?> event) {
+    Authentication caller = event.getAuthentication().get();
+    if (caller == null || TRUST.isAnonymous(caller) || !caller.isAuthenticated()) {
+      return;
+    }
+    Target target = describe(event.getSource());
+    record(
+        new AuditEvent("ACCESS_DENIED", Outcome.DENIED, null, target.type(), fit(target.id())),
+        parseUserId(caller.getName()).orElse(null));
+  }
+
+  /**
+   * Records a reused refresh token, which ended the session it belonged to.
+   *
+   * @param event published by the refresh token service
+   */
+  @EventListener
+  @Transactional
+  public void onRefreshTokenReused(RefreshTokenReused event) {
+    record(
+        new AuditEvent(
+            "REFRESH_TOKEN_REUSED", Outcome.DENIED, null, "user", event.userId().toString()),
+        null);
+  }
+
+  /**
+   * Appends one entry in the current tenant, with the request's details.
+   *
+   * @param event what happened
+   * @param actorId who did it, or {@code null}
+   */
+  private void record(AuditEvent event, UUID actorId) {
+    if (TenantContext.current().isEmpty()) {
+      LOG.debug("Audit event {} outside a tenant is not recorded", event.action());
+      return;
+    }
+    entries.save(new AuditEntry(event, actorId, requestDetails()));
+  }
+
+  /**
+   * The signed-in caller, when their name is a user id.
+   *
+   * @return the caller's user id, or empty when nobody is signed in
+   */
+  private static Optional<UUID> currentActor() {
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    if (caller == null || TRUST.isAnonymous(caller) || !caller.isAuthenticated()) {
+      return Optional.empty();
+    }
+    return parseUserId(caller.getName());
+  }
+
+  /**
+   * Reads a principal name as a user id. Access tokens name the user by id.
+   *
+   * @param name the principal name
+   * @return the id, or empty when the name is not one
+   */
+  private static Optional<UUID> parseUserId(String name) {
+    try {
+      return Optional.of(UUID.fromString(name));
+    } catch (IllegalArgumentException e) {
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * The current request's address, user agent and id.
+   *
+   * @return the details, or none outside a request
+   */
+  private static RequestDetails requestDetails() {
+    String requestId = MDC.get(LogFields.REQUEST_ID);
+    if (RequestContextHolder.getRequestAttributes()
+        instanceof ServletRequestAttributes attributes) {
+      HttpServletRequest request = attributes.getRequest();
+      return new RequestDetails(
+          request.getRemoteAddr(), request.getHeader(HttpHeaders.USER_AGENT), requestId);
+    }
+    return new RequestDetails(null, null, requestId);
+  }
+
+  /**
+   * Names what was refused, without request bodies or arguments.
+   *
+   * @param source the request or method invocation the decision was about
+   * @return the target
+   */
+  private static Target describe(Object source) {
+    if (source instanceof HttpServletRequest request) {
+      return new Target("request", request.getMethod() + " " + request.getRequestURI());
+    }
+    if (source instanceof MethodInvocation invocation) {
+      return new Target(
+          "method",
+          invocation.getMethod().getDeclaringClass().getSimpleName()
+              + "."
+              + invocation.getMethod().getName());
+    }
+    return new Target("other", source.getClass().getSimpleName());
+  }
+
+  /**
+   * Cuts a target id to the column's size. A sign-in request or a path can be longer.
+   *
+   * @param id the target id
+   * @return the id as stored
+   */
+  private static String fit(String id) {
+    return id.length() <= MAX_TARGET_ID ? id : id.substring(0, MAX_TARGET_ID);
+  }
+
+  /**
+   * What a refused request or call was aimed at.
+   *
+   * @param type {@code request}, {@code method} or {@code other}
+   * @param id the method and path, or the class and method name
+   */
+  private record Target(String type, String id) {}
+}

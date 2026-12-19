@@ -146,6 +146,37 @@ public class SignInService {
   }
 
   /**
+   * Changes the signed-in user's password. Every session of the user ends, this one included, and a
+   * new session is started for the caller, so only the device that made the change stays signed in.
+   * The user is told by email.
+   *
+   * @param userId the signed-in user
+   * @param currentPassword the password the user signs in with now
+   * @param newPassword the chosen password
+   * @return a new access token and refresh token for the caller
+   * @throws DomainException with {@link IdentityErrorCode#CURRENT_PASSWORD_INCORRECT}, a password
+   *     policy code, or {@link IdentityErrorCode#INVALID_CREDENTIALS} when the account is gone or
+   *     disabled
+   */
+  @Transactional
+  public SignIn changePassword(UUID userId, String currentPassword, String newPassword) {
+    User user = users.findById(userId).orElseThrow(SignInService::accountUnavailable);
+    if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+      throw new DomainException(
+          IdentityErrorCode.CURRENT_PASSWORD_INCORRECT, "The current password is incorrect.");
+    }
+    passwordPolicy.check(newPassword);
+    user.changePassword(passwordEncoder.encode(newPassword));
+    users.save(user);
+    SignInUser signInUser =
+        accounts
+            .loadById(userId)
+            .filter(SignInUser::isEnabled)
+            .orElseThrow(SignInService::accountUnavailable);
+    return new SignIn(issueAccessToken(signInUser), refreshTokens.startSession(signInUser));
+  }
+
+  /**
    * Ends every session of a user on every device. Access tokens already issued keep working until
    * they expire a few minutes later.
    *
@@ -165,6 +196,15 @@ public class SignInService {
     TokenAudience audience = user.isStaff() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
     return accessTokens.issueForTenant(
         audience, user.getId(), user.getTenantId(), user.roleNames());
+  }
+
+  /**
+   * The refusal for a signed-in caller whose account is gone or disabled.
+   *
+   * @return the exception to throw
+   */
+  private static DomainException accountUnavailable() {
+    return new DomainException(IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
   }
 
   /**

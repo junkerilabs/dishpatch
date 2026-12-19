@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.identity.application.ExpiredTokenCleanup;
+import dev.manish.dishpatch.identity.domain.EmailChange;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
 import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.Role;
@@ -46,6 +47,7 @@ class IdentityRepositoriesIT {
   @Autowired private UserRepository users;
   @Autowired private RefreshTokenRepository refreshTokens;
   @Autowired private PasswordResetTokenRepository resetTokens;
+  @Autowired private EmailChangeRepository emailChanges;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
   @Autowired private ExpiredTokenCleanup.ExpiredTokens expiredTokens;
@@ -274,7 +276,7 @@ class IdentityRepositoriesIT {
   }
 
   @Test
-  void expiredTokens_removesOnlyExpiredTokensOfBothKindsInEveryTenant() {
+  void expiredTokens_removesOnlyExpiredTokensOfEveryKindInEveryTenant() {
     UUID ana = saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
     UUID bo = saveUser(otherTenantId, "bo@example.com", Role.CUSTOMER);
     UUID family = UUID.randomUUID();
@@ -285,6 +287,12 @@ class IdentityRepositoriesIT {
           refreshTokens.save(new RefreshToken(ana, family, hash('2'), later()));
           resetTokens.save(new PasswordResetToken(ana, hash('3'), NOW));
           resetTokens.save(new PasswordResetToken(ana, hash('4'), later()));
+          EmailChange expired = new EmailChange(ana, "ana@example.com", "old@example.com", NOW);
+          expired.issueToken(hash('7'));
+          emailChanges.save(expired);
+          EmailChange pending = new EmailChange(ana, "ana@example.com", "new@example.com", later());
+          pending.issueToken(hash('8'));
+          emailChanges.save(pending);
           return null;
         });
     inTenant(
@@ -292,10 +300,11 @@ class IdentityRepositoriesIT {
         s -> refreshTokens.save(new RefreshToken(bo, UUID.randomUUID(), hash('5'), NOW)));
 
     // At least: the delete spans every tenant in the shared test database, not only these two.
-    assertThat(expiredTokens.removeExpiredBefore(NOW.plusSeconds(1))).isGreaterThanOrEqualTo(3);
+    assertThat(expiredTokens.removeExpiredBefore(NOW.plusSeconds(1))).isGreaterThanOrEqualTo(4);
 
     assertThat(hashes("refresh_tokens")).containsExactly(hash('2'));
     assertThat(hashes("password_reset_tokens")).containsExactly(hash('4'));
+    assertThat(hashes("email_changes")).containsExactly(hash('8'));
   }
 
   @Test
