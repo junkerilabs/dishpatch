@@ -6401,8 +6401,7 @@
             "pattern" : "(?s).*\\S.*"
           },
           "priceDelta" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           }
         }
       },
@@ -6415,8 +6414,7 @@
             "minLength" : 0
           },
           "priceDelta" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           }
         },
         "required" : [ "name" ]
@@ -6442,7 +6440,7 @@
             "format" : "int32"
           },
           "priceDelta" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -6483,8 +6481,7 @@
         "type" : "object",
         "properties" : {
           "amountOff" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "categoryIds" : {
             "type" : "array",
@@ -6551,21 +6548,16 @@
             "minimum" : 1
           },
           "maximumDiscount" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "minimumOrder" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "minimumSpend" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "percentOff" : {
-            "type" : "number",
-            "maximum" : 100,
-            "minimum" : 0
+            "type" : "string"
           },
           "type" : {
             "type" : "string",
@@ -6586,7 +6578,7 @@
         "type" : "object",
         "properties" : {
           "amountOff" : {
-            "type" : "number"
+            "type" : "string"
           },
           "archivedAt" : {
             "type" : "string",
@@ -6646,16 +6638,16 @@
             "format" : "int32"
           },
           "maximumDiscount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "minimumOrder" : {
-            "type" : "number"
+            "type" : "string"
           },
           "minimumSpend" : {
-            "type" : "number"
+            "type" : "string"
           },
           "percentOff" : {
-            "type" : "number"
+            "type" : "string"
           },
           "type" : {
             "type" : "string",
@@ -6762,8 +6754,7 @@
             "minLength" : 0
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "tags" : {
             "type" : "array",
@@ -7079,8 +7070,7 @@
             "pattern" : "(?s).*\\S.*"
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "tags" : {
             "type" : "array",
@@ -7130,7 +7120,7 @@
             "format" : "int32"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -7280,8 +7270,7 @@
             "enum" : [ "AVAILABLE", "SOLD_OUT", "HIDDEN" ]
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -7305,7 +7294,7 @@
             "format" : "uuid"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -7596,7 +7585,7 @@
             "type" : "string"
           },
           "lineTotal" : {
-            "type" : "number"
+            "type" : "string"
           },
           "modifiers" : {
             "type" : "array",
@@ -7612,7 +7601,7 @@
             "type" : "string"
           },
           "unitPrice" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -7626,7 +7615,7 @@
             "type" : "string"
           },
           "priceDelta" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -7771,7 +7760,7 @@
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
           },
           "total" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -7782,28 +7771,28 @@
             "type" : "string"
           },
           "deliveryFee" : {
-            "type" : "number"
+            "type" : "string"
           },
           "discount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunded" : {
-            "type" : "number"
+            "type" : "string"
           },
           "serviceFee" : {
-            "type" : "number"
+            "type" : "string"
           },
           "subtotal" : {
-            "type" : "number"
+            "type" : "string"
           },
           "tax" : {
-            "type" : "number"
+            "type" : "string"
           },
           "tip" : {
-            "type" : "number"
+            "type" : "string"
           },
           "total" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -7937,7 +7926,8 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string",
+            "example" : "24.50"
           },
           "clientSecret" : {
             "type" : "string"
@@ -8139,7 +8129,7 @@
             "type" : "string"
           },
           "priceDelta" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -8196,7 +8186,7 @@
             "type" : "string"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -8229,16 +8219,16 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"
           },
           "discountShare" : {
-            "type" : "number"
+            "type" : "string"
           },
           "itemValue" : {
-            "type" : "number"
+            "type" : "string"
           },
           "items" : {
             "type" : "array",
@@ -8253,7 +8243,7 @@
             "type" : "boolean"
           },
           "taxShare" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -8261,7 +8251,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number",
+            "type" : "string",
             "description" : "For an amount refund: a positive amount in whole cents"
           },
           "items" : {
@@ -8290,7 +8280,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"
@@ -8591,10 +8581,10 @@
             "type" : "string"
           },
           "pending" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunded" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunds" : {
             "type" : "array",
@@ -8603,10 +8593,10 @@
             }
           },
           "remaining" : {
-            "type" : "number"
+            "type" : "string"
           },
           "total" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
