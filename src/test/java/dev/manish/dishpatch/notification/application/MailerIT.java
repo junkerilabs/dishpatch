@@ -17,6 +17,7 @@ import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import dev.manish.dishpatch.shared.jobs.TenantTaskData;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.BodyPart;
 import jakarta.mail.Multipart;
 import jakarta.mail.Part;
@@ -57,7 +58,10 @@ class MailerIT {
   private static final String TENANT_USER = "pasta-smtp";
 
   /** Made up for each run, so no password is written in the source. */
-  private static final String TENANT_PASSWORD = UUID.randomUUID().toString();
+  private static final String TENANT_PASSWORD = TestData.password();
+
+  private static final String TENANT_ADDRESS = TestData.email();
+  private static final String CUSTOMER = TestData.email();
 
   private static final TaskDescriptor<WelcomeMail> WELCOME =
       TaskDescriptor.of("test-welcome-mail", WelcomeMail.class);
@@ -73,7 +77,7 @@ class MailerIT {
       new GreenMailExtension(ServerSetupTest.SMTP.dynamicPort())
           .withConfiguration(
               GreenMailConfiguration.aConfig()
-                  .withUser("orders@pasta.test", TENANT_USER, TENANT_PASSWORD))
+                  .withUser(TENANT_ADDRESS, TENANT_USER, TENANT_PASSWORD))
           .withPerMethodLifecycle(false);
 
   @Autowired private Mailer mailer;
@@ -95,7 +99,7 @@ class MailerIT {
 
   @Test
   void send_withoutTenant_goesThroughSystemAccountWithEscapedHtmlAndTextParts() throws Exception {
-    mailer.send(greeting("ann@example.test", "<b>Ann</b>"));
+    mailer.send(greeting(CUSTOMER, "<b>Ann</b>"));
 
     MimeMessage received = onlyMessage(SYSTEM_SMTP);
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
@@ -113,7 +117,7 @@ class MailerIT {
   @Test
   void send_tenantWithoutOwnAccount_fallsBackToSystemAccount() throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
-      mailer.send(greeting("ann@example.test", "Ann"));
+      mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
     assertThat(onlyMessage(SYSTEM_SMTP).getFrom()[0].toString()).contains("no-reply@");
@@ -125,13 +129,13 @@ class MailerIT {
   void send_tenantWithOwnAccount_signsInThereAndSendsAsTheRestaurant() throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
       settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
-      mailer.send(greeting("ann@example.test", "Ann"));
+      mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
     MimeMessage received = onlyMessage(TENANT_SMTP);
     assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
     assertThat((InternetAddress) received.getFrom()[0])
-        .isEqualTo(new InternetAddress("orders@pasta.test", "Pasta Place"));
+        .isEqualTo(new InternetAddress(TENANT_ADDRESS, "Pasta Place"));
     assertThat(part(received, "text/html")).contains("Pasta Place");
   }
 
@@ -139,8 +143,8 @@ class MailerIT {
   @Test
   void send_tenantWithWrongPassword_failsInsteadOfFallingBack() {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
-      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), "wrong-password"));
-      MailMessage message = greeting("ann@example.test", "Ann");
+      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TestData.password()));
+      MailMessage message = greeting(CUSTOMER, "Ann");
 
       assertThatThrownBy(() -> mailer.send(message)).isInstanceOf(MailException.class);
     }
@@ -170,7 +174,7 @@ class MailerIT {
             .param("id", tenantId)
             .query(String.class)
             .single();
-    assertThat(stored).doesNotContain(TENANT_PASSWORD).matches("[0-9a-f]+");
+    assertThat(stored).doesNotContain(TENANT_PASSWORD).matches("[A-Za-z0-9+/]+=*");
   }
 
   @SuppressWarnings("try")
@@ -191,7 +195,7 @@ class MailerIT {
       settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
       settingsService.remove();
       assertThat(settingsService.find()).isEmpty();
-      mailer.send(greeting("ann@example.test", "Ann"));
+      mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
     onlyMessage(SYSTEM_SMTP);
@@ -245,7 +249,7 @@ class MailerIT {
 
   private static SaveMailSettings settings(int port, String password) {
     return new SaveMailSettings(
-        "127.0.0.1", port, TlsMode.NONE, TENANT_USER, password, "orders@pasta.test", "Pasta Place");
+        "127.0.0.1", port, TlsMode.NONE, TENANT_USER, password, TENANT_ADDRESS, "Pasta Place");
   }
 
   static MailMessage greeting(String to, String name) {
@@ -293,8 +297,7 @@ class MailerIT {
     OneTimeTask<WelcomeMail> welcomeMailTask(Mailer mailer) {
       return Tasks.oneTime(WELCOME)
           .onFailure(SideEffectRetries.retryThenKeep())
-          .execute(
-              (instance, context) -> mailer.send(greeting("new-customer@example.test", "friend")));
+          .execute((instance, context) -> mailer.send(greeting(TestData.email(), "friend")));
     }
   }
 }
