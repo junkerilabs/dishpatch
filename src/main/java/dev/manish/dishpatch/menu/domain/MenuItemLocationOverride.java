@@ -152,6 +152,22 @@ public class MenuItemLocationOverride extends TenantOwnedEntity {
   }
 
   /**
+   * The location's availability at a moment: sold out until a time that has passed counts as
+   * available, as {@link MenuItem#availabilityAt(Instant)} does for the item itself.
+   *
+   * @param now the moment
+   * @return the availability, or empty to use the item's own
+   */
+  public Optional<Availability> availabilityAt(Instant now) {
+    if (availability == Availability.SOLD_OUT
+        && soldOutUntil != null
+        && !now.isBefore(soldOutUntil)) {
+      return Optional.of(Availability.AVAILABLE);
+    }
+    return Optional.ofNullable(availability);
+  }
+
+  /**
    * The version that {@code If-Match} checks.
    *
    * @return the version
