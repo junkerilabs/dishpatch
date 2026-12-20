@@ -100,6 +100,12 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
+    <!-- Metrics export (KAN-169): pushes Micrometer meters over OTLP to whichever hosted service
+         is chosen. Version from the Spring Boot BOM. Off unless OTLP_METRICS_ENABLED is true. -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-otlp</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.flywaydb</groupId>
       <artifactId>flyway-database-postgresql</artifactId>
