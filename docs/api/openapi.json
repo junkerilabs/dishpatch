@@ -4314,6 +4314,10 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "actorType" : {
+            "type" : "string",
+            "enum" : [ "USER", "OPERATOR" ]
+          },
           "clientIp" : {
             "type" : "string"
           },

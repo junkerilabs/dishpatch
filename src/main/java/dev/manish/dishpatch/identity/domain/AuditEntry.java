@@ -22,6 +22,10 @@ public class AuditEntry extends TenantOwnedEntity {
 
   private UUID actorId;
 
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private ActorType actorType;
+
   @Column(nullable = false)
   private String action;
 
@@ -47,10 +51,12 @@ public class AuditEntry extends TenantOwnedEntity {
    *
    * @param event what happened, to what, and with what outcome
    * @param actorId who did it, or {@code null} when nobody was signed in
+   * @param actorType whether the actor is the tenant's user or a platform operator
    * @param request where the request came from
    */
-  public AuditEntry(AuditEvent event, UUID actorId, RequestDetails request) {
+  public AuditEntry(AuditEvent event, UUID actorId, ActorType actorType, RequestDetails request) {
     Objects.requireNonNull(event, "event");
+    this.actorType = Objects.requireNonNull(actorType, "actorType");
     Objects.requireNonNull(request, "request");
     this.action = event.action();
     this.outcome = event.outcome();
@@ -69,6 +75,15 @@ public class AuditEntry extends TenantOwnedEntity {
    */
   public Optional<UUID> getActorId() {
     return Optional.ofNullable(actorId);
+  }
+
+  /**
+   * Whether the actor is the tenant's user or a platform operator.
+   *
+   * @return the actor type
+   */
+  public ActorType getActorType() {
+    return actorType;
   }
 
   /**

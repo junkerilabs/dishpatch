@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.AuditLog;
+import dev.manish.dishpatch.identity.domain.ActorType;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import io.swagger.v3.oas.annotations.Operation;
@@ -68,6 +69,7 @@ public class AuditController {
    * @param id the entry id
    * @param occurredAt when it happened
    * @param actorId who did it, absent when nobody was signed in
+   * @param actorType whether a user of the restaurant or a platform operator did it
    * @param action what happened
    * @param outcome whether it went through
    * @param targetType the kind of thing it was done to
@@ -80,6 +82,7 @@ public class AuditController {
       UUID id,
       Instant occurredAt,
       UUID actorId,
+      ActorType actorType,
       String action,
       AuditEvent.Outcome outcome,
       String targetType,
@@ -95,11 +98,12 @@ public class AuditController {
      * @return the response row
      */
     static AuditEventResponse from(AuditEntry entry) {
-      // skipcq: JAVA-W1035 a record with ten fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with eleven fields, not a class of static members
       return new AuditEventResponse(
           entry.getId(),
           entry.getCreatedAt(),
           entry.getActorId().orElse(null),
+          entry.getActorType(),
           entry.getAction(),
           entry.getOutcome(),
           entry.getTargetType().orElse(null),

@@ -90,6 +90,15 @@ class LocationBillingIT {
     assertThat(trialEnds)
         .isBetween(before.plus(Duration.ofDays(14)), Instant.now().plus(Duration.ofDays(14)));
     assertThat(auditActions()).containsExactly("LOCATION_BILLING_CHANGED");
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    "select actor_type from audit_events where target_id = ?"
+                        + " and action = 'LOCATION_BILLING_CHANGED'")
+                .param(location)
+                .query(String.class)
+                .list())
+        .containsOnly("OPERATOR");
   }
 
   @Test

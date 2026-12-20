@@ -1,10 +1,13 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.domain.ActorType;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.identity.domain.AuditEntry.RequestDetails;
+import dev.manish.dishpatch.identity.domain.PlatformAuditEntry;
 import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
+import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
 import dev.manish.dishpatch.shared.logging.LogFields;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
@@ -40,23 +43,29 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * and status changes), Spring Security's sign-in success and failure events for password sign-ins,
  * refused requests and method calls by a signed-in caller, and reused refresh tokens. Anonymous
  * refusals are left out: every request without a token to a protected path is one, and anyone could
- * fill the log with them. Nothing is written outside a tenant.
+ * fill the log with them. An operator's action on a tenant goes to that tenant's log, marked as an
+ * operator's; an operator's action outside any tenant goes to the platform log (KAN-154). Nothing
+ * else is written outside a tenant.
  */
 public class AuditRecorder {
 
   private static final Logger LOG = LoggerFactory.getLogger(AuditRecorder.class);
   private static final AuthenticationTrustResolver TRUST = new AuthenticationTrustResolverImpl();
   private static final int MAX_TARGET_ID = 254;
+  private static final String OPERATOR_AUTHORITY = "ROLE_OPERATOR";
 
   private final AuditEntryRepository entries;
+  private final PlatformAuditEntryRepository platformEntries;
 
   /**
    * Creates the recorder.
    *
-   * @param entries the audit table
+   * @param entries the tenants' audit table
+   * @param platformEntries the platform's audit table
    */
-  public AuditRecorder(AuditEntryRepository entries) {
+  public AuditRecorder(AuditEntryRepository entries, PlatformAuditEntryRepository platformEntries) {
     this.entries = entries;
+    this.platformEntries = platformEntries;
   }
 
   /**
@@ -146,11 +155,24 @@ public class AuditRecorder {
    * @param actorId who did it, or {@code null}
    */
   private void record(AuditEvent event, UUID actorId) {
-    if (TenantContext.current().isEmpty()) {
+    ActorType actorType = currentActorType();
+    if (TenantContext.current().isPresent()) {
+      entries.save(new AuditEntry(event, actorId, actorType, requestDetails()));
+    } else if (actorType == ActorType.OPERATOR) {
+      platformEntries.save(new PlatformAuditEntry(event, actorId, requestDetails()));
+    } else {
       LOG.debug("Audit event {} outside a tenant is not recorded", event.action());
-      return;
     }
-    entries.save(new AuditEntry(event, actorId, requestDetails()));
+  }
+
+  // Operator tokens are only accepted on platform routes, so only an operator carries this role.
+  private static ActorType currentActorType() {
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    boolean operator =
+        caller != null
+            && caller.getAuthorities().stream()
+                .anyMatch(authority -> OPERATOR_AUTHORITY.equals(authority.getAuthority()));
+    return operator ? ActorType.OPERATOR : ActorType.USER;
   }
 
   /**
