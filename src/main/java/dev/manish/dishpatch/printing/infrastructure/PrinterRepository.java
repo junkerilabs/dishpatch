@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
 import dev.manish.dishpatch.printing.domain.Printer;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -27,6 +28,14 @@ public interface PrinterRepository extends Repository<Printer, UUID> {
    * @return one page of printers
    */
   Page<Printer> findByLocationId(UUID locationId, Pageable pageable);
+
+  /**
+   * All of a location's printers, for sending an order to each.
+   *
+   * @param locationId the location
+   * @return the printers
+   */
+  List<Printer> findAllByLocationId(UUID locationId);
 
   /**
    * Reads one of a location's printers.

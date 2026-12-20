@@ -1,0 +1,224 @@
+package dev.manish.dishpatch.printing.application;
+
+import dev.manish.dishpatch.location.LocationProfile;
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.printing.domain.CustomerReceipt;
+import dev.manish.dishpatch.printing.domain.DueTime;
+import dev.manish.dishpatch.printing.domain.EscPosRenderer;
+import dev.manish.dishpatch.printing.domain.KitchenTicket;
+import dev.manish.dishpatch.printing.domain.PrintDocument;
+import dev.manish.dishpatch.printing.domain.PrintJob;
+import dev.manish.dishpatch.printing.domain.PrintOptions;
+import dev.manish.dishpatch.printing.domain.PrintOutcome;
+import dev.manish.dishpatch.printing.domain.PrintReason;
+import dev.manish.dishpatch.printing.domain.PrintableOrder;
+import dev.manish.dishpatch.printing.domain.PrintableStore;
+import dev.manish.dishpatch.printing.domain.Printer;
+import dev.manish.dishpatch.printing.domain.PrinterProfile;
+import dev.manish.dishpatch.printing.domain.PrinterRole;
+import dev.manish.dishpatch.printing.domain.ReceiptLine;
+import dev.manish.dishpatch.printing.domain.ReceiptWriter;
+import dev.manish.dishpatch.printing.domain.TestPage;
+import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Runs print tasks (KAN-141): builds each document, sends it to the location's printers and keeps
+ * one {@link PrintJob} per copy sent. A job that fails is recorded, not retried, because sending a
+ * whole task again would print the documents that did come out a second time; staff reprint from
+ * the history instead.
+ *
+ * <p>A document goes to the printers whose role matches it: kitchen tickets to kitchen printers,
+ * receipts to receipt printers. A location with no printer of that role prints it on all its
+ * printers, so a one-printer counter still gets both.
+ */
+public class OrderPrinter {
+
+  private static final Logger LOG = LoggerFactory.getLogger(OrderPrinter.class);
+
+  /** Every location prints on the profile proven with the legacy backend until KAN-142. */
+  private static final PrinterProfile PROFILE = PrinterProfile.LEGACY_80MM;
+
+  private final OrderLookup orders;
+  private final LocationProfiles locations;
+  private final PrintSettings settings;
+  private final PrinterRepository printers;
+  private final PrintJobRepository jobs;
+  private final PrinterBrokers brokers;
+  private final Clock clock;
+
+  /**
+   * Creates the runner.
+   *
+   * @param orders reads orders
+   * @param locations reads each location's name, address and time zone
+   * @param settings each location's print settings
+   * @param printers the printer table
+   * @param jobs the print job history
+   * @param brokers picks the broker for a location
+   * @param clock the time source
+   */
+  public OrderPrinter(
+      OrderLookup orders,
+      LocationProfiles locations,
+      PrintSettings settings,
+      PrinterRepository printers,
+      PrintJobRepository jobs,
+      PrinterBrokers brokers,
+      Clock clock) {
+    this.orders = orders;
+    this.locations = locations;
+    this.settings = settings;
+    this.printers = printers;
+    this.jobs = jobs;
+    this.brokers = brokers;
+    this.clock = clock;
+  }
+
+  /**
+   * Runs one print task. The tenant is already bound by the task runner.
+   *
+   * @param task what to print
+   */
+  public void run(PrintTask task) {
+    Optional<PrintJobs> broker = brokers.forLocation(task.locationId());
+    Optional<LocationProfile> location = locations.find(task.locationId());
+    if (broker.isEmpty() || location.isEmpty()) {
+      LOG.warn(
+          "Print task for location {} skipped: {}",
+          task.locationId(),
+          broker.isEmpty() ? "printing is turned off" : "the location is gone");
+      return;
+    }
+    PrintOptions options = settings.current(task.locationId());
+    Sender sender = new Sender(broker.get(), task);
+    if (task.reason() == PrintReason.TEST) {
+      printers
+          .findByIdAndLocationId(task.printerId(), task.locationId())
+          .ifPresent(printer -> sender.send(printer, testPage(location.get(), printer, options)));
+      return;
+    }
+    if (task.reason() == PrintReason.AUTOMATIC
+        && jobs.existsByOrderIdAndReason(task.orderId(), PrintReason.AUTOMATIC)) {
+      return;
+    }
+    Optional<OrderView> order = orders.find(task.orderId());
+    if (order.isEmpty()) {
+      LOG.warn("Print task for order {} skipped: the order is gone", task.orderId());
+      return;
+    }
+    LocationProfile profile = location.get();
+    PrintableOrder document =
+        OrderDocuments.from(order.get(), profile.zone(), locale(profile), new DueTime.Unknown());
+    PrintableStore store = store(profile);
+    List<Printer> available = printers.findAllByLocationId(task.locationId());
+    for (PrintDocument kind : documents(task, options)) {
+      int copies = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
+      for (Printer printer : printersFor(kind, available)) {
+        for (int copy = 0; copy < copies; copy++) {
+          sender.send(printer, kind, render(kind, document, store, options));
+        }
+      }
+    }
+  }
+
+  /** The documents a task prints: the one asked for, or each one the settings turn on. */
+  private static List<PrintDocument> documents(PrintTask task, PrintOptions options) {
+    if (task.reason() == PrintReason.REPRINT) {
+      return List.of(task.document());
+    }
+    List<PrintDocument> documents = new ArrayList<>();
+    if (options.kitchenCopies() > 0) {
+      documents.add(PrintDocument.KITCHEN_TICKET);
+    }
+    if (options.customerCopies() > 0) {
+      documents.add(PrintDocument.CUSTOMER_RECEIPT);
+    }
+    return documents;
+  }
+
+  private static int copies(PrintDocument document, PrintOptions options) {
+    return document == PrintDocument.KITCHEN_TICKET
+        ? options.kitchenCopies()
+        : options.customerCopies();
+  }
+
+  private static List<Printer> printersFor(PrintDocument document, List<Printer> available) {
+    PrinterRole role =
+        document == PrintDocument.KITCHEN_TICKET ? PrinterRole.KITCHEN : PrinterRole.RECEIPT;
+    List<Printer> matching = available.stream().filter(p -> p.getRole() == role).toList();
+    return matching.isEmpty() ? available : matching;
+  }
+
+  private static byte[] render(
+      PrintDocument kind, PrintableOrder order, PrintableStore store, PrintOptions options) {
+    return bytes(
+        options,
+        writer ->
+            kind == PrintDocument.KITCHEN_TICKET
+                ? KitchenTicket.lines(order, store, writer)
+                : CustomerReceipt.lines(order, store, options.receipt(), writer));
+  }
+
+  private byte[] testPage(LocationProfile location, Printer printer, PrintOptions options) {
+    return bytes(
+        options,
+        writer ->
+            TestPage.lines(
+                location.name(), printer.getName(), clock.instant(), location.zone(), writer));
+  }
+
+  private static byte[] bytes(
+      PrintOptions options, Function<ReceiptWriter, List<ReceiptLine>> lay) {
+    List<ReceiptLine> lines = lay.apply(new ReceiptWriter(options.charset(), PROFILE));
+    return EscPosRenderer.render(lines, PROFILE, options.charset(), options.codeTable());
+  }
+
+  /** How the location writes money: English, in the location's country. */
+  private static Locale locale(LocationProfile location) {
+    return Locale.of("en", location.address().countryCode());
+  }
+
+  private static PrintableStore store(LocationProfile location) {
+    LocationProfile.Address address = location.address();
+    List<String> lines = new ArrayList<>();
+    lines.add(address.line1());
+    if (!address.line2().isBlank()) {
+      lines.add(address.line2());
+    }
+    lines.add("%s, %s %s".formatted(address.city(), address.region(), address.postalCode()));
+    return new PrintableStore(location.name(), lines, location.phone(), "");
+  }
+
+  /** Sends documents and records each job. */
+  private final class Sender {
+
+    private final PrintJobs broker;
+    private final PrintTask task;
+
+    Sender(PrintJobs broker, PrintTask task) {
+      this.broker = broker;
+      this.task = task;
+    }
+
+    void send(Printer printer, byte[] document) {
+      send(printer, PrintDocument.TEST_PAGE, document);
+    }
+
+    void send(Printer printer, PrintDocument kind, byte[] document) {
+      PrintOutcome outcome = broker.print(printer.commandTopic(), document);
+      jobs.save(
+          new PrintJob(task.orderId(), printer, kind, task.reason(), task.requestedBy(), outcome));
+    }
+  }
+}

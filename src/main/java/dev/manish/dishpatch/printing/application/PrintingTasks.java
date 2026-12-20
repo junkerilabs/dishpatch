@@ -1,0 +1,80 @@
+package dev.manish.dishpatch.printing.application;
+
+import com.github.kagkarlsson.scheduler.SchedulerClient;
+import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
+import com.github.kagkarlsson.scheduler.task.helper.Tasks;
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
+import java.time.Clock;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Wires printing requests and the print task. The task depends only on {@link OrderPrinter}, never
+ * on {@link SchedulerClient}, because db-scheduler builds its scheduler from the task beans.
+ */
+@Configuration(proxyBeanMethods = false)
+public class PrintingTasks {
+
+  private static final Clock CLOCK = Clock.systemUTC();
+
+  /**
+   * Schedules print tasks for new and accepted orders, reprints and test pages.
+   *
+   * @param scheduler db-scheduler's client
+   * @param settings each location's print settings
+   * @param orders reads orders
+   * @param printers the printer table
+   * @param events publishes audit events
+   * @return the service
+   */
+  @Bean
+  PrintRequests printRequests(
+      SchedulerClient scheduler,
+      PrintSettings settings,
+      OrderLookup orders,
+      PrinterRepository printers,
+      ApplicationEventPublisher events) {
+    return new PrintRequests(scheduler, settings, orders, printers, events, CLOCK);
+  }
+
+  /**
+   * Builds and sends the documents when a print task runs.
+   *
+   * @param orders reads orders
+   * @param locations reads each location's name, address and time zone
+   * @param settings each location's print settings
+   * @param printers the printer table
+   * @param jobs the print job history
+   * @param brokers picks the broker for a location
+   * @return the runner
+   */
+  @Bean
+  OrderPrinter orderPrinter(
+      OrderLookup orders,
+      LocationProfiles locations,
+      PrintSettings settings,
+      PrinterRepository printers,
+      PrintJobRepository jobs,
+      PrinterBrokers brokers) {
+    return new OrderPrinter(orders, locations, settings, printers, jobs, brokers, CLOCK);
+  }
+
+  /**
+   * Runs print tasks. A task that throws, for example when the database is briefly down, is retried
+   * with backoff and then kept; printer outcomes themselves are recorded, never thrown.
+   *
+   * @param printer builds and sends the documents
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<PrintTask> printTask(OrderPrinter printer) {
+    return Tasks.oneTime(PrintTask.TASK)
+        .onFailure(SideEffectRetries.<PrintTask>retryThenKeep())
+        .execute((instance, context) -> printer.run(instance.getData()));
+  }
+}

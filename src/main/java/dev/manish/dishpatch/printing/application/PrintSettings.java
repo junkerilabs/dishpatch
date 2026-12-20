@@ -65,6 +65,21 @@ public class PrintSettings {
   }
 
   /**
+   * The options a location prints with now, for printing itself. Unlike {@link #get}, it never
+   * throws for a missing location, because it runs inside other modules' transactions, such as the
+   * one that places an order.
+   *
+   * @param locationId the location
+   * @return the saved options, or the defaults
+   */
+  public PrintOptions current(UUID locationId) {
+    return settings
+        .findByLocationId(locationId)
+        .map(PrinterSettings::options)
+        .orElse(PrintOptions.DEFAULT);
+  }
+
+  /**
    * Replaces a location's options. The first change of a location that prints with the defaults
    * names version 0.
    *
