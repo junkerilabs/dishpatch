@@ -25,17 +25,18 @@ limit, to its job summary.
    validates the applied migrations, and the application connects as its own login (KAN-209).
 4. The database and the login are dropped at the end, also when the run fails or is cancelled.
 
-Pull request runs take turns: only one runs at a time across all pull requests, and a running one is
-never cancelled. Runs for `main` take turns in a queue of their own, so they never wait behind a pull
-request run. Waiting runs queue in order, up to 100 per queue (`queue: max`), so no pull request is
-left with a cancelled required check because a newer run came in behind it.
+All runs take turns in one queue: pull requests, merges to `main` and manual runs. Only one runs at
+a time, because the free plan's connection limit (20, 3 kept for admins) is too small for two runs
+at once. A running one is never cancelled, and waiting runs queue in order,
+up to 100 (`queue: max`), so no pull request is left with a cancelled required check because a newer
+run came in behind it.
 
 To run the check again for a pull request without pushing, start the workflow by hand on its branch:
 Actions tab, **Aiven integration**, **Run workflow**, or
 `gh workflow run integration-db.yml --ref <branch>`. It joins the same queue as pull request runs,
 tests the branch as it is (not merged with `main`), and its result counts as the check on the
 branch's latest commit. Each run has
-its own database, so a `main` run and a pull request run can overlap safely. Within a run, the test
+its own database, so runs never see each other's data. Within a run, the test
 contexts share the one database, so only one Spring test context is kept open at a time
 (`spring.test.context.cache.maxSize=1`). A second open context would run its own background-task
 scheduler on the same task table and could take another context's tasks. One pool of 3 connections

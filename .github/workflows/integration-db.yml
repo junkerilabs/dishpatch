@@ -22,11 +22,12 @@ on:
 
 permissions: {}
 
-# Runs for this repository's pull requests and branches take turns in one queue: one at a time, a
-# running one is never cancelled, and waiting runs queue in order (up to 100) instead of the newest
-# replacing the one before it, because this check is required and a replaced run would leave its
-# pull request blocked. Runs for main (merges and manual runs on main) have a queue of their own, so
-# they never wait behind pull requests.
+# All runs for this repository (pull requests, merges to main and manual runs) take turns in one
+# queue: the free Aiven plan has too few connections for two runs at once. A running one is never
+# cancelled, and waiting runs queue in order (up to 100) instead of the newest replacing the one
+# before it, because this check is required and a replaced run would leave its pull request blocked.
+# The queue keeps the name it had for pull requests before, so no run overlaps one still on the old
+# setting.
 #
 # To run it again for a pull request without pushing, start it by hand on the pull request's branch
 # (Actions tab, Aiven integration, Run workflow; or gh workflow run integration-db.yml --ref BRANCH).
@@ -35,11 +36,8 @@ permissions: {}
 concurrency:
   # Fork pull requests (which skip the job) get a queue per fork, so they never hold up the others.
   group: >-
-    ${{ github.event_name == 'pull_request'
-    && github.event.pull_request.head.repo.full_name != github.repository
-    && format('aiven-integration-fork-{0}', github.event.pull_request.head.repo.full_name)
-    || github.ref == 'refs/heads/main' && 'aiven-integration-main'
-    || 'aiven-integration-branches' }}
+    ${{ format('aiven-integration-pull-requests-{0}',
+    github.event.pull_request.head.repo.full_name || github.repository) }}
   queue: max
 
 jobs:
