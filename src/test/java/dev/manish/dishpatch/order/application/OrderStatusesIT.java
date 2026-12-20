@@ -98,6 +98,7 @@ class OrderStatusesIT {
   private UUID customerId;
   private OrderMenu menu;
   private StaffMember staff;
+  private StaffMember owner;
 
   @BeforeEach
   void createLocationAndCustomer() {
@@ -109,9 +110,16 @@ class OrderStatusesIT {
       locationId = locations.save(location()).getId();
       menu = OrderMenu.save(categories, items, groups);
       customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
+      // Status history names who made each change, and its foreign key needs real users.
+      staff =
+          StaffMember.at(
+              users.save(new User("sam@example.com", HASH, "Sam", Role.STAFF)).getId(),
+              Set.of(locationId));
+      owner =
+          StaffMember.owner(
+              users.save(new User("olu@example.com", HASH, "Olu", Role.OWNER)).getId());
       return null;
     });
-    staff = StaffMember.at(UUID.randomUUID(), Set.of(locationId));
   }
 
   @AfterEach
@@ -160,13 +168,7 @@ class OrderStatusesIT {
                 () -> statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", elsewhere)),
         OrderErrorCode.ORDER_NOT_FOUND);
     assertThat(
-            inOwner(() ->
-                    statuses.changeByStaff(
-                        id,
-                        OrderStatus.CONFIRMED,
-                        version(0),
-                        "",
-                        StaffMember.owner(UUID.randomUUID())))
+            inOwner(() -> statuses.changeByStaff(id, OrderStatus.CONFIRMED, version(0), "", owner))
                 .getStatus())
         .isEqualTo(OrderStatus.CONFIRMED);
   }
