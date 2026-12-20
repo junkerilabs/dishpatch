@@ -30,7 +30,7 @@ class IntegrationProviderTest {
         "",
         TestData.secret("sk_test_", 24),
         TestData.secret("pk_test_", 9),
-        TestData.secret("pk_test_", 24) + "!");
+        "%s!".formatted(TestData.secret("pk_test_", 24)));
   }
 
   @ParameterizedTest

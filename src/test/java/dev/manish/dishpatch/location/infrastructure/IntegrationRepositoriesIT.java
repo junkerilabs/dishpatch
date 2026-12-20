@@ -54,7 +54,7 @@ class IntegrationRepositoriesIT {
 
   @BeforeEach
   void createTenants() {
-    tenants = TwoTenants.create(tenantRepository, "integrations-" + UUID.randomUUID());
+    tenants = TwoTenants.create(tenantRepository, "integrations-%s".formatted(UUID.randomUUID()));
   }
 
   @Test
@@ -122,7 +122,7 @@ class IntegrationRepositoriesIT {
   void otherTenant_seesNoIntegrationOrEvent() {
     UUID location = saveLocation(owner());
     saveStripe(owner(), location);
-    IntegrationEvent event = saveReceived(owner(), location, "evt_" + UUID.randomUUID());
+    IntegrationEvent event = saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
 
     assertThat(inTransaction(other(), () -> integrations.findByLocationIdOrderByProvider(location)))
         .isEmpty();
@@ -131,7 +131,7 @@ class IntegrationRepositoriesIT {
 
   @Test
   void redeliveredWebhook_isRefused_evenForAnotherRestaurant() {
-    String eventId = "evt_" + UUID.randomUUID();
+    String eventId = "evt_%s".formatted(UUID.randomUUID());
     saveReceived(owner(), saveLocation(owner()), eventId);
     final UUID otherLocation = saveLocation(other());
 
@@ -173,9 +173,10 @@ class IntegrationRepositoriesIT {
   @Test
   void waitingEvents_areListedOldestFirst_andFinishedOnesAreNot() {
     UUID location = saveLocation(owner());
-    IntegrationEvent first = saveReceived(owner(), location, "evt_" + UUID.randomUUID());
-    IntegrationEvent second = saveReceived(owner(), location, "evt_" + UUID.randomUUID());
-    IntegrationEvent done = saveReceived(owner(), location, "evt_" + UUID.randomUUID());
+    IntegrationEvent first = saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
+    IntegrationEvent second =
+        saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
+    IntegrationEvent done = saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
     inTransaction(
         owner(),
         () -> {
@@ -205,9 +206,11 @@ class IntegrationRepositoriesIT {
     UUID location = saveLocation(owner());
     JdbcClient jdbc = JdbcClient.create(dataSource);
     String insert =
-        "insert into integration_events (id, tenant_id, location_id, provider, direction,"
-            + " external_event_id, event_type, status, payload)"
-            + " values (?, ?, ?, ?, ?, ?, 'x', 'RECEIVED', '{}')";
+        """
+        insert into integration_events (id, tenant_id, location_id, provider, direction,
+            external_event_id, event_type, status, payload)
+        values (?, ?, ?, ?, ?, ?, 'x', 'RECEIVED', '{}')\
+        """;
 
     assertThatThrownBy(() ->
             jdbc.sql(insert)
@@ -225,15 +228,17 @@ class IntegrationRepositoriesIT {
   void deletingTheLocation_removesItsIntegrationsAndEvents() {
     UUID location = saveLocation(owner());
     saveStripe(owner(), location);
-    saveReceived(owner(), location, "evt_" + UUID.randomUUID());
+    saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
     JdbcClient jdbc = JdbcClient.create(dataSource);
 
     jdbc.sql("delete from locations where id = ?").param(location).update();
 
     assertThat(
             jdbc.sql(
-                    "select (select count(*) from location_integrations where location_id = :id)"
-                        + " + (select count(*) from integration_events where location_id = :id)")
+                    """
+                    select (select count(*) from location_integrations where location_id = :id)
+                      + (select count(*) from integration_events where location_id = :id)\
+                    """)
                 .param("id", location)
                 .query(Long.class)
                 .single())

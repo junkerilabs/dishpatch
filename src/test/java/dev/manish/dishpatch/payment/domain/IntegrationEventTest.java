@@ -95,7 +95,7 @@ class IntegrationEventTest {
     return IntegrationEvent.received(
         LOCATION,
         IntegrationProvider.STRIPE,
-        "evt_" + UUID.randomUUID(),
+        "evt_%s".formatted(UUID.randomUUID()),
         "charge.refunded",
         Map.of());
   }
