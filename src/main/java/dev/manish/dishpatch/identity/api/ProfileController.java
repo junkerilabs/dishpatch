@@ -74,7 +74,7 @@ public class ProfileController {
       description = "OK",
       headers = @Header(name = HttpHeaders.ETAG, description = "Send it back in If-Match"),
       content = @Content(schema = @Schema(implementation = ProfileResponse.class)))
-  public ResponseEntity<ProfileResponse> get(@AuthenticationPrincipal Jwt accessToken) {
+  public ResponseEntity<ProfileResponse> getProfile(@AuthenticationPrincipal Jwt accessToken) {
     return respond(profiles.get(userId(accessToken)));
   }
 
@@ -109,7 +109,7 @@ public class ProfileController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<ProfileResponse> update(
+  public ResponseEntity<ProfileResponse> updateProfile(
       @AuthenticationPrincipal Jwt accessToken,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @Valid @RequestBody ProfileChanges changes) {

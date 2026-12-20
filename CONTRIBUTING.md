@@ -446,6 +446,9 @@ Tests are written with the code, in the same pull request. From most to fewest:
   outcome (an amount, a state, points or a time) other than the legacy one points to its approved
   entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
+- Controller methods have names that say what they do (`getProfile`, `listAuditEvents`), never
+  `get`, `list` or `update`: springdoc turns them into the contract's operation ids, and generic
+  names collide as `get_1`, `get_2`. `ApiOperationIdsTest` checks this.
 - Every new endpoint goes into `AuthorizationMatrixIT` with the callers it lets through, signed in
   and anonymous. An endpoint that reads a body also gets a sample body that passes validation.
   Method security runs after validation, so an invalid sample would turn a missing role into a

@@ -207,7 +207,7 @@ class AuditLogIT {
         .satisfies(row -> {
           assertThat(row.get("outcome")).isEqualTo("DENIED");
           assertThat(row.get("actor")).isEqualTo(ana.getId().toString());
-          assertThat(row.get("target")).startsWith("method:AuditController.list");
+          assertThat(row.get("target")).startsWith("method:AuditController.listAuditEvents");
         });
   }
 

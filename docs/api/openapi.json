@@ -11,7 +11,7 @@
   "paths" : {
     "/api/v1/audit-events" : {
       "get" : {
-        "operationId" : "list",
+        "operationId" : "listAuditEvents",
         "parameters" : [ {
           "description" : "Only this action, such as SIGN_IN_FAILED",
           "in" : "query",
@@ -739,7 +739,7 @@
     },
     "/api/v1/me" : {
       "get" : {
-        "operationId" : "get",
+        "operationId" : "getProfile",
         "responses" : {
           "200" : {
             "content" : {
@@ -782,7 +782,7 @@
         "tags" : [ "profile-controller" ]
       },
       "patch" : {
-        "operationId" : "update",
+        "operationId" : "updateProfile",
         "parameters" : [ {
           "in" : "header",
           "name" : "If-Match",
