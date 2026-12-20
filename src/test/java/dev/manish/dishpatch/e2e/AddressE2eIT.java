@@ -33,7 +33,7 @@ class AddressE2eIT extends ApiE2eTest {
     browser
         .send(
             HttpMethod.PUT,
-            "/api/v1/me/addresses/" + id,
+            "/api/v1/me/addresses/%s".formatted(id),
             address("Flat"),
             headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
@@ -45,7 +45,7 @@ class AddressE2eIT extends ApiE2eTest {
         .isEqualTo(true);
 
     browser
-        .send(HttpMethod.DELETE, "/api/v1/me/addresses/" + id, null, headers -> {})
+        .send(HttpMethod.DELETE, "/api/v1/me/addresses/%s".formatted(id), null, headers -> {})
         .expectStatus()
         .isNoContent();
     browser.get("/api/v1/me/addresses").expectBody().jsonPath("$.content").isEmpty();

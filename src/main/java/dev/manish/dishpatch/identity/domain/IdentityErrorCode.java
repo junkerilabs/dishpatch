@@ -35,7 +35,10 @@ public enum IdentityErrorCode implements ErrorCode {
    * when the new address was taken meanwhile.
    */
   INVALID_EMAIL_CHANGE_TOKEN(
-      HttpStatus.UNPROCESSABLE_CONTENT, "Email change link expired or can no longer be used");
+      HttpStatus.UNPROCESSABLE_CONTENT, "Email change link expired or can no longer be used"),
+
+  /** Only staff members and managers are given locations; owners act at every location. */
+  NOT_LOCATION_STAFF(HttpStatus.UNPROCESSABLE_CONTENT, "User is not staff or a manager");
 
   private final HttpStatus status;
   private final String title;

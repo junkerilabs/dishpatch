@@ -207,7 +207,7 @@ class AuditLogIT {
         .satisfies(row -> {
           assertThat(row.get("outcome")).isEqualTo("DENIED");
           assertThat(row.get("actor")).isEqualTo(ana.getId().toString());
-          assertThat(row.get("target")).startsWith("method:AuditController.list");
+          assertThat(row.get("target")).startsWith("method:AuditController.listAuditEvents");
         });
   }
 
@@ -253,6 +253,10 @@ class AuditLogIT {
         .andExpect(jsonPath("$.page.totalElements").value(0));
   }
 
+  /**
+   * The application's login has no right to change audit rows (KAN-209); the triggers that stop the
+   * schema owner are checked in RuntimeLoginIT.
+   */
   @Test
   void entries_cannotBeChangedOrRemoved() throws Exception {
     saveUser("ana@example.com", Role.CUSTOMER);
@@ -262,12 +266,12 @@ class AuditLogIT {
             jdbc.sql("update audit_events set action = 'NOTHING' where tenant_id = ?")
                 .param(tenantId)
                 .update())
-        .hasMessageContaining("append-only");
+        .hasMessageContaining("permission denied for table audit_events");
     assertThatThrownBy(
             () -> jdbc.sql("delete from audit_events where tenant_id = ?").param(tenantId).update())
-        .hasMessageContaining("append-only");
+        .hasMessageContaining("permission denied for table audit_events");
     assertThatThrownBy(() -> jdbc.sql("truncate audit_events").update())
-        .hasMessageContaining("append-only");
+        .hasMessageContaining("permission denied for table audit_events");
     assertThat(actions()).containsExactly("SIGN_IN_SUCCEEDED");
   }
 

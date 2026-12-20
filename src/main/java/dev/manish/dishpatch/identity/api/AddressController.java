@@ -101,7 +101,7 @@ public class AddressController {
       @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody AddressRequest request) {
     SavedAddress saved =
         addresses.create(userId(accessToken), request.toDetails(), request.isDefault());
-    return ResponseEntity.created(URI.create("/api/v1/me/addresses/" + saved.id()))
+    return ResponseEntity.created(URI.create("/api/v1/me/addresses/%s".formatted(saved.id())))
         .eTag(IfMatch.etag(saved.version()).formattedTag())
         .body(AddressResponse.of(saved));
   }
