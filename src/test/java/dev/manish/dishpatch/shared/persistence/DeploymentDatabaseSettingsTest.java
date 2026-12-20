@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.DishpatchApplication;
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.WebApplicationType;
@@ -18,8 +19,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith(OutputCaptureExtension.class)
 class DeploymentDatabaseSettingsTest {
 
-  // Long enough to pass the size check; a plain made-up value, not a secret.
-  private static final String LONG_PASSWORD = "x".repeat(20);
+  // Long enough to pass the size check.
+  private static final String LONG_PASSWORD = TestData.password();
 
   private static final String OWNER_PASSWORD = "o".repeat(20);
 

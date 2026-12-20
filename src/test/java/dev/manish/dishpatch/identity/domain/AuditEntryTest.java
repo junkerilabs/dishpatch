@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.AuditEntry.RequestDetails;
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 
 class AuditEntryTest {
@@ -18,9 +19,10 @@ class AuditEntryTest {
 
   @Test
   void requestDetails_keepShortValuesAsTheyAre() {
-    RequestDetails details = new RequestDetails("203.0.113.7", "Browser/1.0", "req-1");
+    String clientIp = TestData.ipv4();
+    RequestDetails details = new RequestDetails(clientIp, "Browser/1.0", "req-1");
 
-    assertThat(details.clientIp()).isEqualTo("203.0.113.7");
+    assertThat(details.clientIp()).isEqualTo(clientIp);
     assertThat(details.userAgent()).isEqualTo("Browser/1.0");
     assertThat(details.requestId()).isEqualTo("req-1");
   }
