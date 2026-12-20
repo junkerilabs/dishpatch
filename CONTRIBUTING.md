@@ -163,6 +163,12 @@ dev.manish.dishpatch
   and phone numbers in every string value as a safety net; it is not a licence to log them.
 - One completion line is logged per request (`method`, matched `route`, `status`,
   `durationMs`). Do not add per-request access logging elsewhere.
+- Metrics: Spring Boot already records HTTP requests, the connection pool, the JVM and
+  db-scheduler tasks. A feature adds a business meter only when an alert or dashboard needs it,
+  with `MeterRegistry` (`Counter`, `Timer` or a gauge), named `dishpatch.<area>.<thing>`, for
+  example `dishpatch.orders.placed`. Tags have a small fixed set of values (outcome, provider,
+  channel), never tenant, user, order or location ids, because each value is a new series and
+  the hosted service limits them. See `docs/operations/metrics.md`.
 - `ERROR` is for something an operator must act on, `WARN` for something unexpected that the system
   handled, `INFO` for business events, `DEBUG` for diagnosis.
 
@@ -446,6 +452,18 @@ Tests are written with the code, in the same pull request. From most to fewest:
   outcome (an amount, a state, points or a time) other than the legacy one points to its approved
   entry in the
   [business-rules decision log](docs/verification/business-rules-log.md).
+- Controller methods have names that say what they do (`getProfile`, `listAuditEvents`), never a
+  bare verb such as `get`, `list`, `create`, `update`, `delete`, `patch`, `put`, `post` or `search`:
+  springdoc turns them into the contract's operation ids, and generic names collide as `get_1`,
+  `get_2`. `ApiOperationIdsTest` checks this.
+- Every new endpoint goes into `AuthorizationMatrixIT` with the callers it lets through, signed in
+  and anonymous. An endpoint that reads a body also gets a sample body that passes validation.
+  Method security runs after validation, so an invalid sample would turn a missing role into a
+  400 and hide it.
+- A card that touches authentication, sessions, input validation, secrets, tenant isolation or
+  authorization adds or updates its rows in the
+  [go-live security checklist](docs/security/go-live-checklist.md), each with the test that
+  proves it.
 - Integration tests use a real PostgreSQL in Testcontainers, never an in-memory database.
 - Every endpoint that reads a tenant-owned resource by id adds a case to `CrossTenantIT`: both
   tenants of `TwoTenants` get the same data, and the other tenant gets 404 for the owner's id.
@@ -485,8 +503,9 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 - Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
   CodePeel ignores formatting by default, and `.pr_agent.toml` tells PR-Agent not to comment on
   formatting or style.
-- CodePeel's pre-merge check (`codepeel/premerge`) is required on `main`, so a CodePeel finding
-  blocks the merge until it is fixed. Fix findings by hand in the same pull request;
+- CodePeel's pre-merge check (`codepeel/premerge`) is required on `main` through the
+  `Third-party reviews` check, so a CodePeel finding blocks the merge until it is fixed. Fix
+  findings by hand in the same pull request;
   `.codepeel.yml` turns off CodePeel's own fix and test pull requests, and any that appear are
   closed unmerged. PR-Agent is advisory. Answer or resolve both bots' comments like any other
   review comment, since conversation resolution is required before merge.
@@ -527,8 +546,8 @@ Each tool owns one job, so findings do not overlap or contradict each other.
   the title, e.g. `KAN-42`.
 - Fill in the pull request template: summary, Jira key, how it was tested, and the Simplicity First,
   migration, security and API checklists. Tick the box that applies in each checklist.
-- Pull requests are squash-merged once CI and the SonarCloud quality gate pass and the review rules in
-  [branch protection](docs/operations/branch-protection.md) are met. `.github/CODEOWNERS` names the
-  reviewers.
+- Pull requests are squash-merged through the merge queue once CI and the SonarCloud quality gate
+  pass and the review rules in [branch protection](docs/operations/branch-protection.md) are met.
+  `.github/CODEOWNERS` names the reviewers.
 - Bugs and feature requests use the issue forms. Security problems go through private vulnerability
   reporting, never a public issue.

@@ -29,15 +29,12 @@ public class StripeClients {
   /** The Stripe secret's name in the location's integration settings. */
   static final String SECRET_KEY = "secretKey";
 
-  /** The setting that holds the key a browser uses with Stripe.js. */
-  static final String PUBLISHABLE_KEY = "publishableKey";
-
   private static final Logger LOG = LoggerFactory.getLogger(StripeClients.class);
   private static final int MAX_CLIENTS = 10_000;
 
   private final LocationIntegrations integrations;
   private final StripeProperties properties;
-  private final Cache<Key, StripeAccount> clients;
+  private final Cache<Key, StripeClient> clients;
 
   /**
    * Creates the cache.
@@ -64,19 +61,6 @@ public class StripeClients {
    *     has not turned on Stripe or its saved key cannot be read
    */
   public StripeClient forLocation(UUID locationId) {
-    return account(locationId).client();
-  }
-
-  /**
-   * The Stripe account of a location in the current tenant: its client and the key its checkout
-   * page uses with Stripe.js.
-   *
-   * @param locationId the location
-   * @return its account
-   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} when the location
-   *     has not turned on Stripe or its saved key cannot be read
-   */
-  public StripeAccount account(UUID locationId) {
     return clients.get(new Key(TenantContext.require(), locationId), key -> build(locationId));
   }
 
@@ -101,7 +85,7 @@ public class StripeClients {
     clients.invalidate(new Key(TenantContext.require(), locationId));
   }
 
-  private StripeAccount build(UUID locationId) {
+  private StripeClient build(UUID locationId) {
     IntegrationCredentials credentials;
     try {
       credentials =
@@ -112,17 +96,12 @@ public class StripeClients {
       LOG.error("The Stripe key saved for location {} cannot be decrypted", locationId, unreadable);
       throw notConfigured();
     }
-    StripeClient.StripeClientBuilder builder =
-        StripeClient.builder()
-            .setApiKey(credentials.secret(SECRET_KEY))
-            .setConnectTimeout(Math.toIntExact(properties.connectTimeout().toMillis()))
-            .setReadTimeout(Math.toIntExact(properties.readTimeout().toMillis()))
-            .setMaxNetworkRetries(properties.maxNetworkRetries());
-    if (properties.apiBase() != null && !properties.apiBase().isBlank()) {
-      builder.setApiBase(properties.apiBase());
-    }
-    return new StripeAccount(
-        builder.build(), credentials.settings().getOrDefault(PUBLISHABLE_KEY, ""));
+    return StripeClient.builder()
+        .setApiKey(credentials.secret(SECRET_KEY))
+        .setConnectTimeout(Math.toIntExact(properties.connectTimeout().toMillis()))
+        .setReadTimeout(Math.toIntExact(properties.readTimeout().toMillis()))
+        .setMaxNetworkRetries(properties.maxNetworkRetries())
+        .build();
   }
 
   private static DomainException notConfigured() {
@@ -130,15 +109,6 @@ public class StripeClients {
         PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
         "This location has not set up card payments yet.");
   }
-
-  /**
-   * A location's Stripe account.
-   *
-   * @param client calls Stripe with the location's secret key
-   * @param publishableKey the key the location's checkout page uses with Stripe.js, or empty when
-   *     none is saved
-   */
-  public record StripeAccount(StripeClient client, String publishableKey) {}
 
   /** A location within its tenant, so a cached client never answers for another tenant. */
   private record Key(UUID tenantId, UUID locationId) {}

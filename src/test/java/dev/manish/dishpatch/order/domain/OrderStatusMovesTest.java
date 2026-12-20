@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.order.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -39,9 +38,9 @@ class OrderStatusMovesTest {
     Order order = OrderStatusScenarioTest.paidOrder(Fulfillment.PICKUP);
     ReflectionTestUtils.setField(order, "paymentStatus", PaymentStatus.REFUNDED);
 
-    assertThatIllegalStateException().isThrownBy(order::recordPaymentReceived);
+    assertAlreadyRefunded(order);
     ReflectionTestUtils.setField(order, "paymentStatus", PaymentStatus.PARTIALLY_REFUNDED);
-    assertThatIllegalStateException().isThrownBy(order::recordPaymentReceived);
+    assertAlreadyRefunded(order);
   }
 
   @Test
@@ -81,5 +80,22 @@ class OrderStatusMovesTest {
     assertThat(OrderTransitions.next(Fulfillment.PICKUP, OrderStatus.PENDING))
         .contains(OrderStatus.PICKED_UP)
         .doesNotContain(OrderStatus.READY, OrderStatus.DELIVERED);
+  }
+
+  private static void assertAlreadyRefunded(Order order) {
+    assertThatThrownBy(order::recordPaymentReceived)
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(OrderErrorCode.ORDER_ALREADY_REFUNDED));
+  }
+
+  @Test
+  void transitions_refuseMissingValues() {
+    assertThatNullPointerException()
+        .isThrownBy(() -> OrderTransitions.next(null, OrderStatus.PENDING));
+    assertThatNullPointerException()
+        .isThrownBy(() -> OrderTransitions.next(Fulfillment.PICKUP, null));
+    assertThatNullPointerException()
+        .isThrownBy(() -> OrderTransitions.allowed(Fulfillment.PICKUP, OrderStatus.PENDING, null));
   }
 }

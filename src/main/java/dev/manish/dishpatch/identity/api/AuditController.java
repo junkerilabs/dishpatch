@@ -45,7 +45,7 @@ public class AuditController {
   @GetMapping
   @PreAuthorize("hasRole('OWNER')")
   @Operation(summary = "Page the tenant's security audit log, newest first")
-  public PagedModel<AuditEventResponse> list(
+  public PagedModel<AuditEventResponse> listAuditEvents(
       @Parameter(description = "Only this action, such as SIGN_IN_FAILED")
           @RequestParam(required = false)
           String action,

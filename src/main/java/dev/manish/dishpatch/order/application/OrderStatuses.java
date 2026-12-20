@@ -128,23 +128,34 @@ public class OrderStatuses {
 
   /**
    * Records that an order's payment arrived, so staff can accept it (BR-023). Runs in the caller's
-   * transaction, such as the one that handles the payment provider's webhook.
+   * transaction, such as the one that handles the payment provider's webhook. A payment that
+   * arrives after the order was cancelled is recorded, so the money can be paid back, but publishes
+   * no {@link OrderPaid}, since no confirmation goes out for a cancelled order.
    *
    * @param orderId the order
    * @return the order after the change
-   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, or {@link
+   *     OrderErrorCode#ORDER_ALREADY_REFUNDED} when the order's money was already paid back
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public Order recordPaymentReceived(UUID orderId) {
     Order order = find(orderId);
     boolean changed = order.recordPaymentReceived();
     Order saved = orders.saveAndFlush(order);
-    if (changed) {
+    if (changed && saved.getStatus() != OrderStatus.CANCELLED) {
       events.publishEvent(new OrderPaid(saved.getId(), saved.getLocationId()));
     }
     return saved;
   }
 
+  /**
+   * Saves a status change with its history row and publishes {@link OrderStatusChanged}, all in the
+   * current transaction.
+   *
+   * @param order the order, already at its new status
+   * @param change the history row for the change
+   * @return the saved order, with its new version
+   */
   private Order record(Order order, OrderStatusChange change) {
     Order saved = orders.saveAndFlush(order);
     history.save(change);
@@ -158,10 +169,22 @@ public class OrderStatuses {
     return saved;
   }
 
+  /**
+   * Finds an order of the current tenant.
+   *
+   * @param orderId the order
+   * @return the order
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND} when there is no such order
+   */
   private Order find(UUID orderId) {
     return orders.findById(orderId).orElseThrow(OrderStatuses::notFound);
   }
 
+  /**
+   * The error for an order the caller can't see.
+   *
+   * @return the error
+   */
   private static DomainException notFound() {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }

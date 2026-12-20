@@ -13,6 +13,7 @@ import dev.manish.dishpatch.notification.domain.TlsMode;
 import dev.manish.dishpatch.notification.infrastructure.TenantMailSettingsRepository;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.ThrowawayKeysets;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,6 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class TenantMailSettingsServiceTest {
+
+  private static final String SECRET = TestData.secret("", 16);
+  private static final String SENDER = TestData.email();
 
   private static final String KEYSET = ThrowawayKeysets.generate();
 
@@ -47,20 +51,17 @@ class TenantMailSettingsServiceTest {
     ArgumentCaptor<TenantMailSettings> saved = ArgumentCaptor.captor();
     when(repository.save(saved.capture())).thenAnswer(call -> call.getArgument(0));
 
-    service.save(command("shop-user", "s3cret"));
+    service.save(command("shop-user", SECRET));
 
     String stored = saved.getValue().getCredentials().passwordEncrypted();
-    assertThat(stored).doesNotContain("s3cret");
+    assertThat(stored).doesNotContain(SECRET);
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(saved.getValue()));
-    assertThat(service.currentAccount())
-        .get()
-        .extracting(SmtpAccount::password)
-        .isEqualTo("s3cret");
+    assertThat(service.currentAccount()).get().extracting(SmtpAccount::password).isEqualTo(SECRET);
   }
 
   @Test
   void moveToPrimaryKey_afterRotation_encryptsThePasswordAgain() {
-    TenantMailSettings settings = withPassword(cipher, "s3cret");
+    TenantMailSettings settings = withPassword(cipher, SECRET);
     String before = settings.getCredentials().passwordEncrypted();
     SecretCipher rotated = ThrowawayKeysets.cipher(ThrowawayKeysets.rotate(KEYSET));
     TenantMailSettingsService afterRotation = new TenantMailSettingsService(repository, rotated);
@@ -75,7 +76,7 @@ class TenantMailSettingsServiceTest {
     assertThat(afterRotation.currentAccount())
         .get()
         .extracting(SmtpAccount::password)
-        .isEqualTo("s3cret");
+        .isEqualTo(SECRET);
     assertThat(afterRotation.moveToPrimaryKey()).isFalse();
   }
 
@@ -84,7 +85,7 @@ class TenantMailSettingsServiceTest {
     when(repository.findForCurrentTenant()).thenReturn(Optional.empty());
     assertThat(service.moveToPrimaryKey()).isFalse();
 
-    TenantMailSettings onPrimary = withPassword(cipher, "s3cret");
+    TenantMailSettings onPrimary = withPassword(cipher, SECRET);
     String stored = onPrimary.getCredentials().passwordEncrypted();
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(onPrimary));
     assertThat(service.moveToPrimaryKey()).isFalse();
@@ -94,7 +95,7 @@ class TenantMailSettingsServiceTest {
         new TenantMailSettings(
             new Server("smtp.pasta.test", 587, TlsMode.STARTTLS),
             Credentials.NONE,
-            new Sender("orders@pasta.test", "Pasta Place"));
+            new Sender(SENDER, "Pasta Place"));
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(noSignIn));
     assertThat(service.moveToPrimaryKey()).isFalse();
   }
@@ -116,7 +117,7 @@ class TenantMailSettingsServiceTest {
         new TenantMailSettings(
             new Server("smtp.pasta.test", 587, TlsMode.STARTTLS),
             Credentials.NONE,
-            new Sender("orders@pasta.test", "Pasta Place"));
+            new Sender(SENDER, "Pasta Place"));
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
 
     Optional<SmtpAccount> account = service.currentAccount();
@@ -129,7 +130,7 @@ class TenantMailSettingsServiceTest {
 
   @Test
   void saveMailSettings_toString_leavesTheSignInOut() {
-    assertThat(command("shop-user", "s3cret").toString())
+    assertThat(command("shop-user", SECRET).toString())
         .isEqualTo("SaveMailSettings[host=smtp.pasta.test, port=587, tlsMode=STARTTLS]");
   }
 
@@ -138,17 +139,11 @@ class TenantMailSettingsServiceTest {
     return new TenantMailSettings(
         new Server("smtp.pasta.test", 587, TlsMode.STARTTLS),
         new Credentials("shop-user", cipher.encrypt(password, context)),
-        new Sender("orders@pasta.test", "Pasta Place"));
+        new Sender(SENDER, "Pasta Place"));
   }
 
   private static SaveMailSettings command(String username, String password) {
     return new SaveMailSettings(
-        "smtp.pasta.test",
-        587,
-        TlsMode.STARTTLS,
-        username,
-        password,
-        "orders@pasta.test",
-        "Pasta Place");
+        "smtp.pasta.test", 587, TlsMode.STARTTLS, username, password, SENDER, "Pasta Place");
   }
 }

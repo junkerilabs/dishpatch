@@ -15,6 +15,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -37,7 +38,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainerConfiguration.class)
 class IntegrationCredentialsReaderIT {
 
-  private static final String PUBLISHABLE = "pk_test_aaaaaaaaaaaa";
+  private static final String PUBLISHABLE = TestData.secret("pk_test_", 24);
+  private static final String SECRET_KEY = TestData.secret("sk_test_", 24);
+  private static final String WEBHOOK_SECRET = TestData.secret("whsec_", 32);
 
   @Autowired private LocationIntegrations reader;
   @Autowired private LocationIntegrationRepository integrations;
@@ -50,7 +53,7 @@ class IntegrationCredentialsReaderIT {
 
   @BeforeEach
   void createTenants() {
-    tenants = TwoTenants.create(tenantRepository, "creds-" + UUID.randomUUID());
+    tenants = TwoTenants.create(tenantRepository, "creds-%s".formatted(UUID.randomUUID()));
   }
 
   @Test
@@ -65,8 +68,8 @@ class IntegrationCredentialsReaderIT {
     assertThat(found)
         .get()
         .satisfies(credentials -> {
-          assertThat(credentials.secret("secretKey")).isEqualTo("sk_not_publishable");
-          assertThat(credentials.secret("webhookSecret")).isEqualTo("whsec_not_real");
+          assertThat(credentials.secret("secretKey")).isEqualTo(SECRET_KEY);
+          assertThat(credentials.secret("webhookSecret")).isEqualTo(WEBHOOK_SECRET);
           assertThat(credentials.settings()).containsEntry("publishableKey", PUBLISHABLE);
         });
   }
@@ -101,11 +104,9 @@ class IntegrationCredentialsReaderIT {
           LocationIntegration stripe =
               new LocationIntegration(location, IntegrationProvider.STRIPE);
           stripe.replaceSettings(Map.of("publishableKey", PUBLISHABLE));
+          stripe.putSecret("secretKey", encrypted(SECRET_KEY, encryptedFor, location, "secretKey"));
           stripe.putSecret(
-              "secretKey", encrypted("sk_not_publishable", encryptedFor, location, "secretKey"));
-          stripe.putSecret(
-              "webhookSecret",
-              encrypted("whsec_not_real", encryptedFor, location, "webhookSecret"));
+              "webhookSecret", encrypted(WEBHOOK_SECRET, encryptedFor, location, "webhookSecret"));
           if (enabled) {
             stripe.enable();
           }

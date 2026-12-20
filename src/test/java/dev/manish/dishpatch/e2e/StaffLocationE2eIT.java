@@ -41,7 +41,7 @@ class StaffLocationE2eIT extends ApiE2eTest {
     send(owner, HttpMethod.PUT, staffPath(location, manager)).expectStatus().isNoContent();
 
     owner
-        .get("/api/v1/locations/" + location + "/staff")
+        .get("/api/v1/locations/%s/staff".formatted(location))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -52,7 +52,7 @@ class StaffLocationE2eIT extends ApiE2eTest {
         .jsonPath("$.content[0].email")
         .isEqualTo(managerEmail);
     owner
-        .get("/api/v1/users/" + manager + "/locations")
+        .get("/api/v1/users/%s/locations".formatted(manager))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -120,7 +120,7 @@ class StaffLocationE2eIT extends ApiE2eTest {
   }
 
   private static String staffPath(UUID location, UUID user) {
-    return "/api/v1/locations/" + location + "/staff/" + user;
+    return "/api/v1/locations/%s/staff/%s".formatted(location, user);
   }
 
   private UUID saveLocation(Tenant tenant) {

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,7 +40,10 @@ class RefreshTokensTest {
 
   @Test
   void issuedRefreshToken_toString_leavesTheValueOut() {
-    assertThat(new RefreshTokens.IssuedRefreshToken("secret-value", NOW).toString())
-        .isEqualTo("IssuedRefreshToken[expiresAt=2026-12-19T12:00:00Z]");
+    String value = TestData.secret("", 43);
+
+    assertThat(new RefreshTokens.IssuedRefreshToken(value, NOW).toString())
+        .isEqualTo("IssuedRefreshToken[expiresAt=2026-12-19T12:00:00Z]")
+        .doesNotContain(value);
   }
 }

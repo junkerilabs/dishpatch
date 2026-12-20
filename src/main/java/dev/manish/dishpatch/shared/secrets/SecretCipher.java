@@ -96,10 +96,16 @@ public class SecretCipher {
    * encrypts again every value for which this is false.
    *
    * @param ciphertext the Base64 text {@link #encrypt} returned
-   * @return true if no re-encryption is needed
+   * @return true if no re-encryption is needed; false for a value that is not Base64, so the job
+   *     tries it and reports the failure instead of skipping it
    */
   public boolean isOnPrimaryKey(String ciphertext) {
-    byte[] bytes = Base64.getDecoder().decode(ciphertext);
+    byte[] bytes;
+    try {
+      bytes = Base64.getDecoder().decode(ciphertext);
+    } catch (IllegalArgumentException notBase64) {
+      return false;
+    }
     return bytes.length >= PREFIX_LENGTH
         && bytes[0] == TINK_PREFIX
         && ByteBuffer.wrap(bytes, 1, 4).getInt() == primaryKeyId;

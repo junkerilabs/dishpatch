@@ -176,7 +176,7 @@ public class MenuItem extends TenantOwnedEntity {
   public void tag(List<String> tags) {
     List<String> cleaned = tags.stream().map(tag -> MenuRules.name(tag, TAG_MAX)).toList();
     if (cleaned.size() > TAGS_MAX) {
-      throw new IllegalArgumentException("An item can have at most " + TAGS_MAX + " tags");
+      throw new IllegalArgumentException("An item can have at most %d tags".formatted(TAGS_MAX));
     }
     this.tags = new ArrayList<>(cleaned);
   }

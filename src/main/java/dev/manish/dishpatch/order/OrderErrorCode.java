@@ -16,7 +16,10 @@ public enum OrderErrorCode implements ErrorCode {
   ORDER_NOT_PAID(HttpStatus.UNPROCESSABLE_CONTENT, "Order not paid yet"),
 
   /** The customer asked to cancel after the kitchen started the order. */
-  ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled");
+  ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
+
+  /** A payment was reported for an order whose money was already paid back. */
+  ORDER_ALREADY_REFUNDED(HttpStatus.CONFLICT, "Order already refunded");
 
   private final HttpStatus status;
   private final String title;
