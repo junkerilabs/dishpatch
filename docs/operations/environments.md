@@ -141,6 +141,31 @@ once; the log masks the values of secret settings. The API documentation is swit
 - Staging uses sandbox Stripe and DoorDash credentials and its own MQTT account and topics. Each
   integration story adds its settings to `deploy/.env.example` when the integration is built.
 
+## Printer broker
+
+The in-store cloud printers and the worker role meet on an Eclipse Mosquitto 2 broker (KAN-205),
+pinned to the same release as local development and the tests (`eclipse-mosquitto:2.0.23`). Its
+configuration is kept as code in `deploy/mosquitto/`:
+
+- **TLS only, on 8883.** The certificate and key are mounted from the host at
+  `/mosquitto/certs/fullchain.pem` and `/mosquitto/certs/privkey.pem`, readable only by the
+  broker. They never enter the repository. The broker reads them at start, so restart it after
+  each renewal. A plain 1883 listener for printers that can't use TLS needs the owner's sign-off
+  first, recorded as an accepted risk; the worker role always uses TLS.
+- **Accounts.** No anonymous access. The worker account comes from `MQTT_WORKER_USERNAME` and
+  `MQTT_WORKER_PASSWORD`, and one account per printer from `MQTT_PRINTER_ACCOUNTS`, all in
+  `deploy/.env`. `docker/mosquitto/start.sh` builds the password file from them at every start.
+- **Topic rules (`deploy/mosquitto/acl`).** Each printer reads only its own command topic and
+  writes the shared reply and heartbeat topics. The worker writes command topics and reads only
+  replies and heartbeats. `DeployBrokerIT` checks these rules and the TLS listener against this
+  exact configuration.
+- **Persistence on**, so QoS 2 jobs survive a restart. No WebSocket listener.
+
+Where the broker runs is still the owner's decision (see "Monthly cost"). Mosquitto needs raw TCP
+from the internet on 8883, which the staging Docker host can serve. Monitoring and alerts
+(KAN-169) and the runbook for restarts, adding a printer and rotating credentials (KAN-203) come
+with those stories.
+
 ## Backups
 
 The database volume is ours to back up now that staging doesn't run on a managed database.
