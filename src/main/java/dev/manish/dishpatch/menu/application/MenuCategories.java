@@ -197,6 +197,12 @@ public class MenuCategories {
     changed(locationId);
   }
 
+  /**
+   * Gives categories the positions 0, 1, 2 and so on in the order given, changing only those that
+   * moved, then writes the changes so the deferred unique position constraint is checked now.
+   *
+   * @param inOrder the active categories of one menu, in their new order
+   */
   private void renumber(List<MenuCategory> inOrder) {
     for (int position = 0; position < inOrder.size(); position++) {
       MenuCategory category = inOrder.get(position);
@@ -207,6 +213,16 @@ public class MenuCategories {
     categories.flush();
   }
 
+  /**
+   * Finds a category the caller may change at the version they last read.
+   *
+   * @param staff the caller
+   * @param categoryId the category
+   * @param precondition the version from the caller's {@code If-Match}
+   * @return the category
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     category, or a scope or version refusal
+   */
   private MenuCategory editable(StaffMember staff, UUID categoryId, IfMatch precondition) {
     MenuCategory category =
         categories
@@ -221,27 +237,58 @@ public class MenuCategories {
     return category;
   }
 
+  /**
+   * Saves a category and raises the revision of its menu.
+   *
+   * @param category the new or changed category
+   * @return the saved category
+   */
   private MenuCategory save(MenuCategory category) {
     MenuCategory saved = categories.saveAndFlush(category);
     changed(category.getLocationId().orElse(null));
     return saved;
   }
 
+  /**
+   * Raises a menu's revision and publishes {@link MenuChanged}, inside the current transaction.
+   *
+   * @param locationId the location whose own menu changed, or {@code null} for the brand-wide menu
+   */
   private void changed(UUID locationId) {
     revisions.raise(locationId);
     events.publishEvent(MenuChanged.at(locationId));
   }
 
+  /**
+   * The categories of one menu, archived ones included.
+   *
+   * @param locationId the location, or {@code null} for the brand-wide menu
+   * @return active categories by position, then archived ones by name
+   */
   private List<MenuCategory> inScope(UUID locationId) {
     return locationId == null
         ? categories.findByLocationIdIsNullOrderBySortOrderAscNameAsc()
         : categories.findByLocationIdOrderBySortOrderAscNameAsc(locationId);
   }
 
+  /**
+   * The position after the last active category of a menu.
+   *
+   * @param locationId the location, or {@code null} for the brand-wide menu
+   * @return the number of active categories
+   */
   private int nextPosition(UUID locationId) {
     return (int) inScope(locationId).stream().filter(c -> !c.isArchived()).count();
   }
 
+  /**
+   * Refuses a location the caller doesn't work at or the tenant doesn't have.
+   *
+   * @param staff the caller
+   * @param locationId the location
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     location, or a scope refusal
+   */
   private void requireLocation(StaffMember staff, UUID locationId) {
     staff.requireWorksAt(locationId);
     boolean exists =
