@@ -73,7 +73,8 @@ public class DatabaseConfiguration {
         throw new IllegalStateException("Set the application's database login (DATABASE_USERNAME)");
       }
       Map<String, String> placeholders = new HashMap<>(configuration.getPlaceholders());
-      placeholders.put(RUNTIME_ROLE_PLACEHOLDER, login);
+      // V24 places the name inside a single-quoted SQL literal, so a quote in it is doubled.
+      placeholders.put(RUNTIME_ROLE_PLACEHOLDER, login.replace("'", "''"));
       configuration.placeholders(placeholders);
     };
   }

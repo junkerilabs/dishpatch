@@ -129,4 +129,17 @@ class RuntimeLoginIT {
       assertThatThrownBy(update::executeUpdate).hasMessageContaining("append-only");
     }
   }
+
+  @Test
+  void loginScript_refusesToResetTheSchemaOwner() throws Exception {
+    var result =
+        postgres.execInContainer(
+            "sh",
+            "-c",
+            "APP_DB_USERNAME=\"$POSTGRES_USER\" APP_DB_PASSWORD=unused sh"
+                + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
+
+    assertThat(result.getExitCode()).isEqualTo(1);
+    assertThat(result.getStderr()).contains("must differ from POSTGRES_USER");
+  }
 }

@@ -11,6 +11,13 @@ set -eu
 : "${APP_DB_USERNAME:?Set the runtime login name}"
 : "${APP_DB_PASSWORD:?Set the runtime login password}"
 
+# Resetting the schema owner's password here would lock the migrations out, so the two logins
+# must differ.
+if [ "$APP_DB_USERNAME" = "$POSTGRES_USER" ]; then
+  echo "APP_DB_USERNAME must differ from POSTGRES_USER, which owns the schema" >&2
+  exit 1
+fi
+
 # The values go in as psql variables and are quoted by format(), never pasted into the SQL text.
 psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
   -v login="$APP_DB_USERNAME" -v password="$APP_DB_PASSWORD" <<'SQL'

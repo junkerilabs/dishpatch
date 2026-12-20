@@ -24,6 +24,16 @@ class RuntimeLoginPlaceholderTest {
   }
 
   @Test
+  void customize_loginWithQuote_doublesItForTheSqlLiteral() {
+    FluentConfiguration configuration = new FluentConfiguration();
+
+    placeholderFor("o'brien_app").customize(configuration);
+
+    assertThat(configuration.getPlaceholders())
+        .containsEntry(DatabaseConfiguration.RUNTIME_ROLE_PLACEHOLDER, "o''brien_app");
+  }
+
+  @Test
   void customize_withoutLogin_refusesToMigrate() {
     FlywayConfigurationCustomizer customizer = placeholderFor(" ");
     FluentConfiguration configuration = new FluentConfiguration();
