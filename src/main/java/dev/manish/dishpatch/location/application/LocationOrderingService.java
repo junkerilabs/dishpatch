@@ -4,9 +4,12 @@ import dev.manish.dishpatch.location.LocationOrdering;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.domain.BusinessHours;
 import dev.manish.dishpatch.location.domain.Coordinates;
+import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,6 +51,17 @@ public class LocationOrderingService implements LocationOrdering {
             hours.takesOrdersAt(at),
             hours.nextOpening(at).orElse(null),
             hours.nextClosing(at).orElse(null)));
+  }
+
+  @Override
+  public PickupCheck checkPickup(UUID locationId) {
+    PublicLocation location = locations.get(locationId);
+    OrderingRules rules = location.rules();
+    BigDecimal minimum =
+        rules.pickupMinOrderAmount() != null
+            ? rules.pickupMinOrderAmount()
+            : rules.minOrderAmount();
+    return new PickupCheck(rules.acceptsPickup(), new Money(minimum, location.currency()));
   }
 
   @Override

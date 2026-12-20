@@ -8,6 +8,7 @@ import dev.manish.dishpatch.location.LocationOrdering;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
+import dev.manish.dishpatch.location.LocationOrdering.PickupCheck;
 import dev.manish.dishpatch.location.LocationProfiles.Address;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.DeliveryZone;
@@ -145,6 +146,31 @@ class LocationOrderingIT {
 
     assertThat(check.deliverable()).isFalse();
     assertThat(check.refusal()).isEqualTo(DeliveryRefusal.DELIVERY_NOT_OFFERED);
+  }
+
+  @Test
+  void checkPickup_usesThePickupMinimumOrFallsBackToTheGeneralOne() {
+    UUID general = location(null);
+    UUID own = location(null);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql("update locations set min_order_amount = 12.00 where id in (?, ?)")
+        .params(general, own)
+        .update();
+    jdbc.sql(
+            "update locations set pickup_min_order_amount = 8.00, accepts_pickup = false where id ="
+                + " ?")
+        .params(own)
+        .update();
+
+    PickupCheck fallback = TwoTenants.as(tenants.owner(), () -> ordering.checkPickup(general));
+    PickupCheck pickupOnly = TwoTenants.as(tenants.owner(), () -> ordering.checkPickup(own));
+
+    assertThat(fallback).isEqualTo(new PickupCheck(true, Money.of("12.00", "USD")));
+    assertThat(pickupOnly).isEqualTo(new PickupCheck(false, Money.of("8.00", "USD")));
+    assertThatThrownBy(() -> TwoTenants.as(tenants.other(), () -> ordering.checkPickup(own)))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
   }
 
   @Test
