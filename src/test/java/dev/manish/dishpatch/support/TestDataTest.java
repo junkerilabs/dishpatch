@@ -25,6 +25,7 @@ class TestDataTest {
   void hexAndSecret_haveTheAskedShape() {
     assertThat(TestData.hex(32)).matches("[0-9a-f]{32}");
     assertThat(TestData.secret("sk_test_", 24)).matches("sk_test_[A-Za-z0-9]{24}");
+    assertThat(TestData.password()).matches("[A-Za-z0-9]{20}");
     assertThat(TestData.fullName()).isNotBlank();
   }
 }

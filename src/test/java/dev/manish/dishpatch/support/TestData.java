@@ -11,15 +11,17 @@ import net.datafaker.Faker;
  * is new within a run, and the sequence comes from a fixed seed, so a failing run can be repeated.
  * Set {@code -Dtest.data.seed=<number>} to try another sequence.
  *
- * <p>Use this class rather than writing values by hand or making another Faker.
+ * <p>Use this class rather than writing values by hand or making another Faker. Its methods are
+ * synchronized because a Faker is not safe to share between threads.
  */
+// skipcq: JAVA-W1088 A test-data helper, not a test class; the Test prefix names what it holds.
 public final class TestData {
 
   /** The seed used unless {@code test.data.seed} names another. */
   public static final long DEFAULT_SEED = 20_261_220L;
 
-  private static final Faker FAKER =
-      new Faker(Locale.ENGLISH, new Random(Long.getLong("test.data.seed", DEFAULT_SEED)));
+  private static final Random RANDOM = new Random(Long.getLong("test.data.seed", DEFAULT_SEED));
+  private static final Faker FAKER = new Faker(Locale.ENGLISH, RANDOM);
   private static final AtomicLong COUNTER = new AtomicLong();
 
   private TestData() {}
@@ -30,11 +32,9 @@ public final class TestData {
    *
    * @return the address in lower case
    */
-  public static String email() {
-    return FAKER.name().firstName().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "")
-        + "."
-        + COUNTER.incrementAndGet()
-        + "@example.com";
+  public static synchronized String email() {
+    String name = FAKER.name().firstName().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    return "%s.%d@example.com".formatted(name, COUNTER.incrementAndGet());
   }
 
   /**
@@ -42,8 +42,17 @@ public final class TestData {
    *
    * @return the name
    */
-  public static String fullName() {
+  public static synchronized String fullName() {
     return FAKER.name().fullName();
+  }
+
+  /**
+   * A password long enough for the sign-up rules and too random to be on a common-password list.
+   *
+   * @return twenty letters and digits
+   */
+  public static synchronized String password() {
+    return FAKER.regexify("[A-Za-z0-9]{20}");
   }
 
   /**
@@ -51,7 +60,7 @@ public final class TestData {
    *
    * @return the address in dotted form
    */
-  public static String ipv4() {
+  public static synchronized String ipv4() {
     return FAKER.internet().ipV4Address();
   }
 
@@ -60,7 +69,7 @@ public final class TestData {
    *
    * @return the address
    */
-  public static String ipv6() {
+  public static synchronized String ipv6() {
     return FAKER.internet().ipV6Address();
   }
 
@@ -70,8 +79,8 @@ public final class TestData {
    * @param length how many hex digits
    * @return the string
    */
-  public static String hex(int length) {
-    return FAKER.regexify("[0-9a-f]{" + length + "}");
+  public static synchronized String hex(int length) {
+    return FAKER.regexify("[0-9a-f]{%d}".formatted(length));
   }
 
   /**
@@ -82,7 +91,7 @@ public final class TestData {
    * @param length how many characters follow the prefix
    * @return the value
    */
-  public static String secret(String prefix, int length) {
-    return prefix + FAKER.regexify("[A-Za-z0-9]{" + length + "}");
+  public static synchronized String secret(String prefix, int length) {
+    return prefix.concat(FAKER.regexify("[A-Za-z0-9]{%d}".formatted(length)));
   }
 }
