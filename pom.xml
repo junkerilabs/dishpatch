@@ -42,7 +42,9 @@
     <db-scheduler.version>17.3.0</db-scheduler.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
+    <hivemq-mqtt-client.version>1.4.2</hivemq-mqtt-client.version>
     <tink.version>1.24.0</tink.version>
+    <datafaker.version>3.0.0</datafaker.version>
     <stripe-java.version>35.0.0</stripe-java.version>
 
     <!-- SonarCloud: set once the project is imported -->
@@ -100,6 +102,12 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
+    <!-- Metrics export (KAN-169): pushes Micrometer meters over OTLP to whichever hosted service
+         is chosen. Version from the Spring Boot BOM. Off unless OTLP_METRICS_ENABLED is true. -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-otlp</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.flywaydb</groupId>
       <artifactId>flyway-database-postgresql</artifactId>
@@ -119,6 +127,12 @@
       <groupId>com.googlecode.libphonenumber</groupId>
       <artifactId>libphonenumber</artifactId>
       <version>${libphonenumber.version}</version>
+    </dependency>
+    <dependency>
+      <!-- MQTT 3.1.1 client for the in-store cloud printers (KAN-138): QoS 2 and reconnects. -->
+      <groupId>com.hivemq</groupId>
+      <artifactId>hivemq-mqtt-client</artifactId>
+      <version>${hivemq-mqtt-client.version}</version>
     </dependency>
     <dependency>
       <!-- Encrypts stored secrets with key ids and rotation (KAN-143). -->
@@ -144,6 +158,12 @@
       <groupId>com.bucket4j</groupId>
       <artifactId>bucket4j_jdk17-core</artifactId>
       <version>${bucket4j.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Spring Boot's cache auto-configuration builds the Caffeine cache manager from
+           spring.cache.* (KAN-74). Version from the Spring Boot BOM. -->
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-cache</artifactId>
     </dependency>
     <dependency>
       <groupId>com.github.ben-manes.caffeine</groupId>
@@ -178,6 +198,14 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Generates test values such as emails, addresses and fake keys, so tests hold no literals
+         that look like secrets (TestData). -->
+    <dependency>
+      <groupId>net.datafaker</groupId>
+      <artifactId>datafaker</artifactId>
+      <version>${datafaker.version}</version>
       <scope>test</scope>
     </dependency>
     <!-- Checks MockMvc responses against the OpenAPI 3.1 schemas in docs/api/openapi.json. -->

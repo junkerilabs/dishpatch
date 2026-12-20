@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -123,10 +124,10 @@ public class SecurityConfiguration {
   };
 
   /**
-   * Provider webhooks (ADR 0012). The provider proves each call with a signature over the body,
-   * which the handler checks, so there is no access token and no CSRF token.
+   * Storefront reads anyone may make without signing in: published restaurant data such as
+   * locations. Only {@code GET}; changes to the same resources need an access token.
    */
-  private static final String WEBHOOK_PATHS = "/webhooks/**";
+  private static final String[] PUBLIC_API_READS = {"/api/v1/locations", "/api/v1/locations/*"};
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -188,7 +189,7 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
-                .requestMatchers(WEBHOOK_PATHS)
+                .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security

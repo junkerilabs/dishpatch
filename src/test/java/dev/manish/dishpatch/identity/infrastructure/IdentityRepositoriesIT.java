@@ -13,10 +13,12 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -40,8 +42,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainerConfiguration.class)
 class IdentityRepositoriesIT {
 
-  private static final String HASH =
-      "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
+  private static final String HASH = "{bcrypt}$2a$12$" + TestData.secret("", 53);
   private static final Instant NOW = Instant.parse("2026-12-18T12:00:00Z");
 
   @Autowired private UserRepository users;
@@ -55,6 +56,7 @@ class IdentityRepositoriesIT {
   private JdbcClient jdbc;
   private UUID tenantId;
   private UUID otherTenantId;
+  private final String email = TestData.email();
 
   @BeforeEach
   void createTenants() {
@@ -72,12 +74,12 @@ class IdentityRepositoriesIT {
 
   @Test
   void save_newUser_storesNormalizedEmailRoleTenantAndDefaults() {
-    UUID id = saveUser(tenantId, "  Ana@Example.COM ", Role.CUSTOMER);
+    UUID id = saveUser(tenantId, "  " + email.toUpperCase(Locale.ROOT) + " ", Role.CUSTOMER);
 
-    User found = inTenant(tenantId, s -> users.findByEmail("ana@example.com").orElseThrow());
+    User found = inTenant(tenantId, s -> users.findByEmail(email).orElseThrow());
     assertThat(found.getId()).isEqualTo(id);
     assertThat(found.getId().version()).isEqualTo(7);
-    assertThat(found.getEmail()).isEqualTo("ana@example.com");
+    assertThat(found.getEmail()).isEqualTo(email);
     assertThat(found.getPasswordHash()).isEqualTo(HASH);
     assertThat(found.getStatus()).isEqualTo(UserStatus.ACTIVE);
     assertThat(found.getEmailVerifiedAt()).isEmpty();
@@ -88,35 +90,38 @@ class IdentityRepositoriesIT {
 
   @Test
   void findByEmail_inAnotherTenant_findsNothing() {
-    saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    saveUser(tenantId, email, Role.CUSTOMER);
 
-    Optional<User> found = inTenant(otherTenantId, s -> users.findByEmail("ana@example.com"));
+    Optional<User> found = inTenant(otherTenantId, s -> users.findByEmail(email));
     assertThat(found).isEmpty();
   }
 
   @Test
   void save_sameEmailInAnotherTenant_isAnotherUser() {
-    saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
-    saveUser(otherTenantId, "ANA@example.com", Role.CUSTOMER);
+    saveUser(tenantId, email, Role.CUSTOMER);
+    saveUser(otherTenantId, email.toUpperCase(Locale.ROOT), Role.CUSTOMER);
 
     assertThat(count("users")).isEqualTo(2);
   }
 
   @Test
   void save_duplicateEmailInTenant_isRejected() {
-    saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    saveUser(tenantId, email, Role.CUSTOMER);
 
     assertThatThrownBy(() ->
             inTenant(
                 tenantId,
-                s -> users.save(new User("Ana@Example.com", HASH, "Ana Again", Role.CUSTOMER))))
+                s ->
+                    users.save(
+                        new User(
+                            email.toUpperCase(Locale.ROOT), HASH, "Ana Again", Role.CUSTOMER))))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("uq_users_tenant_id_email");
   }
 
   @Test
   void grant_aloneRaisesVersion() {
-    UUID id = saveUser(tenantId, "gil@example.com", Role.STAFF);
+    UUID id = saveUser(tenantId, email, Role.STAFF);
 
     inTenant(
         tenantId,
@@ -125,14 +130,14 @@ class IdentityRepositoriesIT {
           return null;
         });
 
-    User reloaded = inTenant(tenantId, s -> users.findByEmail("gil@example.com").orElseThrow());
+    User reloaded = inTenant(tenantId, s -> users.findByEmail(email).orElseThrow());
     assertThat(reloaded.getRoles()).containsExactlyInAnyOrder(Role.STAFF, Role.MANAGER);
     assertThat(reloaded.getVersion()).isEqualTo(1);
   }
 
   @Test
   void revoke_aloneRaisesVersion() {
-    UUID id = saveUser(tenantId, "rae@example.com", Role.STAFF);
+    UUID id = saveUser(tenantId, email, Role.STAFF);
     inTenant(
         tenantId,
         s -> {
@@ -147,14 +152,15 @@ class IdentityRepositoriesIT {
           return null;
         });
 
-    User reloaded = inTenant(tenantId, s -> users.findByEmail("rae@example.com").orElseThrow());
+    User reloaded = inTenant(tenantId, s -> users.findByEmail(email).orElseThrow());
     assertThat(reloaded.getRoles()).containsExactly(Role.MANAGER);
     assertThat(reloaded.getVersion()).isEqualTo(2);
   }
 
   @Test
   void update_rolesPasswordAndStatus_areStoredAndRaiseVersion() {
-    UUID id = saveUser(tenantId, "sam@example.com", Role.STAFF);
+    UUID id = saveUser(tenantId, email, Role.STAFF);
+    String newHash = "{bcrypt}$2a$12$" + TestData.secret("", 53);
 
     inTenant(
         tenantId,
@@ -163,15 +169,15 @@ class IdentityRepositoriesIT {
           user.grant(Role.MANAGER);
           user.grant(Role.MANAGER);
           user.revoke(Role.STAFF);
-          user.changePassword("{bcrypt}new");
+          user.changePassword(newHash);
           user.markEmailVerified(NOW);
           user.disable();
           return null;
         });
 
-    User reloaded = inTenant(tenantId, s -> users.findByEmail("sam@example.com").orElseThrow());
+    User reloaded = inTenant(tenantId, s -> users.findByEmail(email).orElseThrow());
     assertThat(reloaded.getRoles()).containsExactly(Role.MANAGER);
-    assertThat(reloaded.getPasswordHash()).isEqualTo("{bcrypt}new");
+    assertThat(reloaded.getPasswordHash()).isEqualTo(newHash);
     assertThat(reloaded.getEmailVerifiedAt()).contains(NOW);
     assertThat(reloaded.getStatus()).isEqualTo(UserStatus.DISABLED);
     assertThat(reloaded.getVersion()).isEqualTo(1);
@@ -185,7 +191,7 @@ class IdentityRepositoriesIT {
 
   @Test
   void insert_roleWithAnotherTenantsUser_isRejectedByTheCompositeKey() {
-    UUID id = saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    UUID id = saveUser(tenantId, email, Role.CUSTOMER);
 
     assertThatThrownBy(() ->
             jdbc.sql(
@@ -201,42 +207,43 @@ class IdentityRepositoriesIT {
 
   @Test
   void refreshToken_savedAndRetired_isFoundByHashWithItsState() {
-    UUID userId = saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    UUID userId = saveUser(tenantId, email, Role.CUSTOMER);
     UUID family = UUID.randomUUID();
+    final String tokenHash = TestData.hex(64);
     final UUID id =
         inTenant(
             tenantId,
-            s -> refreshTokens.save(new RefreshToken(userId, family, hash('a'), later())).getId());
+            s -> refreshTokens.save(new RefreshToken(userId, family, tokenHash, later())).getId());
 
     inTenant(
         tenantId,
         s -> {
-          RefreshToken token = refreshTokens.findByTokenHash(hash('a')).orElseThrow();
+          RefreshToken token = refreshTokens.findByTokenHash(tokenHash).orElseThrow();
           token.markUsed(NOW);
           token.revoke(NOW.plusSeconds(1));
           return null;
         });
 
     RefreshToken found =
-        inTenant(tenantId, s -> refreshTokens.findByTokenHash(hash('a')).orElseThrow());
+        inTenant(tenantId, s -> refreshTokens.findByTokenHash(tokenHash).orElseThrow());
     assertThat(found.getUserId()).isEqualTo(userId);
     assertThat(found.getFamilyId()).isEqualTo(family);
-    assertThat(found.getTokenHash()).isEqualTo(hash('a'));
+    assertThat(found.getTokenHash()).isEqualTo(tokenHash);
     assertThat(found.getExpiresAt()).isEqualTo(later());
     assertThat(found.getUsedAt()).contains(NOW);
     assertThat(found.getRevokedAt()).contains(NOW.plusSeconds(1));
     assertThat(storedTenant("refresh_tokens", id)).isEqualTo(tenantId);
     Optional<RefreshToken> unknown =
-        inTenant(tenantId, s -> refreshTokens.findByTokenHash(hash('b')));
+        inTenant(tenantId, s -> refreshTokens.findByTokenHash(TestData.hex(64)));
     Optional<RefreshToken> elsewhere =
-        inTenant(otherTenantId, s -> refreshTokens.findByTokenHash(hash('a')));
+        inTenant(otherTenantId, s -> refreshTokens.findByTokenHash(tokenHash));
     assertThat(unknown).isEmpty();
     assertThat(elsewhere).isEmpty();
   }
 
   @Test
   void refreshToken_hashNotHex_isRejected() {
-    UUID userId = saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    UUID userId = saveUser(tenantId, email, Role.CUSTOMER);
 
     assertThatThrownBy(() ->
             inTenant(
@@ -250,61 +257,65 @@ class IdentityRepositoriesIT {
 
   @Test
   void passwordResetToken_savedAndUsed_isFoundByHash() {
-    UUID userId = saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    UUID userId = saveUser(tenantId, email, Role.CUSTOMER);
+    final String tokenHash = TestData.hex(64);
     final UUID id =
         inTenant(
             tenantId,
-            s -> resetTokens.save(new PasswordResetToken(userId, hash('c'), later())).getId());
+            s -> resetTokens.save(new PasswordResetToken(userId, tokenHash, later())).getId());
 
     inTenant(
         tenantId,
         s -> {
-          resetTokens.findByTokenHash(hash('c')).orElseThrow().markUsed(NOW);
+          resetTokens.findByTokenHash(tokenHash).orElseThrow().markUsed(NOW);
           return null;
         });
 
     PasswordResetToken found =
-        inTenant(tenantId, s -> resetTokens.findByTokenHash(hash('c')).orElseThrow());
+        inTenant(tenantId, s -> resetTokens.findByTokenHash(tokenHash).orElseThrow());
     assertThat(found.getUserId()).isEqualTo(userId);
-    assertThat(found.getTokenHash()).isEqualTo(hash('c'));
+    assertThat(found.getTokenHash()).isEqualTo(tokenHash);
     assertThat(found.getExpiresAt()).isEqualTo(later());
     assertThat(found.getUsedAt()).contains(NOW);
     assertThat(storedTenant("password_reset_tokens", id)).isEqualTo(tenantId);
     Optional<PasswordResetToken> elsewhere =
-        inTenant(otherTenantId, s -> resetTokens.findByTokenHash(hash('c')));
+        inTenant(otherTenantId, s -> resetTokens.findByTokenHash(tokenHash));
     assertThat(elsewhere).isEmpty();
   }
 
   @Test
   void expiredTokens_removesOnlyExpiredTokensOfEveryKindInEveryTenant() {
-    UUID ana = saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
-    UUID bo = saveUser(otherTenantId, "bo@example.com", Role.CUSTOMER);
+    UUID ana = saveUser(tenantId, email, Role.CUSTOMER);
+    UUID bo = saveUser(otherTenantId, TestData.email(), Role.CUSTOMER);
     UUID family = UUID.randomUUID();
+    String keptRefresh = TestData.hex(64);
+    String keptReset = TestData.hex(64);
+    String keptChange = TestData.hex(64);
     inTenant(
         tenantId,
         s -> {
-          refreshTokens.save(new RefreshToken(ana, family, hash('1'), NOW));
-          refreshTokens.save(new RefreshToken(ana, family, hash('2'), later()));
-          resetTokens.save(new PasswordResetToken(ana, hash('3'), NOW));
-          resetTokens.save(new PasswordResetToken(ana, hash('4'), later()));
-          EmailChange expired = new EmailChange(ana, "ana@example.com", "old@example.com", NOW);
-          expired.issueToken(hash('7'));
+          refreshTokens.save(new RefreshToken(ana, family, TestData.hex(64), NOW));
+          refreshTokens.save(new RefreshToken(ana, family, keptRefresh, later()));
+          resetTokens.save(new PasswordResetToken(ana, TestData.hex(64), NOW));
+          resetTokens.save(new PasswordResetToken(ana, keptReset, later()));
+          EmailChange expired = new EmailChange(ana, email, TestData.email(), NOW);
+          expired.issueToken(TestData.hex(64));
           emailChanges.save(expired);
-          EmailChange pending = new EmailChange(ana, "ana@example.com", "new@example.com", later());
-          pending.issueToken(hash('8'));
+          EmailChange pending = new EmailChange(ana, email, TestData.email(), later());
+          pending.issueToken(keptChange);
           emailChanges.save(pending);
           return null;
         });
     inTenant(
         otherTenantId,
-        s -> refreshTokens.save(new RefreshToken(bo, UUID.randomUUID(), hash('5'), NOW)));
+        s -> refreshTokens.save(new RefreshToken(bo, UUID.randomUUID(), TestData.hex(64), NOW)));
 
     // At least: the delete spans every tenant in the shared test database, not only these two.
     assertThat(expiredTokens.removeExpiredBefore(NOW.plusSeconds(1))).isGreaterThanOrEqualTo(4);
 
-    assertThat(hashes("refresh_tokens")).containsExactly(hash('2'));
-    assertThat(hashes("password_reset_tokens")).containsExactly(hash('4'));
-    assertThat(hashes("email_changes")).containsExactly(hash('8'));
+    assertThat(hashes("refresh_tokens")).containsExactly(keptRefresh);
+    assertThat(hashes("password_reset_tokens")).containsExactly(keptReset);
+    assertThat(hashes("email_changes")).containsExactly(keptChange);
   }
 
   @Test
@@ -322,12 +333,13 @@ class IdentityRepositoriesIT {
 
   @Test
   void deleteUser_removesTheirRolesAndTokens() {
-    UUID userId = saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    UUID userId = saveUser(tenantId, email, Role.CUSTOMER);
     inTenant(
         tenantId,
         s -> {
-          refreshTokens.save(new RefreshToken(userId, UUID.randomUUID(), hash('6'), later()));
-          resetTokens.save(new PasswordResetToken(userId, hash('7'), later()));
+          refreshTokens.save(
+              new RefreshToken(userId, UUID.randomUUID(), TestData.hex(64), later()));
+          resetTokens.save(new PasswordResetToken(userId, TestData.hex(64), later()));
           return null;
         });
 
@@ -340,7 +352,7 @@ class IdentityRepositoriesIT {
 
   @Test
   void deleteTenant_withUsers_isRestricted() {
-    saveUser(tenantId, "ana@example.com", Role.CUSTOMER);
+    saveUser(tenantId, email, Role.CUSTOMER);
 
     assertThatThrownBy(
             () -> jdbc.sql("delete from tenants where id = :id").param("id", tenantId).update())
@@ -359,8 +371,8 @@ class IdentityRepositoriesIT {
     }
   }
 
-  private UUID saveUser(UUID tenant, String email, Role role) {
-    return inTenant(tenant, s -> users.save(new User(email, HASH, "Ana", role)).getId());
+  private UUID saveUser(UUID tenant, String address, Role role) {
+    return inTenant(tenant, s -> users.save(new User(address, HASH, "Ana", role)).getId());
   }
 
   private UUID tenant() {
@@ -378,10 +390,6 @@ class IdentityRepositoriesIT {
         .param("id", id)
         .query(UUID.class)
         .single();
-  }
-
-  private static String hash(char digit) {
-    return String.valueOf(digit).repeat(64);
   }
 
   private static Instant later() {

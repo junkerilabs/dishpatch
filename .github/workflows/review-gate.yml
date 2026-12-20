@@ -1,0 +1,98 @@
+name: Review gate
+
+# SonarCloud, DeepSource and CodePeel report only on a pull request's head commit, never on the
+# commits the merge queue builds, so they cannot be required checks of the ruleset directly: the
+# queue would wait for them forever. This job requires them instead:
+#   - on a pull request, it waits until all three have reported on the head commit and passes only
+#     if each passed;
+#   - in the merge queue, it reads the same results for the queued pull request again.
+# Each result is accepted only from the app that posts it, as the ruleset's app pin did before.
+#
+# GitHub Actions has no built-in step and no widely used action that waits for commit statuses
+# filtered by the posting app, so this is a short script over the GitHub API.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: review-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reviews:
+    name: Third-party reviews
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # CodePeel can take a while when its hourly review limit is reached
+    permissions:
+      checks: read # SonarCloud's check run
+      statuses: read # DeepSource's and CodePeel's commit statuses
+      pull-requests: read # the queued pull request's head commit
+    steps:
+      - name: Wait for SonarCloud, DeepSource and CodePeel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          SONARCLOUD_APP_ID: "12526" # SonarCloud's GitHub App, which posts "SonarCloud Code Analysis"
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = merge_group ]; then
+            # The merge_group payload has no pull request number; GitHub names each queue branch
+            # gh-readonly-queue/<base>/pr-<number>-<sha>. Each queue entry gets its own run, so the
+            # pull request in the name is the one to check.
+            pr="$(sed -nE 's#^refs/heads/gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<< "$QUEUE_REF")"
+            if [ -z "$pr" ]; then echo "::error::Unexpected merge queue ref: $QUEUE_REF"; exit 1; fi
+            sha="$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)"
+            echo "Checking pull request #$pr at $sha"
+          else
+            sha="$PR_HEAD_SHA"
+          fi
+
+          deadline=$(( $(date +%s) + 55 * 60 ))
+          while :; do
+            # Newest status first; take the latest one each app posted for its context.
+            # An API error (outage, rate limit) is treated as "not reported yet" and retried on the
+            # next poll, so it cannot fail the check on its own.
+            if ! statuses="$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100")"; then
+              echo "::warning::Could not read commit statuses; retrying on the next poll."
+              statuses='[]'
+            fi
+            status_of() {
+              jq -r --arg ctx "$1" --arg bot "$2" \
+                '[.[] | select(.context == $ctx and .creator.login == $bot)][0].state // "missing"' \
+                <<< "$statuses"
+            }
+            deepsource="$(status_of 'DeepSource: Java' 'deepsource-io[bot]')"
+            codepeel="$(status_of 'codepeel/premerge' 'codepeel[bot]')"
+            if ! sonar="$(gh api "repos/$REPO/commits/$sha/check-runs?check_name=SonarCloud%20Code%20Analysis&app_id=$SONARCLOUD_APP_ID&filter=latest" \
+              --jq '.check_runs[0] | if . == null then "missing" elif .status != "completed" then "pending" else .conclusion end')"; then
+              echo "::warning::Could not read SonarCloud's check run; retrying on the next poll."
+              sonar=pending
+            fi
+            echo "SonarCloud: $sonar, DeepSource: $deepsource, CodePeel: $codepeel"
+
+            failed=""
+            for result in "SonarCloud=$sonar" "DeepSource=$deepsource" "CodePeel=$codepeel"; do
+              case "${result#*=}" in
+                success | missing | pending | queued | in_progress) ;;
+                *) failed="$failed ${result%%=*}" ;;
+              esac
+            done
+            if [ -n "$failed" ]; then
+              echo "::error::Did not pass:$failed. Fix the findings with a new commit."
+              exit 1
+            fi
+            if [ "$sonar" = success ] && [ "$deepsource" = success ] && [ "$codepeel" = success ]; then
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Not every review reported in time. Re-run this job once they have."
+              exit 1
+            fi
+            sleep 60
+          done

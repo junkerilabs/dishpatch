@@ -9,6 +9,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -83,11 +85,21 @@ public class IntegrationEvent extends TenantOwnedEntity {
 
   private Instant processedAt;
 
-  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+  @Version private long version; // skipcq: JAVA-E1065, JAVA-W1025 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected IntegrationEvent() {}
 
+  /**
+   * Creates an event; callers use the factory methods for received and sent events.
+   *
+   * @param locationId the location whose account it is for
+   * @param provider the provider
+   * @param direction whether it was received or sent
+   * @param externalEventId the provider's event id, or null for a call we made
+   * @param eventType the provider's event type
+   * @param payload the event body
+   */
   private IntegrationEvent(
       UUID locationId,
       IntegrationProvider provider,
@@ -100,7 +112,10 @@ public class IntegrationEvent extends TenantOwnedEntity {
     this.direction = direction;
     this.externalEventId = externalEventId;
     this.eventType = Objects.requireNonNull(eventType, "eventType");
-    this.payload = Map.copyOf(Objects.requireNonNull(payload, "payload"));
+    // Provider bodies often carry null fields, which Map.copyOf refuses.
+    this.payload =
+        Collections.unmodifiableMap(
+            new LinkedHashMap<>(Objects.requireNonNull(payload, "payload")));
     this.status = Status.RECEIVED;
   }
 
@@ -185,14 +200,28 @@ public class IntegrationEvent extends TenantOwnedEntity {
     finish(Status.FAILED, at);
   }
 
+  /**
+   * Closes the event with its outcome; an event is closed once.
+   *
+   * @param finalStatus processed or failed
+   * @param at when
+   * @throws IllegalStateException if the event was already closed
+   */
   private void finish(Status finalStatus, Instant at) {
+    Objects.requireNonNull(at, "at");
     if (status != Status.RECEIVED) {
-      throw new IllegalStateException("Event " + getId() + " is already " + status);
+      throw new IllegalStateException("Event %s is already %s".formatted(getId(), status));
     }
     status = finalStatus;
-    processedAt = Objects.requireNonNull(at, "at");
+    processedAt = at;
   }
 
+  /**
+   * Trims a failure reason to what the column holds.
+   *
+   * @param reason the reason, possibly null
+   * @return the reason, or a placeholder when there is none
+   */
   private static String shorten(String reason) {
     String text = Objects.requireNonNullElse(reason, "").strip();
     if (text.isEmpty()) {

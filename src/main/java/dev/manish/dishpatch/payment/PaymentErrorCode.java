@@ -11,13 +11,7 @@ public enum PaymentErrorCode implements ErrorCode {
    * cannot take card payments. There is no platform-wide fallback key.
    */
   PAYMENTS_NOT_CONFIGURED(
-      HttpStatus.UNPROCESSABLE_CONTENT, "Card payments are not set up at this location"),
-
-  /**
-   * A webhook whose signature does not match the location's webhook secret, whose timestamp is
-   * outside the tolerance (a replay), or that has no signature or body at all.
-   */
-  WEBHOOK_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST, "Webhook signature is not valid");
+      HttpStatus.UNPROCESSABLE_CONTENT, "Card payments are not set up at this location");
 
   private final HttpStatus status;
   private final String title;
