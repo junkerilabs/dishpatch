@@ -59,6 +59,12 @@ class IntegrationProviderTest {
     assertInvalid(() -> IntegrationProvider.STRIPE.checkSecretName("password"));
   }
 
+  @Test
+  void missingName_isRefusedLikeAnUnknownOne() {
+    assertInvalid(() -> IntegrationProvider.STRIPE.checkSetting(null, "pk_test_x"));
+    assertInvalid(() -> IntegrationProvider.STRIPE.checkSecretName(null));
+  }
+
   private static void assertInvalid(Runnable call) {
     assertThatThrownBy(call::run)
         .isInstanceOfSatisfying(

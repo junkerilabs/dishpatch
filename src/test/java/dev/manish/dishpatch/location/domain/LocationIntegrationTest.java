@@ -89,6 +89,20 @@ class LocationIntegrationTest {
     assertThat(stripe.secret("secretKey")).isEmpty();
   }
 
+  @Test
+  void replaceSettings_missingNeededSetting_turnsTheIntegrationOff() {
+    LocationIntegration stripe = stripe();
+    stripe.replaceSettings(Map.of("publishableKey", KEY));
+    stripe.putSecret("secretKey", "c1");
+    stripe.putSecret("webhookSecret", "c2");
+    stripe.enable();
+
+    stripe.replaceSettings(Map.of("publishableKey", KEY));
+    assertThat(stripe.isEnabled()).isTrue();
+    stripe.replaceSettings(Map.of());
+    assertThat(stripe.isEnabled()).isFalse();
+  }
+
   private static LocationIntegration stripe() {
     return new LocationIntegration(UUID.randomUUID(), IntegrationProvider.STRIPE);
   }

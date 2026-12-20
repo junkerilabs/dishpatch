@@ -65,7 +65,8 @@ public class LocationIntegration extends TenantOwnedEntity {
   }
 
   /**
-   * Replaces every non-secret setting.
+   * Replaces every non-secret setting. Leaving out a setting the provider needs turns the
+   * integration off, since it can no longer work.
    *
    * @param newSettings the settings by name
    * @throws DomainException with {@link IntegrationErrorCode#INTEGRATION_SETTING_INVALID} when a
@@ -74,6 +75,9 @@ public class LocationIntegration extends TenantOwnedEntity {
   public void replaceSettings(Map<String, String> newSettings) {
     newSettings.forEach(provider::checkSetting);
     settings = new HashMap<>(newSettings);
+    if (!settings.keySet().containsAll(provider.settingNames())) {
+      enabled = false;
+    }
   }
 
   /**

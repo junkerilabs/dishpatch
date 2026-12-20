@@ -177,6 +177,13 @@ class IntegrationRepositoriesIT {
     IntegrationEvent second =
         saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
     IntegrationEvent done = saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
+    // Set the receive times apart, so the order does not depend on the clock's resolution.
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    String receivedAgo =
+        "update integration_events set created_at = now() - ?::interval where id = ?";
+    jdbc.sql(receivedAgo).params("3 minutes", first.getId()).update();
+    jdbc.sql(receivedAgo).params("2 minutes", second.getId()).update();
+    jdbc.sql(receivedAgo).params("1 minute", done.getId()).update();
     inTransaction(
         owner(),
         () -> {

@@ -9,6 +9,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -110,7 +112,10 @@ public class IntegrationEvent extends TenantOwnedEntity {
     this.direction = direction;
     this.externalEventId = externalEventId;
     this.eventType = Objects.requireNonNull(eventType, "eventType");
-    this.payload = Map.copyOf(Objects.requireNonNull(payload, "payload"));
+    // Provider bodies often carry null fields, which Map.copyOf refuses.
+    this.payload =
+        Collections.unmodifiableMap(
+            new LinkedHashMap<>(Objects.requireNonNull(payload, "payload")));
     this.status = Status.RECEIVED;
   }
 
@@ -203,11 +208,12 @@ public class IntegrationEvent extends TenantOwnedEntity {
    * @throws IllegalStateException if the event was already closed
    */
   private void finish(Status finalStatus, Instant at) {
+    Objects.requireNonNull(at, "at");
     if (status != Status.RECEIVED) {
       throw new IllegalStateException("Event %s is already %s".formatted(getId(), status));
     }
     status = finalStatus;
-    processedAt = Objects.requireNonNull(at, "at");
+    processedAt = at;
   }
 
   /**

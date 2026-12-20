@@ -63,7 +63,7 @@ public enum IntegrationProvider {
    *     provider has no such setting or the value is not in its form
    */
   public void checkSetting(String name, String value) {
-    Pattern form = settings.get(name);
+    Pattern form = name == null ? null : settings.get(name);
     if (form == null) {
       throw invalid("%s has no setting %s".formatted(this, name));
     }
@@ -80,7 +80,7 @@ public enum IntegrationProvider {
    *     has none
    */
   public void checkSecretName(String name) {
-    if (!secrets.contains(name)) {
+    if (name == null || !secrets.contains(name)) {
       throw invalid("%s has no secret %s".formatted(this, name));
     }
   }
