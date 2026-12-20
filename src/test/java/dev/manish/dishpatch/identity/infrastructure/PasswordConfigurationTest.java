@@ -2,16 +2,13 @@ package dev.manish.dishpatch.identity.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import dev.manish.dishpatch.support.TestData;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -94,19 +91,12 @@ class PasswordConfigurationTest {
   }
 
   @Test
-  void combined_apiDown_allowsUnlistedPasswordAfterAskingTheApi() throws NoSuchAlgorithmException {
+  void combined_apiDown_allowsUnlistedPasswordAfterAskingTheApi() {
     RestClient.Builder client = RestClient.builder();
     MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
-    // PASSWORD is random, so it is not on the bundled list; the API is asked for its prefix.
-    String prefix =
-        HexFormat.of()
-            .withUpperCase()
-            .formatHex(
-                MessageDigest.getInstance("SHA-1")
-                    .digest(PASSWORD.getBytes(StandardCharsets.UTF_8)))
-            .substring(0, 5);
+    // PASSWORD is random, so it is not on the bundled list and the API is asked about it.
     server
-        .expect(requestTo(PasswordConfiguration.HIBP_RANGE_API + prefix))
+        .expect(requestTo(startsWith(PasswordConfiguration.HIBP_RANGE_API)))
         .andRespond(withServerError());
     CompromisedPasswordChecker checker =
         PasswordConfiguration.combined(

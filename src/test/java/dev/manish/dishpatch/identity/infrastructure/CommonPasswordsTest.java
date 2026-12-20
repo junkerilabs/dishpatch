@@ -36,7 +36,7 @@ class CommonPasswordsTest {
     String listed = TestData.password();
     CommonPasswords list =
         new CommonPasswords(
-            new ByteArrayResource(("\n  \n" + listed + "\n").getBytes(StandardCharsets.UTF_8)));
+            new ByteArrayResource("\n  \n%s\n".formatted(listed).getBytes(StandardCharsets.UTF_8)));
 
     assertThat(list.check(listed.toLowerCase(Locale.ROOT)).isCompromised()).isTrue();
     assertThat(list.check("").isCompromised()).isFalse();

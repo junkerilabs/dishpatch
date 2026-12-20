@@ -24,6 +24,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -34,15 +36,13 @@ import org.springframework.web.client.ResourceAccessException;
 @SpringBootTest(
     properties = {
       "dishpatch.security.turnstile.enabled=true",
-      "dishpatch.security.turnstile.secret-key=" + TurnstileIT.SECRET, // skipcq: JAVA-W1060
       "dishpatch.security.turnstile.failed-sign-ins-before-check=2"
     })
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
 class TurnstileIT {
 
-  // Annotation values must be compile-time constants, so this one cannot come from TestData.
-  static final String SECRET = "test-secret";
+  private static final String SECRET = TestData.secret("", 32);
 
   @Autowired private MockMvc mvc;
   @Autowired private DataSource dataSource;
@@ -57,6 +57,11 @@ class TurnstileIT {
   private final String otherClient = clients.get(1);
 
   private String slug;
+
+  @DynamicPropertySource
+  static void turnstileSecret(DynamicPropertyRegistry registry) {
+    registry.add("dishpatch.security.turnstile.secret-key", () -> SECRET);
+  }
 
   @BeforeEach
   void setUp() {
