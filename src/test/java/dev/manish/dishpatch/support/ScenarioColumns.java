@@ -37,11 +37,11 @@ public final class ScenarioColumns {
    */
   public static ScenarioColumns of(String resource) {
     try (InputStream in = ScenarioColumns.class.getResourceAsStream(resource)) {
-      Objects.requireNonNull(in, () -> "No scenario file " + resource);
+      Objects.requireNonNull(in, () -> "No scenario file %s".formatted(resource));
       String header =
           Objects.requireNonNull(
               new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).readLine(),
-              () -> "Scenario file " + resource + " is empty");
+              () -> "Scenario file %s is empty".formatted(resource));
       List<String> names = List.of(header.split(","));
       Map<String, Integer> indexes = new HashMap<>();
       for (int i = 0; i < names.size(); i++) {
@@ -77,6 +77,6 @@ public final class ScenarioColumns {
    */
   public String get(ArgumentsAccessor row, String column) {
     return find(row, column)
-        .orElseThrow(() -> new IllegalStateException("Row has no value for " + column));
+        .orElseThrow(() -> new IllegalStateException("Row has no value for %s".formatted(column)));
   }
 }
