@@ -37,6 +37,6 @@ dishpatch:
         path: /api/v1/auth/password/change
         capacity: 100000
         period: 1m
-  mail:
-    settings-encryption-key: test-only-mail-settings-key-000000000000
-    settings-encryption-salt: 0123456789abcdef
+  # Throwaway Tink key set for tests only; it protects nothing outside a test run.
+  secrets:
+    keyset: '{"primaryKeyId":2054698522,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":"GiB1UPEQCTfoxgA/SGrKQKH3IWro7D5+1+Il6Xz2ZJov2w==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":2054698522,"outputPrefixType":"TINK"}]}'
