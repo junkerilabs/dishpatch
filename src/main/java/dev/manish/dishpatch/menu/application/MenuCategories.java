@@ -71,6 +71,7 @@ public class MenuCategories {
   @Transactional
   public MenuCategory create(StaffMember staff, UUID locationId, String name, String description) {
     access.requireEditor(staff, locationId);
+    access.lock(locationId);
     MenuCategory category =
         locationId == null
             ? MenuCategory.brandWide(name, description, nextPosition(null))
@@ -98,6 +99,7 @@ public class MenuCategories {
       Optional<String> name,
       Optional<String> description) {
     MenuCategory category = editable(staff, categoryId, precondition);
+    access.lock(category.getLocationId().orElse(null));
     category.rename(
         name.orElse(category.getName()),
         description.orElseGet(() -> category.getDescription().orElse("")));
@@ -120,6 +122,7 @@ public class MenuCategories {
       return category;
     }
     UUID locationId = category.getLocationId().orElse(null);
+    access.lock(locationId);
     category.archive(clock.instant());
     categories.flush();
     renumber(inScope(locationId).stream().filter(c -> !c.isArchived()).toList());
@@ -141,7 +144,9 @@ public class MenuCategories {
     if (!category.isArchived()) {
       return category;
     }
-    category.restore(nextPosition(category.getLocationId().orElse(null)));
+    UUID locationId = category.getLocationId().orElse(null);
+    access.lock(locationId);
+    category.restore(nextPosition(locationId));
     return save(category);
   }
 
@@ -157,14 +162,14 @@ public class MenuCategories {
   @Transactional
   public void reorder(StaffMember staff, UUID locationId, List<UUID> categoryIds) {
     access.requireEditor(staff, locationId);
+    access.lock(locationId);
     List<MenuCategory> active = inScope(locationId).stream().filter(c -> !c.isArchived()).toList();
     List<UUID> activeIds = active.stream().map(MenuCategory::getId).toList();
     if (categoryIds.size() != activeIds.size()
         || !new HashSet<>(categoryIds).equals(new HashSet<>(activeIds))) {
       throw new DomainException(
           MenuErrorCode.CATEGORY_ORDER_MISMATCH,
-          "List every active category of this menu once; the menu may have changed since you read"
-              + " it");
+          "List each active category once; the menu may have changed since you read it");
     }
     renumber(
         categoryIds.stream()
@@ -208,7 +213,7 @@ public class MenuCategories {
   }
 
   /**
-   * Saves a category and raises the revision of its menu.
+   * Saves a category and publishes the change of its menu.
    *
    * @param category the new or changed category
    * @return the saved category

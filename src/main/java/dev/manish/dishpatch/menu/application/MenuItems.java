@@ -104,6 +104,7 @@ public class MenuItems {
           MenuErrorCode.CATEGORY_ARCHIVED, "Restore the category before adding items to it");
     }
     access.requireEditor(staff, draft.locationId());
+    access.lock(draft.locationId());
     int position = activeIn(draft.categoryId()).size();
     MenuItem item =
         draft.locationId() == null
@@ -232,6 +233,7 @@ public class MenuItems {
   public void reorder(StaffMember staff, UUID categoryId, List<UUID> itemIds) {
     UUID location = category(categoryId).getLocationId().orElse(null);
     access.requireEditorOf(staff, location);
+    access.lock(location);
     List<MenuItem> active = activeIn(categoryId);
     if (itemIds.size() != active.size()
         || !new HashSet<>(itemIds)
@@ -285,6 +287,7 @@ public class MenuItems {
     }
     access.requireLocation(staff, locationId);
     checkAvailability(settings.availability(), settings.soldOutUntil());
+    access.lock(locationId);
     MenuItemLocationOverride override =
         overrides
             .findByItemIdAndLocationId(itemId, locationId)
@@ -320,6 +323,7 @@ public class MenuItems {
   public void clearLocationSettings(StaffMember staff, UUID itemId, UUID locationId) {
     item(itemId);
     access.requireEditorOf(staff, locationId);
+    access.lock(locationId);
     overrides
         .findByItemIdAndLocationId(itemId, locationId)
         .ifPresent(override -> {
@@ -361,6 +365,7 @@ public class MenuItems {
   private MenuItem editable(StaffMember staff, UUID itemId, IfMatch precondition) {
     MenuItem item = item(itemId);
     access.requireEditorOf(staff, item.getLocationId().orElse(null));
+    access.lock(item.getLocationId().orElse(null));
     precondition.check(item.getVersion());
     return item;
   }

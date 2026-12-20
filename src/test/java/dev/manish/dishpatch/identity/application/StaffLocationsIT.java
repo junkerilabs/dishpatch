@@ -224,8 +224,10 @@ class StaffLocationsIT {
   private List<String> auditActions(UUID user, UUID location) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where tenant_id = ? and target_type = ?"
-                + " and target_id = ? order by created_at, id")
+            """
+            select action from audit_events where tenant_id = ? and target_type = ?
+            and target_id = ? order by created_at, id\
+            """)
         .params(owner().getId(), StaffLocations.TARGET_TYPE, user + "/" + location)
         .query(String.class)
         .list();

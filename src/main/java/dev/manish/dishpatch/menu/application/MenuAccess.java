@@ -13,8 +13,9 @@ import org.springframework.stereotype.Component;
 /**
  * Who may change which part of the menu, and what every change does, shared by the menu services. A
  * part of the menu belongs to one location or, with no location, to the whole brand (BR-010).
- * Owners change any part; managers only their own locations' (BR-007). Every change raises the
- * part's menu revision and publishes {@link MenuChanged}.
+ * Owners change any part; managers only their own locations' (BR-007). Every change first raises
+ * the part's menu revision, which locks that menu until the transaction ends, and then publishes
+ * {@link MenuChanged}.
  */
 @Component
 class MenuAccess {
@@ -79,12 +80,22 @@ class MenuAccess {
   }
 
   /**
-   * Records a change to a part of the menu.
+   * Raises a part of the menu's revision before its rows are read or changed. The counter row stays
+   * locked until the transaction ends, so changes to the same menu run one after another: two new
+   * rows never get the same position, and a reorder never works from an outdated list.
+   *
+   * @param locationId the location whose own menu changes, or {@code null} for the brand-wide one
+   */
+  void lock(UUID locationId) {
+    revisions.raise(locationId);
+  }
+
+  /**
+   * Publishes a change to a part of the menu, whose revision {@link #lock} already raised.
    *
    * @param locationId the location whose own menu changed, or {@code null} for the brand-wide one
    */
   void changed(UUID locationId) {
-    revisions.raise(locationId);
     events.publishEvent(MenuChanged.at(locationId));
   }
 
