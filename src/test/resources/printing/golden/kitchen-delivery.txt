@@ -1,0 +1,19 @@
+CBT--|*** KITCHEN ***|
+CB---|MAKALU PIZZA|
+L----|============================================|
+LBT--|#ORDER-00002  DELIVERY|
+L----|Placed Oct 13, 9:27 PM|
+LBT--|DELIVER BY 9:57 PM|
+L----|For: James Doe|
+L----|--------------------------------------------|
+LB---|ORDER NOTE:|
+LBT--|RING THE SIDE DOOR|
+L----|--------------------------------------------|
+LBT--|1x FRIED CALAMARI|
+L----||
+LBT--|2x CHICKEN MOMO|
+L----|   - STEAMED|
+L----|   - EXTRA SAUCE|
+LB---|   NOTE: NO CILANTRO|
+L----||
+L----|============================================|

@@ -93,7 +93,7 @@ checks before it closes that every row for its phase is covered.
 | `integration/location.integration.test.ts` | fix | KAN-74, KAN-76, KAN-81 | Location reads, management and radius search kept; the city and state filter cases follow BR-001. Manager assignment cases wait for KAN-77 (deferred) |
 | `integration/admin.integration.test.ts` | fix | KAN-70, KAN-76 | Admin-only location management kept; "filter by city" follows BR-001. The dashboard cases are dropped with KAN-71 |
 | `unit/services/location.service.test.ts` | fix | KAN-74, KAN-76 | Kept: slugs, open-now, settings. The default time zone follows BR-008 |
-| `unit/services/locationHours.service.test.ts` | fix | KAN-75 | Overnight hours, holidays and closing early kept; no-hours case waits on BR-009; time zone BR-008 |
+| `unit/services/locationHours.service.test.ts` | fix | KAN-75 | Overnight hours, holidays and closing early kept; a day with no hours is closed (BR-009); time zone BR-008 |
 | `unit/repositories/LocationRepository.test.ts` | keep | KAN-73, KAN-74 | Filters, active locations, radius search, public fields by id or slug; plain CRUD cases not repeated |
 | `unit/repositories/LocationHoursRepository.test.ts` | keep | KAN-73, KAN-75 | One row per day, closed days, time format checked |
 | `unit/repositories/LocationManagerRepository.test.ts` | deferred | KAN-77 | No duplicate assignment; whether a manager has access to a location; a manager's locations |
@@ -109,7 +109,7 @@ checks before it closes that every row for its phase is covered.
 | `integration/menu.integration.test.ts` | fix | KAN-86, KAN-87, KAN-88, KAN-89 | Menu reads, search, filters and management kept; unknown location follows BR-002; unknown item asserts `404` only |
 | `unit/services/menu.service.test.ts` | fix | KAN-86, KAN-87, KAN-88 | As above, BR-002 |
 | `unit/modifiers.test.ts` | keep | KAN-89, KAN-93 | Modifier groups and choices stay inside the brand; modifiers are priced into the order |
-| `unit/repositories/CategoryRepository.test.ts` | keep | KAN-85, KAN-87 | Ordering and active categories; brand-wide categories wait on BR-010 |
+| `unit/repositories/CategoryRepository.test.ts` | keep | KAN-85, KAN-87 | Ordering and active categories; brand-wide categories kept (BR-010) |
 | `unit/repositories/MenuItemRepository.test.ts` | keep | KAN-85, KAN-88 | Available items, search, reordering; the silent update of a missing item is not repeated |
 | `unit/validators/menuItemOptionalFields.test.ts` | keep | KAN-88 | Optional fields may be left out or cleared; zero calories is a real value |
 
@@ -124,10 +124,10 @@ checks before it closes that every row for its phase is covered.
 | `unit/controllers/order.controller.test.ts` | keep | KAN-97 | The customer comes from the session, never the body. The live feed cases wait for KAN-107 (deferred) |
 | `unit/repositories/OrderRepository.test.ts` | keep | KAN-92, KAN-98 | Lookup by order number with related data; status and payment status updates |
 | `unit/repositories/OrderItemRepository.test.ts` | keep | KAN-92 | Items and their modifier snapshots |
-| `unit/services/coupon.service.test.ts` | keep | KAN-100, KAN-101, KAN-103 | Validity, minimums, limits per coupon and customer; rounding waits on BR-011 |
+| `unit/services/coupon.service.test.ts` | keep | KAN-100, KAN-101, KAN-103 | Validity, minimums, limits per coupon and customer; rounding down to the cent kept (BR-011) |
 | `unit/services/orderEmailSettings.test.ts` | keep | KAN-106 | A location can turn order emails off |
 | `unit/services/paymentValidation.service.test.ts` | keep | KAN-95 | The payment method must be on at the location and fit the fulfillment type: cash on delivery only for delivery, cash on pickup only for pickup |
-| `unit/utils/sanitize.util.test.ts` | fix | KAN-40 | Null-byte refusal is kept in validation. The HTML stripping cases follow BR-012: dropped if it is approved, kept if it is rejected |
+| `unit/utils/sanitize.util.test.ts` | fix | KAN-40 | Null-byte refusal is kept in validation. The HTML stripping cases are dropped (BR-012, approved) |
 
 ## Phase 6: Stripe payments and refunds (KAN-11)
 

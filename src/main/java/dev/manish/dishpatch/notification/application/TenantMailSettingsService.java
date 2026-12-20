@@ -6,9 +6,10 @@ import dev.manish.dishpatch.notification.domain.TenantMailSettings.Credentials;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Sender;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Server;
 import dev.manish.dishpatch.notification.infrastructure.TenantMailSettingsRepository;
+import dev.manish.dishpatch.shared.secrets.SecretCipher;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.validation.Valid;
 import java.util.Optional;
-import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -23,18 +24,17 @@ import org.springframework.validation.annotation.Validated;
 public class TenantMailSettingsService {
 
   private final TenantMailSettingsRepository repository;
-  private final TextEncryptor encryptor;
+  private final SecretCipher cipher;
 
   /**
    * Creates the service.
    *
    * @param repository the tenant SMTP accounts
-   * @param encryptor encrypts and decrypts their passwords
+   * @param cipher encrypts and decrypts their passwords
    */
-  public TenantMailSettingsService(
-      TenantMailSettingsRepository repository, TextEncryptor encryptor) {
+  public TenantMailSettingsService(TenantMailSettingsRepository repository, SecretCipher cipher) {
     this.repository = repository;
-    this.encryptor = encryptor;
+    this.cipher = cipher;
   }
 
   /**
@@ -80,6 +80,31 @@ public class TenantMailSettingsService {
   }
 
   /**
+   * Encrypts the current tenant's stored password again with the primary key, when an older key
+   * encrypted it. The key rotation job calls this for every tenant (KAN-143).
+   *
+   * @return true if the password was encrypted again
+   */
+  @Transactional
+  public boolean moveToPrimaryKey() {
+    Optional<TenantMailSettings> stored = repository.findForCurrentTenant();
+    if (stored.isEmpty()) {
+      return false;
+    }
+    TenantMailSettings settings = stored.get();
+    Credentials credentials = settings.getCredentials();
+    String encrypted = credentials.passwordEncrypted();
+    if (encrypted.isEmpty() || cipher.isOnPrimaryKey(encrypted)) {
+      return false;
+    }
+    settings.change(
+        settings.getServer(),
+        new Credentials(credentials.username(), cipher.reencrypt(encrypted, passwordContext())),
+        settings.getSender());
+    return true;
+  }
+
+  /**
    * The current tenant's SMTP account with its password decrypted, for sending one message.
    *
    * @return the account, or empty when the tenant has none
@@ -102,7 +127,7 @@ public class TenantMailSettingsService {
       return Credentials.NONE;
     }
     if (!command.password().isEmpty()) {
-      return new Credentials(username, encryptor.encrypt(command.password()));
+      return new Credentials(username, cipher.encrypt(command.password(), passwordContext()));
     }
     if (storedPassword.isEmpty()) {
       throw new IllegalArgumentException("A user name needs a password to sign in");
@@ -123,7 +148,7 @@ public class TenantMailSettingsService {
     String password =
         credentials.passwordEncrypted().isEmpty()
             ? ""
-            : encryptor.decrypt(credentials.passwordEncrypted());
+            : cipher.decrypt(credentials.passwordEncrypted(), passwordContext());
     return new SmtpAccount(
         server.host(),
         server.port(),
@@ -132,6 +157,16 @@ public class TenantMailSettingsService {
         password,
         sender.address(),
         sender.name());
+  }
+
+  /**
+   * Binds a password to the tenant's row, so a ciphertext copied to another tenant does not
+   * decrypt.
+   *
+   * @return the associated data for the current tenant's password
+   */
+  private static String passwordContext() {
+    return "tenant-mail-settings:" + TenantContext.require() + ":password";
   }
 
   /**
