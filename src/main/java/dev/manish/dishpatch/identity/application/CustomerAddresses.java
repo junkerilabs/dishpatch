@@ -2,7 +2,10 @@ package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.CustomerAddress;
 import dev.manish.dishpatch.identity.domain.CustomerAddress.AddressDetails;
+import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.CustomerAddressRepository;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -20,14 +23,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class CustomerAddresses {
 
   private final CustomerAddressRepository addresses;
+  private final UserRepository users;
 
   /**
    * Creates the use cases.
    *
    * @param addresses the address table
+   * @param users the accounts, to check the customer still has an active one
    */
-  public CustomerAddresses(CustomerAddressRepository addresses) {
+  public CustomerAddresses(CustomerAddressRepository addresses, UserRepository users) {
     this.addresses = addresses;
+    this.users = users;
   }
 
   /**
@@ -61,9 +67,15 @@ public class CustomerAddresses {
    * @param details what the customer typed
    * @param makeDefault whether it should be the default; the first address always is
    * @return the saved address
+   * @throws DomainException with {@link IdentityErrorCode#INVALID_CREDENTIALS} when the account is
+   *     gone or no longer active, so the customer signs in again
    */
   @Transactional
   public SavedAddress create(UUID userId, AddressDetails details, boolean makeDefault) {
+    if (users.findByIdAndStatus(userId, UserStatus.ACTIVE).isEmpty()) {
+      throw new DomainException(
+          IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
+    }
     boolean isDefault = makeDefault || !addresses.existsByUserIdAndDefaultAddressTrue(userId);
     if (isDefault) {
       addresses.clearDefault(userId);

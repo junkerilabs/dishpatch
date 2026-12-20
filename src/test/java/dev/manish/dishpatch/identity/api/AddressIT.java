@@ -170,6 +170,14 @@ class AddressIT {
   }
 
   @Test
+  void create_forAnAccountThatIsGone_asksToSignInAgain() throws Exception {
+    as(UUID.randomUUID(), post(ADDRESSES).content(address("Home", false)))
+        .andExpect(status().isUnauthorized())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+  }
+
+  @Test
   void staff_areRefused() throws Exception {
     mvc.perform(
             get(ADDRESSES)
