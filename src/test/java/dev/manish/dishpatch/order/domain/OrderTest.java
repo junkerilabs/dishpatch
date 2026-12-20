@@ -71,6 +71,23 @@ class OrderTest {
   }
 
   @Test
+  void guestLookup_isOnlyForGuestOrders() {
+    Order guest =
+        Order.place(
+            OrderFixtures.guestPickup(
+                LOCATION, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+    Order customer =
+        Order.place(
+            OrderFixtures.customerPickupPaidOnline(
+                LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-2"));
+
+    guest.allowGuestLookup("a".repeat(64));
+
+    assertThatIllegalStateException().isThrownBy(() -> customer.allowGuestLookup("a".repeat(64)));
+    assertThatNullPointerException().isThrownBy(() -> guest.allowGuestLookup(null));
+  }
+
+  @Test
   void place_customerDelivery_keepsTheCustomerAndAddress() {
     UUID customer = UUID.randomUUID();
 

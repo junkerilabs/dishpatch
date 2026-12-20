@@ -556,7 +556,13 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/analytics",
-              EnumSet.of(Caller.MANAGER, Caller.OWNER)));
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup",
+              PUBLIC,
+              json("orderNumber", "MS-1", "email", TestData.email())),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

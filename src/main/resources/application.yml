@@ -257,6 +257,18 @@ dishpatch:
         path: /api/v1/locations/*/printers/*/test-print
         capacity: ${RATE_LIMIT_TEST_PRINT:5}
         period: 1m
+      # Guests checking an order (KAN-208): a wrong number and email pair answers 404, so this keeps
+      # anyone from guessing pairs.
+      - name: guest-order-lookup
+        method: POST
+        path: /api/v1/orders/lookup
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LOOKUP:10}
+        period: 15m
+      - name: guest-order-link
+        method: GET
+        path: /api/v1/orders/lookup/*
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
+        period: 1m
 
   secrets:
     # Tink key set that encrypts stored secrets such as restaurants' SMTP passwords (KAN-143). No
