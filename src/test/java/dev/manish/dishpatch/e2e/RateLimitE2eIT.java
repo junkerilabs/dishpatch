@@ -23,7 +23,7 @@ class RateLimitE2eIT extends ApiE2eTest {
   @Test
   void signInOverTheLimit_isTooManyRequestsWithRetryAfter() {
     ApiSession browser = browser(newTenant());
-    Map<String, String> wrong = Map.of("email", newEmail(), "password", "not the password");
+    Map<String, String> wrong = Map.of("email", newEmail(), "password", WRONG_PASSWORD);
 
     browser.post(SignInController.AUTH_PATH + "/login", wrong).expectStatus().isUnauthorized();
     browser.post(SignInController.AUTH_PATH + "/login", wrong).expectStatus().isUnauthorized();
