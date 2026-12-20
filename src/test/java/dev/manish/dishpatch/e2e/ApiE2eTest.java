@@ -83,7 +83,7 @@ abstract class ApiE2eTest {
   void connect() {
     client =
         RestTestClient.bindToServer(new JdkClientHttpRequestFactory())
-            .baseUrl("http://localhost:" + port)
+            .baseUrl("http://localhost:%d".formatted(port))
             .build();
   }
 

@@ -42,7 +42,7 @@ class CloudinaryImageStore implements ImageStore {
     var config = cloudinary.config;
     String signature = cloudinary.apiSignRequest(params, config.apiSecret, config.signatureVersion);
     return new UploadTicket(
-        "https://api.cloudinary.com/v1_1/" + config.cloudName + "/image/upload",
+        "https://api.cloudinary.com/v1_1/%s/image/upload".formatted(config.cloudName),
         config.apiKey,
         timestamp,
         signature,
@@ -84,7 +84,8 @@ class CloudinaryImageStore implements ImageStore {
     Object result = answer.get("result");
     if (!"ok".equals(result) && !"not found".equals(result)) {
       throw new DomainException(
-          MediaErrorCode.MEDIA_UNAVAILABLE, "Cloudinary did not delete the image: " + result);
+          MediaErrorCode.MEDIA_UNAVAILABLE,
+          "Cloudinary did not delete the image: %s".formatted(result));
     }
   }
 
@@ -96,6 +97,6 @@ class CloudinaryImageStore implements ImageStore {
   private static DomainException unavailable(String action, Exception e) {
     return new DomainException(
         MediaErrorCode.MEDIA_UNAVAILABLE,
-        "Cloudinary could not " + action + " the image (" + e.getClass().getSimpleName() + ")");
+        "Cloudinary could not %s the image (%s)".formatted(action, e.getClass().getSimpleName()));
   }
 }

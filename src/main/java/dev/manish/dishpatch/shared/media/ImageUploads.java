@@ -75,7 +75,7 @@ public class ImageUploads {
    */
   public StoredImage confirm(String purpose, String publicId) {
     String folder = folder(purpose);
-    if (!publicId.startsWith(folder + "/") || publicId.contains("..")) {
+    if (!publicId.startsWith("%s/".formatted(folder)) || publicId.contains("..")) {
       throw notFound(publicId);
     }
     StoredImage image = store.find(publicId).orElseThrow(() -> notFound(publicId));
@@ -103,21 +103,21 @@ public class ImageUploads {
 
   private String folder(String purpose) {
     if (!PURPOSE.matcher(purpose).matches()) {
-      throw new IllegalArgumentException("Not an upload purpose: " + purpose);
+      throw new IllegalArgumentException("Not an upload purpose: %s".formatted(purpose));
     }
-    return properties.rootFolder() + "/" + TenantContext.require() + "/" + purpose;
+    return String.join("/", properties.rootFolder(), TenantContext.require().toString(), purpose);
   }
 
   private String problem(StoredImage image) {
     if (!properties.allowedFormats().contains(image.format().toLowerCase(Locale.ROOT))) {
-      return "Only " + String.join(", ", properties.allowedFormats()) + " images are allowed";
+      return "Only %s images are allowed".formatted(String.join(", ", properties.allowedFormats()));
     }
     if (image.bytes() > properties.maxSize().toBytes()) {
-      return "The image is larger than " + properties.maxSize().toMegabytes() + " MB";
+      return "The image is larger than %d MB".formatted(properties.maxSize().toMegabytes());
     }
     int max = properties.maxDimension();
     if (image.width() < 1 || image.height() < 1 || image.width() > max || image.height() > max) {
-      return "The image must be at most " + max + " pixels wide and high";
+      return "The image must be at most %d pixels wide and high".formatted(max);
     }
     return null;
   }
@@ -132,7 +132,7 @@ public class ImageUploads {
   }
 
   private static DomainException notFound(String publicId) {
-    return new DomainException(MediaErrorCode.IMAGE_NOT_FOUND, "No upload " + publicId);
+    return new DomainException(MediaErrorCode.IMAGE_NOT_FOUND, "No upload %s".formatted(publicId));
   }
 
   /**
