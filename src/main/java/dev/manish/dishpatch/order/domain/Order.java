@@ -54,6 +54,10 @@ public class Order extends TenantOwnedEntity {
 
   private String guestPhone;
 
+  // Written here and matched by the repository's query; the domain never reads it back.
+  @SuppressWarnings("UnusedVariable")
+  private String guestLookupTokenHash;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private Fulfillment fulfillment;
@@ -204,6 +208,19 @@ public class Order extends TenantOwnedEntity {
     return customerId != null
         ? new OrderCustomer.SignedIn(customerId)
         : new OrderCustomer.Guest(guestName, guestEmail, guestPhone);
+  }
+
+  /**
+   * Lets a guest open this order by a link (KAN-208). A new link replaces the one before.
+   *
+   * @param tokenHash the SHA-256 hash of the link's token, as 64 lower-case hex digits
+   * @throws IllegalStateException when a signed-in customer placed the order; they sign in instead
+   */
+  public void allowGuestLookup(String tokenHash) {
+    if (customerId != null) {
+      throw new IllegalStateException("Only a guest's order is opened by a link");
+    }
+    this.guestLookupTokenHash = Objects.requireNonNull(tokenHash, "tokenHash");
   }
 
   /**
