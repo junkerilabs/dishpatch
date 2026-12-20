@@ -120,4 +120,14 @@ class UserTest {
     assertThat(Role.STAFF.covers(Role.MANAGER)).isFalse();
     assertThat(Role.CUSTOMER.isStaff()).isFalse();
   }
+
+  @Test
+  void invitation_isPendingUntilPasswordIsChosen() {
+    User user = new User("new@example.com", "{noop}unusable", "New", Role.STAFF);
+    user.markInvited(Instant.parse("2026-12-20T12:00:00Z"));
+
+    assertThat(user.getInvitedAt()).contains(Instant.parse("2026-12-20T12:00:00Z"));
+    user.changePassword("{noop}chosen");
+    assertThat(user.getInvitedAt()).isEmpty();
+  }
 }
