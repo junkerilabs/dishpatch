@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -18,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
  * answer never tells whether an order number exists.
  */
 @Service
-public class GuestOrders {
+public class GuestOrders implements GuestOrderLinks {
 
   /** How long after an order is placed its link keeps working. */
   static final Duration LINK_VALIDITY = Duration.ofDays(30);
@@ -40,15 +41,7 @@ public class GuestOrders {
     this.clock = clock;
   }
 
-  /**
-   * A new link token for a guest's order, for the email that tells them about it. Only its hash is
-   * kept, and it replaces the order's earlier link.
-   *
-   * @param orderId the guest's order
-   * @return the token to put in the link
-   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND} when there is no such order
-   * @throws IllegalStateException when a signed-in customer placed the order
-   */
+  @Override
   @Transactional
   public String issueLink(UUID orderId) {
     String token = OpaqueTokens.generate();
