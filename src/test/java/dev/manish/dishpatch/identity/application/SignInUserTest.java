@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 class SignInUserTest {
 
   private static final UUID TENANT = UUID.randomUUID();
+  private static final String EMAIL = TestData.email();
 
   @Test
   void equals_sameIdAndEmail_isEqualWithTheSameHashCode() {
@@ -30,17 +32,17 @@ class SignInUserTest {
   void equals_sameIdWithAnotherEmail_isNotEqual() {
     UUID id = UUID.randomUUID();
     SignInUser other =
-        new SignInUser(id, TENANT, "bob@pasta.test", "hash", true, false, Set.of(Role.CUSTOMER));
+        new SignInUser(id, TENANT, TestData.email(), "hash", true, false, Set.of(Role.CUSTOMER));
 
     assertThat(user(id, Set.of(Role.CUSTOMER))).isNotEqualTo(other);
   }
 
   @Test
   void equals_somethingElse_isNotEqual() {
-    assertThat(user(UUID.randomUUID(), Set.of(Role.CUSTOMER))).isNotEqualTo("ada@pasta.test");
+    assertThat(user(UUID.randomUUID(), Set.of(Role.CUSTOMER))).isNotEqualTo(EMAIL);
   }
 
   private static SignInUser user(UUID id, Set<Role> roles) {
-    return new SignInUser(id, TENANT, "ada@pasta.test", "hash", true, false, roles);
+    return new SignInUser(id, TENANT, EMAIL, "hash", true, false, roles);
   }
 }
