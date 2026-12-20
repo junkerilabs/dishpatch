@@ -180,13 +180,13 @@ class LocationE2eIT extends ApiE2eTest {
 
     manager
         .post(
-            "/api/v1/admin/locations/" + id + "/announcements",
+            "/api/v1/admin/locations/%s/announcements".formatted(id),
             Map.of("title", "Holiday hours", "body", "Closed Monday\nOpen late Friday"))
         .expectStatus()
         .isCreated();
 
     browser(tenant)
-        .get("/api/v1/locations/" + id + "/announcements")
+        .get("/api/v1/locations/%s/announcements".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
