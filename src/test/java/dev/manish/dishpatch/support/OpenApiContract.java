@@ -91,7 +91,8 @@ public final class OpenApiContract {
     try {
       return Files.readString(documentPath);
     } catch (IOException e) {
-      throw new UncheckedIOException("Cannot read the OpenAPI document " + documentPath, e);
+      throw new UncheckedIOException(
+          "Cannot read the OpenAPI document %s".formatted(documentPath), e);
     }
   }
 
@@ -155,8 +156,8 @@ public final class OpenApiContract {
             .filter(route -> route.pattern().matches(requestPath))
             .min(Comparator.comparing(Route::pattern, PathPattern.SPECIFICITY_COMPARATOR))
             .map(Route::template)
-            .orElseThrow(
-                () -> new AssertionError(method + " " + path + " is not in the OpenAPI document"));
+            .orElseThrow(() ->
+                new AssertionError("%s %s is not in the OpenAPI document".formatted(method, path)));
     MediaType contentType = result.getResponseHeaders().getContentType();
     byte[] body = result.getResponseBodyContent();
     check(
@@ -173,7 +174,7 @@ public final class OpenApiContract {
     String operation = method.toUpperCase(Locale.ROOT) + " " + pattern;
     JsonNode responses = document.path("paths").path(pattern).path(method).path("responses");
     if (responses.isMissingNode()) {
-      throw new AssertionError(operation + " is not in the OpenAPI document");
+      throw new AssertionError("%s is not in the OpenAPI document".formatted(operation));
     }
 
     String status = String.valueOf(responseStatus);
@@ -181,7 +182,7 @@ public final class OpenApiContract {
     JsonNode documented = responses.path(statusKey);
     if (documented.isMissingNode()) {
       throw new AssertionError(
-          "Status " + status + " of " + operation + " is not in the OpenAPI document");
+          "Status %s of %s is not in the OpenAPI document".formatted(status, operation));
     }
 
     JsonNode content = documented.path("content");
@@ -191,13 +192,14 @@ public final class OpenApiContract {
         return;
       }
       throw new AssertionError(
-          "Status " + status + " of " + operation + " documents a body, but the response is empty");
+          "Status %s of %s documents a body, but the response is empty"
+              .formatted(status, operation));
     }
     String mediaType = mediaType(contentType);
     String mediaKey = content.has(mediaType) ? mediaType : WILDCARD_MEDIA_TYPE;
     if (content.path(mediaKey).path("schema").isMissingNode()) {
       throw new AssertionError(
-          "No " + mediaType + " schema for status " + status + " of " + operation);
+          "No %s schema for status %s of %s".formatted(mediaType, status, operation));
     }
 
     Schema schema =
