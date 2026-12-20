@@ -18,6 +18,7 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -48,9 +49,11 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(PostgresContainerConfiguration.class)
 class ProfileIT {
 
-  private static final String PASSWORD = "correct horse battery";
   private static final String ME = "/api/v1/me";
   private static final String MERGE_PATCH = "application/merge-patch+json";
+
+  private final String email = TestData.email();
+  private final String password = TestData.password();
 
   @Autowired private MockMvc mvc;
   @Autowired private UserRepository users;
@@ -80,8 +83,7 @@ class ProfileIT {
         .update();
     ana =
         inTransaction(() -> {
-          User user =
-              new User("ana@example.com", passwordEncoder.encode(PASSWORD), "Ana", Role.STAFF);
+          User user = new User(email, passwordEncoder.encode(password), "Ana", Role.STAFF);
           user.grant(Role.MANAGER);
           return users.save(user);
         });
@@ -95,7 +97,7 @@ class ProfileIT {
             .andExpect(status().isOk())
             .andExpect(header().string(HttpHeaders.ETAG, etag(version())))
             .andExpect(jsonPath("$.id").value(ana.getId().toString()))
-            .andExpect(jsonPath("$.email").value("ana@example.com"))
+            .andExpect(jsonPath("$.email").value(email))
             .andExpect(jsonPath("$.emailVerified").value(false))
             .andExpect(jsonPath("$.name").value("Ana"))
             .andExpect(jsonPath("$.roles[0]").value("STAFF"))
@@ -174,7 +176,7 @@ class ProfileIT {
   void patch_cannotChangeTheEmailOrAnyOtherField() throws Exception {
     String ifMatch = etag(version());
 
-    update(ifMatch, Map.of("email", "eve@example.com")).andExpect(status().isBadRequest());
+    update(ifMatch, Map.of("email", TestData.email())).andExpect(status().isBadRequest());
     update(ifMatch, Map.of("roles", new String[] {"OWNER"})).andExpect(status().isBadRequest());
 
     assertThat(
@@ -182,7 +184,7 @@ class ProfileIT {
                 .param(ana.getId())
                 .query(String.class)
                 .single())
-        .isEqualTo("ana@example.com");
+        .isEqualTo(email);
   }
 
   @Test
@@ -246,9 +248,7 @@ class ProfileIT {
                     .with(csrf())
                     .header("X-Tenant", slug)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        json.writeValueAsString(
-                            Map.of("email", "ana@example.com", "password", PASSWORD))))
+                    .content(json.writeValueAsString(Map.of("email", email, "password", password))))
             .andExpect(status().isOk())
             .andReturn();
     return json.readTree(result.getResponse().getContentAsString()).get("accessToken").asString();

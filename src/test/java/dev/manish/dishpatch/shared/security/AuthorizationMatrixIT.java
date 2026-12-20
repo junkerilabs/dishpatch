@@ -101,6 +101,9 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
+  /** Owners and managers, who organize the menu. */
+  private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
+
   /** Routes that accept operator tokens only, taken from the token filter's own pattern. */
   private static final String PLATFORM_PREFIX =
       AccessTokenConfiguration.PLATFORM_PATHS.replace("**", "");
@@ -242,7 +245,24 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/special-hours/{date}",
-              MANAGERS));
+              MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/menu/categories", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories", MENU_EDITORS, json("name", "Drinks")),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/menu/categories/{categoryId}",
+              MENU_EDITORS,
+              json("name", "Drinks")),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/archive", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/restore", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/categories/order",
+              MENU_EDITORS,
+              "{\"categoryIds\":[]}"));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
