@@ -7,7 +7,11 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
@@ -35,6 +39,9 @@ class CouponReportE2eIT extends ApiE2eTest {
 
   @Autowired private CouponUsage usage;
   @Autowired private OrderRepository orders;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private ModifierGroupRepository groups;
   @Autowired private LocationRepository locations;
   @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
@@ -134,15 +141,16 @@ class CouponReportE2eIT extends ApiE2eTest {
         tenant,
         () ->
             transactions.execute(status -> {
+              OrderMenu menu = OrderMenu.save(categories, items, groups);
               UUID order =
                   orders
                       .save(
                           Order.place(
                               OrderFixtures.guestPickup(
                                   location,
-                                  UUID.randomUUID(),
-                                  UUID.randomUUID(),
-                                  UUID.randomUUID(),
+                                  menu.burgerId(),
+                                  menu.colaId(),
+                                  menu.cheeseId(),
                                   number,
                                   coupon)))
                       .getId();
