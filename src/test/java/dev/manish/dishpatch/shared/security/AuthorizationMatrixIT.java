@@ -117,6 +117,16 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/refresh", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/logout", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}", OPERATORS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/platform/tenants/{tenantId}", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/suspend", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/reactivate", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/archive", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS),
           new Endpoint(

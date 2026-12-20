@@ -2,7 +2,7 @@ package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.UserStatus;
-import java.util.Locale;
+import dev.manish.dishpatch.shared.persistence.LikePatterns;
 
 /**
  * The filters of the staff user list. Each one left out matches every user.
@@ -19,15 +19,6 @@ public record UserSearch(Role role, UserStatus status, String text) {
    * @return the pattern, or null when there is no text
    */
   String pattern() {
-    if (text == null || text.isBlank()) {
-      return null;
-    }
-    String escaped =
-        text.strip()
-            .toLowerCase(Locale.ROOT)
-            .replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_");
-    return "%" + escaped + "%";
+    return LikePatterns.containing(text);
   }
 }

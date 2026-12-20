@@ -39,4 +39,34 @@ class PlatformConfiguration {
   Plans plans(PlanRepository plans, ApplicationEventPublisher events) {
     return new Plans(plans, events);
   }
+
+  /**
+   * Operators' tenant lifecycle: open, suspend, reactivate, archive.
+   *
+   * @param tenants the tenant table
+   * @param events where audit events are published
+   * @return the use cases
+   */
+  @Bean
+  TenantLifecycle tenantLifecycle(TenantRepository tenants, ApplicationEventPublisher events) {
+    return new TenantLifecycle(tenants, events);
+  }
+
+  /**
+   * Operators' tenant list, name and branding.
+   *
+   * @param tenants the tenant table
+   * @param lifecycle loads tenants
+   * @param storefronts the branding use cases
+   * @param events where audit events are published
+   * @return the use cases
+   */
+  @Bean
+  TenantProfiles tenantProfiles(
+      TenantRepository tenants,
+      TenantLifecycle lifecycle,
+      Storefronts storefronts,
+      ApplicationEventPublisher events) {
+    return new TenantProfiles(tenants, lifecycle, storefronts, events);
+  }
 }
