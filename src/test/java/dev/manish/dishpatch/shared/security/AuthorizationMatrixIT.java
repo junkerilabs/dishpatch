@@ -161,6 +161,8 @@ class AuthorizationMatrixIT {
               TENANT_ACCOUNTS,
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
           new Endpoint(

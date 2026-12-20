@@ -125,10 +125,13 @@ public class SecurityConfiguration {
   };
 
   /**
-   * Storefront reads an anonymous caller may make with {@code GET} only, such as a location's
-   * reviews. Their handlers still state who may see what, for example hidden reviews.
+   * Storefront reads anyone may make without signing in: published restaurant data such as
+   * locations and their reviews. Only {@code GET}; changes to the same resources need an access
+   * token, and handlers still state who may see what, for example hidden reviews.
    */
-  private static final String[] PUBLIC_READ_PATHS = {"/api/v1/locations/*/reviews"};
+  private static final String[] PUBLIC_API_READS = {
+    "/api/v1/locations", "/api/v1/locations/*", "/api/v1/locations/*/reviews"
+  };
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -190,7 +193,7 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
-                .requestMatchers(HttpMethod.GET, PUBLIC_READ_PATHS)
+                .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security

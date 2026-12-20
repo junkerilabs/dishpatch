@@ -1,0 +1,30 @@
+package dev.manish.dishpatch.location.api;
+
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.filter.ShallowEtagHeaderFilter;
+
+/**
+ * Adds an {@code ETag} to the storefront's location reads and answers a matching {@code
+ * If-None-Match} with 304. Spring's filter hashes the response body, so the tag changes whenever
+ * anything in the response does, the open-now status included.
+ */
+@Configuration(proxyBeanMethods = false)
+class PublicLocationCachingConfiguration {
+
+  /**
+   * Registers the filter on the public location paths only; other endpoints keep {@code
+   * Cache-Control: no-store}.
+   *
+   * @return the registration
+   */
+  @Bean
+  FilterRegistrationBean<ShallowEtagHeaderFilter> publicLocationEtags() {
+    FilterRegistrationBean<ShallowEtagHeaderFilter> registration =
+        new FilterRegistrationBean<>(new ShallowEtagHeaderFilter());
+    registration.addUrlPatterns("/api/v1/locations", "/api/v1/locations/*");
+    registration.setName("publicLocationEtags");
+    return registration;
+  }
+}
