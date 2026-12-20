@@ -32,10 +32,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Closes online orders whose payment never arrived (KAN-108). Webhooks settle almost every payment,
  * so this only handles the few they missed: a bounded batch of the oldest orders past the limit,
  * one at a time. The provider is asked only when no webhook said how the payment ended. A payment
- * that succeeded marks its order paid; one still going through is left alone; anything else has its
- * PaymentIntent cancelled first, so no late payment can arrive, and then the order is cancelled
- * through the state machine and its coupon use given back (BR-014). When a location's provider does
- * not answer, the rest of its orders wait for the next run.
+ * the provider confirms succeeded, and that matches the order, marks it paid and moves it straight
+ * to preparing, so a paying customer is not left pending; one still going through is left alone;
+ * anything else has its PaymentIntent cancelled first, so no late payment can arrive, and then the
+ * order is cancelled through the state machine and its coupon use given back (BR-014). When a
+ * location's provider does not answer, the rest of its orders wait for the next run.
  */
 @Service
 @EnableConfigurationProperties(AbandonedOrderProperties.class)
@@ -45,6 +46,8 @@ public class AbandonedOrderSweep {
   static final String METER = "dishpatch.abandoned.orders";
 
   static final String NEVER_PAID = "The online payment never arrived.";
+
+  static final String RECOVERED = "The payment succeeded but its notice never arrived.";
 
   private static final Logger LOG = LoggerFactory.getLogger(AbandonedOrderSweep.class);
 
@@ -148,8 +151,7 @@ public class AbandonedOrderSweep {
   private Outcome ask(PayableOrder order, Payment payment) {
     Intent intent = stripe.retrieve(order.locationId(), payment.getExternalId());
     return switch (intent.status()) {
-      case SUCCEEDED ->
-          settlement.settle(intent.payment()) == Settlement.PAID ? Outcome.RECOVERED : Outcome.LEFT;
+      case SUCCEEDED -> recover(order, intent);
       case PROCESSING, REQUIRES_CAPTURE -> Outcome.LEFT;
       case CANCELED -> {
         settlement.settle(intent.payment());
@@ -161,6 +163,19 @@ public class AbandonedOrderSweep {
         yield cancelled.status() == PaymentStatus.CANCELED ? cancel(order) : Outcome.LEFT;
       }
     };
+  }
+
+  /**
+   * Records a payment the provider says succeeded and starts preparing the order, both in one
+   * transaction. Only a payment that matches the order and marks it paid moves it; a flagged or
+   * already settled payment leaves it alone, so a repeat run or a webhook in between moves nothing.
+   */
+  private Outcome recover(PayableOrder order, Intent intent) {
+    Boolean moved =
+        transactions.execute(status ->
+            settlement.settle(intent.payment()) == Settlement.PAID
+                && orders.startPreparingPaid(order.id(), RECOVERED));
+    return Boolean.TRUE.equals(moved) ? Outcome.RECOVERED : Outcome.LEFT;
   }
 
   private Outcome cancel(PayableOrder order) {
@@ -179,7 +194,7 @@ public class AbandonedOrderSweep {
   public enum Outcome {
     /** Cancelled for non-payment. */
     CANCELLED,
-    /** The payment had succeeded; the order is now paid. */
+    /** The payment had succeeded; the order is now paid and being prepared. */
     RECOVERED,
     /** Left as it was: the payment is going through, or staff must look. */
     LEFT,
