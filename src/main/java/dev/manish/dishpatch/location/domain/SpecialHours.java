@@ -34,6 +34,7 @@ public class SpecialHours extends TenantOwnedEntity {
   /** For Hibernate, which creates instances when it loads rows. */
   protected SpecialHours() {}
 
+  /** Builds a row through {@link #closed} or {@link #open}, which check the times. */
   private SpecialHours(
       UUID locationId, LocalDate date, LocalTime opensAt, LocalTime closesAt, String note) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");

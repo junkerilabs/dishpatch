@@ -39,6 +39,12 @@ public class WeeklyHours extends TenantOwnedEntity {
   /** For Hibernate, which creates instances when it loads rows. */
   protected WeeklyHours() {}
 
+  /**
+   * A row for one window of a location's week; only {@link Location#replaceWeeklyHours} creates it.
+   *
+   * @param location the location
+   * @param window the window
+   */
   WeeklyHours(Location location, OpeningWindow window) {
     this.location = location;
     this.dayOfWeek = window.day();
