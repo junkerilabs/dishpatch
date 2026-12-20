@@ -43,6 +43,7 @@
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
     <hivemq-mqtt-client.version>1.4.2</hivemq-mqtt-client.version>
+    <datafaker.version>3.0.0</datafaker.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -171,6 +172,14 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Generates test values such as emails, addresses and fake keys, so tests hold no literals
+         that look like secrets (TestData). -->
+    <dependency>
+      <groupId>net.datafaker</groupId>
+      <artifactId>datafaker</artifactId>
+      <version>${datafaker.version}</version>
       <scope>test</scope>
     </dependency>
     <!-- Checks MockMvc responses against the OpenAPI 3.1 schemas in docs/api/openapi.json. -->
