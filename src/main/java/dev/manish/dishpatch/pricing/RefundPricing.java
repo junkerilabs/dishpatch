@@ -70,8 +70,9 @@ public class RefundPricing {
    * @param selections the lines and units; picks of the same line are added together
    * @return the refund
    * @throws DomainException with a {@link RefundErrorCode} if nothing is selected, a line is not on
-   *     the order, a unit count is below one, more units are asked for than are left, the units
-   *     leave nothing to pay back, or the amount is more than what is left
+   *     the order, a unit count is below one, more units are asked for than are left, the order was
+   *     already refunded in full, the units leave nothing to pay back, or the amount is more than
+   *     what is left
    */
   public RefundQuote items(RefundableOrder order, List<Selection> selections) {
     if (selections.isEmpty()) {
@@ -98,6 +99,7 @@ public class RefundPricing {
       selectedValue = selectedValue.plus(line.unitPrice().times(asked));
       everyUnitGone &= line.refundedUnits() + asked == line.quantity();
     }
+    requireSomethingLeft(order);
 
     Money afterValue = alreadyRefundedValue.plus(selectedValue);
     Money taxShare = stepShare(order.tax(), alreadyRefundedValue, afterValue, order.subtotal());

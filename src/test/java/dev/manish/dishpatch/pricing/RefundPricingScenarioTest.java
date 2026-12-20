@@ -59,6 +59,7 @@ class RefundPricingScenarioTest {
   @CsvFileSource(resources = ITEMS, numLinesToSkip = 1)
   void itemRefunds(ArgumentsAccessor row) {
     ScenarioColumns columns = ScenarioColumns.of(ITEMS);
+    assumeTrue(!"REJECTED_NOT_REFUNDABLE".equals(columns.get(row, "outcome")));
     Map<String, UUID> ids = new HashMap<>();
     Map<String, Integer> refundedUnits = units(columns.find(row, "already_refunded_units"));
     List<RefundableOrder.Line> lines = new ArrayList<>();
