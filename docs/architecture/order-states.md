@@ -1,0 +1,81 @@
+# Order states
+
+An order's status changes only through `OrderStatuses` (KAN-98), which checks the rules in
+`OrderTransitions`, the caller's `If-Match` version and who is asking, then writes the status
+history and publishes `OrderStatusChanged` in the same transaction. The golden scenarios in
+`src/test/resources/scenarios/order-states` pin every pair below.
+
+Staff may skip steps forward but never move back, never use the other fulfillment type's statuses
+and never leave a final status. Every non-final status can be cancelled.
+
+## Delivery
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> CONFIRMED
+    PENDING --> PREPARING
+    PENDING --> READY
+    PENDING --> OUT_FOR_DELIVERY
+    CONFIRMED --> PREPARING
+    CONFIRMED --> READY
+    CONFIRMED --> OUT_FOR_DELIVERY
+    CONFIRMED --> DELIVERED
+    PREPARING --> READY
+    PREPARING --> OUT_FOR_DELIVERY
+    PREPARING --> DELIVERED
+    READY --> OUT_FOR_DELIVERY
+    READY --> DELIVERED
+    OUT_FOR_DELIVERY --> DELIVERED
+    PENDING --> CANCELLED
+    CONFIRMED --> CANCELLED
+    PREPARING --> CANCELLED
+    READY --> CANCELLED
+    OUT_FOR_DELIVERY --> CANCELLED
+    DELIVERED --> [*]
+    CANCELLED --> [*]
+```
+
+A pending delivery order cannot go straight to delivered; the location accepts it first.
+
+## Pickup
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> CONFIRMED
+    PENDING --> PREPARING
+    PENDING --> READY_FOR_PICKUP
+    PENDING --> PICKED_UP
+    CONFIRMED --> PREPARING
+    CONFIRMED --> READY_FOR_PICKUP
+    CONFIRMED --> PICKED_UP
+    PREPARING --> READY_FOR_PICKUP
+    PREPARING --> PICKED_UP
+    READY_FOR_PICKUP --> PICKED_UP
+    PENDING --> CANCELLED
+    CONFIRMED --> CANCELLED
+    PREPARING --> CANCELLED
+    READY_FOR_PICKUP --> CANCELLED
+    PICKED_UP --> [*]
+    CANCELLED --> [*]
+```
+
+## Guards
+
+| Who | Rule |
+|---|---|
+| Staff and managers | Only at the locations they work at (BR-007); an order elsewhere reads as not found. |
+| Owners | Every location. |
+| Customers | Cancel their own order while it is pending or confirmed; after that the restaurant decides. |
+| System | Jobs such as the abandoned-order job (KAN-108), in their own transaction. |
+| Online orders | While the payment is pending or failed, the order can only wait or be cancelled (BR-023). |
+
+Recording a payment sets the payment status to paid; a repeat changes nothing, and a refunded
+order cannot take a new payment.
+
+## Versions and races
+
+Each change needs the order's current `ETag` in `If-Match`: an older one gets 412, a missing one
+428 (ADR 0012). Two requests that read the same version cannot both win: the second to commit fails
+the version check and gets 409.

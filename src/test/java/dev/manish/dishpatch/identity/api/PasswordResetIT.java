@@ -19,6 +19,7 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -60,8 +61,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(PostgresContainerConfiguration.class)
 class PasswordResetIT {
 
-  private static final String PASSWORD = "correct horse battery";
-  private static final String NEW_PASSWORD = "a brand new passphrase";
   private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @RegisterExtension
@@ -79,10 +78,13 @@ class PasswordResetIT {
   // The Have I Been Pwned service is not called from tests.
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
+  private final String email = TestData.email();
+  private final String password = TestData.password();
+  private final String newPassword = TestData.password();
+
   private JdbcClient jdbc;
   private String slug;
   private UUID tenantId;
-  private String email;
 
   @DynamicPropertySource
   static void smtp(DynamicPropertyRegistry registry) {
@@ -98,7 +100,6 @@ class PasswordResetIT {
     jdbc = JdbcClient.create(dataSource);
     slug = "t-" + UUID.randomUUID();
     tenantId = UUID.randomUUID();
-    email = "ana-" + UUID.randomUUID() + "@example.com";
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, slug, slug)
         .update();
@@ -107,7 +108,7 @@ class PasswordResetIT {
   @Test
   void forgotThenReset_setsNewPassword_endsSessions_andConfirmsByEmail() throws Exception {
     saveUser();
-    Cookie session = refreshCookie(login(PASSWORD).andExpect(status().isOk()).andReturn());
+    Cookie session = refreshCookie(login(password).andExpect(status().isOk()).andReturn());
 
     forgot(email).andExpect(status().isAccepted());
     MimeMessage resetMail = awaitMail("Reset your password");
@@ -116,10 +117,10 @@ class PasswordResetIT {
     assertThat(html(resetMail)).contains("Choose a new password");
     String token = token(link);
 
-    reset(token, NEW_PASSWORD).andExpect(status().isNoContent());
+    reset(token, newPassword).andExpect(status().isNoContent());
 
-    login(PASSWORD).andExpect(status().isUnauthorized());
-    login(NEW_PASSWORD).andExpect(status().isOk());
+    login(password).andExpect(status().isUnauthorized());
+    login(newPassword).andExpect(status().isOk());
     refresh(session).andExpect(status().isUnauthorized());
     assertThat(text(awaitMail("Your password was changed"))).contains("was just changed");
   }
@@ -130,11 +131,11 @@ class PasswordResetIT {
     forgot(email).andExpect(status().isAccepted());
     String token = token(text(awaitMail("Reset your password")));
 
-    reset(token, NEW_PASSWORD).andExpect(status().isNoContent());
-    reset(token, "yet another passphrase")
+    reset(token, newPassword).andExpect(status().isNoContent());
+    reset(token, TestData.password())
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
-    login(NEW_PASSWORD).andExpect(status().isOk());
+    login(newPassword).andExpect(status().isOk());
   }
 
   @Test
@@ -146,13 +147,13 @@ class PasswordResetIT {
     reset(token, "short")
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("PASSWORD_TOO_SHORT"));
-    reset(token, NEW_PASSWORD).andExpect(status().isNoContent());
+    reset(token, newPassword).andExpect(status().isNoContent());
   }
 
   @Test
   void reset_expiredOrUnknownToken_isRefused() throws Exception {
     User user = saveUser();
-    String expired = "expired-token-value-0000000000000000000000";
+    String expired = TestData.secret("", 43);
     jdbc.sql(
             "insert into password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at)"
                 + " values (?, ?, ?, ?, ?)")
@@ -164,23 +165,20 @@ class PasswordResetIT {
             OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1))
         .update();
 
-    reset(expired, NEW_PASSWORD)
+    reset(expired, newPassword)
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
-    reset("no-such-token", NEW_PASSWORD)
+    reset(TestData.secret("", 43), newPassword)
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
-    login(PASSWORD).andExpect(status().isOk());
+    login(password).andExpect(status().isOk());
   }
 
   @Test
   void forgot_unknownEmail_answersLikeKnownEmail_andSendsNothing() throws Exception {
     saveUser();
 
-    MvcResult unknown =
-        forgot("nobody-" + UUID.randomUUID() + "@example.com")
-            .andExpect(status().isAccepted())
-            .andReturn();
+    MvcResult unknown = forgot(TestData.email()).andExpect(status().isAccepted()).andReturn();
     MvcResult known = forgot(email).andExpect(status().isAccepted()).andReturn();
 
     assertThat(unknown.getResponse().getContentAsString())
@@ -203,7 +201,7 @@ class PasswordResetIT {
               UUID.randomUUID(),
               tenantId,
               user.getId(),
-              sha256("spent-" + UUID.randomUUID()),
+              sha256(TestData.secret("", 43)),
               OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(30),
               OffsetDateTime.now(ZoneOffset.UTC))
           .update();
@@ -225,22 +223,22 @@ class PasswordResetIT {
   @Test
   void changePassword_wrongCurrentPassword_isRefused() throws Exception {
     saveUser();
-    String accessToken = accessToken(login(PASSWORD).andReturn());
+    String accessToken = accessToken(login(password).andReturn());
 
-    change(accessToken, "not my password", NEW_PASSWORD)
+    change(accessToken, TestData.password(), newPassword)
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("CURRENT_PASSWORD_INCORRECT"));
-    login(PASSWORD).andExpect(status().isOk());
+    login(password).andExpect(status().isOk());
   }
 
   @Test
   void changePassword_keepsThisBrowserSignedIn_endsOtherSessions_andConfirms() throws Exception {
     saveUser();
-    MvcResult laptop = login(PASSWORD).andReturn();
-    Cookie phone = refreshCookie(login(PASSWORD).andReturn());
+    MvcResult laptop = login(password).andReturn();
+    Cookie phone = refreshCookie(login(password).andReturn());
 
     MvcResult changed =
-        change(accessToken(laptop), PASSWORD, NEW_PASSWORD)
+        change(accessToken(laptop), password, newPassword)
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.tokenType").value("Bearer"))
             .andReturn();
@@ -248,21 +246,21 @@ class PasswordResetIT {
     refresh(phone).andExpect(status().isUnauthorized());
     refresh(refreshCookie(laptop)).andExpect(status().isUnauthorized());
     refresh(refreshCookie(changed)).andExpect(status().isOk());
-    login(NEW_PASSWORD).andExpect(status().isOk());
+    login(newPassword).andExpect(status().isOk());
     awaitMail("Your password was changed");
   }
 
   @Test
   void changePassword_afterTheAccountWasDisabled_isRefusedAndChangesNothing() throws Exception {
     User user = saveUser();
-    String accessToken = accessToken(login(PASSWORD).andReturn());
+    String accessToken = accessToken(login(password).andReturn());
     jdbc.sql("update users set status = 'DISABLED' where id = ?").param(user.getId()).update();
 
-    change(accessToken, PASSWORD, NEW_PASSWORD)
+    change(accessToken, password, newPassword)
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
     jdbc.sql("update users set status = 'ACTIVE' where id = ?").param(user.getId()).update();
-    login(PASSWORD).andExpect(status().isOk());
+    login(password).andExpect(status().isOk());
   }
 
   @Test
@@ -274,7 +272,7 @@ class PasswordResetIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     json.writeValueAsString(
-                        Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD))))
+                        Map.of("currentPassword", password, "newPassword", newPassword))))
         .andExpect(status().isUnauthorized());
   }
 
@@ -322,7 +320,7 @@ class PasswordResetIT {
 
   private User saveUser() {
     return asTenant(
-        () -> users.save(new User(email, passwordEncoder.encode(PASSWORD), "Ana", Role.CUSTOMER)));
+        () -> users.save(new User(email, passwordEncoder.encode(password), "Ana", Role.CUSTOMER)));
   }
 
   /** Runs repository work for the test's tenant, which the repositories require to be bound. */
