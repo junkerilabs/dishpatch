@@ -66,7 +66,8 @@ public interface LocationOrdering {
   record PickupCheck(boolean offered, Money minOrderAmount) {}
 
   /**
-   * What the location adds to every order: its tax rate and service fee.
+   * What the location adds to every order (its tax rate and service fee), the prefix of its order
+   * numbers, and the ways it takes payment.
    *
    * @param locationId the location
    * @return the charges
@@ -80,8 +81,18 @@ public interface LocationOrdering {
    *
    * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
    * @param serviceFee the fee added to every order, in the location's currency
+   * @param orderPrefix what the location's order numbers start with, such as {@code MS-}
+   * @param acceptsOnline whether customers may pay online
+   * @param acceptsCashOnPickup whether customers may pay cash at the counter
+   * @param acceptsCashOnDelivery whether customers may pay cash to the driver
    */
-  record Charges(BigDecimal taxRate, Money serviceFee) {}
+  record Charges(
+      BigDecimal taxRate,
+      Money serviceFee,
+      String orderPrefix,
+      boolean acceptsOnline,
+      boolean acceptsCashOnPickup,
+      boolean acceptsCashOnDelivery) {}
 
   /**
    * A location's ordering status at a moment.
