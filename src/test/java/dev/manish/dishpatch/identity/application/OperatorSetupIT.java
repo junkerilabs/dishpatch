@@ -96,6 +96,15 @@ class OperatorSetupIT {
     assertThatIllegalStateException()
         .isThrownBy(() -> setup.create("next@example.com", "Next", PASSWORD, false))
         .withMessageContaining("force");
+    assertThat(create("forced-" + UUID.randomUUID() + "@example.com", true).getId()).isNotNull();
+  }
+
+  @Test
+  void create_firstOperator_needsNoForce() {
+    // Operators left by other tests would make this not the first.
+    JdbcClient.create(dataSource).sql("delete from platform_operators").update();
+
+    assertThat(create("first-" + UUID.randomUUID() + "@example.com", false).getId()).isNotNull();
   }
 
   @Test

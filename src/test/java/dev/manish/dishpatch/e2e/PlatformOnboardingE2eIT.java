@@ -1,0 +1,153 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.mockito.BDDMockito.given;
+
+import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
+import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.support.Mailbox;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+
+/**
+ * The golden platform scenario (KAN-165): an operator opens a restaurant, invites its owner, opens
+ * a location and files it in a category, attaches and verifies a domain, and suspends and
+ * reactivates the restaurant, while the owner and the storefront follow each step.
+ */
+class PlatformOnboardingE2eIT extends ApiE2eTest {
+
+  private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+
+  @Autowired private OperatorRepository operators;
+  @Autowired private TenantRepository tenants;
+  @Autowired private PasswordEncoder passwordEncoder;
+
+  @MockitoBean private DnsTxtRecords dns;
+
+  @Test
+  void operator_onboardsRestaurantFromScratch() {
+    String operatorEmail = "ops-" + UUID.randomUUID() + "@example.com";
+    operators.saveAndFlush(new Operator(operatorEmail, passwordEncoder.encode(PASSWORD), "Olga"));
+    ApiSession operator = browser(newTenant());
+    operator.signInAsOperator(operatorEmail, PASSWORD);
+
+    String slug = "golden-" + UUID.randomUUID().toString().substring(0, 8);
+    String tenantId =
+        body(operator
+                .post("/api/v1/platform/tenants", Map.of("slug", slug, "name", "Golden Wok"))
+                .expectStatus()
+                .isCreated())
+            .get("id")
+            .toString();
+    Tenant restaurant = tenants.findById(UUID.fromString(tenantId)).orElseThrow();
+    String platform = "/api/v1/platform/tenants/" + tenantId;
+
+    String ownerEmail = newEmail();
+    operator
+        .post(
+            platform + "/members/invitations",
+            Map.of("email", ownerEmail, "name", "Oscar", "role", "OWNER"))
+        .expectStatus()
+        .isCreated();
+    String mail = Mailbox.text(mailbox().await("You're invited to join the team", ownerEmail));
+    ApiSession owner = browser(restaurant);
+    owner
+        .post(
+            "/api/v1/auth/password/reset",
+            Map.of("token", Mailbox.find(TOKEN, mail), "password", "oscar's own passphrase"))
+        .expectStatus()
+        .isNoContent();
+    owner.signIn(ownerEmail, "oscar's own passphrase");
+
+    String location =
+        body(operator
+                .post(
+                    platform + "/locations",
+                    Map.of(
+                        "slug", "riverside",
+                        "name", "Riverside",
+                        "address",
+                            Map.of(
+                                "line1", "5 River St",
+                                "city", "Boston",
+                                "region", "MA",
+                                "postalCode", "02108",
+                                "countryCode", "US"),
+                        "phone", "+16175550125",
+                        "timeZone", "America/New_York",
+                        "currency", "USD",
+                        "orderPrefix", "RS-"))
+                .expectStatus()
+                .isCreated())
+            .get("id")
+            .toString();
+    owner
+        .get("/api/v1/admin/locations")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content[0].id")
+        .isEqualTo(location);
+
+    String category =
+        body(operator
+                .post("/api/v1/platform/location-categories", Map.of("name", "Noodles " + slug))
+                .expectStatus()
+                .isCreated())
+            .get("id")
+            .toString();
+    operator
+        .send(
+            HttpMethod.PUT,
+            platform + "/locations/" + location + "/categories",
+            Map.of("categoryIds", List.of(category)),
+            headers -> {})
+        .expectStatus()
+        .isOk();
+
+    Map<?, ?> domain =
+        body(
+            operator
+                .post(platform + "/domains", Map.of("domain", "order." + slug + ".example.com"))
+                .expectStatus()
+                .isCreated());
+    Map<?, ?> record = (Map<?, ?>) domain.get("verificationRecord");
+    given(dns.lookUp(record.get("name").toString()))
+        .willReturn(List.of(record.get("value").toString()));
+    operator
+        .post(platform + "/domains/" + domain.get("id") + "/verification", null)
+        .expectStatus()
+        .isOk();
+
+    ApiSession visitor = new ApiSession(client, slug);
+    visitor.get("/api/v1/locations").expectStatus().isOk();
+    operator
+        .send(HttpMethod.POST, platform + "/suspend", null, headers -> headers.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+    visitor.get("/api/v1/locations").expectStatus().isForbidden();
+    owner.get("/api/v1/admin/locations").expectStatus().isForbidden();
+
+    operator
+        .send(
+            HttpMethod.POST, platform + "/reactivate", null, headers -> headers.setIfMatch("\"1\""))
+        .expectStatus()
+        .isOk();
+    visitor.get("/api/v1/locations").expectStatus().isOk();
+    owner.get("/api/v1/admin/locations").expectStatus().isOk();
+  }
+
+  private static Map<?, ?> body(ResponseSpec response) {
+    return response.expectBody(Map.class).returnResult().getResponseBody();
+  }
+}
