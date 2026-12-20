@@ -83,6 +83,11 @@ class SecretCipherTest {
   }
 
   @Test
+  void isOnPrimaryKey_valueThatIsNotBase64_isFalse() {
+    assertThat(cipher.isOnPrimaryKey("not base64!")).isFalse();
+  }
+
+  @Test
   void constructor_unreadableKeyset_stopsStartup() {
     SecretsProperties placeholder = new SecretsProperties("replace-with-tink-keyset-json");
 

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.notification.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -32,6 +33,17 @@ class MailPasswordKeyRotationTest {
     MailPasswordRotation rotation = configuration.mailPasswordRotation(tenants, settings);
 
     assertThat(rotation.moveAllToPrimaryKey()).isEqualTo(2);
+  }
+
+  @Test
+  void moveAllToPrimaryKey_anyTenantFailing_failsTheRun() {
+    when(tenants.forEachActiveTenant(eq(MailPasswordKeyRotation.TASK_NAME), any()))
+        .thenReturn(new TenantJobs.Summary(4, 1));
+    MailPasswordRotation rotation = configuration.mailPasswordRotation(tenants, settings);
+
+    assertThatIllegalStateException()
+        .isThrownBy(rotation::moveAllToPrimaryKey)
+        .withMessageContaining("1 tenants");
   }
 
   @Test
