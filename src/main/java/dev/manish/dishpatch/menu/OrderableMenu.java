@@ -26,12 +26,19 @@ public interface OrderableMenu {
    * An item customers can see.
    *
    * @param id the item
+   * @param categoryId the category it is in, which coupons can target
    * @param name its name
    * @param price its price at the location
    * @param available whether it can be ordered now; false while sold out
    * @param groups the groups of choices it offers, in order
    */
-  record Item(UUID id, String name, BigDecimal price, boolean available, List<Group> groups) {
+  record Item(
+      UUID id,
+      UUID categoryId,
+      String name,
+      BigDecimal price,
+      boolean available,
+      List<Group> groups) {
 
     /** Copies the groups. */
     public Item {

@@ -198,6 +198,7 @@ class CartValidator implements CartChecks {
     }
     return new CheckedCart.Line(
         item.id(),
+        item.categoryId(),
         item.name(),
         new Money(item.price(), currency),
         line.quantity(),

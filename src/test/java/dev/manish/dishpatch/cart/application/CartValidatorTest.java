@@ -43,6 +43,7 @@ class CartValidatorTest {
 
   private static final Instant NOW = Instant.parse("2026-12-19T17:00:00Z");
   private static final UUID LOCATION = UUID.randomUUID();
+  private static final UUID MAINS = UUID.randomUUID();
   private static final Choice MILD = new Choice(UUID.randomUUID(), "Mild", BigDecimal.ZERO, true);
   private static final Choice HOT =
       new Choice(UUID.randomUUID(), "Hot", new BigDecimal("1.00"), true);
@@ -56,11 +57,12 @@ class CartValidatorTest {
   private static final Group SIDES =
       new Group(UUID.randomUUID(), "Sides", 0, null, List.of(RICE, NAAN));
   private static final Item CURRY =
-      new Item(UUID.randomUUID(), "Curry", new BigDecimal("9.50"), true, List.of(SPICE, SIDES));
+      new Item(
+          UUID.randomUUID(), MAINS, "Curry", new BigDecimal("9.50"), true, List.of(SPICE, SIDES));
   private static final Item LASSI =
-      new Item(UUID.randomUUID(), "Lassi", new BigDecimal("4.00"), true, List.of());
+      new Item(UUID.randomUUID(), MAINS, "Lassi", new BigDecimal("4.00"), true, List.of());
   private static final Item SOLD_OUT =
-      new Item(UUID.randomUUID(), "Samosa", new BigDecimal("3.00"), false, List.of());
+      new Item(UUID.randomUUID(), MAINS, "Samosa", new BigDecimal("3.00"), false, List.of());
   private static final Cart.Delivery POINT = new Cart.Delivery(null, 30.27, -97.74);
   private static final LocationProfiles.Address ADDRESS =
       new LocationProfiles.Address("1 Congress Ave", null, "Austin", "TX", "78701", "US");
@@ -92,6 +94,7 @@ class CartValidatorTest {
     assertThat(cart.lines()).hasSize(2);
     CheckedCart.Line curry = cart.lines().getFirst();
     assertThat(curry.itemName()).isEqualTo("Curry");
+    assertThat(curry.categoryId()).isEqualTo(MAINS);
     assertThat(curry.itemPrice()).isEqualTo(usd("9.50"));
     assertThat(curry.specialInstructions()).isEqualTo("No onions");
     // Choices come back in the menu's order, whatever order the cart sent them in.
@@ -284,7 +287,7 @@ class CartValidatorTest {
   @CsvSource({"1, 2, 'Pick 1 to 2 for Extras'", "2, , 'Pick at least 2 for Extras'"})
   void choiceLimits_readAsWordsInTheRefusal(int min, Integer max, String detail) {
     Group extras = new Group(UUID.randomUUID(), "Extras", min, max, List.of(RICE, NAAN));
-    Item bowl = new Item(UUID.randomUUID(), "Bowl", BigDecimal.TEN, true, List.of(extras));
+    Item bowl = new Item(UUID.randomUUID(), MAINS, "Bowl", BigDecimal.TEN, true, List.of(extras));
     when(menu.items(LOCATION)).thenReturn(Map.of(bowl.id(), bowl));
 
     DomainException e =

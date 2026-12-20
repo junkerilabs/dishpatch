@@ -43,6 +43,7 @@ public record CheckedCart(
    * A checked line.
    *
    * @param itemId the menu item
+   * @param categoryId the item's category, which coupons can target
    * @param itemName its name as the customer saw it
    * @param itemPrice its price at the location, before choices
    * @param quantity how many units
@@ -51,6 +52,7 @@ public record CheckedCart(
    */
   public record Line(
       UUID itemId,
+      UUID categoryId,
       String itemName,
       Money itemPrice,
       int quantity,
