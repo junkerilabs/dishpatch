@@ -186,6 +186,7 @@ class LocationOrderingIT {
 
     assertThat(charges.taxRate()).isEqualByComparingTo("0.08875");
     assertThat(charges.serviceFee()).isEqualTo(Money.of("1.50", "USD"));
+    assertThat(charges.orderPrefix()).isEqualTo("M-");
     assertThatThrownBy(() -> TwoTenants.as(tenants.other(), () -> ordering.charges(id)))
         .isInstanceOfSatisfying(
             DomainException.class,

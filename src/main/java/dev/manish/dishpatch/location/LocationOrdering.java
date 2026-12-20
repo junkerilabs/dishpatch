@@ -66,7 +66,8 @@ public interface LocationOrdering {
   record PickupCheck(boolean offered, Money minOrderAmount) {}
 
   /**
-   * What the location adds to every order: its tax rate and service fee.
+   * What the location adds to every order: its tax rate and service fee, and the prefix of its
+   * order numbers.
    *
    * @param locationId the location
    * @return the charges
@@ -80,8 +81,9 @@ public interface LocationOrdering {
    *
    * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
    * @param serviceFee the fee added to every order, in the location's currency
+   * @param orderPrefix what the location's order numbers start with, such as {@code MS-}
    */
-  record Charges(BigDecimal taxRate, Money serviceFee) {}
+  record Charges(BigDecimal taxRate, Money serviceFee, String orderPrefix) {}
 
   /**
    * A location's ordering status at a moment.

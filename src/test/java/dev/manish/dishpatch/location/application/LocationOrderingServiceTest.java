@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.time.Instant;
@@ -19,7 +20,9 @@ class LocationOrderingServiceTest {
     DomainException failure =
         new DomainException(PlatformErrorCode.SERVICE_UNAVAILABLE, "Database unavailable");
     given(cache.get(id)).willThrow(failure);
-    LocationOrderingService service = new LocationOrderingService(cache, mock(DeliveryZones.class));
+    LocationOrderingService service =
+        new LocationOrderingService(
+            cache, mock(LocationRepository.class), mock(DeliveryZones.class));
 
     assertThatThrownBy(() -> service.status(id, Instant.now())).isSameAs(failure);
   }
