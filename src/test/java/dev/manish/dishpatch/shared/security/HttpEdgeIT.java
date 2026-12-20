@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -32,7 +33,7 @@ import org.springframework.core.Ordered;
  */
 class HttpEdgeIT {
 
-  private static final String CLIENT = "203.0.113.7";
+  private static final String CLIENT = TestData.ipv4();
 
   @Nested
   @SpringBootTest(
