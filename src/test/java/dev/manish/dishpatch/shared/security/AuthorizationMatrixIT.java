@@ -106,7 +106,24 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment",
               EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
-          new Endpoint(HttpMethod.POST, "/webhooks/stripe/{locationId}", PUBLIC));
+          new Endpoint(HttpMethod.POST, "/webhooks/stripe/{locationId}", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/integrations",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/integrations/STRIPE",
+              EnumSet.of(Caller.OWNER),
+              "{\"enabled\":false}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/integrations/STRIPE",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/integrations/STRIPE/test",
+              EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

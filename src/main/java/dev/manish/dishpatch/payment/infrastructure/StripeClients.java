@@ -112,17 +112,29 @@ public class StripeClients {
       LOG.error("The Stripe key saved for location {} cannot be decrypted", locationId, unreadable);
       throw notConfigured();
     }
+    return new StripeAccount(
+        withKey(credentials.secret(SECRET_KEY)),
+        credentials.settings().getOrDefault(PUBLISHABLE_KEY, ""));
+  }
+
+  /**
+   * A client for a secret key, with the configured timeouts and retries, and not cached; for
+   * checking keys an owner has saved but not yet turned on (KAN-145).
+   *
+   * @param secretKey the Stripe secret key
+   * @return the client
+   */
+  StripeClient withKey(String secretKey) {
     StripeClient.StripeClientBuilder builder =
         StripeClient.builder()
-            .setApiKey(credentials.secret(SECRET_KEY))
+            .setApiKey(secretKey)
             .setConnectTimeout(Math.toIntExact(properties.connectTimeout().toMillis()))
             .setReadTimeout(Math.toIntExact(properties.readTimeout().toMillis()))
             .setMaxNetworkRetries(properties.maxNetworkRetries());
     if (properties.apiBase() != null && !properties.apiBase().isBlank()) {
       builder.setApiBase(properties.apiBase());
     }
-    return new StripeAccount(
-        builder.build(), credentials.settings().getOrDefault(PUBLISHABLE_KEY, ""));
+    return builder.build();
   }
 
   private static DomainException notConfigured() {

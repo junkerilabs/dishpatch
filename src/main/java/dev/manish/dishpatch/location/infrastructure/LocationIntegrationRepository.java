@@ -20,6 +20,13 @@ public interface LocationIntegrationRepository extends Repository<LocationIntegr
   LocationIntegration saveAndFlush(LocationIntegration integration);
 
   /**
+   * Removes an integration with its settings and secrets.
+   *
+   * @param integration the integration
+   */
+  void delete(LocationIntegration integration);
+
+  /**
    * Finds a location's integration with one provider.
    *
    * @param locationId the location
