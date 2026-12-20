@@ -7,6 +7,10 @@ import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.pricing.RefundableOrder;
+import dev.manish.dishpatch.shared.Money;
+import java.util.Currency;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -38,9 +42,34 @@ class PayableOrderAccess implements PayableOrders {
   }
 
   @Override
+  @Transactional(readOnly = true)
+  public Optional<RefundableOrder> refundable(UUID orderId) {
+    return orders.findById(orderId).map(PayableOrderAccess::refundableFrom);
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaid(UUID orderId) {
     statuses.recordPaymentReceived(orderId);
+  }
+
+  private static RefundableOrder refundableFrom(Order order) {
+    PriceBreakdown parts = order.getBreakdown();
+    Currency currency = order.getTotal().currency();
+    return new RefundableOrder(
+        parts.subtotal(),
+        parts.tax(),
+        parts.discount(),
+        order.getTotal(),
+        order.getRefundedAmount(),
+        order.getLines().stream()
+            .map(line ->
+                new RefundableOrder.Line(
+                    line.getId(),
+                    new Money(line.getUnitPrice(), currency),
+                    line.getQuantity(),
+                    line.getRefundedQuantity()))
+            .toList());
   }
 
   private static PayableOrder payable(Order order) {
