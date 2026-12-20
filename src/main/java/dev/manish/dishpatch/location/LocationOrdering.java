@@ -46,6 +46,25 @@ public interface LocationOrdering {
   DeliveryCheck checkDelivery(UUID locationId, LocationProfiles.Address address);
 
   /**
+   * Whether the location takes pickup orders, and the smallest pickup order.
+   *
+   * @param locationId the location
+   * @return the answer
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  PickupCheck checkPickup(UUID locationId);
+
+  /**
+   * A pickup answer.
+   *
+   * @param offered whether customers may collect orders from the location
+   * @param minOrderAmount the smallest pickup subtotal: the location's pickup minimum when set,
+   *     otherwise its general minimum
+   */
+  record PickupCheck(boolean offered, Money minOrderAmount) {}
+
+  /**
    * A location's ordering status at a moment.
    *
    * @param takesOrders whether an order placed then is taken
