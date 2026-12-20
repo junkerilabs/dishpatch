@@ -19,6 +19,7 @@ import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.Map;
 import java.util.UUID;
@@ -69,13 +70,13 @@ class PaymentE2eIT extends ApiE2eTest {
           .isOk()
           .expectBody()
           .jsonPath("$.clientSecret")
-          .isEqualTo(intentId + "_secret_e2e")
+          .isEqualTo("%s_secret_e2e".formatted(intentId))
           .jsonPath("$.publishableKey")
           .isEqualTo(StripeStub.PUBLISHABLE_KEY)
           .jsonPath("$.status")
           .isEqualTo("REQUIRES_PAYMENT_METHOD")
           .jsonPath("$.amount")
-          .isEqualTo(2.5)
+          .isEqualTo("2.50")
           .jsonPath("$.currency")
           .isEqualTo("USD");
     }
@@ -83,7 +84,7 @@ class PaymentE2eIT extends ApiE2eTest {
     stripeApi.verify(
         1,
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
-            .withHeader("Idempotency-Key", equalTo("order-" + order + "-payment-1"))
+            .withHeader("Idempotency-Key", equalTo("order-%s-payment-1".formatted(order)))
             .withRequestBody(containing("amount=250"))
             .withRequestBody(containing("currency=usd")));
   }
@@ -118,7 +119,7 @@ class PaymentE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/locations/" + location + "/staff/" + manager,
+            "/api/v1/locations/%s/staff/%s".formatted(location, manager),
             null,
             headers -> {})
         .expectStatus()
@@ -158,26 +159,25 @@ class PaymentE2eIT extends ApiE2eTest {
 
   /** Stripe answers a create and a read of one new intent. */
   private String stubIntent() {
-    String id = "pi_" + UUID.randomUUID().toString().replace("-", "");
+    String id = "pi_%s".formatted(TestData.hex(24));
     String intent =
-        "{\"id\":\""
-            + id
-            + "\",\"object\":\"payment_intent\",\"amount\":250,\"currency\":\"usd\","
-            + "\"status\":\"requires_payment_method\",\"client_secret\":\""
-            + id
-            + "_secret_e2e\"}";
+        """
+        {"id":"%1$s","object":"payment_intent","amount":250,"currency":"usd",\
+        "status":"requires_payment_method","client_secret":"%1$s_secret_e2e"}\
+        """
+            .formatted(id);
     stripeApi.stubFor(
         post(urlPathEqualTo("/v1/payment_intents"))
             .willReturn(
                 aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
     stripeApi.stubFor(
-        get(urlPathEqualTo("/v1/payment_intents/" + id))
+        get(urlPathEqualTo("/v1/payment_intents/%s".formatted(id)))
             .willReturn(
                 aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
     return id;
   }
 
   private static String path(UUID order) {
-    return "/api/v1/orders/" + order + "/payment";
+    return "/api/v1/orders/%s/payment".formatted(order);
   }
 }

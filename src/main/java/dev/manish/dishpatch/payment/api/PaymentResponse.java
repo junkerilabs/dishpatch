@@ -38,6 +38,6 @@ public record PaymentResponse(
   /** Leaves the client secret out of logs. */
   @Override
   public String toString() {
-    return "PaymentResponse[paymentId=" + paymentId + ", status=" + status + "]";
+    return "PaymentResponse[paymentId=%s, status=%s]".formatted(paymentId, status);
   }
 }

@@ -25,6 +25,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -40,9 +41,13 @@ class StripePaymentIntentsTest {
 
   private static final WireMockServer STRIPE =
       new WireMockServer(WireMockConfiguration.options().dynamicPort());
+  private static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
+  private static final String SECRET_KEY = TestData.secret("sk_test_", 24);
   private static final String INTENT =
-      "{\"id\":\"pi_1\",\"object\":\"payment_intent\",\"amount\":1250,\"currency\":\"usd\","
-          + "\"status\":\"requires_payment_method\",\"client_secret\":\"pi_1_secret_x\"}";
+      """
+      {"id":"pi_1","object":"payment_intent","amount":1250,"currency":"usd",\
+      "status":"requires_payment_method","client_secret":"pi_1_secret_x"}\
+      """;
 
   private final UUID tenantId = UUID.randomUUID();
   private final UUID location = UUID.randomUUID();
@@ -71,8 +76,8 @@ class StripePaymentIntentsTest {
                 new IntegrationCredentials(
                     location,
                     IntegrationProvider.STRIPE,
-                    Map.of(StripeClients.PUBLISHABLE_KEY, "pk_test_aaaaaaaaaaaa"),
-                    Map.of(StripeClients.SECRET_KEY, "sk_not_publishable"))));
+                    Map.of(StripeClients.PUBLISHABLE_KEY, PUBLISHABLE_KEY),
+                    Map.of(StripeClients.SECRET_KEY, SECRET_KEY))));
     StripeProperties properties =
         new StripeProperties(
             Duration.ofSeconds(5),
@@ -103,13 +108,13 @@ class StripePaymentIntentsTest {
     STRIPE.verify(
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
             .withHeader("Idempotency-Key", equalTo("key-1"))
-            .withHeader("Authorization", equalTo("Bearer sk_not_publishable"))
+            .withHeader("Authorization", equalTo("Bearer %s".formatted(SECRET_KEY)))
             .withRequestBody(containing("amount=1250"))
             .withRequestBody(containing("currency=usd"))
             .withRequestBody(containing("automatic_payment_methods[enabled]=true"))
-            .withRequestBody(containing("metadata[orderId]=" + order))
-            .withRequestBody(containing("metadata[tenantId]=" + tenantId))
-            .withRequestBody(containing("metadata[locationId]=" + location)));
+            .withRequestBody(containing("metadata[orderId]=%s".formatted(order)))
+            .withRequestBody(containing("metadata[tenantId]=%s".formatted(tenantId)))
+            .withRequestBody(containing("metadata[locationId]=%s".formatted(location))));
   }
 
   @Test
@@ -147,7 +152,7 @@ class StripePaymentIntentsTest {
 
   @Test
   void publishableKey_comesFromTheLocationSettings() {
-    assertThat(intents.publishableKey(location)).isEqualTo("pk_test_aaaaaaaaaaaa");
+    assertThat(intents.publishableKey(location)).isEqualTo(PUBLISHABLE_KEY);
   }
 
   @Test
