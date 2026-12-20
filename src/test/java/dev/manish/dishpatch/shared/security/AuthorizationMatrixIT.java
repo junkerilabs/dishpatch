@@ -79,6 +79,7 @@ class AuthorizationMatrixIT {
   /** A new item that passes validation, in a category no tenant has. */
   private static final String SAMPLE_ITEM =
       "{\"categoryId\":\"" + UUID.randomUUID() + "\",\"name\":\"Dal\",\"price\":9.5}";
+
   /** Managers and owners: everyone who runs a location. */
   private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
