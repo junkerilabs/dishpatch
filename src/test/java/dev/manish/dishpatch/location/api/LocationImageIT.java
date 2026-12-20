@@ -53,6 +53,12 @@ class LocationImageIT {
        "currency": "USD", "orderPrefix": "M-"}
       """;
 
+  private static final String AUDIT_ACTIONS =
+      """
+      select action from audit_events where target_type = 'location'
+       and target_id = :id order by created_at, id
+      """;
+
   @Autowired private MockMvc mvc;
   @Autowired private TenantRepository tenants;
   @Autowired private AccessTokenIssuer tokens;
@@ -70,62 +76,62 @@ class LocationImageIT {
 
   @BeforeEach
   void setUp() throws Exception {
-    tenant = tenants.save(new Tenant("photo-" + UUID.randomUUID(), "Photos"));
+    tenant = tenants.save(new Tenant("photo-%s".formatted(UUID.randomUUID()), "Photos"));
     location = createLocation();
-    folder = "dishpatch/" + tenant.getId() + "/locations/" + location;
+    folder = "dishpatch/%s/locations/%s".formatted(tenant.getId(), location);
   }
 
   @Test
   void sign_givesParametersForTheLocationsOwnFolder() throws Exception {
-    as("MANAGER", post(admin() + "/image-uploads"))
+    as("MANAGER", post(admin("image-uploads")))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.folder").value(folder))
         .andExpect(jsonPath("$.allowedFormats").value("jpg,png,webp"))
-        .andExpect(jsonPath("$.signature").value("test-signature"));
+        .andExpect(jsonPath("$.signature").value(FakeImageStore.SIGNATURE));
   }
 
   @Test
   void attach_showsThePhotoAndReplacingItDeletesTheOldOne() throws Exception {
-    store.upload(folder + "/first", "png", 1000, 800, 600);
-    store.upload(folder + "/second", "webp", 2000, 1200, 900);
+    store.upload(image("first"), "png", 1000, 800, 600);
+    store.upload(image("second"), "webp", 2000, 1200, 900);
 
-    as("MANAGER", attach(folder + "/first"))
+    as("MANAGER", attach(image("first")))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(
             jsonPath("$.imageUrl")
-                .value("https://res.cloudinary.example/" + folder + "/first.png"));
+                .value("https://res.cloudinary.example/%s.png".formatted(image("first"))));
     mvc.perform(get("/api/v1/locations/{id}", location).header("X-Tenant", tenant.getSlug()))
         .andExpect(jsonPath("$.imageUrl").value(endsWith("/first.png")));
 
-    as("MANAGER", attach(folder + "/second")).andExpect(status().isOk());
+    as("MANAGER", attach(image("second"))).andExpect(status().isOk());
 
-    verify(uploads).scheduleDelete(folder + "/first");
-    verify(uploads, never()).scheduleDelete(folder + "/second");
+    verify(uploads).scheduleDelete(image("first"));
+    verify(uploads, never()).scheduleDelete(image("second"));
     assertThat(auditActions()).contains("LOCATION_IMAGE_CHANGED");
   }
 
   @Test
   void remove_clearsThePhotoAndDeletesIt() throws Exception {
-    store.upload(folder + "/only", "jpg", 1000, 100, 100);
-    as("MANAGER", attach(folder + "/only")).andExpect(status().isOk());
+    store.upload(image("only"), "jpg", 1000, 100, 100);
+    as("MANAGER", attach(image("only"))).andExpect(status().isOk());
 
-    as("MANAGER", delete(admin() + "/image"))
+    as("MANAGER", delete(admin("image")))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.imageUrl").doesNotExist());
 
-    verify(uploads).scheduleDelete(folder + "/only");
+    verify(uploads).scheduleDelete(image("only"));
     assertThat(auditActions()).contains("LOCATION_IMAGE_REMOVED");
   }
 
   @Test
   void attach_uploadFromAnotherFolder_isNotFound() throws Exception {
-    String elsewhere = "dishpatch/" + UUID.randomUUID() + "/locations/" + location + "/x";
+    String elsewhere = "dishpatch/%s/locations/%s/x".formatted(UUID.randomUUID(), location);
     store.upload(elsewhere, "png", 1000, 100, 100);
 
-    for (String publicId : List.of(elsewhere, folder + "/missing", folder + "/../other/x")) {
+    for (String publicId : List.of(elsewhere, image("missing"), image("../other/x"))) {
       as("MANAGER", attach(publicId))
           .andExpect(status().isUnprocessableContent())
           .andExpect(jsonPath("$.code").value("IMAGE_NOT_FOUND"));
@@ -134,28 +140,28 @@ class LocationImageIT {
 
   @Test
   void attach_tooLargeOrWrongFormat_isRefusedAndDeleted() throws Exception {
-    store.upload(folder + "/huge", "png", 6L * 1024 * 1024, 100, 100);
-    store.upload(folder + "/wide", "png", 1000, 6001, 100);
-    store.upload(folder + "/vector", "svg", 1000, 100, 100);
+    store.upload(image("huge"), "png", 6L * 1024 * 1024, 100, 100);
+    store.upload(image("wide"), "png", 1000, 6001, 100);
+    store.upload(image("vector"), "svg", 1000, 100, 100);
 
     for (String name : List.of("huge", "wide", "vector")) {
-      as("MANAGER", attach(folder + "/" + name))
+      as("MANAGER", attach(image(name)))
           .andExpect(status().isUnprocessableContent())
           .andExpect(jsonPath("$.code").value("INVALID_IMAGE"));
     }
-    assertThat(store.deleted()).contains(folder + "/huge", folder + "/wide", folder + "/vector");
+    assertThat(store.deleted()).contains(image("huge"), image("wide"), image("vector"));
   }
 
   @Test
   void attach_withoutPublicId_failsValidation() throws Exception {
-    as("MANAGER", put(admin() + "/image").content("{}"))
+    as("MANAGER", put(admin("image")).content("{}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
   }
 
   @Test
   void unknownLocation_isNotFound() throws Exception {
-    as("MANAGER", post("/api/v1/admin/locations/" + UUID.randomUUID() + "/image-uploads"))
+    as("MANAGER", post("/api/v1/admin/locations/%s/image-uploads".formatted(UUID.randomUUID())))
         .andExpect(status().isNotFound());
   }
 
@@ -164,11 +170,15 @@ class LocationImageIT {
   }
 
   private MockHttpServletRequestBuilder attach(String publicId) {
-    return put(admin() + "/image").content("{\"publicId\": \"" + publicId + "\"}");
+    return put(admin("image")).content("{\"publicId\": \"%s\"}".formatted(publicId));
   }
 
-  private String admin() {
-    return "/api/v1/admin/locations/" + location;
+  private String image(String name) {
+    return "%s/%s".formatted(folder, name);
+  }
+
+  private String admin(String path) {
+    return "/api/v1/admin/locations/%s/%s".formatted(location, path);
   }
 
   private String createLocation() throws Exception {
@@ -187,16 +197,14 @@ class LocationImageIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
 
   private List<String> auditActions() {
     return JdbcClient.create(dataSource)
-        .sql(
-            "select action from audit_events where target_type = 'location'"
-                + " and target_id = :id order by created_at, id")
+        .sql(AUDIT_ACTIONS)
         .param("id", location)
         .query(String.class)
         .list();

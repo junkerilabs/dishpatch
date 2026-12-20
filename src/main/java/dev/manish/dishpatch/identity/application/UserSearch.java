@@ -28,6 +28,6 @@ public record UserSearch(Role role, UserStatus status, String text) {
             .replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_");
-    return "%" + escaped + "%";
+    return "%%%s%%".formatted(escaped);
   }
 }

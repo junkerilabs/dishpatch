@@ -45,16 +45,16 @@ public record Branding(String logoUrl, String brandColor, String termsUrl, Strin
       return null;
     }
     if (value.length() > MAX_URL_LENGTH || !value.startsWith("https://")) {
-      throw new IllegalArgumentException(name + " must be an https address");
+      throw new IllegalArgumentException("%s must be an https address".formatted(name));
     }
     URI uri;
     try {
       uri = URI.create(value);
     } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException(name + " is not a valid address", e);
+      throw new IllegalArgumentException("%s is not a valid address".formatted(name), e);
     }
     if (uri.getHost() == null) {
-      throw new IllegalArgumentException(name + " has no host");
+      throw new IllegalArgumentException("%s has no host".formatted(name));
     }
     return value;
   }

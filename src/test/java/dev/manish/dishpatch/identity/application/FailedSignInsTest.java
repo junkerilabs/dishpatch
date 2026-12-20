@@ -13,11 +13,13 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -47,10 +49,11 @@ class FailedSignInsTest {
           PROPERTIES,
           Clock.fixed(Instant.parse("2027-01-01T12:00:00Z"), ZoneOffset.UTC),
           events);
+  private final String email = TestData.email();
 
   @Test
   void onWrongPassword_outsideTenant_countsNothing() {
-    failedSignIns.onWrongPassword(wrongPassword("ada@pasta.test"));
+    failedSignIns.onWrongPassword(wrongPassword(email));
 
     verifyNoInteractions(lockouts, events);
   }
@@ -61,27 +64,27 @@ class FailedSignInsTest {
         .thenReturn(Optional.of(5));
 
     try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
-      failedSignIns.onWrongPassword(wrongPassword(" Ada@Pasta.Test "));
+      failedSignIns.onWrongPassword(wrongPassword(" " + email.toUpperCase(Locale.ROOT) + " "));
     }
 
     verify(lockouts)
         .recordFailure(
-            eq("ada@pasta.test"),
+            eq(email),
             eq(Instant.parse("2027-01-01T12:00:00Z")),
             eq(5),
             eq(Duration.ofMinutes(1)),
             eq(Duration.ofHours(1)));
     verify(events)
         .publishEvent(
-            new AuditEvent(
-                "ACCOUNT_LOCKED", AuditEvent.Outcome.SUCCESS, null, "email", "ada@pasta.test"));
+            new AuditEvent("ACCOUNT_LOCKED", AuditEvent.Outcome.SUCCESS, null, "email", email));
   }
 
   @Test
   void onSignIn_principalThatIsNotAnAccount_clearsNothing() {
     try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
       failedSignIns.onSignIn(
-          new AuthenticationSuccessEvent(new TestingAuthenticationToken("someone", "secret")));
+          new AuthenticationSuccessEvent(
+              new TestingAuthenticationToken("someone", TestData.password())));
     }
 
     verifyNoInteractions(lockouts);
@@ -112,13 +115,13 @@ class FailedSignInsTest {
 
   private static AuthenticationFailureBadCredentialsEvent wrongPassword(String email) {
     return new AuthenticationFailureBadCredentialsEvent(
-        UsernamePasswordAuthenticationToken.unauthenticated(email, "wrong"),
+        UsernamePasswordAuthenticationToken.unauthenticated(email, TestData.password()),
         new BadCredentialsException("wrong"));
   }
 
-  private static SignInUser user(UUID tenantId) {
+  private SignInUser user(UUID tenantId) {
     return new SignInUser(
-        UUID.randomUUID(), tenantId, "ada@pasta.test", "hash", true, false, Set.of(Role.CUSTOMER));
+        UUID.randomUUID(), tenantId, email, "hash", true, false, Set.of(Role.CUSTOMER));
   }
 
   private static UsernamePasswordAuthenticationToken signedIn(SignInUser user) {

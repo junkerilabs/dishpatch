@@ -49,7 +49,7 @@ class ImageUploadsTest {
   void ticket_signsTheTenantsFolderForThePurpose() {
     UploadTicket ticket = uploads.ticket("menus/item-1");
 
-    assertThat(ticket.folder()).isEqualTo("root/" + TENANT + "/menus/item-1");
+    assertThat(ticket.folder()).isEqualTo("root/%s/menus/item-1".formatted(TENANT));
     assertThat(ticket.allowedFormats()).isEqualTo("jpg,png");
   }
 
@@ -61,7 +61,7 @@ class ImageUploadsTest {
 
   @Test
   void confirm_acceptsAnUploadWithinTheLimits() {
-    String id = "root/" + TENANT + "/logo/a";
+    String id = logo("a");
     store.upload(id, "PNG", 10 * 1024, 500, 1);
 
     assertThat(uploads.confirm("logo", id).publicId()).isEqualTo(id);
@@ -69,14 +69,13 @@ class ImageUploadsTest {
 
   @Test
   void confirm_refusedUpload_isDeletedAtOnce() {
-    String folder = "root/" + TENANT + "/logo/";
-    store.upload(folder + "big", "png", 10 * 1024 + 1, 10, 10);
-    store.upload(folder + "tall", "png", 10, 10, 501);
-    store.upload(folder + "empty", "png", 10, 0, 10);
-    store.upload(folder + "gif", "gif", 10, 10, 10);
+    store.upload(logo("big"), "png", 10 * 1024 + 1, 10, 10);
+    store.upload(logo("tall"), "png", 10, 10, 501);
+    store.upload(logo("empty"), "png", 10, 0, 10);
+    store.upload(logo("gif"), "gif", 10, 10, 10);
 
     for (String name : List.of("big", "tall", "empty", "gif")) {
-      assertThatThrownBy(() -> uploads.confirm("logo", folder + name))
+      assertThatThrownBy(() -> uploads.confirm("logo", logo(name)))
           .isInstanceOf(DomainException.class)
           .extracting(e -> ((DomainException) e).code())
           .isEqualTo(MediaErrorCode.INVALID_IMAGE);
@@ -93,7 +92,7 @@ class ImageUploadsTest {
             throw new DomainException(MediaErrorCode.MEDIA_UNAVAILABLE, "down");
           }
         };
-    String id = "root/" + TENANT + "/logo/gif";
+    String id = logo("gif");
     ((FakeImageStore) failing).upload(id, "gif", 10, 10, 10);
     ImageUploads withFailingDeletes =
         new ImageUploads(failing, properties, scheduler, Clock.systemUTC());
@@ -107,9 +106,7 @@ class ImageUploadsTest {
   void confirm_idOutsideTheFolderOrMissing_isNotFound() {
     for (String id :
         List.of(
-            "root/" + UUID.randomUUID() + "/logo/a",
-            "root/" + TENANT + "/logo/../menus/a",
-            "root/" + TENANT + "/logo/missing")) {
+            "root/%s/logo/a".formatted(UUID.randomUUID()), logo("../menus/a"), logo("missing"))) {
       assertThatThrownBy(() -> uploads.confirm("logo", id))
           .extracting(e -> ((DomainException) e).code())
           .isEqualTo(MediaErrorCode.IMAGE_NOT_FOUND);
@@ -118,8 +115,12 @@ class ImageUploadsTest {
 
   @Test
   void scheduleDelete_schedulesTheTaskForTheImage() {
-    uploads.scheduleDelete("root/" + TENANT + "/logo/a");
+    uploads.scheduleDelete(logo("a"));
 
     verify(scheduler).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  private static String logo(String name) {
+    return "root/%s/logo/%s".formatted(TENANT, name);
   }
 }

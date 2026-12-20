@@ -9,6 +9,7 @@ import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.FakeImageStore;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -33,16 +34,17 @@ class MediaConfigurationTest {
 
   @Test
   void imageStore_withAnAccount_isCloudinary() {
-    assertThat(configuration.imageStore(properties("cloudinary://k:s@demo")))
+    assertThat(configuration.imageStore(properties(account(TestData.secret("", 27)))))
         .isInstanceOf(CloudinaryImageStore.class);
   }
 
   @Test
   void properties_toString_hidesTheAccount() {
-    MediaProperties properties = properties("cloudinary://k:very-secret@demo");
+    String secret = TestData.secret("", 27);
+    MediaProperties properties = properties(account(secret));
 
     assertThat(properties.canUpload()).isTrue();
-    assertThat(properties.toString()).doesNotContain("very-secret");
+    assertThat(properties.toString()).doesNotContain(secret);
     assertThat(properties(null).canUpload()).isFalse();
   }
 
@@ -59,6 +61,10 @@ class MediaConfigurationTest {
         mock(ExecutionContext.class));
 
     assertThat(store.deleted()).containsExactly("f/a");
+  }
+
+  private static String account(String secret) {
+    return "cloudinary://%s:%s@demo".formatted(TestData.secret("", 15), secret);
   }
 
   private static MediaProperties properties(String url) {

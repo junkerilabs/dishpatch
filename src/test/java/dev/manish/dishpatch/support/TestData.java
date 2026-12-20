@@ -65,6 +65,16 @@ public final class TestData {
   }
 
   /**
+   * A public IPv4 address, never loopback, private or link-local, for a client that must not look
+   * like a local proxy.
+   *
+   * @return the address in dotted form
+   */
+  public static String publicIpv4() {
+    return locked(() -> FAKER.internet().publicIpV4Address());
+  }
+
+  /**
    * An IPv6 address.
    *
    * @return the address
