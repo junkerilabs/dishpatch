@@ -25,6 +25,11 @@ through a transaction pooler, because Flyway's lock and the tests need a session
 `NEON_URL` holds Neon's pooled connection string, the workflow drops `-pooler` from the host, which
 Neon documents as the difference between its pooled and direct strings.
 
+On Neon, PostGIS's own `spatial_ref_sys` table belongs to Neon's admin role, so the migrations
+can't grant the application login write access to it. The application only reads it (coordinate
+conversions look systems up there), so `RuntimeLoginIT` checks writes on the tables the migrations
+create and checks separately that the application login can read `spatial_ref_sys`.
+
 ## How a run works
 
 1. A small first job picks the server from the pull request number (or the run number for merges
