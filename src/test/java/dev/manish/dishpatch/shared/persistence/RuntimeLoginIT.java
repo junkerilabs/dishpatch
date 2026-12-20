@@ -11,7 +11,11 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -28,7 +32,9 @@ class RuntimeLoginIT {
 
   @Autowired private JdbcClient jdbc;
 
-  @Autowired private PostgreSQLContainer postgres;
+  @Autowired private FlywayConnectionDetails schemaOwner;
+  @Autowired private ObjectProvider<PostgreSQLContainer> container;
+  @Autowired private JdbcConnectionDetails applicationLogin;
 
   private UUID tenantId;
 
@@ -48,7 +54,8 @@ class RuntimeLoginIT {
   @Test
   void application_connectsAsTheRuntimeLogin() {
     assertThat(jdbc.sql("select current_user").query(String.class).single())
-        .isEqualTo(PostgresContainerConfiguration.RUNTIME_LOGIN);
+        .isEqualTo(applicationLogin.getUsername())
+        .isNotEqualTo(schemaOwner.getUsername());
   }
 
   @Test
@@ -120,7 +127,7 @@ class RuntimeLoginIT {
   void schemaOwner_isStillStoppedByTheAuditTriggers() throws Exception {
     try (Connection owner =
             DriverManager.getConnection(
-                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                schemaOwner.getJdbcUrl(), schemaOwner.getUsername(), schemaOwner.getPassword());
         PreparedStatement update =
             owner.prepareStatement(
                 "update audit_events set action = 'NOTHING' where tenant_id = ?")) {
@@ -130,14 +137,22 @@ class RuntimeLoginIT {
     }
   }
 
+  // The script runs inside the PostgreSQL image, so this needs the test container; the Aiven run
+  // has none and covers only what runs against the database.
   @Test
+  @DisabledIfEnvironmentVariable(
+      named = "DISHPATCH_TEST_EXTERNAL_DATABASE",
+      matches = "true",
+      disabledReason = "runs the login script inside the test container")
   void loginScript_refusesToResetTheSchemaOwner() throws Exception {
     var result =
-        postgres.execInContainer(
-            "sh",
-            "-c",
-            "APP_DB_USERNAME=\"$POSTGRES_USER\" APP_DB_PASSWORD=unused sh"
-                + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
+        container
+            .getObject()
+            .execInContainer(
+                "sh",
+                "-c",
+                "APP_DB_USERNAME=\"$POSTGRES_USER\" APP_DB_PASSWORD=unused sh"
+                    + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
 
     assertThat(result.getExitCode()).isEqualTo(1);
     assertThat(result.getStderr()).contains("must differ from POSTGRES_USER");

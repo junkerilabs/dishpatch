@@ -99,8 +99,8 @@ services:
     logging: *logging
 
   postgres:
-    # Same image as local development and the tests: PostgreSQL 17 with PostGIS.
-    image: postgis/postgis:17-3.7
+    # Same image as local development and the tests: PostgreSQL 18 with PostGIS.
+    image: postgis/postgis:18-3.7
     restart: unless-stopped
     # pg_stat_statements only collects statistics when the server preloads it.
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
@@ -112,7 +112,8 @@ services:
       APP_DB_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in deploy/.env}
     # No published ports: only containers in this project can reach the database.
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql/18/docker.
+      - postgres18-data:/var/lib/postgresql
       # Creates the application's login when the volume is first created.
       - ./postgres/create-runtime-login.sh:/docker-entrypoint-initdb.d/10-create-runtime-login.sh:ro
     mem_limit: ${POSTGRES_MEMORY:-256m}
@@ -133,4 +134,4 @@ networks:
         - subnet: ${DEPLOY_SUBNET:-172.31.250.0/24}
 
 volumes:
-  postgres-data:
+  postgres18-data:

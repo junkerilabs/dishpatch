@@ -1,0 +1,173 @@
+name: Aiven integration
+
+# Runs the Flyway migrations and the database and API integration tests against the shared Aiven
+# PostgreSQL 18 database, the same major version the pull request build's throwaway container runs
+# (PostgresContainerConfiguration.POSTGRES_MAJOR). Every run gets its own empty database and its own
+# application login on the Aiven server, created here and dropped at the end, so runs never see each
+# other's data and the migrations always start from empty. Spring Boot validates the applied
+# migrations on every start, and DishpatchApplicationIT checks the server's major version and that no
+# migration is left pending.
+#
+# It runs on pull requests, so it can be made a required check, and after every merge to main.
+# The DATABASE_URL secret holds the server's admin service URI exactly as the Aiven console shows
+# it (the postgres:// form, with the login, host, port, database and sslmode=require).
+# Dependabot pull requests read Dependabot secrets only, so the secret is needed there too
+# (docs/operations/branch-protection.md).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions: {}
+
+# Pull request runs take turns: one at a time across all pull requests, and a running one is never
+# cancelled. Runs for main (merges and manual runs) take turns in their own line, so a waiting pull
+# request run never drops a run for main. GitHub keeps one waiting run per line: a newer one replaces
+# it, and the replaced run shows as cancelled until it is run again.
+concurrency:
+  group: >-
+    ${{ github.event_name == 'pull_request' && 'aiven-integration-pull-requests'
+    || format('aiven-integration-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    name: Aiven integration tests
+    # Fork pull requests get no secrets.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # Turns the Aiven URI into libpq variables for psql and the JDBC settings the application
+      # reads. The password is masked before it is written anywhere.
+      - name: Read the database secret
+        env:
+          AIVEN_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$AIVEN_DATABASE_URL" ]; then
+            echo "::error::The DATABASE_URL secret is not set. Dependabot pull requests need it as a Dependabot secret too."
+            exit 1
+          fi
+          python3 -I - <<'PY'
+          import os, urllib.parse
+          url = urllib.parse.urlsplit(os.environ["AIVEN_DATABASE_URL"].strip())
+          if url.scheme not in ("postgres", "postgresql") or not (url.username and url.password and url.hostname):
+              print("::error::DATABASE_URL must be the service URI from the Aiven console, in the postgres:// form with the login and host.")
+              raise SystemExit(1)
+          user = urllib.parse.unquote(url.username)
+          password = urllib.parse.unquote(url.password)
+          print(f"::add-mask::{password}")
+          # The repository is public, so its logs are too: the host stays out of them as well.
+          print(f"::add-mask::{url.hostname}")
+          sslmode = urllib.parse.parse_qs(url.query).get("sslmode", ["require"])[0]
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"PGHOST={url.hostname}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
+              env.write(f"PGPASSWORD={password}\nPGSSLMODE={sslmode}\n")
+              env.write(f"PGDATABASE={url.path.lstrip('/') or 'defaultdb'}\n")
+          PY
+
+      - name: Create this run's database and login
+        id: db
+        run: |
+          name="ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          app_login="${name}_app"
+          app_password="$(openssl rand -hex 24)"
+          echo "::add-mask::${app_password}"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          echo "login=${app_login}" >> "$GITHUB_OUTPUT"
+
+          # template0 gives an empty database with no extensions, like a fresh container.
+          psql -v ON_ERROR_STOP=1 --no-psqlrc -c "CREATE DATABASE ${name} TEMPLATE template0 ENCODING 'UTF8'"
+          # The same script the Compose files and the test container use (KAN-209).
+          POSTGRES_USER="$PGUSER" POSTGRES_DB="$name" \
+            APP_DB_USERNAME="$app_login" APP_DB_PASSWORD="$app_password" \
+            sh deploy/postgres/create-runtime-login.sh
+
+          jdbc_url="jdbc:postgresql://${PGHOST}:${PGPORT}/${name}?sslmode=${PGSSLMODE}"
+          {
+            echo "DATABASE_URL=${jdbc_url}"
+            echo "SPRING_FLYWAY_URL=${jdbc_url}"
+            echo "DATABASE_USERNAME=${app_login}"
+            echo "DATABASE_PASSWORD=${app_password}"
+            echo "DATABASE_MIGRATION_USERNAME=${PGUSER}"
+            echo "DATABASE_MIGRATION_PASSWORD=${PGPASSWORD}"
+          } >> "$GITHUB_ENV"
+
+      - name: Record the server
+        env:
+          RUN_DATABASE: ${{ steps.db.outputs.name }}
+        run: |
+          {
+            echo "## Aiven database"
+            echo
+            echo '```'
+            psql -v ON_ERROR_STOP=1 --no-psqlrc --dbname "$RUN_DATABASE" -A -t -F ': ' -c "
+              select 'PostgreSQL', current_setting('server_version')
+              union all select 'PostGIS available',
+                (select default_version from pg_available_extensions where name = 'postgis')
+              union all select 'Encoding', pg_encoding_to_char(encoding) from pg_database
+                where datname = current_database()
+              union all select 'Collation', datcollate from pg_database
+                where datname = current_database()
+              union all select 'Time zone', current_setting('TimeZone')
+              union all select 'Max connections', current_setting('max_connections')
+              union all select 'Reserved for admins',
+                (current_setting('superuser_reserved_connections')::int
+                 + current_setting('reserved_connections')::int)::text
+              union all select 'Client connections in use', count(*)::text from pg_stat_activity
+                where backend_type = 'client backend'"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The whole build, with the tests pointed at this run's database instead of a container.
+      # Each test context gets its own container on pull requests, but here they share one database,
+      # so only one context is kept open at a time: otherwise a cached context's background-task
+      # scheduler picks up tasks another context queued and sends their mail to its own mail server.
+      # One small pool at a time also keeps the run within the free plan's connection limit.
+      # Over the network the first start migrates from empty in about 10 seconds, so the app the
+      # OpenAPI export starts gets two minutes (240 checks, 500 ms apart) instead of the default 30s.
+      - name: Migrate and run the integration tests
+        env:
+          DISHPATCH_TEST_EXTERNAL_DATABASE: "true"
+          DATABASE_POOL_MAX_SIZE: "3"
+        run: >-
+          ./mvnw -B -ntp verify
+          -Dspring.test.context.cache.maxSize=1
+          -Dspring-boot.start.maxAttempts=240
+
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aiven-test-reports
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Runs even when the tests fail or the run is cancelled, so nothing is left on the server.
+      - name: Drop this run's database and login
+        if: ${{ always() && steps.db.outputs.name != '' }}
+        env:
+          RUN_DATABASE: ${{ steps.db.outputs.name }}
+          RUN_LOGIN: ${{ steps.db.outputs.login }}
+        run: |
+          psql -v ON_ERROR_STOP=1 --no-psqlrc -c "DROP DATABASE IF EXISTS ${RUN_DATABASE} WITH (FORCE)"
+          psql -v ON_ERROR_STOP=1 --no-psqlrc -c "DROP ROLE IF EXISTS ${RUN_LOGIN}"
