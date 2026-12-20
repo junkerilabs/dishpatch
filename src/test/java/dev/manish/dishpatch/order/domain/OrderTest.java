@@ -192,6 +192,11 @@ class OrderTest {
                 LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-3"));
     Money one = Money.of("1.00", "USD");
     assertThatIllegalStateException().isThrownBy(() -> unpaid.recordRefund(one, Map.of(), false));
+    Order cash =
+        Order.place(
+            OrderFixtures.customerDelivery(LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-4"));
+    cash.recordPaymentReceived();
+    assertThatIllegalStateException().isThrownBy(() -> cash.recordRefund(one, Map.of(), false));
 
     Order order = paidOrder();
     UUID lineId = order.getLines().get(0).getId();
