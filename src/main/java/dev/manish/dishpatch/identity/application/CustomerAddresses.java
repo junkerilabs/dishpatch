@@ -113,7 +113,8 @@ public class CustomerAddresses {
   private CustomerAddress load(UUID userId, UUID id) {
     return addresses
         .findByIdAndUserId(id, userId)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No address " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No address %s".formatted(id)));
   }
 
   /**

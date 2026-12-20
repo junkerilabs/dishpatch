@@ -1,0 +1,107 @@
+package dev.manish.dishpatch.shared.security;
+
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.security.oauth2.jwt.Jwt;
+
+/**
+ * A restaurant worker acting on menus, orders or payments, with the locations they may act at.
+ * Owners act at every location; staff and managers only at their own (BR-007). Controllers build it
+ * from the access token with {@link #signedIn}.
+ *
+ * @param userId the worker
+ * @param everyLocation whether they act at every location, as an owner does
+ * @param locationIds the locations they act at when not every one
+ */
+public record StaffMember(UUID userId, boolean everyLocation, Set<UUID> locationIds) {
+
+  /**
+   * Checks the parts and keeps a copy of the locations.
+   *
+   * @throws NullPointerException if the user or the locations are null
+   */
+  public StaffMember {
+    Objects.requireNonNull(userId, "userId");
+    locationIds = Set.copyOf(locationIds);
+  }
+
+  /** The role that acts at every location. */
+  static final String OWNER_ROLE = "OWNER";
+
+  /**
+   * The signed-in worker: an owner when the token carries the owner role, otherwise a staff member
+   * or manager at the locations they are assigned to now.
+   *
+   * @param accessToken the caller's staff access token, whose subject is the user id
+   * @param managedLocations reads the user's locations
+   * @return the worker
+   */
+  public static StaffMember signedIn(Jwt accessToken, ManagedLocations managedLocations) {
+    UUID userId = UUID.fromString(accessToken.getSubject());
+    List<String> roles = accessToken.getClaimAsStringList(AccessTokenIssuer.ROLES_CLAIM);
+    if (roles != null && roles.contains(OWNER_ROLE)) {
+      return owner(userId);
+    }
+    return at(userId, managedLocations.of(userId));
+  }
+
+  /**
+   * An owner, who acts at every location.
+   *
+   * @param userId the owner
+   * @return the worker
+   */
+  public static StaffMember owner(UUID userId) {
+    return new StaffMember(userId, true, Set.of());
+  }
+
+  /**
+   * A staff member or manager who acts at the given locations.
+   *
+   * @param userId the worker
+   * @param locationIds their locations
+   * @return the worker
+   */
+  public static StaffMember at(UUID userId, Set<UUID> locationIds) {
+    return new StaffMember(userId, false, locationIds);
+  }
+
+  /**
+   * Whether the worker may act at a location.
+   *
+   * @param locationId the location
+   * @return true for an owner or one of their locations
+   */
+  public boolean worksAt(UUID locationId) {
+    return everyLocation || locationIds.contains(locationId);
+  }
+
+  /**
+   * Checks that the worker may act at a location.
+   *
+   * @param locationId the location
+   * @throws DomainException with {@link LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} when they may
+   *     not
+   */
+  public void requireWorksAt(UUID locationId) {
+    if (!worksAt(locationId)) {
+      throw new DomainException(
+          LocationScopeErrorCode.LOCATION_NOT_ASSIGNED, "You can act only at your own locations");
+    }
+  }
+
+  /**
+   * Checks that the worker acts at every location, as an owner does.
+   *
+   * @throws DomainException with {@link LocationScopeErrorCode#OWNERS_ONLY} when they do not
+   */
+  public void requireEveryLocation() {
+    if (!everyLocation) {
+      throw new DomainException(
+          LocationScopeErrorCode.OWNERS_ONLY, "Only owners change what every location shares");
+    }
+  }
+}
