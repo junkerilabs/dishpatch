@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.password.CompromisedPasswordDecision;
 
@@ -14,9 +15,9 @@ class PasswordPolicyTest {
   /** An emoji outside the Basic Multilingual Plane: 1 character, 2 chars in Java, 4 UTF-8 bytes. */
   private static final String PIZZA = new String(Character.toChars(0x1F355));
 
+  private final String leaked = TestData.password();
   private final PasswordPolicy policy =
-      new PasswordPolicy(
-          password -> new CompromisedPasswordDecision("leaked-password".equals(password)));
+      new PasswordPolicy(password -> new CompromisedPasswordDecision(leaked.equals(password)));
 
   @Test
   void check_eightCharacters_isAccepted() {
@@ -56,7 +57,7 @@ class PasswordPolicyTest {
 
   @Test
   void check_leakedPassword_isCompromised() {
-    assertRefused("leaked-password", IdentityErrorCode.PASSWORD_COMPROMISED);
+    assertRefused(leaked, IdentityErrorCode.PASSWORD_COMPROMISED);
   }
 
   private void assertRefused(String password, IdentityErrorCode code) {

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,7 +23,7 @@ class AuthorizationDeniedLoggerTest {
   void onDenied_sourceThatIsNeitherRequestNorMethod_isNamedByItsType(CapturedOutput output) {
     Authentication caller =
         UsernamePasswordAuthenticationToken.authenticated(
-            "staff@pasta.test", null, List.of(new SimpleGrantedAuthority("ROLE_STAFF")));
+            TestData.email(), null, List.of(new SimpleGrantedAuthority("ROLE_STAFF")));
 
     logger.onDenied(
         new AuthorizationDeniedEvent<>(() -> caller, "report", new AuthorizationDecision(false)));

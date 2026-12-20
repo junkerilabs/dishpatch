@@ -271,6 +271,32 @@ server:
     max-swallow-size: 2MB
 
 management:
+  metrics:
+    # On every meter, so one hosted service can hold several environments apart.
+    tags:
+      application: dishpatch
+      environment: ${DEPLOY_ENVIRONMENT:local}
+    distribution:
+      # Latency budgets and alerts need p95 and p99 across instances, which takes a histogram.
+      percentiles-histogram:
+        http.server.requests: true
+    web:
+      # Requests are tagged by route template, never by the raw path. These caps stop a burst of
+      # unmatched paths from creating new series; past them, new values are dropped.
+      server:
+        max-uri-tags: 100
+      client:
+        max-uri-tags: 50
+  otlp:
+    metrics:
+      export:
+        # Pushed to the hosted service, so the app exposes no metrics endpoint. Off by default;
+        # docs/operations/metrics.md covers turning it on.
+        enabled: ${OTLP_METRICS_ENABLED:false}
+        url: ${OTLP_METRICS_URL:http://localhost:4318/v1/metrics}
+        step: ${OTLP_METRICS_STEP:60s}
+        # One series per histogram instead of one per bucket, to stay inside free tiers.
+        histogram-flavor: base2_exponential_bucket_histogram
   health:
     mail:
       # An SMTP outage must not mark the application down: email is sent by retried tasks.
