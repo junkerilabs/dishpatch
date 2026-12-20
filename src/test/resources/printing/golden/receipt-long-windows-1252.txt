@@ -1,0 +1,34 @@
+CBT--|MAKALU PIZZA|
+C----|123 Main St, Allentown, PA 18101|
+C----|(484) 753-2984|
+L----|============================================|
+CBTW-|** PICKUP **|
+CBT--|#ONLINE-2026-1234567890|
+C----|MARÍA L.  ·  Oct 13, 9:27 PM|
+L----|============================================|
+LB---| READY BY Oct 15, 12:00 PM|
+L----|--------------------------------------------|
+LB---| NOTE: Birthday order: please add 12 sets of|
+LB---|       cutlery and write 'Happy 40th Ana' on|
+LB---|       the box|
+L----|--------------------------------------------|
+LB---| 1x HIMALAYAN CHICKEN TIKKA MASALA    $21.00|
+LB---|    FAMILY PLATTER WITH NAAN|
+L----|      + Extra garlic naan              $3.00|
+L----|      + Spice level: very hot, please make|
+L----|        it as hot as you can|
+L----|      NOTE: Pack the sauces separately so|
+L----|            the naan stays crisp on the way|
+L----|            home|
+LB---| 3x CRÈME BRÛLÉE                      $19.50|
+LB---| 12x MANGO LASSI                      $51.00|
+L----|--------------------------------------------|
+L----| 16 ITEMS|
+L----| Subtotal                             $94.50|
+L----| Tax                                   $7.56|
+LBT--| TOTAL                               $102.06|
+L----|============================================|
+LB--I|   PAYMENT PENDING - CHECK BEFORE HANDOFF   |
+L----|============================================|
+L----||
+C----|Thank you for your order, María!|
