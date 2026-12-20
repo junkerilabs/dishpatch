@@ -26,8 +26,12 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
-      DATABASE_USERNAME: ${POSTGRES_USER}
-      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      # The application's own login, which only reads and writes rows, and the schema owner,
+      # which runs the migrations on startup (KAN-209).
+      DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in deploy/.env}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in deploy/.env}
+      DATABASE_MIGRATION_USERNAME: ${POSTGRES_USER}
+      DATABASE_MIGRATION_PASSWORD: ${POSTGRES_PASSWORD}
       # Pool, timeouts and slow-query logging. The defaults match application.yml.
       DATABASE_POOL_MAX_SIZE: ${DATABASE_POOL_MAX_SIZE:-10}
       DATABASE_POOL_ACQUIRE_TIMEOUT_MS: ${DATABASE_POOL_ACQUIRE_TIMEOUT_MS:-5000}
@@ -59,8 +63,7 @@ services:
       MAIL_IMPLICIT_TLS: ${MAIL_IMPLICIT_TLS:-false}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?Set MAIL_FROM_ADDRESS in deploy/.env}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
-      MAIL_SETTINGS_ENCRYPTION_KEY: ${MAIL_SETTINGS_ENCRYPTION_KEY:?Set MAIL_SETTINGS_ENCRYPTION_KEY in deploy/.env}
-      MAIL_SETTINGS_ENCRYPTION_SALT: ${MAIL_SETTINGS_ENCRYPTION_SALT:?Set MAIL_SETTINGS_ENCRYPTION_SALT in deploy/.env}
+      SECRETS_KEYSET: ${SECRETS_KEYSET:?Set SECRETS_KEYSET in deploy/.env}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:
@@ -105,9 +108,13 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in deploy/.env}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+      APP_DB_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in deploy/.env}
+      APP_DB_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in deploy/.env}
     # No published ports: only containers in this project can reach the database.
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      # Creates the application's login when the volume is first created.
+      - ./postgres/create-runtime-login.sh:/docker-entrypoint-initdb.d/10-create-runtime-login.sh:ro
     mem_limit: ${POSTGRES_MEMORY:-256m}
     memswap_limit: ${POSTGRES_MEMORY:-256m}
     security_opt: [no-new-privileges:true]

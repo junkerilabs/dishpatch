@@ -29,7 +29,8 @@ spring:
         read-timeout: ${TURNSTILE_READ_TIMEOUT:5s}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
-    username: ${DATABASE_USERNAME:dishpatch}
+    # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
+    username: ${DATABASE_USERNAME:dishpatch_app}
     password: ${DATABASE_PASSWORD:}
     hikari:
       pool-name: dishpatch
@@ -51,6 +52,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Migrations run as the schema owner, over the application's database URL. Migration V24
+    # grants the application's login its table rights.
+    user: ${DATABASE_MIGRATION_USERNAME:dishpatch}
+    password: ${DATABASE_MIGRATION_PASSWORD:}
   data:
     web:
       # Every list is paged (ADR 0012). Spring Data binds ?page, ?size and ?sort into Pageable and
@@ -195,14 +200,16 @@ dishpatch:
         capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
         period: 15m
 
+  secrets:
+    # Tink key set that encrypts stored secrets such as restaurants' SMTP passwords (KAN-143). No
+    # default: the application does not start without it. Tests set a throwaway key set in
+    # src/test/resources/config. See docs/operations/secret-encryption.md.
+    keyset: ${SECRETS_KEYSET:}
+
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.
     from-address: ${MAIL_FROM_ADDRESS:no-reply@dishpatch.localhost}
     from-name: ${MAIL_FROM_NAME:Dishpatch}
-    # Encrypt restaurants' SMTP passwords at rest. No defaults: the application does not start
-    # without them. Tests set throwaway values in src/test/resources/config.
-    settings-encryption-key: ${MAIL_SETTINGS_ENCRYPTION_KEY:}
-    settings-encryption-salt: ${MAIL_SETTINGS_ENCRYPTION_SALT:}
     # Lets a restaurant's account send unencrypted or to a private network address, such as
     # Mailpit on localhost. Local development only; always off under the prod profile.
     allow-unsafe-tenant-servers: ${MAIL_ALLOW_UNSAFE_TENANT_SERVERS:false}
@@ -319,8 +326,8 @@ spring:
 
 ---
 # Staging and production (the container image turns this profile on). The database settings have
-# no development defaults here: DeploymentDatabaseSettings stops the application when one is
-# missing or the password is shorter than 16 characters. The API documentation is never served.
+# no development defaults here: DeploymentDatabaseSettings and DeploymentMigrationSettings stop the
+# application when one is missing or a password is shorter than 16 characters. The API documentation is never served.
 spring:
   config:
     activate:
@@ -329,6 +336,9 @@ spring:
     url: ${DATABASE_URL:}
     username: ${DATABASE_USERNAME:}
     password: ${DATABASE_PASSWORD:}
+  flyway:
+    user: ${DATABASE_MIGRATION_USERNAME:}
+    password: ${DATABASE_MIGRATION_PASSWORD:}
   mail:
     # No development defaults: an unset MAIL_HOST stops the application (MailConfiguration), and
     # an unset MAIL_FROM_ADDRESS fails validation. STARTTLS is required unless switched off.

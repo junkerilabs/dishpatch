@@ -1,0 +1,218 @@
+package dev.manish.dishpatch.printing.domain;
+
+import dev.manish.dishpatch.printing.domain.PrintableItem.AddOn;
+import dev.manish.dishpatch.printing.domain.PrintableOrder.Customer;
+import dev.manish.dishpatch.printing.domain.PrintableOrder.Delivery;
+import dev.manish.dishpatch.printing.domain.PrintableOrder.Totals;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Currency;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.UnaryOperator;
+
+/** Sample orders for the template tests, matching the legacy receipt tests where they overlap. */
+final class PrintableOrders {
+
+  static final PrintableStore STORE =
+      new PrintableStore(
+          "Makalu Pizza", List.of("123 Main St", "Allentown, PA 18101"), "+14847532984", "");
+
+  static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+
+  /** 01:27 UTC on Oct 14 is 9:27 PM on Oct 13 in New York. */
+  static final Instant PLACED = Instant.parse("2026-10-14T01:27:00Z");
+
+  private PrintableOrders() {}
+
+  static BigDecimal usd(String amount) {
+    return new BigDecimal(amount);
+  }
+
+  static Totals totals(String subtotal, String tax, String total) {
+    return new Totals(
+        usd(subtotal),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        usd(tax),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        usd(total),
+        BigDecimal.ZERO);
+  }
+
+  static List<PrintableItem> items() {
+    return List.of(
+        new PrintableItem("Fried Calamari", 1, usd("12.95"), List.of(), ""),
+        new PrintableItem(
+            "Chicken Momo",
+            2,
+            usd("9.00"),
+            List.of(new AddOn("Steamed", BigDecimal.ZERO), new AddOn("Extra sauce", usd("0.50"))),
+            "no cilantro"));
+  }
+
+  /** The delivery order from the legacy "modern receipt" tests. */
+  static PrintableOrder delivery() {
+    return new PrintableOrder(
+        "ORDER-00002",
+        Fulfillment.DELIVERY,
+        PLACED,
+        DueTime.at(Instant.parse("2026-10-14T01:57:00Z")),
+        NEW_YORK,
+        Locale.US,
+        Currency.getInstance("USD"),
+        new Customer("James Doe", "+14847532984"),
+        new Delivery(
+            List.of("123 Oak Ave", "Apt 4", "Allentown, PA 18101"),
+            Dropoff.LEAVE_AT_DOOR,
+            "Gate code 1234"),
+        items(),
+        totals("30.95", "1.86", "32.81"),
+        PaymentState.PAID,
+        "Ring the side door");
+  }
+
+  static PrintableOrder pickup() {
+    return new PrintableOrder(
+        "1042",
+        Fulfillment.PICKUP,
+        PLACED,
+        DueTime.inMinutes(20),
+        NEW_YORK,
+        Locale.US,
+        Currency.getInstance("USD"),
+        new Customer("Alex", "+17185550142"),
+        Delivery.NONE,
+        List.of(
+            new PrintableItem("Margherita Pizza", 2, usd("9.50"), List.of(), ""),
+            new PrintableItem(
+                "Cola", 1, usd("2.00"), List.of(new AddOn("No ice", BigDecimal.ZERO)), "")),
+        totals("21.00", "1.68", "22.68"),
+        PaymentState.COLLECT_CASH,
+        "");
+  }
+
+  static PrintableOrder refunded() {
+    PrintableOrder order = delivery();
+    return new PrintableOrder(
+        order.orderNumber(),
+        order.fulfillment(),
+        order.placedAt(),
+        order.due(),
+        order.zone(),
+        order.locale(),
+        order.currency(),
+        order.customer(),
+        order.delivery(),
+        order.items(),
+        new Totals(
+            usd("30.95"),
+            usd("3.99"),
+            usd("1.50"),
+            usd("1.86"),
+            usd("5.00"),
+            usd("4.00"),
+            usd("37.30"),
+            usd("12.95")),
+        PaymentState.REFUNDED,
+        order.notes());
+  }
+
+  /** A long order: many items, long names, notes and a due time on another day. */
+  static PrintableOrder longOrder() {
+    PrintableOrder order = pickup();
+    return new PrintableOrder(
+        "ONLINE-2026-1234567890",
+        Fulfillment.PICKUP,
+        PLACED,
+        DueTime.at(Instant.parse("2026-10-15T16:00:00Z")),
+        NEW_YORK,
+        Locale.US,
+        order.currency(),
+        new Customer("María José García López", ""),
+        Delivery.NONE,
+        List.of(
+            new PrintableItem(
+                "Himalayan Chicken Tikka Masala Family Platter With Naan",
+                1,
+                usd("24.00"),
+                List.of(
+                    new AddOn("Extra garlic naan", usd("3.00")),
+                    new AddOn(
+                        "Spice level: very hot, please make it as hot as you can",
+                        BigDecimal.ZERO)),
+                "Pack the sauces separately so the naan stays crisp on the way home"),
+            new PrintableItem("Crème brûlée", 3, usd("6.50"), List.of(), ""),
+            new PrintableItem("Mango lassi", 12, usd("4.25"), List.of(), "")),
+        totals("94.50", "7.56", "102.06"),
+        PaymentState.PENDING,
+        "Birthday order: please add 12 sets of cutlery and write 'Happy 40th Ana' on the box");
+  }
+
+  static PrintableOrder with(PrintableOrder order, UnaryOperator<Builder> change) {
+    return change.apply(new Builder(order)).build();
+  }
+
+  /** Copies a sample order with a few parts changed. */
+  static final class Builder {
+    private final PrintableOrder base;
+    private List<PrintableItem> items;
+    private PaymentState payment;
+    private DueTime due;
+    private Delivery delivery;
+    private Customer customer;
+
+    Builder(PrintableOrder base) {
+      this.base = base;
+      this.items = base.items();
+      this.payment = base.paymentState();
+      this.due = base.due();
+      this.delivery = base.delivery();
+      this.customer = base.customer();
+    }
+
+    Builder items(List<PrintableItem> value) {
+      items = value;
+      return this;
+    }
+
+    Builder payment(PaymentState value) {
+      payment = value;
+      return this;
+    }
+
+    Builder due(DueTime value) {
+      due = value;
+      return this;
+    }
+
+    Builder delivery(Delivery value) {
+      delivery = value;
+      return this;
+    }
+
+    Builder customer(Customer value) {
+      customer = value;
+      return this;
+    }
+
+    PrintableOrder build() {
+      return new PrintableOrder(
+          base.orderNumber(),
+          base.fulfillment(),
+          base.placedAt(),
+          due,
+          base.zone(),
+          base.locale(),
+          base.currency(),
+          customer,
+          delivery,
+          items,
+          base.totals(),
+          payment,
+          base.notes());
+    }
+  }
+}
