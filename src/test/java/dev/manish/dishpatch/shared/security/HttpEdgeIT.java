@@ -33,7 +33,7 @@ import org.springframework.core.Ordered;
  */
 class HttpEdgeIT {
 
-  private static final String CLIENT = TestData.ipv4();
+  private static final String CLIENT = TestData.publicIpv4();
 
   @Nested
   @SpringBootTest(
