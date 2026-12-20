@@ -43,6 +43,8 @@
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
     <cloudinary.version>2.7.0</cloudinary.version>
+    <tink.version>1.24.0</tink.version>
+    <datafaker.version>3.0.0</datafaker.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -120,6 +122,12 @@
       <version>${libphonenumber.version}</version>
     </dependency>
     <dependency>
+      <!-- Encrypts stored secrets with key ids and rotation (KAN-143). -->
+      <groupId>com.google.crypto.tink</groupId>
+      <artifactId>tink</artifactId>
+      <version>${tink.version}</version>
+    </dependency>
+    <dependency>
       <!-- Scheduled jobs and side-effect tasks on PostgreSQL (ADR 0013). -->
       <groupId>com.github.kagkarlsson</groupId>
       <artifactId>db-scheduler-spring-boot-4-starter</artifactId>
@@ -177,6 +185,14 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Generates test values such as emails, addresses and fake keys, so tests hold no literals
+         that look like secrets (TestData). -->
+    <dependency>
+      <groupId>net.datafaker</groupId>
+      <artifactId>datafaker</artifactId>
+      <version>${datafaker.version}</version>
       <scope>test</scope>
     </dependency>
     <!-- Checks MockMvc responses against the OpenAPI 3.1 schemas in docs/api/openapi.json. -->
