@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.location.api;
 
+import dev.manish.dishpatch.location.api.LocationCategoryRequests.CategoryAssignmentRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.CreateLocationRequest;
 import dev.manish.dishpatch.location.api.LocationRequests.UpdateLocationRequest;
 import dev.manish.dishpatch.location.application.AdminLocation;
+import dev.manish.dishpatch.location.application.LocationCategoryAssignments;
 import dev.manish.dishpatch.location.application.LocationManagement;
 import dev.manish.dishpatch.location.domain.ArchivedLocation;
 import dev.manish.dishpatch.shared.tenancy.TenantDirectory;
@@ -12,11 +14,13 @@ import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -50,10 +54,15 @@ public class PlatformLocationController {
   private static final SortAllowlist SORTABLE = SortAllowlist.of("name");
 
   private final LocationManagement locations;
+  private final LocationCategoryAssignments assignments;
   private final TenantDirectory tenants;
 
-  PlatformLocationController(LocationManagement locations, TenantDirectory tenants) {
+  PlatformLocationController(
+      LocationManagement locations,
+      LocationCategoryAssignments assignments,
+      TenantDirectory tenants) {
     this.locations = locations;
+    this.assignments = assignments;
     this.tenants = tenants;
   }
 
@@ -213,5 +222,64 @@ public class PlatformLocationController {
       @PathVariable UUID tenantId, @PathVariable UUID locationId) {
     return LocationManagementController.respond(
         tenants.within(tenantId, () -> locations.restore(locationId)));
+  }
+
+  /**
+   * The categories one of a tenant's locations is in.
+   *
+   * @param tenantId the tenant
+   * @param locationId the location
+   * @return its categories in list order
+   */
+  @GetMapping("/{locationId}/categories")
+  @Operation(
+      operationId = "getTenantLocationCategories",
+      summary = "Read a tenant's location's categories")
+  public List<LocationCategoryResponse> getTenantLocationCategories(
+      @PathVariable UUID tenantId, @PathVariable UUID locationId) {
+    return tenants.within(
+        tenantId,
+        () ->
+            assignments.categoriesOf(locationId).stream()
+                .map(LocationCategoryResponse::of)
+                .toList());
+  }
+
+  /**
+   * Replaces the categories one of a tenant's locations is in.
+   *
+   * @param tenantId the tenant
+   * @param locationId the location
+   * @param request every category it should be in
+   * @return its categories in list order
+   */
+  @PutMapping("/{locationId}/categories")
+  @Operation(
+      operationId = "assignTenantLocationCategories",
+      summary = "Set a tenant's location's categories")
+  @ApiResponse(
+      responseCode = "200",
+      description = "The location's categories",
+      content =
+          @Content(
+              array =
+                  @ArraySchema(schema = @Schema(implementation = LocationCategoryResponse.class))))
+  @ApiResponse(
+      responseCode = "422",
+      description = "A new category is unknown or archived",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public List<LocationCategoryResponse> assignTenantLocationCategories(
+      @PathVariable UUID tenantId,
+      @PathVariable UUID locationId,
+      @Valid @RequestBody CategoryAssignmentRequest request) {
+    return tenants.within(
+        tenantId,
+        () ->
+            assignments.assign(locationId, request.categoryIds()).stream()
+                .map(LocationCategoryResponse::of)
+                .toList());
   }
 }

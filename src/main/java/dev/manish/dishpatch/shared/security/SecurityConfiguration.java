@@ -155,7 +155,8 @@ public class SecurityConfiguration {
     "/api/v1/client-config",
     "/api/v1/locations",
     "/api/v1/locations/*",
-    "/api/v1/locations/*/announcements"
+    "/api/v1/locations/*/announcements",
+    "/api/v1/location-categories"
   };
 
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */

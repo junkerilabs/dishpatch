@@ -164,6 +164,23 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/restore",
               OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/location-categories", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/location-categories", OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/platform/location-categories/{categoryId}", OPERATORS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/platform/location-categories/order", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/location-categories/{categoryId}/archive",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/categories",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/categories",
+              OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/domains", OPERATORS),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/domains", OPERATORS),
           new Endpoint(
@@ -195,6 +212,7 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/location-categories", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/locations/{locationId}/delivery-check", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/announcements", PUBLIC),
           new Endpoint(

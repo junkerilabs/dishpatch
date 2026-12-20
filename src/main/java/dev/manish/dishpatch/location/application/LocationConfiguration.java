@@ -6,6 +6,8 @@ import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
+import dev.manish.dishpatch.location.infrastructure.LocationCategoryAssignmentRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationCategoryRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
@@ -172,5 +174,36 @@ class LocationConfiguration {
       LocationRepository locations,
       ApplicationEventPublisher events) {
     return new Announcements(announcements, locations, events, CLOCK);
+  }
+
+  /**
+   * Operators' location categories.
+   *
+   * @param categories the category table
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationCategories locationCategories(
+      LocationCategoryRepository categories, ApplicationEventPublisher events) {
+    return new LocationCategories(categories, events, CLOCK);
+  }
+
+  /**
+   * Which categories locations are in.
+   *
+   * @param locations the location table
+   * @param categories the category table
+   * @param assignments the assignment table
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationCategoryAssignments locationCategoryAssignments(
+      LocationRepository locations,
+      LocationCategoryRepository categories,
+      LocationCategoryAssignmentRepository assignments,
+      ApplicationEventPublisher events) {
+    return new LocationCategoryAssignments(locations, categories, assignments, events);
   }
 }

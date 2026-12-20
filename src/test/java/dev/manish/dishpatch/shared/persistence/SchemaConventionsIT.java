@@ -47,7 +47,7 @@ class SchemaConventionsIT {
    */
   private static final String GLOBAL_TABLES =
       "('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens',"
-          + " 'platform_audit_events')";
+          + " 'platform_audit_events', 'location_categories')";
 
   /**
    * Foreign keys between two tenant-owned tables that do not carry {@code tenant_id} across, as
