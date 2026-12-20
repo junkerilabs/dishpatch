@@ -90,7 +90,7 @@ public class Review extends TenantOwnedEntity {
   private static String text(String value, String field, int max) {
     String stripped = value == null ? "" : value.strip();
     if (stripped.isEmpty() || stripped.length() > max) {
-      throw invalid(field + " must be 1 to " + max + " characters.");
+      throw invalid("%s must be 1 to %d characters.".formatted(field, max));
     }
     return stripped;
   }
