@@ -84,7 +84,7 @@ class SchemaConventionsIT {
   @Test
   void migrations_createTheSharedTables() {
     List<String> tables =
-        jdbc.sql("with own as (" + OWN_TABLES + ") select relname from own order by relname")
+        jdbc.sql("with own as (%s) select relname from own order by relname".formatted(OWN_TABLES))
             .query(String.class)
             .list();
 
@@ -313,7 +313,7 @@ class SchemaConventionsIT {
   }
 
   private List<String> violations(String query) {
-    return jdbc.sql("with own as (" + OWN_TABLES + ") " + query + " order by 1")
+    return jdbc.sql("with own as (%s) %s order by 1".formatted(OWN_TABLES, query))
         .query(String.class)
         .list();
   }
