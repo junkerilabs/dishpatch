@@ -177,6 +177,27 @@ class ReviewControllerIT {
   }
 
   @Test
+  void archivedLocation_reviewsById_areNotFound() throws Exception {
+    String id = addedId(owner, review("Ana", 5, "2026-11-01T12:00:00Z"));
+    TestLocations.archive(jdbc, owner.locationId());
+
+    mvc.perform(as(owner, "MANAGER", get(reviews(owner) + "/" + id)))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+        .andExpect(matchesContract());
+    mvc.perform(
+            as(owner, "MANAGER", patch(reviews(owner) + "/" + id))
+                .contentType(MERGE_PATCH)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content("{\"hidden\": true}"))
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract());
+    mvc.perform(as(owner, "MANAGER", delete(reviews(owner) + "/" + id)))
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract());
+  }
+
+  @Test
   void anotherTenantsLocationAndReview_areNotFound() throws Exception {
     String id = addedId(owner, review("Ana", 5, "2026-11-01T12:00:00Z"));
 

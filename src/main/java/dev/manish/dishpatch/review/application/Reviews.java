@@ -55,7 +55,8 @@ public class Reviews {
    * @param locationId the location
    * @param reviewId the review
    * @return the review
-   * @throws DomainException {@code NOT_FOUND} when the location has no such review
+   * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location or it has
+   *     no such review
    */
   @Transactional(readOnly = true)
   public Review get(UUID locationId, UUID reviewId) {
@@ -96,8 +97,8 @@ public class Reviews {
    * @param precondition the version the caller last read
    * @param hidden whether to hide it, or {@code null} to leave it as it is
    * @return the saved review
-   * @throws DomainException {@code NOT_FOUND} when the location has no such review, and {@code
-   *     PRECONDITION_FAILED} when it changed since the caller read it
+   * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location or it has
+   *     no such review, and {@code PRECONDITION_FAILED} when it changed since the caller read it
    */
   @Transactional
   public Review update(UUID locationId, UUID reviewId, IfMatch precondition, Boolean hidden) {
@@ -114,15 +115,17 @@ public class Reviews {
    *
    * @param locationId the location
    * @param reviewId the review
-   * @throws DomainException {@code NOT_FOUND} when the location has no such review
+   * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location or it has
+   *     no such review
    */
   @Transactional
   public void remove(UUID locationId, UUID reviewId) {
     reviews.delete(find(locationId, reviewId));
   }
 
-  /** The location's review, or {@code NOT_FOUND}. */
+  /** The review of an active location, or {@code NOT_FOUND}. */
   private Review find(UUID locationId, UUID reviewId) {
+    requireLocation(locationId);
     return reviews
         .findByIdAndLocationId(reviewId, locationId)
         .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such review."));
