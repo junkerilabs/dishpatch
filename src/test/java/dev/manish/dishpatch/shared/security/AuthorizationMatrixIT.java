@@ -150,7 +150,19 @@ class AuthorizationMatrixIT {
               "/api/v1/me/email",
               TENANT_ACCOUNTS,
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
-          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)));
+          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
