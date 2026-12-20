@@ -18,6 +18,7 @@ import dev.manish.dishpatch.printing.infrastructure.MosquittoContainer;
 import dev.manish.dishpatch.printing.infrastructure.MqttPrinterConnection;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.support.TestData;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -307,7 +308,7 @@ class PrintJobsIT {
             BROKER.getMappedPort(1883),
             false,
             MosquittoContainer.WORKER,
-            "wrong-password",
+            TestData.password(),
             "PrintSuccess",
             Duration.ofMillis(300),
             1);

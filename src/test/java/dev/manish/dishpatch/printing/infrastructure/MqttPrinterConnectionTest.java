@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
@@ -11,7 +12,15 @@ class MqttPrinterConnectionTest {
 
   private static PrintingSettings settings(boolean tls) {
     return new PrintingSettings(
-        true, "127.0.0.1", 1, tls, "worker", "secret", "PrintSuccess", Duration.ofMillis(200), 1);
+        true,
+        "localhost",
+        1,
+        tls,
+        "worker",
+        TestData.password(),
+        "PrintSuccess",
+        Duration.ofMillis(200),
+        1);
   }
 
   @Test
