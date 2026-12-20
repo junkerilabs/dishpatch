@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.support;
 
-import java.util.UUID;
 import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -29,7 +28,7 @@ public class PostgresContainerConfiguration {
   public static final String RUNTIME_LOGIN = "dishpatch_app";
 
   /** That login's password, new for each run of the throwaway container. */
-  private static final String RUNTIME_PASSWORD = UUID.randomUUID().toString();
+  private static final String RUNTIME_PASSWORD = TestData.password();
 
   @Bean
   @ServiceConnection(type = FlywayConnectionDetails.class)
