@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.domain.Order;
@@ -136,8 +137,12 @@ public class OrderStatuses {
   @Transactional(propagation = Propagation.MANDATORY)
   public Order recordPaymentReceived(UUID orderId) {
     Order order = find(orderId);
-    order.recordPaymentReceived();
-    return orders.saveAndFlush(order);
+    boolean changed = order.recordPaymentReceived();
+    Order saved = orders.saveAndFlush(order);
+    if (changed) {
+      events.publishEvent(new OrderPaid(saved.getId(), saved.getLocationId()));
+    }
+    return saved;
   }
 
   private Order record(Order order, OrderStatusChange change) {
