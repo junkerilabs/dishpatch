@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.pricing.RefundableOrder;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,4 +24,13 @@ public interface PayableOrders {
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
   void markPaid(UUID orderId);
+
+  /**
+   * An order's stored amounts and lines, for working out a refund (KAN-117). Refunds still waiting
+   * on the provider are not counted here; the payment module adds them.
+   *
+   * @param orderId the order
+   * @return the order, or empty when the tenant has no such order
+   */
+  Optional<RefundableOrder> refundable(UUID orderId);
 }
