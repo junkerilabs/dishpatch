@@ -115,7 +115,7 @@ public class MenuCategoryController {
             request.locationId(),
             request.name(),
             Optional.ofNullable(request.description()).orElse(""));
-    return ResponseEntity.created(URI.create(PATH + "/" + category.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, category.getId())))
         .eTag(IfMatch.etag(category.getVersion()).formattedTag())
         .body(CategoryResponse.from(category));
   }
