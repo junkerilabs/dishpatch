@@ -2,6 +2,7 @@ package dev.manish.dishpatch.printing.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -28,7 +29,7 @@ class PrintingConfigurationTest {
             "dishpatch.printing.port=1",
             "dishpatch.printing.tls=false",
             "dishpatch.printing.username=worker",
-            "dishpatch.printing.password=secret")
+            "dishpatch.printing.password=" + TestData.password())
         .run(context -> assertThat(context).hasSingleBean(MqttPrinterConnection.class));
   }
 

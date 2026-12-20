@@ -1,7 +1,7 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
-import java.util.UUID;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.MountableFile;
@@ -18,12 +18,12 @@ public final class MosquittoContainer extends GenericContainer<MosquittoContaine
   public static final String WORKER = "dishpatch-worker";
 
   /** A password made fresh for each run, so no broker password is written into the tests. */
-  public static final String WORKER_PASSWORD = UUID.randomUUID().toString();
+  public static final String WORKER_PASSWORD = TestData.password();
 
   public static final String PRINTER = "TESTPRINTER1";
 
   /** Another fresh password, shared by both printer accounts. */
-  public static final String PRINTER_PASSWORD = UUID.randomUUID().toString();
+  public static final String PRINTER_PASSWORD = TestData.password();
 
   public static final String OTHER_PRINTER = "TESTPRINTER2";
 

@@ -11,3 +11,7 @@
 2addaf5eea1cd89ab05fd35bc98903328aa4f3c7:src/test/java/dev/manish/dishpatch/location/domain/LocationIntegrationTest.java:generic-api-key:15
 2addaf5eea1cd89ab05fd35bc98903328aa4f3c7:src/test/java/dev/manish/dishpatch/shared/integration/IntegrationProviderTest.java:stripe-access-token:31
 2addaf5eea1cd89ab05fd35bc98903328aa4f3c7:src/test/java/dev/manish/dishpatch/location/infrastructure/IntegrationRepositoriesIT.java:generic-api-key:43
+
+# Test fixture for tenant domains (KAN-158): the counting sequence 0123456789abcdef twice, standing
+# in for a domain verification token. It was never a key; tests now draw such values from TestData.
+7a17ec0251ba21f6656dfe866ac13bfe1f9e8606:src/test/java/dev/manish/dishpatch/platform/infrastructure/TenantDomainRepositoryIT.java:generic-api-key:54
