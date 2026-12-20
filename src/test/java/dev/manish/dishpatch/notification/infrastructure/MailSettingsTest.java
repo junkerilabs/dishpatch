@@ -2,6 +2,7 @@ package dev.manish.dishpatch.notification.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -14,18 +15,20 @@ class MailSettingsTest {
   private static final String KEY = "dishpatch.mail.settings-encryption-key=";
   private static final String SALT = "dishpatch.mail.settings-encryption-salt=";
 
+  private final String fromAddress = TestData.email();
+  private final String key = TestData.secret("", 32);
+  private final String salt = TestData.hex(16);
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
           .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
           .withUserConfiguration(Settings.class)
           .withPropertyValues(
-              "dishpatch.mail.from-address=no-reply@dishpatch.test",
-              "dishpatch.mail.from-name=Dishpatch");
+              "dishpatch.mail.from-address=" + fromAddress, "dishpatch.mail.from-name=Dishpatch");
 
   @Test
   void startup_withKeyAndSalt_succeeds() {
     runner
-        .withPropertyValues(KEY + "k".repeat(32), SALT + "0123456789abcdef")
+        .withPropertyValues(KEY + key, SALT + salt)
         .run(context -> assertThat(context).hasNotFailed());
   }
 
@@ -37,20 +40,15 @@ class MailSettingsTest {
   @Test
   void startup_withPlaceholderSalt_fails() {
     runner
-        .withPropertyValues(KEY + "k".repeat(32), SALT + "replace-with-openssl-rand-hex-16")
+        .withPropertyValues(KEY + key, SALT + "replace-with-openssl-rand-hex-16")
         .run(context -> assertThat(context).hasFailed());
   }
 
   @Test
   void toString_leavesTheKeyAndSaltOut() {
-    MailSettings settings =
-        new MailSettings(
-            "no-reply@dishpatch.test", "Dishpatch", "k".repeat(32), "0123456789abcdef", false);
+    MailSettings settings = new MailSettings(fromAddress, "Dishpatch", key, salt, false);
 
-    assertThat(settings.toString())
-        .contains("no-reply@dishpatch.test")
-        .doesNotContain("k".repeat(32))
-        .doesNotContain("0123456789abcdef");
+    assertThat(settings.toString()).contains(fromAddress).doesNotContain(key).doesNotContain(salt);
   }
 
   @Configuration(proxyBeanMethods = false)

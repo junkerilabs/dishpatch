@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.notification.domain.SmtpAccount;
 import dev.manish.dishpatch.notification.domain.TlsMode;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,6 +21,8 @@ class SmtpSendersTest {
           "mail.smtp.timeout", "10000",
           "mail.smtp.writetimeout", "10000",
           "mail.smtp.starttls.enable", "false");
+  private static final String PASSWORD = TestData.password();
+  private static final String FROM = TestData.email();
 
   private final SmtpSenders safe = new SmtpSenders(SYSTEM_PROPERTIES, false);
 
@@ -40,7 +43,7 @@ class SmtpSendersTest {
     assertThat(sender.getHost()).isEqualTo("203.0.113.10");
     assertThat(sender.getPort()).isEqualTo(587);
     assertThat(sender.getUsername()).isEqualTo("shop-user");
-    assertThat(sender.getPassword()).isEqualTo("s3cret");
+    assertThat(sender.getPassword()).isEqualTo(PASSWORD);
   }
 
   @Test
@@ -107,8 +110,7 @@ class SmtpSendersTest {
   @Test
   void forAccount_withoutSignIn_setsNoCredentials() {
     SmtpAccount account =
-        new SmtpAccount(
-            "203.0.113.10", 25, TlsMode.STARTTLS, "", "", "orders@pasta.test", "Pasta Place");
+        new SmtpAccount("203.0.113.10", 25, TlsMode.STARTTLS, "", "", FROM, "Pasta Place");
 
     JavaMailSenderImpl sender = (JavaMailSenderImpl) safe.forAccount(account);
 
@@ -130,11 +132,10 @@ class SmtpSendersTest {
 
   @Test
   void smtpAccount_toString_leavesThePasswordOut() {
-    assertThat(account("203.0.113.10", TlsMode.STARTTLS).toString()).doesNotContain("s3cret");
+    assertThat(account("203.0.113.10", TlsMode.STARTTLS).toString()).doesNotContain(PASSWORD);
   }
 
   private static SmtpAccount account(String host, TlsMode tlsMode) {
-    return new SmtpAccount(
-        host, 587, tlsMode, "shop-user", "s3cret", "orders@pasta.test", "Pasta Place");
+    return new SmtpAccount(host, 587, tlsMode, "shop-user", PASSWORD, FROM, "Pasta Place");
   }
 }

@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.notification.infrastructure.MailSettings;
 import dev.manish.dishpatch.notification.infrastructure.SmtpSenders;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.util.Map;
@@ -30,7 +31,7 @@ class MailerTest {
           mock(SmtpSenders.class),
           mock(TenantMailSettingsService.class),
           new MailSettings(
-              "platform@dishpatch.test", "Dishpatch", "k".repeat(32), "ab".repeat(8), false),
+              TestData.email(), "Dishpatch", TestData.secret("", 32), TestData.hex(16), false),
           templates);
 
   @Test
@@ -38,7 +39,7 @@ class MailerTest {
     when(systemSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
     when(templates.process(anyString(), any(IContext.class))).thenReturn("Hello");
     MailMessage message =
-        new MailMessage("ada@pasta.test, bob@pasta.test", "Welcome", "welcome", Map.of());
+        new MailMessage(TestData.email() + ", " + TestData.email(), "Welcome", "welcome", Map.of());
 
     assertThatExceptionOfType(MailPreparationException.class)
         .isThrownBy(() -> mailer.send(message));
@@ -47,9 +48,11 @@ class MailerTest {
 
   @Test
   void mailMessage_toString_leavesTheRecipientAndVariablesOut() {
-    MailMessage message =
-        new MailMessage("ada@pasta.test", "Welcome", "welcome", Map.of("name", "Ada"));
+    String recipient = TestData.email();
+    MailMessage message = new MailMessage(recipient, "Welcome", "welcome", Map.of("name", "Ada"));
 
-    assertThat(message.toString()).isEqualTo("MailMessage[template=welcome]");
+    assertThat(message.toString())
+        .isEqualTo("MailMessage[template=welcome]")
+        .doesNotContain(recipient);
   }
 }

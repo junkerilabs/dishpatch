@@ -3,8 +3,10 @@ package dev.manish.dishpatch.identity.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.support.TestData;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
@@ -21,7 +23,7 @@ class CommonPasswordsTest {
 
   @Test
   void check_unlistedPassword_isNotCompromised() {
-    assertThat(passwords.check("tangerine-octopus-ledger").isCompromised()).isFalse();
+    assertThat(passwords.check(TestData.password()).isCompromised()).isFalse();
   }
 
   @Test
@@ -31,11 +33,12 @@ class CommonPasswordsTest {
 
   @Test
   void load_blankLines_areSkipped() {
+    String listed = TestData.password();
     CommonPasswords list =
         new CommonPasswords(
-            new ByteArrayResource("\n  \nHunter2\n".getBytes(StandardCharsets.UTF_8)));
+            new ByteArrayResource(("\n  \n" + listed + "\n").getBytes(StandardCharsets.UTF_8)));
 
-    assertThat(list.check("hunter2").isCompromised()).isTrue();
+    assertThat(list.check(listed.toLowerCase(Locale.ROOT)).isCompromised()).isTrue();
     assertThat(list.check("").isCompromised()).isFalse();
   }
 

@@ -7,6 +7,11 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import dev.manish.dishpatch.support.TestData;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -20,7 +25,7 @@ import org.springframework.web.client.RestClient;
 
 class PasswordConfigurationTest {
 
-  private static final String PASSWORD = "correct horse battery staple";
+  private static final String PASSWORD = TestData.password();
 
   private final PasswordEncoder encoder = new PasswordConfiguration().passwordEncoder();
 
@@ -30,7 +35,7 @@ class PasswordConfigurationTest {
 
     assertThat(hash).startsWith("{bcrypt}$2a$12$");
     assertThat(encoder.matches(PASSWORD, hash)).isTrue();
-    assertThat(encoder.matches("wrong password", hash)).isFalse();
+    assertThat(encoder.matches(TestData.password(), hash)).isFalse();
     assertThat(encoder.upgradeEncoding(hash)).isFalse();
   }
 
@@ -89,12 +94,19 @@ class PasswordConfigurationTest {
   }
 
   @Test
-  void combined_apiDown_allowsUnlistedPasswordAfterAskingTheApi() {
+  void combined_apiDown_allowsUnlistedPasswordAfterAskingTheApi() throws NoSuchAlgorithmException {
     RestClient.Builder client = RestClient.builder();
     MockRestServiceServer server = MockRestServiceServer.bindTo(client).build();
-    // SHA-1 of PASSWORD starts with ABF7A; it is not on the bundled list.
+    // PASSWORD is random, so it is not on the bundled list; the API is asked for its prefix.
+    String prefix =
+        HexFormat.of()
+            .withUpperCase()
+            .formatHex(
+                MessageDigest.getInstance("SHA-1")
+                    .digest(PASSWORD.getBytes(StandardCharsets.UTF_8)))
+            .substring(0, 5);
     server
-        .expect(requestTo(PasswordConfiguration.HIBP_RANGE_API + "ABF7A"))
+        .expect(requestTo(PasswordConfiguration.HIBP_RANGE_API + prefix))
         .andRespond(withServerError());
     CompromisedPasswordChecker checker =
         PasswordConfiguration.combined(
