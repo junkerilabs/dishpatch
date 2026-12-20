@@ -14,6 +14,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -22,6 +23,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,7 +59,9 @@ import tools.jackson.databind.json.JsonMapper;
 @RecordApplicationEvents
 class SignInIT {
 
-  private static final String PASSWORD = "correct horse battery";
+  private final String email = TestData.email();
+  private final String password = TestData.password();
+  private final String wrongPassword = TestData.password();
 
   @Autowired private MockMvc mvc;
   @Autowired private UserRepository users;
@@ -87,9 +91,9 @@ class SignInIT {
 
   @Test
   void register_thenLogin_returnsCustomerTokenAndRefreshCookie() throws Exception {
-    register("Ana@Example.com", PASSWORD).andExpect(status().isAccepted());
+    register(email.toUpperCase(Locale.ROOT), password).andExpect(status().isAccepted());
 
-    MvcResult result = login("ana@example.com", PASSWORD).andExpect(status().isOk()).andReturn();
+    MvcResult result = login(email, password).andExpect(status().isOk()).andReturn();
 
     assertThat(result.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
     Map<?, ?> body = json.readValue(result.getResponse().getContentAsString(), Map.class);
@@ -118,39 +122,40 @@ class SignInIT {
 
   @Test
   void register_takenEmail_answersTheSameAndKeepsTheFirstAccount() throws Exception {
-    register("ana@example.com", PASSWORD).andExpect(status().isAccepted());
-    register("ANA@example.com", "another long password").andExpect(status().isAccepted());
+    String another = TestData.password();
+    register(email, password).andExpect(status().isAccepted());
+    register(email.toUpperCase(Locale.ROOT), another).andExpect(status().isAccepted());
 
-    login("ana@example.com", PASSWORD).andExpect(status().isOk());
-    login("ana@example.com", "another long password").andExpect(status().isUnauthorized());
+    login(email, password).andExpect(status().isOk());
+    login(email, another).andExpect(status().isUnauthorized());
   }
 
   @Test
   void register_shortPassword_isRefusedByThePolicy() throws Exception {
-    register("ana@example.com", "short")
+    register(email, "short")
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("PASSWORD_TOO_SHORT"));
   }
 
   @Test
   void login_wrongPasswordAndUnknownEmail_getTheSameRefusal() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
+    saveUser(email, Role.CUSTOMER);
 
-    String wrongPassword =
-        login("ana@example.com", "not the password")
+    String wrongPasswordAnswer =
+        login(email, wrongPassword)
             .andExpect(status().isUnauthorized())
             .andReturn()
             .getResponse()
             .getContentAsString();
-    String unknownEmail =
-        login("nobody@example.com", "not the password")
+    String unknownEmailAnswer =
+        login(TestData.email(), wrongPassword)
             .andExpect(status().isUnauthorized())
             .andReturn()
             .getResponse()
             .getContentAsString();
 
-    Map<?, ?> first = json.readValue(wrongPassword, Map.class);
-    Map<?, ?> second = json.readValue(unknownEmail, Map.class);
+    Map<?, ?> first = json.readValue(wrongPasswordAnswer, Map.class);
+    Map<?, ?> second = json.readValue(unknownEmailAnswer, Map.class);
     assertThat(first.get("code")).isEqualTo("INVALID_CREDENTIALS");
     for (String field : new String[] {"code", "title", "detail", "status", "type"}) {
       assertThat(second.get(field)).as(field).isEqualTo(first.get(field));
@@ -159,28 +164,28 @@ class SignInIT {
 
   @Test
   void login_fiveWrongPasswords_locksTheAccountUntilTheLockRunsOut() throws Exception {
-    User user = saveUser("ana@example.com", Role.CUSTOMER);
+    User user = saveUser(email, Role.CUSTOMER);
     for (int i = 0; i < 5; i++) {
-      login("ana@example.com", "not the password").andExpect(status().isUnauthorized());
+      login(email, wrongPassword).andExpect(status().isUnauthorized());
     }
     assertThat(failedCount(user)).isEqualTo(5);
     Instant lockedUntil = lockedUntil(user);
     assertThat(lockedUntil).isAfter(Instant.now().plusSeconds(50));
 
     // Locked: the right password gets the same refusal as a wrong one.
-    login("ana@example.com", PASSWORD)
+    login(email, password)
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
 
     // A further wrong password doubles the lock.
-    login("ana@example.com", "not the password").andExpect(status().isUnauthorized());
+    login(email, wrongPassword).andExpect(status().isUnauthorized());
     assertThat(lockedUntil(user)).isAfter(Instant.now().plusSeconds(110));
 
     // Once the lock runs out, the right password signs in and clears the count.
     jdbc.sql("update users set locked_until = now() - interval '1 second' where id = ?")
         .param(user.getId())
         .update();
-    login("ana@example.com", PASSWORD).andExpect(status().isOk());
+    login(email, password).andExpect(status().isOk());
     assertThat(failedCount(user)).isZero();
     assertThat(lockedUntil(user)).isNull();
   }
@@ -188,7 +193,7 @@ class SignInIT {
   @Test
   @SuppressWarnings("try")
   void login_wrongPasswords_leaveTheSameEmailInAnotherTenantAlone() throws Exception {
-    final User user = saveUser("ana@example.com", Role.CUSTOMER);
+    final User user = saveUser(email, Role.CUSTOMER);
     UUID otherTenant = UUID.randomUUID();
     String otherSlug = "t-" + otherTenant;
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
@@ -196,13 +201,11 @@ class SignInIT {
         .update();
     User other;
     try (TenantContext.Scope scope = TenantContext.open(otherTenant)) {
-      other =
-          users.save(
-              new User("ana@example.com", passwordEncoder.encode(PASSWORD), "Ana", Role.CUSTOMER));
+      other = users.save(new User(email, passwordEncoder.encode(password), "Ana", Role.CUSTOMER));
     }
 
     for (int i = 0; i < 5; i++) {
-      login("ana@example.com", "not the password").andExpect(status().isUnauthorized());
+      login(email, wrongPassword).andExpect(status().isUnauthorized());
     }
 
     assertThat(failedCount(user)).isEqualTo(5);
@@ -212,9 +215,9 @@ class SignInIT {
 
   @Test
   void login_staffUser_getsStaffToken() throws Exception {
-    saveUser("chef@example.com", Role.MANAGER);
+    saveUser(email, Role.MANAGER);
 
-    MvcResult result = login("chef@example.com", PASSWORD).andExpect(status().isOk()).andReturn();
+    MvcResult result = login(email, password).andExpect(status().isOk()).andReturn();
 
     Map<?, ?> body = json.readValue(result.getResponse().getContentAsString(), Map.class);
     Map<?, ?> claims = claims((String) body.get("accessToken"));
@@ -224,18 +227,18 @@ class SignInIT {
 
   @Test
   void login_disabledUser_isRefused() throws Exception {
-    User user = saveUser("ana@example.com", Role.CUSTOMER);
+    User user = saveUser(email, Role.CUSTOMER);
     user.disable();
     asTenant(() -> users.save(user));
 
-    login("ana@example.com", PASSWORD)
+    login(email, password)
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
   }
 
   @Test
   void login_accountOfAnotherTenant_isRefused() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
+    saveUser(email, Role.CUSTOMER);
     String otherSlug = "t-" + UUID.randomUUID();
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(UUID.randomUUID(), otherSlug, otherSlug)
@@ -246,27 +249,27 @@ class SignInIT {
                 .with(csrf())
                 .header("X-Tenant", otherSlug)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(credentials("ana@example.com", PASSWORD)))
+                .content(credentials(email, password)))
         .andExpect(status().isUnauthorized());
   }
 
   @Test
   void login_withoutCsrfToken_isForbidden() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
+    saveUser(email, Role.CUSTOMER);
 
     mvc.perform(
             post("/api/v1/auth/login")
                 .header("X-Tenant", slug)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(credentials("ana@example.com", PASSWORD)))
+                .content(credentials(email, password)))
         .andExpect(status().isForbidden());
   }
 
   @Test
   void login_overlongPassword_isRefusedNotAnError() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
+    saveUser(email, Role.CUSTOMER);
 
-    login("ana@example.com", "x".repeat(200)).andExpect(status().isUnauthorized());
+    login(email, "x".repeat(200)).andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -275,22 +278,22 @@ class SignInIT {
         asTenant(() ->
             users.save(
                 new User(
-                    "ana@example.com",
-                    "{bcrypt}" + new BCryptPasswordEncoder(4).encode(PASSWORD),
+                    email,
+                    "{bcrypt}" + new BCryptPasswordEncoder(4).encode(password),
                     "Ana",
                     Role.CUSTOMER)));
 
-    login("ana@example.com", PASSWORD).andExpect(status().isOk());
+    login(email, password).andExpect(status().isOk());
 
     String stored = asTenant(() -> users.findById(user.getId()).orElseThrow().getPasswordHash());
     assertThat(stored).startsWith("{bcrypt}$2a$12$");
-    assertThat(passwordEncoder.matches(PASSWORD, stored)).isTrue();
+    assertThat(passwordEncoder.matches(password, stored)).isTrue();
   }
 
   @Test
   void refresh_rotatesTheRefreshToken() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie first = refreshCookie(login("ana@example.com", PASSWORD));
+    saveUser(email, Role.CUSTOMER);
+    Cookie first = refreshCookie(login(email, password));
 
     MvcResult result =
         refresh(first)
@@ -312,8 +315,8 @@ class SignInIT {
 
   @Test
   void refresh_withoutCsrfToken_isForbidden() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    saveUser(email, Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login(email, password));
 
     mvc.perform(post("/api/v1/auth/refresh").header("X-Tenant", slug).cookie(cookie))
         .andExpect(status().isForbidden());
@@ -328,8 +331,8 @@ class SignInIT {
 
   @Test
   void refresh_sameTokenTwiceWithinGrace_keepsBothTabsSignedIn() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie first = refreshCookie(login("ana@example.com", PASSWORD));
+    saveUser(email, Role.CUSTOMER);
+    Cookie first = refreshCookie(login(email, password));
 
     Cookie tabOne = refreshCookie(refresh(first).andExpect(status().isOk()));
     Cookie tabTwo = refreshCookie(refresh(first).andExpect(status().isOk()));
@@ -340,8 +343,8 @@ class SignInIT {
 
   @Test
   void refresh_usedTokenAfterGrace_endsTheWholeSession() throws Exception {
-    User user = saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie stolen = refreshCookie(login("ana@example.com", PASSWORD));
+    User user = saveUser(email, Role.CUSTOMER);
+    Cookie stolen = refreshCookie(login(email, password));
     Cookie current = refreshCookie(refresh(stolen).andExpect(status().isOk()));
     jdbc.sql(
             "update refresh_tokens set used_at = used_at - interval '1 minute' where token_hash ="
@@ -362,8 +365,8 @@ class SignInIT {
 
   @Test
   void refresh_expiredToken_isRefused() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    saveUser(email, Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login(email, password));
     jdbc.sql(
             "update refresh_tokens set expires_at = now() - interval '1 second'"
                 + " where token_hash = ?")
@@ -375,8 +378,8 @@ class SignInIT {
 
   @Test
   void refresh_fromAnotherTenant_isRefused() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    saveUser(email, Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login(email, password));
     String otherSlug = "t-" + UUID.randomUUID();
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(UUID.randomUUID(), otherSlug, otherSlug)
@@ -390,12 +393,12 @@ class SignInIT {
 
   @Test
   void refresh_afterPasswordChange_isRefused() throws Exception {
-    User user = saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    User user = saveUser(email, Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login(email, password));
 
     asTenant(() -> {
       User stored = users.findById(user.getId()).orElseThrow();
-      stored.changePassword(passwordEncoder.encode("a brand new password"));
+      stored.changePassword(passwordEncoder.encode(TestData.password()));
       return users.save(stored);
     });
 
@@ -404,8 +407,8 @@ class SignInIT {
 
   @Test
   void refresh_afterRoleChange_isRefused() throws Exception {
-    User user = saveUser("chef@example.com", Role.STAFF);
-    Cookie cookie = refreshCookie(login("chef@example.com", PASSWORD));
+    User user = saveUser(email, Role.STAFF);
+    Cookie cookie = refreshCookie(login(email, password));
 
     asTenant(() -> {
       User stored = users.findWithRolesById(user.getId()).orElseThrow();
@@ -418,8 +421,8 @@ class SignInIT {
 
   @Test
   void refresh_afterAccountDisabled_isRefused() throws Exception {
-    User user = saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    User user = saveUser(email, Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login(email, password));
 
     asTenant(() -> {
       User stored = users.findById(user.getId()).orElseThrow();
@@ -432,8 +435,8 @@ class SignInIT {
 
   @Test
   void logout_endsTheSessionAndClearsTheCookie() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie cookie = refreshCookie(login("ana@example.com", PASSWORD));
+    saveUser(email, Role.CUSTOMER);
+    Cookie cookie = refreshCookie(login(email, password));
 
     MvcResult result =
         mvc.perform(
@@ -456,9 +459,9 @@ class SignInIT {
 
   @Test
   void logoutAll_endsEverySessionOfTheUser() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    MvcResult laptop = login("ana@example.com", PASSWORD).andReturn();
-    Cookie phone = refreshCookie(login("ana@example.com", PASSWORD));
+    saveUser(email, Role.CUSTOMER);
+    MvcResult laptop = login(email, password).andReturn();
+    Cookie phone = refreshCookie(login(email, password));
     String accessToken =
         (String)
             json.readValue(laptop.getResponse().getContentAsString(), Map.class).get("accessToken");
@@ -515,7 +518,7 @@ class SignInIT {
 
   private User saveUser(String email, Role role) {
     return asTenant(
-        () -> users.save(new User(email, passwordEncoder.encode(PASSWORD), "Ana", role)));
+        () -> users.save(new User(email, passwordEncoder.encode(password), "Ana", role)));
   }
 
   /** Runs repository work for the test's tenant, which the repositories require to be bound. */

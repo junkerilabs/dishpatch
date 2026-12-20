@@ -2,6 +2,7 @@ package dev.manish.dishpatch.notification.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -20,8 +21,7 @@ class MailSettingsTest {
   void startup_withSender_succeeds() {
     runner
         .withPropertyValues(
-            "dishpatch.mail.from-address=no-reply@dishpatch.test",
-            "dishpatch.mail.from-name=Dishpatch")
+            "dishpatch.mail.from-address=" + TestData.email(), "dishpatch.mail.from-name=Dishpatch")
         .run(context -> assertThat(context).hasNotFailed());
   }
 
