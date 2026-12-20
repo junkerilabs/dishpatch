@@ -106,9 +106,12 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
             "none".equals(provider) ? 0 : 1,
             postRequestedFor(urlPathEqualTo("/v1/payment_intents/" + intent + "/cancel")));
       }
-      // The order is now paid. Like a payment reported by webhook, it then waits for staff to
-      // accept it; legacy moved it straight to preparing, which is an open question.
-      case "PAID_AND_PREPARING" -> assertThat(after).containsEntry("payment_status", "PAID");
+      // The payment is verified with Stripe and recorded, and the order goes straight to
+      // preparing (product owner, Dec 20), as in the legacy job.
+      case "PAID_AND_PREPARING" ->
+          assertThat(after)
+              .containsEntry("payment_status", "PAID")
+              .containsEntry("status", "PREPARING");
       default -> {
         assertThat(after)
             .containsEntry("status", status)
