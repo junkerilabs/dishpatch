@@ -21,13 +21,34 @@ Configure in **GitHub > dishpatch > Settings > Rules > Rulesets > New branch rul
 | Dismiss stale approvals on new commits | On | An approval covers the code that was reviewed |
 | Require conversation resolution | On | Review comments are answered before merge |
 | Allowed merge methods | Squash only | One commit per change, with a Conventional Commit title |
-| Require status checks to pass | On, with "Require branches to be up to date" | |
-| Required checks | `Build, test and analyze`, `Build and scan container image`, `Scan history for secrets`, `SonarCloud Code Analysis`, `DeepSource: Java` and `Breaking changes` | The build, style, tests and coverage, the image build and its vulnerability scan, the secret scan of the whole history, the quality gate, DeepSource's Java analysis, and the OpenAPI breaking-change check |
+| Require status checks to pass | On, without "Require branches to be up to date" | The merge queue tests every pull request on top of `main` instead |
+| Required checks | `Build, test and analyze`, `Build and scan container image`, `Scan history for secrets`, `Breaking changes` and `Third-party reviews` | The build, style, tests and coverage, the image build and its vulnerability scan, the secret scan of the whole history, the OpenAPI breaking-change check, and the SonarCloud quality gate, DeepSource's Java analysis and CodePeel's pre-merge check |
+| Require merge queue | On: squash, build concurrency 5, merge 1 to 5 pull requests at a time, wait 5 minutes, status check timeout 60 minutes, only merge non-failing pull requests | See "Merge queue" below |
 
 `Breaking changes` comes from `.github/workflows/api-contract.yml`. It runs on every pull request,
 so requiring it never blocks a pull request that leaves the API alone. A pull request that breaks
 the contract on purpose carries the `api-breaking-change` label, which turns the failure into a
-notice. The other DeepSource checks are not required.
+notice. In the merge queue the job is skipped, which GitHub counts as passing: the pull request run
+already compared its changes with `main`. The other DeepSource checks are not required.
+
+## Merge queue
+
+A pull request that passes its checks is added to the merge queue rather than merged directly.
+The queue builds it on top of `main` and the pull requests ahead of it, on a temporary
+`gh-readonly-queue/main/...` branch, and squash-merges it when the required checks pass there.
+Nobody has to update a branch or re-run its checks by hand.
+
+Every workflow that produces a required check also runs on the `merge_group` event. SonarCloud,
+DeepSource and CodePeel analyse only pull requests and `main`, so they never report on a queue
+commit and cannot be required checks themselves. `Third-party reviews`
+(`.github/workflows/review-gate.yml`) requires them instead: on a pull request it waits for
+`SonarCloud Code Analysis`, `DeepSource: Java` and `codepeel/premerge` on the head commit and
+passes only if all three passed, accepting each only from the app that posts it; in the queue it
+reads the queued pull request's results again. The SonarCloud and DeepSource coverage steps are
+skipped in the queue.
+
+To queue a pull request, use "Merge when ready" on the pull request, or enable auto-merge with the
+squash method through the API.
 
 ## Related repository settings
 
@@ -38,12 +59,13 @@ notice. The other DeepSource checks are not required.
 
 ## Secrets for Dependabot pull requests
 
-`SonarCloud Code Analysis` is a required check, so it has to run on Dependabot pull requests
-too. Dependabot workflows read only the Dependabot secrets, so `SONAR_TOKEN` and
+`Third-party reviews` waits for `SonarCloud Code Analysis`, so SonarCloud has to run on
+Dependabot pull requests too. Dependabot workflows read only the Dependabot secrets, so `SONAR_TOKEN` and
 `DEEPSOURCE_DSN` are stored under both **Settings > Secrets and variables > Actions** and
 **Settings > Secrets and variables > Dependabot**. See `sonarcloud-token.md` for rotation.
 
 ## Changing the check names
 
-If a job name in `.github/workflows/ci.yml` or `.github/workflows/api-contract.yml` changes,
+If a job name in `.github/workflows/ci.yml`, `.github/workflows/api-contract.yml` or
+`.github/workflows/review-gate.yml` changes, or a reviewing app renames its check,
 update the required check in the ruleset in the same pull request, or merges will be blocked waiting for a check that never runs.
