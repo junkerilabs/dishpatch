@@ -1,0 +1,109 @@
+package dev.manish.dishpatch.order.application;
+
+import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.domain.DeliveryAddress;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.order.domain.OrderLine;
+import dev.manish.dishpatch.order.domain.OrderLineModifier;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Builds {@link OrderView}s from the order tables. */
+@Service
+class OrderViews implements OrderLookup {
+
+  private final OrderRepository orders;
+
+  /**
+   * Creates the service.
+   *
+   * @param orders reads orders with their lines
+   */
+  OrderViews(OrderRepository orders) {
+    this.orders = orders;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<OrderView> find(UUID orderId) {
+    return orders.findById(orderId).map(OrderViews::view);
+  }
+
+  static OrderView view(Order order) {
+    PriceBreakdown parts = order.getBreakdown();
+    Optional<UUID> customerId = Optional.empty();
+    Optional<OrderView.Guest> guest = Optional.empty();
+    switch (order.getCustomer()) {
+      case OrderCustomer.SignedIn signedIn -> customerId = Optional.of(signedIn.userId());
+      case OrderCustomer.Guest g ->
+          guest = Optional.of(new OrderView.Guest(g.name(), g.email(), g.phone()));
+    }
+    return new OrderView(
+        order.getId(),
+        order.getLocationId(),
+        order.getOrderNumber(),
+        order.getStatus(),
+        order.getPlacedAt(),
+        customerId,
+        guest,
+        order.getDeliveryAddress().map(OrderViews::address),
+        order.getLines().stream().map(OrderViews::line).toList(),
+        new OrderView.Totals(
+            parts.subtotal(),
+            parts.discount(),
+            parts.tax(),
+            parts.serviceFee(),
+            parts.deliveryFee(),
+            parts.tip(),
+            order.getTotal(),
+            order.getRefundedAmount()),
+        payment(order),
+        order.getSpecialInstructions().orElse(""));
+  }
+
+  private static OrderView.Payment payment(Order order) {
+    return switch (order.getPaymentStatus()) {
+      case PAID -> OrderView.Payment.PAID;
+      case PARTIALLY_REFUNDED -> OrderView.Payment.PARTIALLY_REFUNDED;
+      case REFUNDED -> OrderView.Payment.REFUNDED;
+      case PENDING, FAILED ->
+          order.getPaymentMethod() == PaymentMethod.ONLINE
+              ? OrderView.Payment.AWAITING_CARD_PAYMENT
+              : OrderView.Payment.CASH_DUE;
+    };
+  }
+
+  private static OrderView.Address address(DeliveryAddress address) {
+    return new OrderView.Address(
+        address.line1(),
+        Objects.toString(address.line2(), ""),
+        address.city(),
+        address.region(),
+        address.postalCode(),
+        address.countryCode(),
+        Objects.toString(address.instructions(), ""));
+  }
+
+  private static OrderView.Line line(OrderLine line) {
+    return new OrderView.Line(
+        line.getItemName(),
+        line.getQuantity(),
+        line.getUnitPrice(),
+        line.getLineTotal(),
+        line.getModifiers().stream().map(OrderViews::modifier).toList(),
+        line.getSpecialInstructions().orElse(""));
+  }
+
+  private static OrderView.Modifier modifier(OrderLineModifier modifier) {
+    return new OrderView.Modifier(
+        modifier.getGroupName(), modifier.getChoiceName(), modifier.getPriceDelta());
+  }
+}
