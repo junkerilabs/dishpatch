@@ -2,8 +2,10 @@ package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -17,6 +19,11 @@ import tools.jackson.databind.json.JsonMapper;
 class RateLimitFilterTest {
 
   private static final String LOGIN = "/api/v1/auth/login";
+
+  private final List<String> clients = Stream.generate(TestData::ipv4).distinct().limit(3).toList();
+  private final String client = clients.get(0);
+  private final String otherClient = clients.get(1);
+  private final String thirdClient = clients.get(2);
 
   private final RateLimitFilter filter =
       new RateLimitFilter(
@@ -33,10 +40,10 @@ class RateLimitFilterTest {
 
   @Test
   void requestsOverTheLimit_get429WithRetryAfterAndProblem() throws Exception {
-    assertThat(send("POST", LOGIN, "10.0.0.1").getStatus()).isEqualTo(200);
-    assertThat(send("POST", LOGIN, "10.0.0.1").getStatus()).isEqualTo(200);
+    assertThat(send("POST", LOGIN, client).getStatus()).isEqualTo(200);
+    assertThat(send("POST", LOGIN, client).getStatus()).isEqualTo(200);
 
-    MockHttpServletResponse limited = send("POST", LOGIN, "10.0.0.1");
+    MockHttpServletResponse limited = send("POST", LOGIN, client);
 
     assertThat(limited.getStatus()).isEqualTo(429);
     assertThat(Long.parseLong(limited.getHeader("Retry-After"))).isBetween(1L, 60L);
@@ -46,17 +53,17 @@ class RateLimitFilterTest {
 
   @Test
   void eachClientAddress_hasItsOwnBucket() throws Exception {
-    send("POST", LOGIN, "10.0.0.1");
-    send("POST", LOGIN, "10.0.0.1");
+    send("POST", LOGIN, client);
+    send("POST", LOGIN, client);
 
-    assertThat(send("POST", LOGIN, "10.0.0.2").getStatus()).isEqualTo(200);
+    assertThat(send("POST", LOGIN, otherClient).getStatus()).isEqualTo(200);
   }
 
   @Test
   void otherMethodsAndPaths_areNotLimited() throws Exception {
     for (int i = 0; i < 5; i++) {
-      assertThat(send("GET", LOGIN, "10.0.0.1").getStatus()).isEqualTo(200);
-      assertThat(send("POST", "/api/v1/auth/refresh", "10.0.0.1").getStatus()).isEqualTo(200);
+      assertThat(send("GET", LOGIN, client).getStatus()).isEqualTo(200);
+      assertThat(send("POST", "/api/v1/auth/refresh", client).getStatus()).isEqualTo(200);
     }
   }
 
@@ -64,10 +71,10 @@ class RateLimitFilterTest {
   void signedInCaller_isLimitedPerUserAcrossAddresses() throws Exception {
     SecurityContextHolder.getContext()
         .setAuthentication(new TestingAuthenticationToken("user-1", null, "ROLE_CUSTOMER"));
-    send("POST", LOGIN, "10.0.0.1");
-    send("POST", LOGIN, "10.0.0.2");
+    send("POST", LOGIN, client);
+    send("POST", LOGIN, otherClient);
 
-    assertThat(send("POST", LOGIN, "10.0.0.3").getStatus()).isEqualTo(429);
+    assertThat(send("POST", LOGIN, thirdClient).getStatus()).isEqualTo(429);
   }
 
   private MockHttpServletResponse send(String method, String path, String address)
