@@ -16,7 +16,10 @@ public enum OrderErrorCode implements ErrorCode {
   ORDER_NOT_PAID(HttpStatus.UNPROCESSABLE_CONTENT, "Order not paid yet"),
 
   /** The customer asked to cancel after the kitchen started the order. */
-  ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled");
+  ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
+
+  /** A page cursor that this API did not hand out, or that was changed (KAN-97). */
+  ORDER_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor");
 
   private final HttpStatus status;
   private final String title;
