@@ -88,7 +88,7 @@ public class LocationIntegration extends TenantOwnedEntity {
     provider.checkSecretName(name);
     if (ciphertext == null || ciphertext.isBlank()) {
       throw new DomainException(
-          IntegrationErrorCode.INTEGRATION_SETTING_INVALID, "Secret " + name + " is empty");
+          IntegrationErrorCode.INTEGRATION_SETTING_INVALID, "Secret %s is empty".formatted(name));
     }
     secrets.put(name, ciphertext);
   }
@@ -115,7 +115,7 @@ public class LocationIntegration extends TenantOwnedEntity {
         || !secrets.keySet().containsAll(provider.secretNames())) {
       throw new DomainException(
           IntegrationErrorCode.INTEGRATION_INCOMPLETE,
-          provider + " needs every setting and secret before it can be turned on");
+          "%s needs every setting and secret before it can be turned on".formatted(provider));
     }
     enabled = true;
   }

@@ -59,10 +59,10 @@ public enum IntegrationProvider {
   public void checkSetting(String name, String value) {
     Pattern form = settings.get(name);
     if (form == null) {
-      throw invalid(this + " has no setting " + name);
+      throw invalid("%s has no setting %s".formatted(this, name));
     }
     if (value == null || !form.matcher(value).matches()) {
-      throw invalid(this + " setting " + name + " is not in the expected form");
+      throw invalid("%s setting %s is not in the expected form".formatted(this, name));
     }
   }
 
@@ -75,10 +75,16 @@ public enum IntegrationProvider {
    */
   public void checkSecretName(String name) {
     if (!secrets.contains(name)) {
-      throw invalid(this + " has no secret " + name);
+      throw invalid("%s has no secret %s".formatted(this, name));
     }
   }
 
+  /**
+   * The refusal for a setting or secret the provider does not take.
+   *
+   * @param detail what was wrong
+   * @return the exception to throw
+   */
   private static DomainException invalid(String detail) {
     return new DomainException(IntegrationErrorCode.INTEGRATION_SETTING_INVALID, detail);
   }

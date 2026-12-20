@@ -88,6 +88,16 @@ public class IntegrationEvent extends TenantOwnedEntity {
   /** For Hibernate, which creates instances when it loads rows. */
   protected IntegrationEvent() {}
 
+  /**
+   * Creates an event; callers use the factory methods for received and sent events.
+   *
+   * @param locationId the location whose account it is for
+   * @param provider the provider
+   * @param direction whether it was received or sent
+   * @param externalEventId the provider's event id, or null for a call we made
+   * @param eventType the provider's event type
+   * @param payload the event body
+   */
   private IntegrationEvent(
       UUID locationId,
       IntegrationProvider provider,
@@ -185,14 +195,27 @@ public class IntegrationEvent extends TenantOwnedEntity {
     finish(Status.FAILED, at);
   }
 
+  /**
+   * Closes the event with its outcome; an event is closed once.
+   *
+   * @param finalStatus processed or failed
+   * @param at when
+   * @throws IllegalStateException if the event was already closed
+   */
   private void finish(Status finalStatus, Instant at) {
     if (status != Status.RECEIVED) {
-      throw new IllegalStateException("Event " + getId() + " is already " + status);
+      throw new IllegalStateException("Event %s is already %s".formatted(getId(), status));
     }
     status = finalStatus;
     processedAt = Objects.requireNonNull(at, "at");
   }
 
+  /**
+   * Trims a failure reason to what the column holds.
+   *
+   * @param reason the reason, possibly null
+   * @return the reason, or a placeholder when there is none
+   */
   private static String shorten(String reason) {
     String text = Objects.requireNonNullElse(reason, "").strip();
     if (text.isEmpty()) {
