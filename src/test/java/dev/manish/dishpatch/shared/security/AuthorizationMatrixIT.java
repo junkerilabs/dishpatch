@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -99,7 +100,7 @@ class AuthorizationMatrixIT {
   private static final Pattern PATH_VARIABLE = Pattern.compile("\\{([^}/]+)}");
 
   /** A password the policy accepts; the leaked-password check is stubbed below. */
-  private static final String PASSWORD = "long enough password";
+  private static final String PASSWORD = TestData.password();
 
   /**
    * The endpoints, who each one lets through and, for those that take a body, a sample that passes
@@ -112,18 +113,12 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/auth/register",
               PUBLIC,
-              json(
-                  "email",
-                  "matrix-" + UUID.randomUUID() + "@example.com",
-                  "password",
-                  PASSWORD,
-                  "name",
-                  "Matrix")),
+              json("email", TestData.email(), "password", PASSWORD, "name", TestData.fullName())),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/login",
               PUBLIC,
-              json("email", "nobody@example.com", "password", PASSWORD)),
+              json("email", TestData.email(), "password", PASSWORD)),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/refresh", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/logout", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/logout-all", TENANT_ACCOUNTS),
@@ -131,29 +126,30 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/auth/password/forgot",
               PUBLIC,
-              json("email", "nobody@example.com")),
+              json("email", TestData.email())),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/password/reset",
               PUBLIC,
-              json("token", "not-a-real-token", "password", PASSWORD)),
+              json("token", TestData.hex(64), "password", PASSWORD)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/password/change",
               TENANT_ACCOUNTS,
-              json("currentPassword", PASSWORD, "newPassword", "another " + PASSWORD)),
+              json("currentPassword", PASSWORD, "newPassword", TestData.password())),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/auth/email/confirm",
               PUBLIC,
-              json("token", "not-a-real-token")),
+              json("token", TestData.hex(64))),
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS, json("name", "Matrix")),
+          new Endpoint(
+              HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS, json("name", TestData.fullName())),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/me/email",
               TENANT_ACCOUNTS,
-              json("newEmail", "new@example.com", "currentPassword", PASSWORD)),
+              json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
