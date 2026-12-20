@@ -103,19 +103,20 @@ jobs:
           if url.scheme not in ("postgres", "postgresql") or not (url.username and url.password and url.hostname):
               print("::error::The database secret must be a connection string in the postgres:// form with the login and host.")
               raise SystemExit(1)
-          # Flyway and the tests need a session of their own; a transaction pooler hands statements to
-          # whichever server connection is free. Neon marks its pooled hosts with -pooler.
-          if "-pooler" in url.hostname:
-              print("::error::The database secret points at a connection pooler. Use the direct connection string.")
-              raise SystemExit(1)
+          host = url.hostname
+          # Flyway's lock and the tests need a session of their own, which Neon's pooler (PgBouncer in
+          # transaction mode) doesn't keep. Neon's pooled host is the direct one with -pooler added to
+          # the endpoint ID, so the run connects to the direct host instead.
+          host = host.replace("-pooler.", ".", 1)
           user = urllib.parse.unquote(url.username)
           password = urllib.parse.unquote(url.password)
           print(f"::add-mask::{password}")
           # The repository is public, so its logs are too: the host stays out of them as well.
           print(f"::add-mask::{url.hostname}")
+          print(f"::add-mask::{host}")
           sslmode = urllib.parse.parse_qs(url.query).get("sslmode", ["require"])[0]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"PGHOST={url.hostname}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
+              env.write(f"PGHOST={host}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
               env.write(f"PGPASSWORD={password}\nPGSSLMODE={sslmode}\n")
               env.write(f"PGDATABASE={url.path.lstrip('/') or 'defaultdb'}\n")
           PY

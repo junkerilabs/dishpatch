@@ -20,8 +20,10 @@ integration tests`, because the main ruleset requires it by that name.
 | Neon | `NEON_URL` | PostgreSQL 18.7, PostGIS 3.6.4, direct connection |
 | Supabase | `SUPABASE_URL` | Not used: its direct address is IPv6 only, and GitHub's runners have no IPv6 |
 
-Each secret's login must be able to create databases and roles, and the connection must be direct,
-not through a transaction pooler (the workflow refuses a Neon `-pooler` host).
+Each secret's login must be able to create databases and roles. Runs connect directly, never
+through a transaction pooler, because Flyway's lock and the tests need a session of their own: when
+`NEON_URL` holds Neon's pooled connection string, the workflow drops `-pooler` from the host, which
+Neon documents as the difference between its pooled and direct strings.
 
 ## How a run works
 
