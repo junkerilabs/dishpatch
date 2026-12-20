@@ -59,8 +59,7 @@ services:
       MAIL_IMPLICIT_TLS: ${MAIL_IMPLICIT_TLS:-false}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?Set MAIL_FROM_ADDRESS in deploy/.env}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
-      MAIL_SETTINGS_ENCRYPTION_KEY: ${MAIL_SETTINGS_ENCRYPTION_KEY:?Set MAIL_SETTINGS_ENCRYPTION_KEY in deploy/.env}
-      MAIL_SETTINGS_ENCRYPTION_SALT: ${MAIL_SETTINGS_ENCRYPTION_SALT:?Set MAIL_SETTINGS_ENCRYPTION_SALT in deploy/.env}
+      SECRETS_KEYSET: ${SECRETS_KEYSET:?Set SECRETS_KEYSET in deploy/.env}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:

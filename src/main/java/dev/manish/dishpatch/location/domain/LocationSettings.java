@@ -42,6 +42,7 @@ public record LocationSettings(
   public record PaymentMethods(boolean online, boolean cashOnDelivery, boolean cashOnPickup) {
 
     /** Online payment only. */
+    // skipcq: JAVA-W1035 a shared value of a record, not a class of constants
     public static final PaymentMethods ONLINE_ONLY = new PaymentMethods(true, false, false);
   }
 
@@ -73,6 +74,7 @@ public record LocationSettings(
   public record SocialLinks(String website, String facebook, String instagram, String x) {
 
     /** No links. */
+    // skipcq: JAVA-W1035 a shared value of a record, not a class of constants
     public static final SocialLinks NONE = new SocialLinks(null, null, null, null);
   }
 }
