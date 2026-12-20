@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.OptimisticLock;
 import org.hibernate.annotations.SoftDelete;
@@ -90,6 +91,8 @@ public class Location extends TenantOwnedEntity {
   // Hours live in their own table, so without this a change to the hours alone would not raise
   // the version that If-Match checks.
   @OptimisticLock(excluded = false)
+  // A page of locations loads all their hours in one query instead of one query each.
+  @BatchSize(size = 100)
   private List<WeeklyHours> hours = new ArrayList<>();
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate

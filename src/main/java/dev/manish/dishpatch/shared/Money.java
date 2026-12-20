@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Currency;
@@ -20,7 +21,10 @@ import java.util.Objects;
  * @param amount the amount, at the currency's scale
  * @param currency the ISO 4217 currency
  */
-public record Money(BigDecimal amount, Currency currency) {
+@Schema(name = "Money", description = "An amount in a currency, written as decimal strings")
+public record Money(
+    @Schema(type = "string", example = "12.50") BigDecimal amount,
+    @Schema(type = "string", example = "USD") Currency currency) {
 
   /**
    * Creates a money value, setting the amount to the currency's scale.
