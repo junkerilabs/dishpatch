@@ -30,8 +30,8 @@ come from the load tests (KAN-194), not guesses.
 Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already serving the host
 (nginx, Caddy, Traefik or similar).
 
-1. Copy `deploy/compose.yaml` and `deploy/.env.example` to a directory on the host, for example
-   `/opt/dishpatch/deploy/`.
+1. Copy `deploy/compose.yaml`, `deploy/.env.example` and the `deploy/postgres/` folder to a
+   directory on the host, for example `/opt/dishpatch/deploy/`.
 2. Copy `.env.example` to `.env` in the same directory, fill in every value, then
    `chmod 600 .env`. Use a different database password for each environment.
 3. Point the reverse proxy at `127.0.0.1:<APP_PORT>` for the API's domain, with TLS and
@@ -119,6 +119,24 @@ image has no shell or HTTP client, so the check starts a small JVM that calls `/
 0 or 1. Every other actuator endpoint is switched off. Metrics come later, with the observability
 stories.
 
+## Database logins
+
+Each environment has two database logins (KAN-209):
+
+- **Schema owner** (`POSTGRES_USER`): runs the Flyway migrations on startup, passed to the app as
+  `DATABASE_MIGRATION_USERNAME` and `DATABASE_MIGRATION_PASSWORD`.
+- **Application login** (`DATABASE_USERNAME`): what the app's connection pool uses. Migration V24
+  lets it read and write rows and nothing more. It cannot create, alter or drop anything, can only
+  add and read audit events, and cannot change Flyway's history. The audit triggers stay as a
+  second guard.
+
+The database container creates the application login from `DATABASE_USERNAME` and
+`DATABASE_PASSWORD` when its volume is first created (`deploy/postgres/create-runtime-login.sh`).
+For a database that already exists, or to change that login's password, run the script once by
+hand: `docker compose -f compose.yaml exec postgres sh
+/docker-entrypoint-initdb.d/10-create-runtime-login.sh`, then restart the app. The app refuses to
+migrate when the login is missing or when both logins are the same.
+
 ## Database extensions
 
 PostGIS ships in the image, and the server preloads `pg_stat_statements`. Both extensions are
@@ -128,8 +146,9 @@ gets them the same way.
 ## Configuration checks
 
 The container image runs the `prod` profile. Under it the application refuses to start, before it
-opens a database connection or runs a migration, when `DATABASE_URL`, `DATABASE_USERNAME` or
-`DATABASE_PASSWORD` is missing or blank, or the password is shorter than 16 characters. Generate
+opens a database connection or runs a migration, when `DATABASE_URL`, `DATABASE_USERNAME`,
+`DATABASE_PASSWORD`, `DATABASE_MIGRATION_USERNAME` or `DATABASE_MIGRATION_PASSWORD` is missing or
+blank, or a password is shorter than 16 characters. Generate
 one with `openssl rand -base64 32`. Spring Boot's startup report lists every rejected setting at
 once; the log masks the values of secret settings. The API documentation is switched off under
 `prod`. Settings added by later stories are validated the same way.
