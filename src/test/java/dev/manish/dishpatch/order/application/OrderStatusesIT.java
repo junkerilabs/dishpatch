@@ -348,8 +348,14 @@ class OrderStatusesIT {
   /** Waits until the second change is blocked on the first one's row lock. */
   private void waitUntilBlocked() throws InterruptedException {
     Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
+    // A row lock wait shows on the waiting session, not as a lock on the table, so look for a
+    // session of this database blocked on a statement that touches the orders table.
     while (jdbc.sql(
-                "select count(*) from pg_locks where relation = 'orders'::regclass and not granted")
+                """
+                select count(*) from pg_stat_activity
+                where wait_event_type = 'Lock' and datname = current_database()
+                  and query ilike '%orders%'\
+                """)
             .query(Long.class)
             .single()
         == 0) {
