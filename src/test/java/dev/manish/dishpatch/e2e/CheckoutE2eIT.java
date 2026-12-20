@@ -192,6 +192,28 @@ class CheckoutE2eIT extends ApiE2eTest {
         .isNotFound();
   }
 
+  @Test
+  void freeText_isKeptAsTyped_butNullBytesAndControlCharactersAreRefused() {
+    ApiSession guest = browser(tenant);
+    Map<String, Object> typed = new HashMap<>(guestOrder("ana@example.com"));
+    typed.put("specialInstructions", "<no onions>\nRing twice");
+
+    place(guest, "text-1", typed)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.specialInstructions")
+        .isEqualTo("<no onions>\nRing twice");
+    Map<String, Object> nullByte = new HashMap<>(guestOrder("ana@example.com"));
+    nullByte.put("specialInstructions", "No onions\u0000");
+    place(guest, "text-2", nullByte).expectStatus().isBadRequest();
+    Map<String, Object> escape = new HashMap<>(guestOrder("ana@example.com"));
+    escape.put(
+        "guest",
+        Map.of("name", "Ana\u001b[2J", "email", "ana@example.com", "phone", "+12125550123"));
+    place(guest, "text-3", escape).expectStatus().isBadRequest();
+  }
+
   private ResponseSpec place(ApiSession session, String key, Map<String, Object> body) {
     return session.send(
         HttpMethod.POST, path(), body, headers -> headers.set(IdempotentRequest.HEADER, key));

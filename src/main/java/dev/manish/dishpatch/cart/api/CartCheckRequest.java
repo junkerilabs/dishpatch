@@ -1,5 +1,8 @@
 package dev.manish.dishpatch.cart.api;
 
+import static dev.manish.dishpatch.shared.validation.PlainText.LINES;
+import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
+
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.pricing.Fulfillment;
@@ -57,7 +60,7 @@ record CartCheckRequest(
       @NotNull UUID itemId,
       @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
       @Size(max = 100) List<@NotNull UUID> choiceIds,
-      @Size(max = Cart.MAX_INSTRUCTIONS) String specialInstructions) {
+      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
 
     Cart.Line toLine() {
       return new Cart.Line(
@@ -108,11 +111,11 @@ record CartCheckRequest(
    */
   @Schema(name = "CartAddressRequest")
   record CartAddress(
-      @NotBlank @Size(max = 200) String line1,
-      @Size(max = 200) String line2,
-      @NotBlank @Size(max = 100) String city,
-      @NotBlank @Size(max = 100) String region,
-      @NotBlank @Size(max = 20) String postalCode,
+      @NotBlank @Size(max = 200) @Pattern(regexp = ONE_LINE) String line1,
+      @Size(max = 200) @Pattern(regexp = ONE_LINE) String line2,
+      @NotBlank @Size(max = 100) @Pattern(regexp = ONE_LINE) String city,
+      @NotBlank @Size(max = 100) @Pattern(regexp = ONE_LINE) String region,
+      @NotBlank @Size(max = 20) @Pattern(regexp = ONE_LINE) String postalCode,
       @NotBlank @Pattern(regexp = "[A-Z]{2}") @Schema(example = "US") String countryCode) {
 
     LocationProfiles.Address toAddress() {
