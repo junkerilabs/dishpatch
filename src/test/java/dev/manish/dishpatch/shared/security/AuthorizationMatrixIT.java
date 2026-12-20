@@ -345,7 +345,7 @@ class AuthorizationMatrixIT {
         });
     Set<String> withSample = new TreeSet<>();
     MATRIX.stream()
-        .filter(endpoint -> endpoint.body() != null)
+        .filter(endpoint -> endpoint.body() != null && endpoint.method() != HttpMethod.GET)
         .forEach(endpoint -> withSample.add(endpoint.toString()));
 
     assertThat(withSample)
