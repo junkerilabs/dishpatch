@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
+import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
@@ -36,13 +37,15 @@ class TurnstileE2eIT extends ApiE2eTest {
 
   private static final String AUTH = SignInController.AUTH_PATH;
 
+  private static final String TURNSTILE_SECRET = TestData.secret("0x", 32);
+
   private static final List<JsonNode> SITEVERIFY_CALLS = new CopyOnWriteArrayList<>();
   private static final HttpServer CLOUDFLARE = startCloudflare();
 
   @DynamicPropertySource
   static void turnstile(DynamicPropertyRegistry registry) {
     registry.add("dishpatch.security.turnstile.enabled", () -> "true");
-    registry.add("dishpatch.security.turnstile.secret-key", () -> "e2e-secret");
+    registry.add("dishpatch.security.turnstile.secret-key", () -> TURNSTILE_SECRET);
     registry.add("dishpatch.security.turnstile.failed-sign-ins-before-check", () -> "2");
     registry.add(
         "spring.http.serviceclient.turnstile.base-url",
@@ -80,7 +83,7 @@ class TurnstileE2eIT extends ApiE2eTest {
     assertThat(SITEVERIFY_CALLS)
         .singleElement()
         .satisfies(call -> {
-          assertThat(call.path("secret").asString()).isEqualTo("e2e-secret");
+          assertThat(call.path("secret").asString()).isEqualTo(TURNSTILE_SECRET);
           assertThat(call.path("response").asString()).isEqualTo("good");
           assertThat(call.path("remoteip").asString()).isEqualTo("127.0.0.1");
         });
@@ -102,7 +105,7 @@ class TurnstileE2eIT extends ApiE2eTest {
   void signIn_asksForTokenOnlyAfterRefusedSignIns() {
     Tenant tenant = newTenant();
     ApiSession browser = browser(tenant);
-    Map<String, String> wrong = Map.of("email", newEmail(), "password", "not the password");
+    Map<String, String> wrong = Map.of("email", newEmail(), "password", TestData.password());
 
     browser.post(AUTH + "/login", wrong).expectStatus().isUnauthorized();
     browser.post(AUTH + "/login", wrong).expectStatus().isUnauthorized();
