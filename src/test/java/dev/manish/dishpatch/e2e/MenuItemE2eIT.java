@@ -8,7 +8,6 @@ import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TwoTenants;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -187,17 +186,8 @@ class MenuItemE2eIT extends ApiE2eTest {
         .expectStatus()
         .isNotFound();
 
-    String theirView =
-        new String(
-            browser(otherTenant)
-                .get("/api/v1/locations/" + location + "/menu")
-                .expectStatus()
-                .isOk()
-                .expectBody()
-                .returnResult()
-                .getResponseBody(),
-            StandardCharsets.UTF_8);
-    assertThat(theirView).doesNotContain("Dal").doesNotContain("Mains");
+    // Another restaurant's location is not one of theirs, so its menu is not found (BR-002).
+    browser(otherTenant).get("/api/v1/locations/" + location + "/menu").expectStatus().isNotFound();
     assertThat(
             json(owner
                     .get(ITEMS + "?categoryId=" + category)

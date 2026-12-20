@@ -2,6 +2,7 @@ package dev.manish.dishpatch.menu.application;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries;
@@ -10,6 +11,8 @@ import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.GroupRow;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.ItemRow;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.Revisions;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.Search;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -47,6 +50,7 @@ public class PublicMenus {
   private static final Pattern NOT_A_WORD = Pattern.compile("[^\\p{L}\\p{N}]");
 
   private final PublicMenuQueries queries;
+  private final LocationProfiles locations;
   private final Clock clock;
   private final Cache<Key, Menu> cache =
       Caffeine.newBuilder().maximumSize(MAX_CACHED_MENUS).expireAfterAccess(IDLE).build();
@@ -55,22 +59,30 @@ public class PublicMenus {
    * Creates the service.
    *
    * @param queries reads the menu
+   * @param locations tells whether the location exists and is open for business
    * @param clock decides whether a sold-out item is back
    */
-  PublicMenus(PublicMenuQueries queries, Clock clock) {
+  PublicMenus(PublicMenuQueries queries, LocationProfiles locations, Clock clock) {
     this.queries = queries;
+    this.locations = locations;
     this.clock = clock;
   }
 
   /**
    * The menu's version for a location, which changes with any change the menu reads from. Cheap
-   * enough to answer a conditional request before reading the menu.
+   * enough to answer a conditional request before reading the menu. Callers ask for it first, so it
+   * is where an unknown location is refused.
    *
    * @param locationId the location
    * @return the version, as an entity tag value
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the restaurant has no
+   *     such location or it was archived (BR-002)
    */
   @Transactional(readOnly = true)
   public String version(UUID locationId) {
+    if (locations.find(locationId).isEmpty()) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
+    }
     Revisions revisions = queries.revisions(locationId);
     return revisions.brand() + "-" + revisions.location();
   }
@@ -99,6 +111,8 @@ public class PublicMenus {
    * @param locationId the location
    * @param text what the customer typed
    * @return the matching part of the menu, empty when the text has no word to look for
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the restaurant has no
+   *     such location or it was archived (BR-002)
    */
   @Transactional(readOnly = true)
   public Menu search(UUID locationId, String text) {

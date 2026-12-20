@@ -139,6 +139,32 @@ class PublicMenuE2eIT extends ApiE2eTest {
     assertThat(names(guest, path + "%21%26%7C")).isEmpty();
   }
 
+  @Test
+  void unknownLocation_isNotFound_andAnEmptyLocationHasAnEmptyMenu() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant);
+    ApiSession guest = browser(tenant);
+
+    guest
+        .get("/api/v1/locations/" + UUID.randomUUID() + "/menu")
+        .expectStatus()
+        .isNotFound()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("NOT_FOUND");
+    guest
+        .get("/api/v1/locations/" + UUID.randomUUID() + "/menu?search=dal")
+        .expectStatus()
+        .isNotFound();
+    guest
+        .get("/api/v1/locations/" + location + "/menu")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.categories")
+        .isEmpty();
+  }
+
   private static List<String> names(ApiSession guest, String path) {
     JsonNode menu =
         JsonMapper.shared()

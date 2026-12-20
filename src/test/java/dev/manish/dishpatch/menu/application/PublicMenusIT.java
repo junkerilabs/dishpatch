@@ -2,6 +2,7 @@ package dev.manish.dishpatch.menu.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -67,6 +68,7 @@ class PublicMenusIT {
 
   @Autowired private PublicMenus menus;
   @Autowired private PublicMenuQueries queries;
+  @Autowired private LocationProfiles locationProfiles;
   @Autowired private Clock clock;
   @Autowired private MenuItems menuItems;
   @Autowired private MenuCategoryRepository categories;
@@ -172,7 +174,7 @@ class PublicMenusIT {
   void aChangeMadeThroughOneInstance_isServedByAnother() {
     addCategory(1);
     // A second instance hears no events from this one, as on another server.
-    PublicMenus otherServer = new PublicMenus(queries, clock);
+    PublicMenus otherServer = new PublicMenus(queries, locationProfiles, clock);
     PublicMenus.Item before = firstItem(otherServer);
     MenuItem stored = inOwner(() -> items.findById(before.id()).orElseThrow());
 

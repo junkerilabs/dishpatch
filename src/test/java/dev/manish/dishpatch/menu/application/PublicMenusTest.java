@@ -1,12 +1,15 @@
 package dev.manish.dishpatch.menu.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries;
@@ -16,6 +19,8 @@ import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.GroupRow;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.ItemRow;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.Revisions;
 import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries.Search;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -37,12 +42,15 @@ class PublicMenusTest {
   private final UUID dal = UUID.randomUUID();
   private final UUID spice = UUID.randomUUID();
   private final PublicMenuQueries queries = mock(PublicMenuQueries.class);
-  private final PublicMenus menus = new PublicMenus(queries, Clock.fixed(NOW, ZoneOffset.UTC));
+  private final LocationProfiles locations = mock(LocationProfiles.class);
+  private final PublicMenus menus =
+      new PublicMenus(queries, locations, Clock.fixed(NOW, ZoneOffset.UTC));
   private TenantContext.Scope tenant;
 
   @BeforeEach
   void storedMenu() {
     tenant = TenantContext.open(UUID.randomUUID());
+    when(locations.find(location)).thenReturn(Optional.of(mock(LocationProfile.class)));
     when(queries.revisions(location)).thenReturn(new Revisions(3, 1));
     when(queries.categories(location))
         .thenReturn(
@@ -128,6 +136,22 @@ class PublicMenusTest {
     menus.menu(location);
 
     verify(queries, times(1)).categories(location);
+  }
+
+  @Test
+  void unknownOrArchivedLocation_isNotFound_forTheVersionAndSearch() {
+    UUID gone = UUID.randomUUID();
+    when(locations.find(gone)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> menus.version(gone))
+        .isInstanceOf(DomainException.class)
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(PlatformErrorCode.NOT_FOUND);
+    assertThatThrownBy(() -> menus.search(gone, "dal"))
+        .isInstanceOf(DomainException.class)
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(PlatformErrorCode.NOT_FOUND);
+    verify(queries, never()).revisions(gone);
   }
 
   @Test
