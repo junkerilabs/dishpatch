@@ -12,7 +12,11 @@ import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -21,6 +25,7 @@ import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +44,9 @@ class PaymentE2eIT extends ApiE2eTest {
   @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private OrderRepository orders;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private ModifierGroupRepository groups;
   @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
 
@@ -56,7 +64,7 @@ class PaymentE2eIT extends ApiE2eTest {
     UUID order =
         saveOrder(
             tenant,
-            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-1"));
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
     String intentId = stubIntent();
     ApiSession ana = browser(tenant);
     ana.signIn(email, PASSWORD);
@@ -94,7 +102,7 @@ class PaymentE2eIT extends ApiE2eTest {
     final UUID order =
         saveOrder(
             tenant,
-            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-1"));
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
     stubIntent();
     String otherEmail = newEmail();
     saveUser(tenant, otherEmail, Role.CUSTOMER);
@@ -131,8 +139,7 @@ class PaymentE2eIT extends ApiE2eTest {
     String email = newEmail();
     UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
     UUID order =
-        saveOrder(
-            tenant, OrderFixtures.customerDelivery(location, customer, UUID.randomUUID(), "MS-1"));
+        saveOrder(tenant, cola -> OrderFixtures.customerDelivery(location, customer, cola, "MS-1"));
     ApiSession ana = browser(tenant);
     ana.signIn(email, PASSWORD);
 
@@ -153,11 +160,11 @@ class PaymentE2eIT extends ApiE2eTest {
     UUID paidOrder =
         saveOrder(
             tenant,
-            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-1"));
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
     UUID shortOrder =
         saveOrder(
             tenant,
-            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-2"));
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
     ApiSession ana = browser(tenant);
     ana.signIn(email, PASSWORD);
     String paidIntent = startPayment(ana, paidOrder);
@@ -243,10 +250,15 @@ class PaymentE2eIT extends ApiE2eTest {
         .single();
   }
 
-  private UUID saveOrder(Tenant tenant, NewOrder order) {
+  /** Saves the fixture menu and an order of its cola. */
+  private UUID saveOrder(Tenant tenant, Function<UUID, NewOrder> order) {
     return TwoTenants.as(
         tenant,
-        () -> transactions.execute(status -> orders.saveAndFlush(Order.place(order)).getId()));
+        () ->
+            transactions.execute(status -> {
+              OrderMenu menu = OrderMenu.save(categories, items, groups);
+              return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
+            }));
   }
 
   /** Stripe answers a create and a read of one new intent. */
