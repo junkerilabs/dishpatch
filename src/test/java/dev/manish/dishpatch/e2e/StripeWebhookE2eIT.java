@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.stripe.net.Webhook;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
@@ -27,11 +28,12 @@ class StripeWebhookE2eIT extends ApiE2eTest {
   void signedEvents_areStoredOnce_andTamperedOnesAreRefused() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
-    String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "");
+    String eventId = "evt_%s".formatted(TestData.hex(24));
     String event =
-        "{\"id\":\""
-            + eventId
-            + "\",\"object\":\"event\",\"type\":\"charge.updated\",\"data\":{\"object\":{}}}";
+        """
+        {"id":"%s","object":"event","type":"charge.updated","data":{"object":{}}}\
+        """
+            .formatted(eventId);
     ApiSession stripe = browser(tenant);
 
     deliver(stripe, location, event, signed(event)).expectStatus().isOk();
@@ -57,7 +59,7 @@ class StripeWebhookE2eIT extends ApiE2eTest {
       ApiSession session, UUID location, String event, String signature) {
     return session.send(
         HttpMethod.POST,
-        "/webhooks/stripe/" + location,
+        "/webhooks/stripe/%s".formatted(location),
         event.getBytes(StandardCharsets.UTF_8),
         headers -> headers.set("Stripe-Signature", signature));
   }
@@ -65,10 +67,10 @@ class StripeWebhookE2eIT extends ApiE2eTest {
   private static String signed(String payload) {
     try {
       long timestamp = Instant.now().getEpochSecond();
-      return "t="
-          + timestamp
-          + ",v1="
-          + Webhook.Util.computeHmacSha256(StripeStub.WEBHOOK_SECRET, timestamp + "." + payload);
+      String signature =
+          Webhook.Util.computeHmacSha256(
+              StripeStub.WEBHOOK_SECRET, "%d.%s".formatted(timestamp, payload));
+      return "t=%d,v1=%s".formatted(timestamp, signature);
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }

@@ -22,7 +22,7 @@ public record PaymentResponse(
     @Schema(description = "The location's Stripe.js key; empty when the location saved none")
         String publishableKey,
     PaymentStatus status,
-    @Schema(type = "string", example = "24.50") BigDecimal amount,
+    BigDecimal amount,
     String currency) {
 
   static PaymentResponse of(PaymentStart start) {
@@ -38,6 +38,6 @@ public record PaymentResponse(
   /** Leaves the client secret out of logs. */
   @Override
   public String toString() {
-    return "PaymentResponse[paymentId=" + paymentId + ", status=" + status + "]";
+    return "PaymentResponse[paymentId=%s, status=%s]".formatted(paymentId, status);
   }
 }

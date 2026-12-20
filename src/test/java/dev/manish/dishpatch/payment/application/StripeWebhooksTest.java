@@ -18,6 +18,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
+import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,11 +34,13 @@ import tools.jackson.databind.json.JsonMapper;
 /** Webhook signatures checked by Stripe's SDK, with payloads signed the way Stripe signs them. */
 class StripeWebhooksTest {
 
-  private static final String SECRET = "whsec_not_real";
+  private static final String SECRET = TestData.secret("whsec_", 32);
   private static final Instant NOW = Instant.parse("2027-03-15T16:00:00Z");
   private static final String EVENT =
-      "{\"id\":\"evt_1\",\"object\":\"event\",\"type\":\"payment_intent.succeeded\","
-          + "\"data\":{\"object\":{\"id\":\"pi_1\",\"object\":\"payment_intent\"}}}";
+      """
+      {"id":"evt_1","object":"event","type":"payment_intent.succeeded",\
+      "data":{"object":{"id":"pi_1","object":"payment_intent"}}}\
+      """;
 
   private final UUID location = UUID.randomUUID();
   private final LocationIntegrations integrations = mock(LocationIntegrations.class);
@@ -78,7 +81,9 @@ class StripeWebhooksTest {
   @Test
   void receive_refusesWrongSecretsTamperedBodiesAndMissingSignatures() {
     assertRefused(
-        () -> webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, "whsec_other")),
+        () ->
+            webhooks.receive(
+                location, bytes(EVENT), signed(EVENT, NOW, TestData.secret("whsec_", 32))),
         PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
     assertRefused(
         () ->
@@ -128,10 +133,9 @@ class StripeWebhooksTest {
   static String signed(String payload, Instant at, String secret) {
     try {
       long timestamp = at.getEpochSecond();
-      return "t="
-          + timestamp
-          + ",v1="
-          + Webhook.Util.computeHmacSha256(secret, timestamp + "." + payload);
+      String signature =
+          Webhook.Util.computeHmacSha256(secret, "%d.%s".formatted(timestamp, payload));
+      return "t=%d,v1=%s".formatted(timestamp, signature);
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }

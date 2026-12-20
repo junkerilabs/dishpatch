@@ -11,6 +11,7 @@ import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -29,10 +30,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 class StripeStub {
 
   /** The webhook secret every test location gets. */
-  static final String WEBHOOK_SECRET = "whsec_not_real";
+  static final String WEBHOOK_SECRET = TestData.secret("whsec_", 32);
 
   /** The publishable key every test location gets. */
-  static final String PUBLISHABLE_KEY = "pk_test_aaaaaaaaaaaa";
+  static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
 
   @Bean(initMethod = "start", destroyMethod = "stop")
   WireMockServer stripeApi() {
@@ -92,7 +93,8 @@ class StripeStub {
                     new LocationIntegration(location, IntegrationProvider.STRIPE);
                 stripe.replaceSettings(Map.of("publishableKey", PUBLISHABLE_KEY));
                 stripe.putSecret(
-                    "secretKey", encrypt(tenant, location, "secretKey", "sk_not_publishable"));
+                    "secretKey",
+                    encrypt(tenant, location, "secretKey", TestData.secret("sk_test_", 24)));
                 stripe.putSecret(
                     "webhookSecret", encrypt(tenant, location, "webhookSecret", WEBHOOK_SECRET));
                 stripe.enable();

@@ -129,6 +129,12 @@ public class SecurityConfiguration {
    */
   private static final String[] PUBLIC_API_READS = {"/api/v1/locations", "/api/v1/locations/*"};
 
+  /**
+   * Provider webhooks (ADR 0012). The provider proves each call with a signature over the body,
+   * which the handler checks, so there is no access token and no CSRF token.
+   */
+  private static final String WEBHOOK_PATHS = "/webhooks/**";
+
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
   };
@@ -190,6 +196,8 @@ public class SecurityConfiguration {
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
+                .permitAll()
+                .requestMatchers(WEBHOOK_PATHS)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
