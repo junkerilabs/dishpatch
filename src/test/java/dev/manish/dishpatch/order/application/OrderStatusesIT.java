@@ -9,8 +9,12 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.domain.Order;
@@ -37,6 +41,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,16 +66,17 @@ class OrderStatusesIT {
   private static final String HASH =
       "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
   private static final List<String> TABLES =
-      List.of(
-          "order_status_history",
-          "order_item_modifiers",
-          "order_items",
-          "orders",
-          "user_roles",
-          "users",
-          "locations");
+      Stream.of(
+              List.of("order_status_history", "order_item_modifiers", "order_items", "orders"),
+              OrderMenu.TABLES,
+              List.of("user_roles", "users", "locations"))
+          .flatMap(List::stream)
+          .toList();
 
   @Autowired private OrderStatuses statuses;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private ModifierGroupRepository groups;
   @Autowired private OrderRepository orders;
   @Autowired private OrderStatusChangeRepository history;
   @Autowired private LocationRepository locations;
@@ -84,6 +90,7 @@ class OrderStatusesIT {
   private TwoTenants tenants;
   private UUID locationId;
   private UUID customerId;
+  private OrderMenu menu;
   private StaffMember staff;
 
   @BeforeEach
@@ -93,6 +100,7 @@ class OrderStatusesIT {
         TwoTenants.create(tenantRepository, "sts-" + UUID.randomUUID().toString().substring(0, 8));
     inOwner(() -> {
       locationId = locations.save(location()).getId();
+      menu = OrderMenu.save(categories, items, groups);
       customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
       return null;
     });
@@ -228,11 +236,7 @@ class OrderStatusesIT {
                 .save(
                     Order.place(
                         OrderFixtures.guestPickup(
-                            locationId,
-                            UUID.randomUUID(),
-                            UUID.randomUUID(),
-                            UUID.randomUUID(),
-                            "MS-2")))
+                            locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-2")))
                 .getId());
 
     assertCode(
@@ -279,11 +283,7 @@ class OrderStatusesIT {
                 .save(
                     Order.place(
                         OrderFixtures.guestPickup(
-                            locationId,
-                            UUID.randomUUID(),
-                            UUID.randomUUID(),
-                            UUID.randomUUID(),
-                            "MS-3")))
+                            locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-3")))
                 .getId());
 
     assertCode(
@@ -306,8 +306,7 @@ class OrderStatusesIT {
       Order order =
           orders.save(
               Order.place(
-                  OrderFixtures.customerDelivery(
-                      locationId, customerId, UUID.randomUUID(), number)));
+                  OrderFixtures.customerDelivery(locationId, customerId, menu.colaId(), number)));
       return order.getId();
     });
   }
