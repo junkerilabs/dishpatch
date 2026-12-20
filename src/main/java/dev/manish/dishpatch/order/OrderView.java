@@ -1,0 +1,164 @@
+package dev.manish.dishpatch.order;
+
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * An order as other modules read it, such as kitchen printing and order screens: what was sold, to
+ * whom, how it reaches them and what it cost, exactly as stored when the order was placed.
+ *
+ * @param id the order
+ * @param locationId the location that makes it
+ * @param orderNumber the number shown to the customer and the kitchen
+ * @param status where the order stands
+ * @param placedAt when it was placed
+ * @param customerId the signed-in customer, or empty for a guest
+ * @param guest the guest's contact details, or empty for a signed-in customer
+ * @param deliveryAddress where to deliver, or empty for pickup
+ * @param lines what was sold, in the order the customer added it
+ * @param totals the money parts as stored
+ * @param payment how the order is paid and whether the money arrived
+ * @param specialInstructions the customer's note for the whole order; empty when there is none
+ */
+public record OrderView(
+    UUID id,
+    UUID locationId,
+    String orderNumber,
+    OrderStatus status,
+    Instant placedAt,
+    Optional<UUID> customerId,
+    Optional<Guest> guest,
+    Optional<Address> deliveryAddress,
+    List<Line> lines,
+    Totals totals,
+    Payment payment,
+    String specialInstructions) {
+
+  /** Checks the values are present and copies the lines. */
+  public OrderView {
+    Objects.requireNonNull(id, "id");
+    Objects.requireNonNull(locationId, "locationId");
+    Objects.requireNonNull(orderNumber, "orderNumber");
+    Objects.requireNonNull(status, "status");
+    Objects.requireNonNull(placedAt, "placedAt");
+    Objects.requireNonNull(customerId, "customerId");
+    Objects.requireNonNull(guest, "guest");
+    Objects.requireNonNull(deliveryAddress, "deliveryAddress");
+    lines = List.copyOf(lines);
+    Objects.requireNonNull(totals, "totals");
+    Objects.requireNonNull(payment, "payment");
+    Objects.requireNonNull(specialInstructions, "specialInstructions");
+  }
+
+  /**
+   * Whether the order is delivered rather than picked up.
+   *
+   * @return true when it has a delivery address
+   */
+  public boolean isDelivery() {
+    return deliveryAddress.isPresent();
+  }
+
+  /**
+   * A guest's contact details.
+   *
+   * @param name the guest's name
+   * @param email the guest's email
+   * @param phone the guest's phone, in E.164 form
+   */
+  public record Guest(String name, String email, String phone) {}
+
+  /**
+   * Where a delivery goes.
+   *
+   * @param line1 the street address
+   * @param line2 the apartment or suite; empty when there is none
+   * @param city the city
+   * @param region the state or region
+   * @param postalCode the postal code
+   * @param countryCode the ISO country code, upper case
+   * @param instructions the driver's note; empty when there is none
+   */
+  public record Address(
+      String line1,
+      String line2,
+      String city,
+      String region,
+      String postalCode,
+      String countryCode,
+      String instructions) {}
+
+  /**
+   * One line of the order.
+   *
+   * @param itemName the item's name when it was sold
+   * @param quantity how many
+   * @param unitPrice one item with its choices
+   * @param lineTotal the unit price times the quantity
+   * @param modifiers the chosen options
+   * @param specialInstructions the customer's note for this line; empty when there is none
+   */
+  public record Line(
+      String itemName,
+      int quantity,
+      BigDecimal unitPrice,
+      BigDecimal lineTotal,
+      List<Modifier> modifiers,
+      String specialInstructions) {
+
+    /** Copies the modifiers. */
+    public Line {
+      modifiers = List.copyOf(modifiers);
+    }
+  }
+
+  /**
+   * One chosen option on a line.
+   *
+   * @param groupName the option group, such as {@code Extras}
+   * @param choiceName the choice, such as {@code Cheese}
+   * @param priceDelta what it adds to one item
+   */
+  public record Modifier(String groupName, String choiceName, BigDecimal priceDelta) {}
+
+  /**
+   * The order's money parts as stored.
+   *
+   * @param subtotal the lines before discount
+   * @param discount the coupon discount
+   * @param tax the tax
+   * @param serviceFee the service fee
+   * @param deliveryFee the delivery fee
+   * @param tip the tip
+   * @param total what the customer pays
+   * @param refunded what has been refunded so far
+   */
+  public record Totals(
+      Money subtotal,
+      Money discount,
+      Money tax,
+      Money serviceFee,
+      Money deliveryFee,
+      Money tip,
+      Money total,
+      Money refunded) {}
+
+  /** How the order is paid and whether the money arrived. */
+  public enum Payment {
+    /** Paid by card and the money arrived. */
+    PAID,
+    /** Paid by card, but the money has not arrived yet, or an attempt failed. */
+    AWAITING_CARD_PAYMENT,
+    /** The customer pays cash at pickup or delivery. */
+    CASH_DUE,
+    /** Some of the money was refunded. */
+    PARTIALLY_REFUNDED,
+    /** All of the money was refunded. */
+    REFUNDED
+  }
+}
