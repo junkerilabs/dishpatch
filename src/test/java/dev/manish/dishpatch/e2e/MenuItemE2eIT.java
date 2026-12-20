@@ -52,7 +52,7 @@ class MenuItemE2eIT extends ApiE2eTest {
                         "name",
                         "Dal",
                         "price",
-                        9.5,
+                        "9.50",
                         "tags",
                         List.of("vegan")))
                 .expectStatus()
@@ -61,14 +61,14 @@ class MenuItemE2eIT extends ApiE2eTest {
                 .returnResult()
                 .getResponseBody());
     String momo =
-        created(owner, ITEMS, Map.of("categoryId", category, "name", "Momo", "price", 12));
+        created(owner, ITEMS, Map.of("categoryId", category, "name", "Momo", "price", "12.00"));
     String dalId = dal.get("id").asString();
 
     owner
         .send(
             HttpMethod.PATCH,
             "%s/%s".formatted(ITEMS, dalId),
-            Map.of("price", 10.25),
+            Map.of("price", "10.25"),
             headers -> {
               headers.setContentType(MediaType.valueOf("application/merge-patch+json"));
               headers.setIfMatch("\"%d\"".formatted(dal.get("version").asLong()));
@@ -77,7 +77,7 @@ class MenuItemE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.price")
-        .isEqualTo(10.25);
+        .isEqualTo("10.25");
     owner
         .send(
             HttpMethod.PUT,
@@ -105,13 +105,13 @@ class MenuItemE2eIT extends ApiE2eTest {
         .send(
             HttpMethod.PUT,
             "%s/%s/locations/%s".formatted(ITEMS, dalId, location),
-            Map.of("price", 11),
+            Map.of("price", "11.00"),
             headers -> {})
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.price")
-        .isEqualTo(11);
+        .isEqualTo("11.00");
 
     owner
         .get("%s?categoryId=%s".formatted(ITEMS, category))
@@ -148,7 +148,7 @@ class MenuItemE2eIT extends ApiE2eTest {
     ApiSession staff = signIn(tenant, Role.STAFF);
 
     manager
-        .post(ITEMS, Map.of("categoryId", category, "name", "Dal", "price", 9))
+        .post(ITEMS, Map.of("categoryId", category, "name", "Dal", "price", "9.00"))
         .expectStatus()
         .isForbidden()
         .expectBody()

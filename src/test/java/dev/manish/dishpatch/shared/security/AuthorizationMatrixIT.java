@@ -100,7 +100,7 @@ class AuthorizationMatrixIT {
   /** A new item that passes validation, in a category no tenant has. */
   private static final String SAMPLE_ITEM =
       """
-      {"categoryId":"%s","name":"Dal","price":9.5}\
+      {"categoryId":"%s","name":"Dal","price":"9.50"}\
       """
           .formatted(UUID.randomUUID());
 
