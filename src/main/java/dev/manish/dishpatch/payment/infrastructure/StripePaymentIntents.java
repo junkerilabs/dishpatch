@@ -106,6 +106,24 @@ public class StripePaymentIntents {
   }
 
   /**
+   * Cancels a PaymentIntent nobody paid, so a late payment cannot arrive for a cancelled order
+   * (KAN-108). Stripe refuses to cancel one that succeeded or is processing.
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent
+   * @return the intent after the cancel
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
+   *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public Intent cancel(UUID locationId, String intentId) {
+    try {
+      return view(clients.account(locationId).client().v1().paymentIntents().cancel(intentId));
+    } catch (StripeException e) {
+      throw failed("cancel payment " + intentId, e);
+    }
+  }
+
+  /**
    * The key a location's checkout page uses with Stripe.js.
    *
    * @param locationId the location

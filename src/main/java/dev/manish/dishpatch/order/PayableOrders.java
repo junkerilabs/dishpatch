@@ -2,6 +2,8 @@ package dev.manish.dishpatch.order;
 
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,4 +51,26 @@ public interface PayableOrders {
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
   void recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull);
+
+  /**
+   * Online orders of the current tenant still waiting for their payment, placed before a time,
+   * oldest first, for the abandoned order job (KAN-108).
+   *
+   * @param placedBefore only orders placed before this
+   * @param limit the most to return
+   * @return the orders
+   */
+  List<PayableOrder> awaitingPaymentSince(Instant placedBefore, int limit);
+
+  /**
+   * Cancels an online order whose payment never arrived, through the order state machine, with the
+   * system as the actor. Runs in the caller's transaction.
+   *
+   * @param orderId the order
+   * @param reason why, kept in the order's history
+   * @return true if the order was cancelled; false if it is no longer waiting for its payment
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  boolean cancelUnpaid(UUID orderId, String reason);
 }

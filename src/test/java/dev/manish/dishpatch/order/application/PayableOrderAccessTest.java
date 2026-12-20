@@ -16,10 +16,13 @@ import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Limit;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class PayableOrderAccessTest {
@@ -131,6 +134,36 @@ class PayableOrderAccessTest {
     UUID missing = UUID.randomUUID();
     Money one = Money.of("1.00", "USD");
     assertThatThrownBy(() -> reader.recordRefund(missing, one, Map.of(), false))
+        .isInstanceOf(DomainException.class);
+  }
+
+  @Test
+  void awaitingPayment_readsTheOldestUnpaidOnlineOrders() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    Instant cutoff = Instant.parse("2027-03-15T04:00:00Z");
+    when(orders.findAwaitingPaymentPlacedBefore(cutoff, Limit.of(10))).thenReturn(List.of(order));
+
+    assertThat(reader.awaitingPaymentSince(cutoff, 10))
+        .extracting(PayableOrder::id)
+        .containsExactly(orderId);
+  }
+
+  @Test
+  void cancelUnpaid_cancelsOnlyOrdersStillWaitingForTheirPayment() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    assertThat(reader.cancelUnpaid(orderId, "never paid")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.CANCELLED, "never paid");
+
+    order.recordPaymentReceived();
+    assertThat(reader.cancelUnpaid(orderId, "never paid")).isFalse();
+    UUID missing = UUID.randomUUID();
+    assertThatThrownBy(() -> reader.cancelUnpaid(missing, "never paid"))
         .isInstanceOf(DomainException.class);
   }
 }
