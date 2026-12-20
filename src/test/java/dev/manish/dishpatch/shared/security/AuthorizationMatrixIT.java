@@ -146,6 +146,19 @@ class AuthorizationMatrixIT {
        "sendOrderEmails": true}
       """;
 
+  /** A radius delivery zone that passes validation. */
+  private static final String DELIVERY_ZONE =
+      """
+      {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
+       "minOrderAmount": "15.00"}
+      """;
+
+  /** A delivery check for a point, which needs no address lookup. */
+  private static final String DELIVERY_CHECK =
+      """
+      {"point": {"latitude": 40.758, "longitude": -73.9855}}
+      """;
+
   /**
    * The endpoints, who each one lets through and, for those that take a body, a sample that passes
    * validation. Everyone else gets 401 or 403.
@@ -201,7 +214,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/locations/{locationId}/delivery-check", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/delivery-check",
+              PUBLIC,
+              DELIVERY_CHECK),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
@@ -241,11 +258,15 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/delivery-zones",
+              MANAGERS,
+              DELIVERY_ZONE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
-              MANAGERS),
+              MANAGERS,
+              DELIVERY_ZONE),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
