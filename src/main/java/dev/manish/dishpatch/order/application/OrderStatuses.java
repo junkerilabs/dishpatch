@@ -128,18 +128,21 @@ public class OrderStatuses {
 
   /**
    * Records that an order's payment arrived, so staff can accept it (BR-023). Runs in the caller's
-   * transaction, such as the one that handles the payment provider's webhook.
+   * transaction, such as the one that handles the payment provider's webhook. A payment that
+   * arrives after the order was cancelled is recorded, so the money can be paid back, but publishes
+   * no {@link OrderPaid}, since no confirmation goes out for a cancelled order.
    *
    * @param orderId the order
    * @return the order after the change
-   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, or {@link
+   *     OrderErrorCode#ORDER_ALREADY_REFUNDED} when the order's money was already paid back
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public Order recordPaymentReceived(UUID orderId) {
     Order order = find(orderId);
     boolean changed = order.recordPaymentReceived();
     Order saved = orders.saveAndFlush(order);
-    if (changed) {
+    if (changed && saved.getStatus() != OrderStatus.CANCELLED) {
       events.publishEvent(new OrderPaid(saved.getId(), saved.getLocationId()));
     }
     return saved;

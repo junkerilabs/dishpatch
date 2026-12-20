@@ -389,8 +389,8 @@ public class Order extends TenantOwnedEntity {
    * payment providers may report the same payment twice.
    *
    * @return true if the payment status changed
-   * @throws IllegalStateException if the order was already refunded, which a new payment cannot
-   *     undo
+   * @throws DomainException with {@link OrderErrorCode#ORDER_ALREADY_REFUNDED} if the order was
+   *     already refunded, which a new payment cannot undo
    */
   public boolean recordPaymentReceived() {
     return switch (paymentStatus) {
@@ -400,7 +400,8 @@ public class Order extends TenantOwnedEntity {
         yield true;
       }
       case PARTIALLY_REFUNDED, REFUNDED ->
-          throw new IllegalStateException("A refunded order cannot take a new payment");
+          throw new DomainException(
+              OrderErrorCode.ORDER_ALREADY_REFUNDED, "A refunded order cannot take a new payment");
     };
   }
 

@@ -312,6 +312,25 @@ class OrderStatusesIT {
         .isEqualTo(OrderStatus.CONFIRMED);
   }
 
+  @Test
+  void latePayment_forCancelledOrder_isRecordedButSendsNoConfirmation() {
+    UUID id =
+        inOwner(() ->
+            orders
+                .save(
+                    Order.place(
+                        OrderFixtures.guestPickup(
+                            locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-4")))
+                .getId());
+    inOwner(() -> statuses.changeByStaff(id, OrderStatus.CANCELLED, version(0), "", staff));
+
+    Order paid = inOwner(() -> statuses.recordPaymentReceived(id));
+
+    assertThat(paid.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    assertThat(paid.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    assertThat(events.stream(OrderPaid.class)).isEmpty();
+  }
+
   private UUID cashDelivery(String number) {
     return inOwner(() -> {
       Order order =
@@ -329,7 +348,8 @@ class OrderStatusesIT {
   /** Waits until the second change is blocked on the first one's row lock. */
   private void waitUntilBlocked() throws InterruptedException {
     Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
-    while (jdbc.sql("select count(*) from pg_stat_activity where wait_event_type = 'Lock'")
+    while (jdbc.sql(
+                "select count(*) from pg_locks where relation = 'orders'::regclass and not granted")
             .query(Long.class)
             .single()
         == 0) {

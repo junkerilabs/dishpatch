@@ -14,6 +14,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -55,6 +56,8 @@ public final class OrderTransitions {
    * @return the next statuses; empty for a final status
    */
   public static Set<OrderStatus> next(Fulfillment fulfillment, OrderStatus from) {
+    Objects.requireNonNull(fulfillment, "fulfillment");
+    Objects.requireNonNull(from, "from");
     Map<OrderStatus, Set<OrderStatus>> table =
         fulfillment == Fulfillment.DELIVERY ? DELIVERY : PICKUP;
     return Set.copyOf(table.getOrDefault(from, Set.of()));
@@ -69,7 +72,7 @@ public final class OrderTransitions {
    * @return true when the move is allowed
    */
   public static boolean allowed(Fulfillment fulfillment, OrderStatus from, OrderStatus to) {
-    return next(fulfillment, from).contains(to);
+    return next(fulfillment, from).contains(Objects.requireNonNull(to, "to"));
   }
 
   /**
