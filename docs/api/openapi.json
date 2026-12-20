@@ -2334,8 +2334,7 @@
             "minLength" : 0
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "tags" : {
             "type" : "array",
@@ -2396,8 +2395,7 @@
             "pattern" : "(?s).*\\S.*"
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "tags" : {
             "type" : "array",
@@ -2447,7 +2445,7 @@
             "format" : "int32"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -2473,8 +2471,7 @@
             "enum" : [ "AVAILABLE", "SOLD_OUT", "HIDDEN" ]
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -2498,7 +2495,7 @@
             "format" : "uuid"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
