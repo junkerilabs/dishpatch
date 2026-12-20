@@ -1,19 +1,24 @@
 package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripeEvents;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Currency;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,27 +27,73 @@ import org.junit.jupiter.api.Test;
 class StripeEventProcessorTest {
 
   private static final Instant NOW = Instant.parse("2027-03-15T16:00:00Z");
+  private static final ReportedPayment SUCCEEDED =
+      new ReportedPayment(
+          "pi_1", PaymentStatus.SUCCEEDED, 250, Currency.getInstance("USD"), Map.of());
 
   private final IntegrationEventRepository events = mock(IntegrationEventRepository.class);
+  private final StripeEvents stripeEvents = mock(StripeEvents.class);
+  private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final StripeEventProcessor processor =
-      new StripeEventProcessor(events, Clock.fixed(NOW, ZoneOffset.UTC));
+      new StripeEventProcessor(events, stripeEvents, settlement, Clock.fixed(NOW, ZoneOffset.UTC));
+  private final UUID id = UUID.randomUUID();
 
   @Test
-  void process_ignoresEventsWithNoHandler_once() {
-    IntegrationEvent event = spy(received());
-    UUID id = UUID.randomUUID();
-    when(events.findById(id)).thenReturn(Optional.of(event));
+  void paymentEvents_goThroughSettlement_once() {
+    final IntegrationEvent event = stored("payment_intent.succeeded");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.PaymentUpdate(SUCCEEDED));
+    when(settlement.settle(SUCCEEDED)).thenReturn(Settlement.PAID);
 
     processor.process(id);
     processor.process(id);
 
-    verify(event, times(1)).markIgnored(NOW);
-    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    assertThat(event.getProcessedAt()).contains(NOW);
+    verify(settlement, times(1)).settle(SUCCEEDED);
+  }
+
+  @Test
+  void disputes_flagThePayment() {
+    final IntegrationEvent event = stored("charge.dispute.created");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.DisputeOpened("pi_1", "dp_1", "fraudulent"));
+    when(settlement.dispute("pi_1", "fraudulent")).thenReturn(Settlement.FLAGGED);
+
+    processor.process(id);
+
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+  }
+
+  @Test
+  void otherTypes_andUnknownPayments_areIgnored() {
+    final IntegrationEvent other = stored("charge.updated");
+    when(stripeEvents.read(any(), any())).thenReturn(new StripeEvents.Data.Other());
+    processor.process(id);
+
+    final IntegrationEvent unknown = stored("payment_intent.succeeded");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.PaymentUpdate(SUCCEEDED));
+    when(settlement.settle(SUCCEEDED)).thenReturn(Settlement.UNKNOWN);
+    processor.process(id);
+
+    assertThat(other.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    assertThat(unknown.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+  }
+
+  @Test
+  void unreadablePayloads_fail() {
+    final IntegrationEvent event = stored("payment_intent.succeeded");
+    when(stripeEvents.read(any(), any())).thenThrow(new IllegalArgumentException("bad"));
+
+    processor.process(id);
+
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.FAILED);
+    assertThat(event.getError()).contains("The event's payload cannot be read");
   }
 
   @Test
   void process_doesNothingForEventsThatAreGone() {
-    UUID id = UUID.randomUUID();
     when(events.findById(id)).thenReturn(Optional.empty());
 
     processor.process(id);
@@ -51,8 +102,11 @@ class StripeEventProcessorTest {
     verifyNoMoreInteractions(events);
   }
 
-  private static IntegrationEvent received() {
-    return IntegrationEvent.received(
-        UUID.randomUUID(), IntegrationProvider.STRIPE, "evt_1", "charge.updated", Map.of());
+  private IntegrationEvent stored(String type) {
+    IntegrationEvent event =
+        IntegrationEvent.received(
+            UUID.randomUUID(), IntegrationProvider.STRIPE, "evt_1", type, Map.of());
+    when(events.findById(id)).thenReturn(Optional.of(event));
+    return event;
   }
 }

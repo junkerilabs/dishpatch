@@ -64,7 +64,11 @@ class PaymentTest {
     Instant at = Instant.parse("2026-12-19T20:00:00Z");
 
     assertThat(payment.getFlagReason()).isEmpty();
-    payment.flag(List.of(PaymentMismatch.AMOUNT, PaymentMismatch.CURRENCY), at);
+    String reason =
+        PaymentMismatch.describe(List.of(PaymentMismatch.AMOUNT, PaymentMismatch.CURRENCY));
+
+    assertThat(payment.flag(reason, at)).isTrue();
+    assertThat(payment.flag("A second reason.", at.plusSeconds(60))).isFalse();
 
     assertThat(payment.getFlagReason())
         .contains(
@@ -78,7 +82,12 @@ class PaymentTest {
     Payment payment = payment(PaymentStatus.SUCCEEDED);
     Instant now = Instant.now();
 
-    assertThatThrownBy(() -> payment.flag(List.of(), now))
+    String tooLong = "x".repeat(Payment.MAX_FLAG_REASON + 1);
+
+    assertThatThrownBy(() -> payment.flag(" ", now)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> payment.flag(tooLong, now))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> PaymentMismatch.describe(List.of()))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

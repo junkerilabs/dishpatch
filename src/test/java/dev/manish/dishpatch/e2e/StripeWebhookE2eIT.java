@@ -2,11 +2,9 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.stripe.net.Webhook;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -44,7 +42,7 @@ class StripeWebhookE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("WEBHOOK_SIGNATURE_INVALID");
-    deliver(stripe, location, event, signed(event, TestData.secret("whsec_", 32)))
+    deliver(stripe, location, event, StripeStub.signed(event, TestData.secret("whsec_", 32)))
         .expectStatus()
         .isBadRequest()
         .expectBody()
@@ -74,25 +72,10 @@ class StripeWebhookE2eIT extends ApiE2eTest {
 
   private static ResponseSpec deliver(
       ApiSession session, UUID location, String event, String signature) {
-    return session.send(
-        HttpMethod.POST,
-        "/webhooks/stripe/%s".formatted(location),
-        event.getBytes(StandardCharsets.UTF_8),
-        headers -> headers.set("Stripe-Signature", signature));
+    return StripeStub.deliver(session, location, event, signature);
   }
 
   private static String signed(String payload) {
-    return signed(payload, StripeStub.WEBHOOK_SECRET);
-  }
-
-  private static String signed(String payload, String secret) {
-    try {
-      long timestamp = Instant.now().getEpochSecond();
-      String signature =
-          Webhook.Util.computeHmacSha256(secret, "%d.%s".formatted(timestamp, payload));
-      return "t=%d,v1=%s".formatted(timestamp, signature);
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
+    return StripeStub.signed(payload);
   }
 }
