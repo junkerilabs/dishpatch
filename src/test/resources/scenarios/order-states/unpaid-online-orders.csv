@@ -1,0 +1,3 @@
+scenario,description,verdict,fulfillment,payment_status,from_status,to_status,outcome,source
+unpaid-04,an online order with a pending payment can be cancelled,keep,delivery,pending,pending,cancelled,ALLOWED,legacy code services/order.service.ts validateStatusTransition looks only at status and fulfillment
+unpaid-05,a paid online order can be confirmed,keep,delivery,paid,pending,confirmed,ALLOWED,legacy code services/order.service.ts validateStatusTransition

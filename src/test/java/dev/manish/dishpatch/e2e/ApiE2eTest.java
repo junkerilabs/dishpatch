@@ -49,7 +49,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({PostgresContainerConfiguration.class, ApiE2eTest.Settings.class})
 abstract class ApiE2eTest {
 
-  static final String PASSWORD = "correct horse battery";
+  /** A password made fresh for each run, so no account password is written into the tests. */
+  static final String PASSWORD = UUID.randomUUID().toString();
+
+  /** Another fresh password that no account has, for refused sign-ins. */
+  static final String WRONG_PASSWORD = UUID.randomUUID().toString();
 
   /** The one browser origin allowed to call the API cross-origin. */
   static final String ALLOWED_ORIGIN = "https://shop.e2e.test";

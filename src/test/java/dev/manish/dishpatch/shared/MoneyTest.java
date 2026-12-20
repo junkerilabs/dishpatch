@@ -66,4 +66,50 @@ class MoneyTest {
   void equals_sameAmountWrittenDifferently_isEqual() {
     assertThat(Money.of("12.5", "USD")).isEqualTo(Money.of("12.50", "USD"));
   }
+
+  @Test
+  void zero_isZeroAtCurrencyScale() {
+    assertThat(Money.zero(USD).amount().toPlainString()).isEqualTo("0.00");
+  }
+
+  @Test
+  void plusAndMinus_keepCurrencyScale() {
+    Money a = Money.of("10.10", "USD");
+    Money b = Money.of("0.25", "USD");
+
+    assertThat(a.plus(b)).isEqualTo(Money.of("10.35", "USD"));
+    assertThat(b.minus(a)).isEqualTo(Money.of("-9.85", "USD"));
+  }
+
+  @Test
+  void times_multipliesByWholeNumber() {
+    assertThat(Money.of("2.99", "USD").times(50)).isEqualTo(Money.of("149.50", "USD"));
+  }
+
+  @Test
+  void isNegative_onlyBelowZero() {
+    assertThat(Money.of("-0.01", "USD").isNegative()).isTrue();
+    assertThat(Money.zero(USD).isNegative()).isFalse();
+    assertThat(Money.of("0.01", "USD").isNegative()).isFalse();
+  }
+
+  @Test
+  void isGreaterThan_comparesAmounts() {
+    assertThat(Money.of("1.00", "USD").isGreaterThan(Money.of("0.99", "USD"))).isTrue();
+    assertThat(Money.of("1.00", "USD").isGreaterThan(Money.of("1.00", "USD"))).isFalse();
+  }
+
+  @Test
+  void arithmetic_acrossCurrencies_isRefused() {
+    Money dollars = Money.of("1.00", "USD");
+    Money euros = Money.of("1.00", "EUR");
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> dollars.plus(euros))
+        .withMessageContaining("USD")
+        .withMessageContaining("EUR");
+    assertThatIllegalArgumentException().isThrownBy(() -> dollars.minus(euros));
+    assertThatIllegalArgumentException().isThrownBy(() -> dollars.isGreaterThan(euros));
+    assertThatNullPointerException().isThrownBy(() -> dollars.plus(null));
+  }
 }
