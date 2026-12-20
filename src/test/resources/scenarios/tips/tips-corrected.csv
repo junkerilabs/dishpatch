@@ -1,0 +1,2 @@
+scenario,description,verdict,tip,outcome,expected_tip,legacy_value,reason,decision,source
+tip-09,a tip with more than two decimals is refused (BR-019),fix,5.555,REJECTED_TIP_SCALE,,ACCEPTED 5.555,money has two decimals,BR-019,legacy code validators/order.validator.ts tip 0 or more

@@ -27,7 +27,7 @@ class AuditLogE2eIT extends ApiE2eTest {
         .send(
             HttpMethod.POST,
             AUTH + "/login",
-            Map.of("email", ownerEmail, "password", "not the password"),
+            Map.of("email", ownerEmail, "password", WRONG_PASSWORD),
             headers -> {
               headers.set(HttpHeaders.USER_AGENT, "AuditE2e/1.0");
               headers.set("X-Request-Id", "req-e2e-audit-1");

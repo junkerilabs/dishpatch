@@ -1,0 +1,5 @@
+scenario,description,verdict,role,outcome,legacy_value,reason,decision,source
+role-02,a role field asking for customer (BR-005),fix,customer,REJECTED_UNKNOWN_FIELD,ACCEPTED_AS_CUSTOMER,sign-up has no role field and unknown fields are refused,BR-005,legacy code validators/auth.validator.ts role is optional
+role-03,a role field asking for manager (BR-005),fix,manager,REJECTED_UNKNOWN_FIELD,ACCEPTED_AS_CUSTOMER,a client asking for a role gets an error instead of a different account,BR-005,legacy code services/auth.service.ts register always creates a customer
+role-04,a role field asking for admin (BR-005),fix,admin,REJECTED_UNKNOWN_FIELD,ACCEPTED_AS_CUSTOMER,a client asking for a role gets an error instead of a different account,BR-005,legacy code services/auth.service.ts register always creates a customer
+role-05,a role the legacy list did not know (BR-005),fix,owner,REJECTED_UNKNOWN_FIELD,REJECTED_INVALID_ROLE,sign-up has no role field and unknown fields are refused,BR-005,legacy code validators/auth.validator.ts role must be customer manager or admin
