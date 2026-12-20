@@ -18,7 +18,7 @@ set up only when the launch is approved. The frontend is hosted separately on Ve
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
   running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
-- **postgres:** PostgreSQL 17 with PostGIS, preloading `pg_stat_statements`. Not published at
+- **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
   all: only the app container can reach it. Data lives in a named Docker volume.
 
 Logs rotate at 10 MB, five files per container, so they can't fill the disk. Both containers
