@@ -147,6 +147,12 @@
       <version>${bucket4j.version}</version>
     </dependency>
     <dependency>
+      <!-- Spring Boot's cache auto-configuration builds the Caffeine cache manager from
+           spring.cache.* (KAN-74). Version from the Spring Boot BOM. -->
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-cache</artifactId>
+    </dependency>
+    <dependency>
       <groupId>com.github.ben-manes.caffeine</groupId>
       <artifactId>caffeine</artifactId>
     </dependency>

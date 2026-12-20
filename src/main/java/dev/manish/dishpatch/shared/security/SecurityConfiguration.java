@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -105,11 +106,14 @@ public class SecurityConfiguration {
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
+  /** A location's public menu, read without signing in (KAN-86). */
+  private static final String PUBLIC_MENU_PATH = "/api/v1/locations/*/menu";
+
   /**
-   * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the refresh
-   * and logout endpoints, which a browser calls with the refresh cookie instead of an access token,
-   * and a guest's order lookup. Every other API path needs a valid access token before its
-   * handler's own rule is even checked.
+   * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
+   * storefront's delivery and cart checks, a guest's order lookup, and the refresh and logout
+   * endpoints, which a browser calls with the refresh cookie instead of an access token. Every
+   * other API path needs a valid access token before its handler's own rule is even checked.
    */
   private static final String[] PUBLIC_API_PATHS = {
     "/api/v1/auth/csrf",
@@ -121,7 +125,11 @@ public class SecurityConfiguration {
     "/api/v1/auth/password/reset",
     "/api/v1/auth/email/confirm",
     "/api/v1/orders/lookup",
-    "/api/v1/orders/lookup/*"
+    "/api/v1/orders/lookup/*",
+    // The storefront's delivery check, open to visitors and rate limited.
+    "/api/v1/locations/*/delivery-check",
+    // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
+    "/api/v1/locations/*/cart-check"
   };
 
   /**
@@ -129,6 +137,26 @@ public class SecurityConfiguration {
    * which the handler checks, so there is no access token and no CSRF token.
    */
   private static final String WEBHOOK_PATHS = "/webhooks/**";
+
+  /**
+   * Storefront reads anyone may make without signing in: published restaurant data such as
+   * locations. Only {@code GET}; changes to the same resources need an access token.
+   */
+  private static final String[] PUBLIC_API_READS = {"/api/v1/locations", "/api/v1/locations/*"};
+
+  /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
+  private static final String ADMIN_PATHS = "/api/v1/admin/**";
+
+  /** A signed-in customer's own data, such as saved addresses; staff accounts have none. */
+  private static final String[] CUSTOMER_PATHS = {
+    "/api/v1/me/addresses", "/api/v1/me/addresses/**"
+  };
+
+  /** Administration that creates what only an owner may: a new location. */
+  private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
+
+  /** Administration that removes what only an owner may: archiving a location. */
+  private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -192,6 +220,22 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(WEBHOOK_PATHS)
                 .permitAll()
+                // A location's menu is what the storefront shows before anyone signs in (KAN-86).
+                .requestMatchers(HttpMethod.GET, PUBLIC_MENU_PATH)
+                .permitAll()
+                .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
+                .permitAll()
+                // Staff administration. Request bodies are bound and validated before method
+                // security runs, so a caller without the role would otherwise see a 400 for a
+                // bad body instead of a 403. The handlers keep the same rules with @PreAuthorize.
+                .requestMatchers(HttpMethod.POST, OWNER_ONLY_CREATES)
+                .hasRole("OWNER")
+                .requestMatchers(HttpMethod.DELETE, OWNER_ONLY_DELETES)
+                .hasRole("OWNER")
+                .requestMatchers(ADMIN_PATHS)
+                .hasRole("MANAGER")
+                .requestMatchers(CUSTOMER_PATHS)
+                .hasRole("CUSTOMER")
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
                 // (AuthorizationConfiguration),

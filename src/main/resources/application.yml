@@ -27,6 +27,11 @@ spring:
         base-url: https://challenges.cloudflare.com
         connect-timeout: ${TURNSTILE_CONNECT_TIMEOUT:2s}
         read-timeout: ${TURNSTILE_READ_TIMEOUT:5s}
+      # Google's Geocoding API (GoogleGeocodingClient), tried up to three times (ADR 0014).
+      google-maps:
+        base-url: https://maps.googleapis.com
+        connect-timeout: ${GOOGLE_MAPS_CONNECT_TIMEOUT:2s}
+        read-timeout: ${GOOGLE_MAPS_READ_TIMEOUT:5s}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     username: ${DATABASE_USERNAME:dishpatch}
@@ -48,6 +53,12 @@ spring:
     hibernate:
       # Flyway owns the schema. Hibernate only checks that entities match it.
       ddl-auto: validate
+  cache:
+    # In-process Caffeine caches (ADR 0006). Every cache is named here and has a size limit and an
+    # expiry, which is how long a change can take to show if an eviction is missed.
+    cache-names: public-locations,public-location-pages
+    caffeine:
+      spec: maximumSize=10000,expireAfterWrite=5m
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -103,6 +114,15 @@ spring:
       max-request-size: 8MB
 
 dishpatch:
+  location:
+    maps:
+      # Google Maps keys. The server key geocodes addresses and never leaves the server; without
+      # it address lookups answer 503. The browser key loads the staff map; restrict it by
+      # referrer in the Google Cloud console.
+      server-key: ${GOOGLE_MAPS_SERVER_KEY:}
+      browser-key: ${GOOGLE_MAPS_BROWSER_KEY:}
+      # How long a stored lookup is reused and kept; Google's terms allow at most 30 days.
+      stored-answer-lifetime: 30d
   database:
     # Statements that run at least this long are logged with their duration, without parameters.
     slow-query-threshold: ${DATABASE_SLOW_QUERY_THRESHOLD:500ms}
@@ -159,6 +179,19 @@ dishpatch:
     # the limit, the answer is 429 with Retry-After. The story that adds order creation adds its
     # policy here.
     policies:
+      # An address check can cost a Google lookup, so visitors get a few per minute.
+      - name: delivery-check
+        method: POST
+        path: /api/v1/locations/*/delivery-check
+        capacity: ${RATE_LIMIT_DELIVERY_CHECK:30}
+        period: 1m
+      # The storefront checks the cart as the customer changes it, and a delivery address can cost
+      # a Google lookup.
+      - name: cart-check
+        method: POST
+        path: /api/v1/locations/*/cart-check
+        capacity: ${RATE_LIMIT_CART_CHECK:60}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login

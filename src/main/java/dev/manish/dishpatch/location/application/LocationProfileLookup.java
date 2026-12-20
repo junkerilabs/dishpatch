@@ -1,0 +1,47 @@
+package dev.manish.dishpatch.location.application;
+
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Looks up location details for other modules (KAN-141). */
+public class LocationProfileLookup implements LocationProfiles {
+
+  private final LocationRepository locations;
+
+  /**
+   * Creates the lookup.
+   *
+   * @param locations the location table
+   */
+  public LocationProfileLookup(LocationRepository locations) {
+    this.locations = locations;
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<LocationProfile> find(UUID id) {
+    return locations.findById(id).map(LocationProfileLookup::profile);
+  }
+
+  private static LocationProfile profile(Location location) {
+    PostalAddress address = location.getAddress();
+    return new LocationProfile(
+        location.getId(),
+        location.getName(),
+        new Address(
+            address.line1(),
+            address.line2(),
+            address.city(),
+            address.region(),
+            address.postalCode(),
+            address.countryCode()),
+        location.getPhone(),
+        location.getTimeZone(),
+        location.getCurrency());
+  }
+}

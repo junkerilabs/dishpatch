@@ -232,12 +232,7 @@ public class MenuItem extends TenantOwnedEntity {
    * @return the availability
    */
   public Availability availabilityAt(Instant now) {
-    if (availability == Availability.SOLD_OUT
-        && soldOutUntil != null
-        && !now.isBefore(soldOutUntil)) {
-      return Availability.AVAILABLE;
-    }
-    return availability;
+    return availability.at(soldOutUntil, now);
   }
 
   /**

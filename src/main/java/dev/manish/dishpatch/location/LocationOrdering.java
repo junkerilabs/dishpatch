@@ -1,0 +1,122 @@
+package dev.manish.dishpatch.location;
+
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * What the ordering modules ask a location before taking an order: whether it takes orders at a
+ * moment, and whether and at what cost it delivers to a place. Read in the current tenant.
+ */
+public interface LocationOrdering {
+
+  /**
+   * Whether the location takes orders at a moment: open, within its last-order time, not closed
+   * early and not paused by staff.
+   *
+   * @param locationId the location
+   * @param at the moment, normally now or the requested pickup or delivery time
+   * @return the answer, or empty when the location is unknown or archived
+   */
+  Optional<OrderingStatus> status(UUID locationId, Instant at);
+
+  /**
+   * Whether the location delivers to a point, and the fee and minimum order there.
+   *
+   * @param locationId the location
+   * @param latitude degrees north
+   * @param longitude degrees east
+   * @return the answer
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  DeliveryCheck checkDelivery(UUID locationId, double latitude, double longitude);
+
+  /**
+   * Whether the location delivers to an address, geocoded once and the answer stored.
+   *
+   * @param locationId the location
+   * @param address the customer's address
+   * @return the answer
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location, {@code ADDRESS_NOT_FOUND} when the address matches no place, or the
+   *     geocoder's codes
+   */
+  DeliveryCheck checkDelivery(UUID locationId, LocationProfiles.Address address);
+
+  /**
+   * Whether the location takes pickup orders, and the smallest pickup order.
+   *
+   * @param locationId the location
+   * @return the answer
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  PickupCheck checkPickup(UUID locationId);
+
+  /**
+   * A pickup answer.
+   *
+   * @param offered whether customers may collect orders from the location
+   * @param minOrderAmount the smallest pickup subtotal: the location's pickup minimum when set,
+   *     otherwise its general minimum
+   */
+  record PickupCheck(boolean offered, Money minOrderAmount) {}
+
+  /**
+   * What the location adds to every order: its tax rate and service fee.
+   *
+   * @param locationId the location
+   * @return the charges
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  Charges charges(UUID locationId);
+
+  /**
+   * What a location adds to every order.
+   *
+   * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
+   * @param serviceFee the fee added to every order, in the location's currency
+   */
+  record Charges(BigDecimal taxRate, Money serviceFee) {}
+
+  /**
+   * A location's ordering status at a moment.
+   *
+   * @param takesOrders whether an order placed then is taken
+   * @param nextOpening when it next takes orders, or null when it takes them now, is paused, or
+   *     does not open within the lookahead
+   * @param nextClosing when the doors next close, or null when it does not open within the
+   *     lookahead
+   */
+  record OrderingStatus(boolean takesOrders, Instant nextOpening, Instant nextClosing) {}
+
+  /**
+   * A delivery answer.
+   *
+   * @param deliverable whether the location delivers there
+   * @param refusal why not, or null when it does
+   * @param zoneId the zone the place is in, or null
+   * @param zoneName the zone's name, or null
+   * @param deliveryFee the delivery fee there, or null
+   * @param minOrderAmount the smallest order delivered there, or null
+   */
+  record DeliveryCheck(
+      boolean deliverable,
+      DeliveryRefusal refusal,
+      UUID zoneId,
+      String zoneName,
+      Money deliveryFee,
+      Money minOrderAmount) {}
+
+  /** Why a location does not deliver to a place. */
+  enum DeliveryRefusal {
+    /** The location takes no delivery orders. */
+    DELIVERY_NOT_OFFERED,
+    /** The place is in none of the location's delivery zones. */
+    OUTSIDE_DELIVERY_ZONES
+  }
+}
