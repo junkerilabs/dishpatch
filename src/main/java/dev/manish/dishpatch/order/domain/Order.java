@@ -1,0 +1,347 @@
+package dev.manish.dishpatch.order.domain;
+
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * A placed order: who ordered, how it is fulfilled and paid, its money parts and its lines as they
+ * were when it was placed. The total is stored and always equals the sum of the parts (BR-013).
+ *
+ * <p>Status changes come with the state machine (KAN-98); payments and refunds with Phase 6.
+ *
+ * <p>Not final: Hibernate subclasses it for lazy references.
+ */
+// ORDER is a keyword in JPQL, so queries name the entity CustomerOrder.
+@Entity(name = "CustomerOrder")
+@Table(name = "orders")
+public class Order extends TenantOwnedEntity {
+
+  @Column(nullable = false)
+  private UUID locationId;
+
+  @Column(nullable = false)
+  private String orderNumber;
+
+  private UUID customerId;
+
+  private String guestName;
+
+  private String guestEmail;
+
+  private String guestPhone;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private Fulfillment fulfillment;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private OrderStatus status;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private PaymentMethod paymentMethod;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private PaymentStatus paymentStatus;
+
+  @Column(nullable = false)
+  private Currency currency;
+
+  @Column(nullable = false)
+  private BigDecimal taxRate;
+
+  @Column(nullable = false)
+  private BigDecimal subtotal;
+
+  @Column(nullable = false)
+  private BigDecimal discount;
+
+  @Column(nullable = false)
+  private BigDecimal tax;
+
+  @Column(nullable = false)
+  private BigDecimal serviceFee;
+
+  @Column(nullable = false)
+  private BigDecimal deliveryFee;
+
+  @Column(nullable = false)
+  private BigDecimal tip;
+
+  @Column(nullable = false)
+  private BigDecimal total;
+
+  @Column(nullable = false)
+  private BigDecimal refundedAmount;
+
+  private UUID couponId;
+
+  private String couponCode;
+
+  private String specialInstructions;
+
+  @Embedded private DeliveryAddress deliveryAddress;
+
+  @Column(nullable = false)
+  private Instant placedAt;
+
+  @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
+  @OrderBy("lineNumber")
+  private List<OrderLine> lines = new ArrayList<>();
+
+  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+
+  /** For Hibernate, which creates instances when it loads rows. */
+  protected Order() {}
+
+  /**
+   * The order's own columns; {@link #place} adds the lines.
+   *
+   * @param order everything the order is written from
+   */
+  private Order(NewOrder order) {
+    this.locationId = order.locationId();
+    this.orderNumber = order.orderNumber();
+    switch (order.customer()) {
+      case OrderCustomer.SignedIn signedIn -> this.customerId = signedIn.userId();
+      case OrderCustomer.Guest guest -> {
+        this.guestName = guest.name();
+        this.guestEmail = guest.email();
+        this.guestPhone = guest.phone();
+      }
+    }
+    this.fulfillment = order.fulfillment();
+    this.deliveryAddress = order.deliveryAddress().orElse(null);
+    this.status = OrderStatus.PENDING;
+    this.paymentMethod = order.paymentMethod();
+    this.paymentStatus = PaymentStatus.PENDING;
+    PriceBreakdown breakdown = order.breakdown();
+    this.currency = breakdown.total().currency();
+    this.taxRate = order.taxRate();
+    this.subtotal = breakdown.subtotal().amount();
+    this.discount = breakdown.discount().amount();
+    this.tax = breakdown.tax().amount();
+    this.serviceFee = breakdown.serviceFee().amount();
+    this.deliveryFee = breakdown.deliveryFee().amount();
+    this.tip = breakdown.tip().amount();
+    this.total = breakdown.total().amount();
+    this.refundedAmount = BigDecimal.ZERO.setScale(2);
+    order
+        .coupon()
+        .ifPresent(coupon -> {
+          this.couponId = coupon.couponId();
+          this.couponCode = coupon.code();
+        });
+    this.specialInstructions =
+        order.specialInstructions().isBlank() ? null : order.specialInstructions();
+    this.placedAt = order.placedAt();
+  }
+
+  /**
+   * A new pending order with its payment still pending, and its lines.
+   *
+   * @param order everything the order is written from
+   * @return the order, not yet saved
+   */
+  public static Order place(NewOrder order) {
+    Order placed = new Order(order);
+    for (int i = 0; i < order.lines().size(); i++) {
+      placed.lines.add(new OrderLine(placed, i + 1, order.lines().get(i)));
+    }
+    return placed;
+  }
+
+  /**
+   * The location.
+   *
+   * @return the location id
+   */
+  public UUID getLocationId() {
+    return locationId;
+  }
+
+  /**
+   * The readable order number, unique at the location.
+   *
+   * @return the order number
+   */
+  public String getOrderNumber() {
+    return orderNumber;
+  }
+
+  /**
+   * Who placed the order.
+   *
+   * @return the signed-in customer or the guest
+   */
+  public OrderCustomer getCustomer() {
+    return customerId != null
+        ? new OrderCustomer.SignedIn(customerId)
+        : new OrderCustomer.Guest(guestName, guestEmail, guestPhone);
+  }
+
+  /**
+   * Pickup or delivery.
+   *
+   * @return the fulfillment
+   */
+  public Fulfillment getFulfillment() {
+    return fulfillment;
+  }
+
+  /**
+   * Where a delivery order goes.
+   *
+   * @return the address, or empty for pickup
+   */
+  public Optional<DeliveryAddress> getDeliveryAddress() {
+    return Optional.ofNullable(deliveryAddress);
+  }
+
+  /**
+   * The order's status.
+   *
+   * @return the status
+   */
+  public OrderStatus getStatus() {
+    return status;
+  }
+
+  /**
+   * How the customer pays.
+   *
+   * @return the payment method
+   */
+  public PaymentMethod getPaymentMethod() {
+    return paymentMethod;
+  }
+
+  /**
+   * Where the payment stands.
+   *
+   * @return the payment status
+   */
+  public PaymentStatus getPaymentStatus() {
+    return paymentStatus;
+  }
+
+  /**
+   * The tax rate the order was priced with.
+   *
+   * @return the rate as a fraction
+   */
+  public BigDecimal getTaxRate() {
+    return taxRate;
+  }
+
+  /**
+   * The order's money parts as stored.
+   *
+   * @return the breakdown, whose total equals the stored total
+   */
+  public PriceBreakdown getBreakdown() {
+    return new PriceBreakdown(
+        money(subtotal),
+        money(discount),
+        money(tax),
+        money(serviceFee),
+        money(deliveryFee),
+        money(tip));
+  }
+
+  /**
+   * What the customer pays.
+   *
+   * @return the total
+   */
+  public Money getTotal() {
+    return money(total);
+  }
+
+  /**
+   * How much has been refunded.
+   *
+   * @return the refunded amount
+   */
+  public Money getRefundedAmount() {
+    return money(refundedAmount);
+  }
+
+  /**
+   * The coupon used.
+   *
+   * @return the coupon, or empty when none was used
+   */
+  public Optional<NewOrder.AppliedCoupon> getCoupon() {
+    return couponId == null
+        ? Optional.empty()
+        : Optional.of(new NewOrder.AppliedCoupon(couponId, couponCode));
+  }
+
+  /**
+   * The customer's note for the whole order.
+   *
+   * @return the note, or empty when there is none
+   */
+  public Optional<String> getSpecialInstructions() {
+    return Optional.ofNullable(specialInstructions);
+  }
+
+  /**
+   * When the order was placed.
+   *
+   * @return the time
+   */
+  public Instant getPlacedAt() {
+    return placedAt;
+  }
+
+  /**
+   * The lines, in order.
+   *
+   * @return the lines
+   */
+  public List<OrderLine> getLines() {
+    return List.copyOf(lines);
+  }
+
+  /**
+   * The version that {@code If-Match} checks.
+   *
+   * @return the version
+   */
+  public long getVersion() {
+    return version;
+  }
+
+  /**
+   * An amount in the order's currency.
+   *
+   * @param amount the stored amount
+   * @return the money
+   */
+  private Money money(BigDecimal amount) {
+    return new Money(amount, currency);
+  }
+}
