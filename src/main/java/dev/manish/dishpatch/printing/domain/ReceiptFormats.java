@@ -1,13 +1,29 @@
 package dev.manish.dishpatch.printing.domain;
 
+import com.google.i18n.phonenumbers.NumberParseException;
+import com.google.i18n.phonenumbers.PhoneNumberUtil;
+import com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.NumberFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Currency;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Small formatters shared by receipt and kitchen ticket layouts. */
 public final class ReceiptFormats {
+
+  private static final PhoneNumberUtil PHONE_NUMBERS = PhoneNumberUtil.getInstance();
+  private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
+  // Patterns spelled out with plain spaces: the locale's own formats may use a narrow no-break
+  // space before AM/PM, which receipt printers cannot print.
+  private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US);
+  private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MMM d", Locale.US);
 
   /** Static helpers only. */
   private ReceiptFormats() {}
@@ -26,5 +42,46 @@ public final class ReceiptFormats {
     format.setMinimumFractionDigits(digits);
     format.setMaximumFractionDigits(digits);
     return format.format(amount.setScale(digits, RoundingMode.UNNECESSARY));
+  }
+
+  /** "9:27 PM" in the location's time zone. */
+  public static String time(Instant instant, ZoneId zone) {
+    return TIME.format(instant.atZone(zone));
+  }
+
+  /** "Oct 13" in the location's time zone. */
+  public static String date(Instant instant, ZoneId zone) {
+    return DATE.format(instant.atZone(zone));
+  }
+
+  /**
+   * A stored E.164 number in its country's national form, such as "(484) 753-2984"; anything that
+   * does not parse prints as stored.
+   */
+  public static String phone(String e164) {
+    try {
+      return PHONE_NUMBERS.format(PHONE_NUMBERS.parse(e164, null), PhoneNumberFormat.NATIONAL);
+    } catch (NumberParseException e) {
+      return e164;
+    }
+  }
+
+  /** "James D.": first name and last initial, the way delivery apps print it. */
+  public static String shortName(String name) {
+    List<String> parts = words(name);
+    if (parts.size() == 1) {
+      return parts.getFirst();
+    }
+    return parts.getFirst() + " " + parts.getLast().charAt(0) + ".";
+  }
+
+  /** "James" from "James Doe", for the thank-you line. */
+  public static String firstName(String name) {
+    return words(name).getFirst();
+  }
+
+  /** The words of a name, ignoring extra spaces. */
+  private static List<String> words(String text) {
+    return WHITESPACE.splitAsStream(text.strip()).toList();
   }
 }

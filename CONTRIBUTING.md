@@ -496,8 +496,9 @@ Each tool owns one job, so findings do not overlap or contradict each other.
 - Style belongs to Checkstyle. DeepSource style findings are turned off so the two never disagree,
   CodePeel ignores formatting by default, and `.pr_agent.toml` tells PR-Agent not to comment on
   formatting or style.
-- CodePeel's pre-merge check (`codepeel/premerge`) is required on `main`, so a CodePeel finding
-  blocks the merge until it is fixed. Fix findings by hand in the same pull request;
+- CodePeel's pre-merge check (`codepeel/premerge`) is required on `main` through the
+  `Third-party reviews` check, so a CodePeel finding blocks the merge until it is fixed. Fix
+  findings by hand in the same pull request;
   `.codepeel.yml` turns off CodePeel's own fix and test pull requests, and any that appear are
   closed unmerged. PR-Agent is advisory. Answer or resolve both bots' comments like any other
   review comment, since conversation resolution is required before merge.
@@ -538,8 +539,8 @@ Each tool owns one job, so findings do not overlap or contradict each other.
   the title, e.g. `KAN-42`.
 - Fill in the pull request template: summary, Jira key, how it was tested, and the Simplicity First,
   migration, security and API checklists. Tick the box that applies in each checklist.
-- Pull requests are squash-merged once CI and the SonarCloud quality gate pass and the review rules in
-  [branch protection](docs/operations/branch-protection.md) are met. `.github/CODEOWNERS` names the
-  reviewers.
+- Pull requests are squash-merged through the merge queue once CI and the SonarCloud quality gate
+  pass and the review rules in [branch protection](docs/operations/branch-protection.md) are met.
+  `.github/CODEOWNERS` names the reviewers.
 - Bugs and feature requests use the issue forms. Security problems go through private vulnerability
   reporting, never a public issue.

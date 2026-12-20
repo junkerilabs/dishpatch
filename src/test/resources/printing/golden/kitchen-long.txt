@@ -1,0 +1,26 @@
+CBT--|*** KITCHEN ***|
+CB---|MAKALU PIZZA|
+L----|============================================|
+LBT--|#ONLINE-2026-1234567890  PICKUP|
+L----|Placed Oct 13, 9:27 PM|
+LBT--|READY BY Oct 15, 12:00 PM|
+L----|For: Maria Jose Garcia Lopez|
+L----|--------------------------------------------|
+LB---|ORDER NOTE:|
+LBT--|BIRTHDAY ORDER: PLEASE ADD 12 SETS OF|
+LBT--|CUTLERY AND WRITE 'HAPPY 40TH ANA' ON THE|
+LBT--|BOX|
+L----|--------------------------------------------|
+LBT--|1x HIMALAYAN CHICKEN TIKKA MASALA FAMILY|
+LBT--|   PLATTER WITH NAAN|
+L----|   - EXTRA GARLIC NAAN|
+L----|   - SPICE LEVEL: VERY HOT, PLEASE MAKE IT|
+L----|     AS HOT AS YOU CAN|
+LB---|   NOTE: PACK THE SAUCES SEPARATELY SO THE|
+LB---|         NAAN STAYS CRISP ON THE WAY HOME|
+L----||
+LBT--|3x CREME BRULEE|
+L----||
+LBT--|12x MANGO LASSI|
+L----||
+L----|============================================|
