@@ -1,0 +1,208 @@
+package dev.manish.dishpatch.notification.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.identity.CustomerContacts;
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
+import dev.manish.dishpatch.order.GuestOrderLinks;
+import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.net.URI;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Currency;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class OrderConfirmationMailerTest {
+
+  private static final Instant PLACED_AT = Instant.parse("2027-03-15T23:30:00Z");
+
+  private final OrderLookup orders = mock(OrderLookup.class);
+  private final LocationProfiles locations = mock(LocationProfiles.class);
+  private final CustomerContacts customers = mock(CustomerContacts.class);
+  private final GuestOrderLinks links = mock(GuestOrderLinks.class);
+  private final Mailer mail = mock(Mailer.class);
+  private final OrderConfirmationMailer mailer =
+      new OrderConfirmationMailer(
+          orders,
+          locations,
+          customers,
+          links,
+          new OrderEmailProperties(URI.create("https://shop.test/orders/lookup")),
+          mail);
+
+  @Test
+  void guestOrder_isConfirmedWithItsLink_amountsAndTheLocationsTime() {
+    OrderView order =
+        order(
+            Optional.empty(),
+            Optional.of(new OrderView.Guest("Ana", "ana@example.com", "+1")),
+            "2.00");
+    when(orders.find(order.id())).thenReturn(Optional.of(order));
+    when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
+    when(links.issueLink(order.id())).thenReturn("tok-en");
+
+    mailer.send(order.id());
+
+    MailMessage sent = sent();
+    assertThat(sent.to()).isEqualTo("ana@example.com");
+    assertThat(sent.subject()).isEqualTo("Your order MS-7 is placed");
+    assertThat(sent.template()).isEqualTo("order-confirmation");
+    Map<String, Object> variables = sent.variables();
+    assertThat(variables)
+        .containsEntry("name", "Ana")
+        .containsEntry("locationName", "Main Street")
+        .containsEntry("delivery", false)
+        .containsEntry("placedAt", "Monday, March 15 at 7:30 PM EDT")
+        .containsEntry("link", "https://shop.test/orders/lookup?token=tok-en");
+    assertThat(variables.get("lines"))
+        .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+        .singleElement()
+        .isEqualTo(
+            Map.of(
+                "quantity", 2,
+                "name", "Burger",
+                "choices", List.of("Extras: Cheese"),
+                "note", "No onions",
+                "total", "$21.00"));
+    assertThat(variables.get("totals"))
+        .isEqualTo(
+            List.of(
+                Map.of("label", "Subtotal", "amount", "$21.00"),
+                Map.of("label", "Discount", "amount", "-$2.00"),
+                Map.of("label", "Tax", "amount", "$1.52"),
+                Map.of("label", "Tip", "amount", "$3.00"),
+                Map.of("label", "Total", "amount", "$23.52")));
+  }
+
+  @Test
+  void signedInCustomer_isWrittenToAtTheirAccountsAddress_withoutLink() {
+    UUID customer = UUID.randomUUID();
+    OrderView order = order(Optional.of(customer), Optional.empty(), "0.00");
+    when(orders.find(order.id())).thenReturn(Optional.of(order));
+    when(locations.find(order.locationId())).thenReturn(Optional.empty());
+    when(customers.find(customer))
+        .thenReturn(Optional.of(new CustomerContacts.Contact("bo@example.com", "Bo")));
+
+    mailer.send(order.id());
+
+    MailMessage sent = sent();
+    assertThat(sent.to()).isEqualTo("bo@example.com");
+    assertThat(sent.variables())
+        .containsEntry("link", "")
+        .containsEntry("locationName", "")
+        .containsEntry("placedAt", "Monday, March 15 at 11:30 PM UTC");
+    assertThat(sent.variables().get("totals").toString()).doesNotContain("Discount");
+    verify(links, never()).issueLink(any());
+  }
+
+  @Test
+  void nothingIsSent_forMissingOrdersOrUnreachableCustomers() {
+    UUID missing = UUID.randomUUID();
+    UUID customer = UUID.randomUUID();
+    OrderView order = order(Optional.of(customer), Optional.empty(), "0.00");
+    when(orders.find(missing)).thenReturn(Optional.empty());
+    when(orders.find(order.id())).thenReturn(Optional.of(order));
+    when(customers.find(customer)).thenReturn(Optional.empty());
+
+    mailer.send(missing);
+    mailer.send(order.id());
+
+    verify(mail, never()).send(any());
+  }
+
+  @Test
+  void cardOrder_isNotConfirmedUntilItsPaymentArrives() {
+    OrderView paid =
+        order(
+            Optional.empty(),
+            Optional.of(new OrderView.Guest("Ana", "ana@example.com", "+1")),
+            "0.00");
+    OrderView unpaid =
+        new OrderView(
+            paid.id(),
+            paid.locationId(),
+            paid.orderNumber(),
+            paid.status(),
+            paid.placedAt(),
+            paid.customerId(),
+            paid.guest(),
+            paid.deliveryAddress(),
+            paid.lines(),
+            paid.totals(),
+            OrderView.Payment.AWAITING_CARD_PAYMENT,
+            paid.specialInstructions());
+    when(orders.find(paid.id())).thenReturn(Optional.of(unpaid));
+
+    mailer.send(paid.id());
+
+    verify(mail, never()).send(any());
+    verify(links, never()).issueLink(any());
+  }
+
+  private MailMessage sent() {
+    ArgumentCaptor<MailMessage> message = ArgumentCaptor.forClass(MailMessage.class);
+    verify(mail).send(message.capture());
+    return message.getValue();
+  }
+
+  private static OrderView order(
+      Optional<UUID> customer, Optional<OrderView.Guest> guest, String discount) {
+    return new OrderView(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        "MS-7",
+        OrderStatus.PENDING,
+        PLACED_AT,
+        customer,
+        guest,
+        Optional.empty(),
+        List.of(
+            new OrderView.Line(
+                "Burger",
+                2,
+                new BigDecimal("10.50"),
+                new BigDecimal("21.00"),
+                List.of(new OrderView.Modifier("Extras", "Cheese", BigDecimal.ONE)),
+                "No onions")),
+        new OrderView.Totals(
+            usd("21.00"),
+            usd(discount),
+            usd("1.52"),
+            usd("0.00"),
+            usd("0.00"),
+            usd("3.00"),
+            usd("23.52"),
+            usd("0.00")),
+        OrderView.Payment.PAID,
+        "");
+  }
+
+  private static LocationProfile location(UUID id) {
+    return new LocationProfile(
+        id,
+        "Main Street",
+        new LocationProfiles.Address("1 Main St", null, "New York", "NY", "10001", "US"),
+        "+12125550123",
+        ZoneId.of("America/New_York"),
+        Currency.getInstance("USD"));
+  }
+
+  private static Money usd(String amount) {
+    return Money.of(amount, "USD");
+  }
+}

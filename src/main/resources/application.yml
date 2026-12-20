@@ -257,6 +257,11 @@ dishpatch:
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
 
+  order-emails:
+    # The web app page where a guest opens their order; a guest's confirmation email links to it
+    # with ?token=... (KAN-105, KAN-208).
+    guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
+
   stripe:
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
