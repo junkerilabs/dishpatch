@@ -12,16 +12,9 @@ import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
-import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
-import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
-import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
-import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.domain.NewOrder;
-import dev.manish.dishpatch.order.domain.Order;
-import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
-import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -32,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Paying for an order by card over real HTTP (KAN-111), with Stripe's API stubbed: the customer
@@ -43,11 +35,7 @@ class PaymentE2eIT extends ApiE2eTest {
 
   @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
-  @Autowired private OrderRepository orders;
-  @Autowired private MenuCategoryRepository categories;
-  @Autowired private MenuItemRepository items;
-  @Autowired private ModifierGroupRepository groups;
-  @Autowired private TransactionTemplate transactions;
+  @Autowired private StripeStub.Orders stripeOrders;
   @Autowired private DataSource dataSource;
 
   @AfterEach
@@ -250,15 +238,8 @@ class PaymentE2eIT extends ApiE2eTest {
         .single();
   }
 
-  /** Saves the fixture menu and an order of its cola. */
   private UUID saveOrder(Tenant tenant, Function<UUID, NewOrder> order) {
-    return TwoTenants.as(
-        tenant,
-        () ->
-            transactions.execute(status -> {
-              OrderMenu menu = OrderMenu.save(categories, items, groups);
-              return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
-            }));
+    return stripeOrders.save(tenant, order);
   }
 
   /** Stripe answers a create and a read of one new intent. */
