@@ -25,6 +25,12 @@ public enum IntegrationProvider {
   @SuppressWarnings("ImmutableEnumChecker")
   private final Set<String> secrets;
 
+  /**
+   * Describes the settings a provider takes and which of them are secret.
+   *
+   * @param settings each non-secret setting's name and the form its value must have
+   * @param secrets the names of the settings that are stored encrypted
+   */
   IntegrationProvider(Map<String, Pattern> settings, Set<String> secrets) {
     this.settings = Map.copyOf(settings);
     this.secrets = Set.copyOf(secrets);

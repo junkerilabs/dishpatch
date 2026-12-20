@@ -83,7 +83,7 @@ public class IntegrationEvent extends TenantOwnedEntity {
 
   private Instant processedAt;
 
-  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+  @Version private long version; // skipcq: JAVA-E1065, JAVA-W1025 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected IntegrationEvent() {}
