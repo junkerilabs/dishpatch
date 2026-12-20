@@ -1,9 +1,8 @@
 package dev.manish.dishpatch.notification.application;
 
-import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
-import dev.manish.dishpatch.order.GuestOrderLinks;
+import dev.manish.dishpatch.notification.application.OrderRecipients.Recipient;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
@@ -23,7 +22,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Builds and sends an order's confirmation email when its task runs (KAN-105), from the order as it
@@ -42,9 +40,8 @@ public class OrderConfirmationMailer {
 
   private final OrderLookup orders;
   private final LocationProfiles locations;
-  private final CustomerContacts customers;
-  private final GuestOrderLinks guestLinks;
-  private final OrderEmailProperties properties;
+  private final OrderRecipients recipients;
+  private final OrderEmailSettings settings;
   private final Mailer mailer;
 
   /**
@@ -52,23 +49,20 @@ public class OrderConfirmationMailer {
    *
    * @param orders reads the order
    * @param locations reads the location's name and time zone
-   * @param customers reads a signed-in customer's address
-   * @param guestLinks issues a guest's link to their order
-   * @param properties the guest order page
+   * @param recipients finds who to write to
+   * @param settings the location's reply-to address
    * @param mailer renders and sends the email
    */
-  public OrderConfirmationMailer(
+  OrderConfirmationMailer(
       OrderLookup orders,
       LocationProfiles locations,
-      CustomerContacts customers,
-      GuestOrderLinks guestLinks,
-      OrderEmailProperties properties,
+      OrderRecipients recipients,
+      OrderEmailSettings settings,
       Mailer mailer) {
     this.orders = orders;
     this.locations = locations;
-    this.customers = customers;
-    this.guestLinks = guestLinks;
-    this.properties = properties;
+    this.recipients = recipients;
+    this.settings = settings;
     this.mailer = mailer;
   }
 
@@ -93,7 +87,7 @@ public class OrderConfirmationMailer {
       // Confirmed when the card payment arrives, so a failed payment never reads as an order.
       return;
     }
-    Optional<Recipient> recipient = recipient(order);
+    Optional<Recipient> recipient = recipients.of(order);
     if (recipient.isEmpty()) {
       LOG.atInfo()
           .setMessage("No confirmation sent: the customer cannot be reached")
@@ -117,23 +111,8 @@ public class OrderConfirmationMailer {
             recipient.get().email(),
             "Your order %s is placed".formatted(order.orderNumber()),
             "order-confirmation",
-            variables));
-  }
-
-  private Optional<Recipient> recipient(OrderView order) {
-    if (order.guest().isPresent()) {
-      OrderView.Guest guest = order.guest().get();
-      String link =
-          UriComponentsBuilder.fromUri(properties.guestOrderUrl())
-              .queryParam("token", guestLinks.issueLink(order.id()))
-              .build()
-              .toUriString();
-      return Optional.of(new Recipient(guest.email(), guest.name(), Optional.of(link)));
-    }
-    return order
-        .customerId()
-        .flatMap(customers::find)
-        .map(contact -> new Recipient(contact.email(), contact.name(), Optional.empty()));
+            variables,
+            settings.forLocation(order.locationId()).replyTo().orElse(null)));
   }
 
   private static List<Map<String, Object>> lines(OrderView order) {
@@ -188,13 +167,4 @@ public class OrderConfirmationMailer {
     format.setMaximumFractionDigits(currency.getDefaultFractionDigits());
     return format.format(amount);
   }
-
-  /**
-   * Who the confirmation goes to.
-   *
-   * @param email their address
-   * @param name their name
-   * @param link a guest's link to the order, empty for a signed-in customer
-   */
-  private record Recipient(String email, String name, Optional<String> link) {}
 }

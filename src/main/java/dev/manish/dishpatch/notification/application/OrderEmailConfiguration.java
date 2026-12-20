@@ -27,4 +27,18 @@ class OrderEmailConfiguration {
         .onFailure(SideEffectRetries.<OrderConfirmationTask>retryThenKeep())
         .execute((instance, context) -> mailer.send(instance.getData().orderId()));
   }
+
+  /**
+   * Sends an order status update, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<OrderStatusEmailTask> orderStatusEmailTask(OrderStatusMailer mailer) {
+    return Tasks.oneTime(OrderStatusEmailTask.TASK)
+        .onFailure(SideEffectRetries.<OrderStatusEmailTask>retryThenKeep())
+        .execute((instance, context) ->
+            mailer.send(instance.getData().orderId(), instance.getData().status()));
+  }
 }
