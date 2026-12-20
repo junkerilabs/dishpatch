@@ -22,4 +22,17 @@ class PaymentTaskConfiguration {
         .onFailure(SideEffectRetries.<StripeEventTask>retryThenKeep())
         .execute((instance, context) -> processor.process(instance.getData().eventId()));
   }
+
+  /**
+   * Sends a pending refund to Stripe, retried with backoff.
+   *
+   * @param submission does the work
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<RefundSubmitTask> refundSubmitTask(RefundSubmission submission) {
+    return Tasks.oneTime(RefundSubmitTask.TASK)
+        .onFailure(SideEffectRetries.<RefundSubmitTask>retryThenKeep())
+        .execute((instance, context) -> submission.submit(instance.getData().refundId()));
+  }
 }

@@ -9,6 +9,16 @@ import dev.manish.dishpatch.location.domain.LocationIntegration;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationIntegrationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
@@ -22,6 +32,7 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpMethod;
@@ -107,6 +118,70 @@ class StripeStub {
       SecretCipher cipher,
       TransactionTemplate transactions) {
     return new StripeAccounts(locations, integrations, cipher, transactions);
+  }
+
+  @Bean
+  Orders stripeOrders(
+      OrderRepository orders,
+      PaymentRepository payments,
+      MenuCategoryRepository categories,
+      MenuItemRepository items,
+      ModifierGroupRepository groups,
+      TransactionTemplate transactions) {
+    return new Orders(orders, payments, categories, items, groups, transactions);
+  }
+
+  /** Saves orders sold from the fixture menu, and their card payments. */
+  record Orders(
+      OrderRepository orders,
+      PaymentRepository payments,
+      MenuCategoryRepository categories,
+      MenuItemRepository items,
+      ModifierGroupRepository groups,
+      TransactionTemplate transactions) {
+
+    /**
+     * Saves the fixture menu and an order of its cola.
+     *
+     * @param tenant the restaurant
+     * @param order the order, given the cola's id
+     * @return the order id
+     */
+    UUID save(Tenant tenant, Function<UUID, NewOrder> order) {
+      return TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(status -> {
+                OrderMenu menu = OrderMenu.save(categories, items, groups);
+                return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
+              }));
+    }
+
+    /**
+     * Records that an order's card payment succeeded, as verified webhooks do.
+     *
+     * @param tenant the restaurant
+     * @param orderId the order
+     * @param intentId the Stripe PaymentIntent
+     */
+    void paid(Tenant tenant, UUID orderId, String intentId) {
+      TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(status -> {
+                Order order = orders.findById(orderId).orElseThrow();
+                order.recordPaymentReceived();
+                orders.saveAndFlush(order);
+                return payments.saveAndFlush(
+                    Payment.stripe(
+                        orderId,
+                        order.getLocationId(),
+                        1,
+                        intentId,
+                        PaymentStatus.SUCCEEDED,
+                        order.getTotal()));
+              }));
+    }
   }
 
   /** Saves locations with Stripe turned on. */

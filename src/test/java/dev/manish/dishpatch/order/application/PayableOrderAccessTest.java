@@ -11,6 +11,7 @@ import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,5 +86,29 @@ class PayableOrderAccessTest {
     reader.markPaid(orderId);
 
     verify(statuses).recordPaymentReceived(orderId);
+  }
+
+  @Test
+  void refundable_carriesTheStoredAmountsAndEachLine() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    UUID lineId = UUID.randomUUID();
+    ReflectionTestUtils.setField(order.getLines().get(0), "id", lineId);
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    RefundableOrder refundable = reader.refundable(orderId).orElseThrow();
+
+    assertThat(refundable.total()).isEqualTo(Money.of("2.50", "USD"));
+    assertThat(refundable.refunded()).isEqualTo(Money.of("0", "USD"));
+    assertThat(refundable.lines())
+        .singleElement()
+        .satisfies(line -> {
+          assertThat(line.lineId()).isEqualTo(lineId);
+          assertThat(line.unitPrice()).isEqualTo(Money.of("2.50", "USD"));
+          assertThat(line.quantity()).isOne();
+          assertThat(line.refundedUnits()).isZero();
+        });
+    assertThat(reader.refundable(UUID.randomUUID())).isEmpty();
   }
 }
