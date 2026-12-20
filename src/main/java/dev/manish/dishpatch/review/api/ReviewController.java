@@ -326,6 +326,7 @@ public class ReviewController {
      * @return the response
      */
     static ReviewResponse from(Review review) {
+      // skipcq: JAVA-W1035 a record with seven fields, not a class of static members
       return new ReviewResponse(
           review.getId(),
           review.getReviewerName(),

@@ -4,6 +4,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Locations for tests in modules that only point at one; the location API has no create yet. */
+// skipcq: JAVA-W1088 A test-data helper, not a test class; the Test prefix names what it holds.
 public final class TestLocations {
 
   private TestLocations() {}
