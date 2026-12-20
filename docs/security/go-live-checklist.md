@@ -24,7 +24,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Sign-in, sign-up, password reset and email change give the same answer whether or not an account exists | `SignInIT.login_wrongPasswordAndUnknownEmail_getTheSameRefusal`, `SignInIT.register_takenEmail_answersTheSameAndKeepsTheFirstAccount`, `PasswordResetIT.forgot_unknownEmail_answersLikeKnownEmail_andSendsNothing`, `EmailChangeIT.request_forAnAddressWithAnAccount_answersTheSameAndSendsNothing` | Met |
 | Five wrong passwords lock the account for a while, per tenant | `SignInIT.login_fiveWrongPasswords_locksTheAccountUntilTheLockRunsOut`, `SignInIT.login_wrongPasswords_leaveTheSameEmailInAnotherTenantAlone`, `FailedSignInsTest` | Met |
 | Sign-in endpoints are rate limited and answer 429 with `Retry-After` | `RateLimitIT`, `RateLimitFilterTest`, `RateLimitE2eIT` | Met |
-| Sign-up and password reset always need a Turnstile bot check, and sign-in needs one after repeated failures from an address; an unreachable Cloudflare fails closed | `TurnstileIT`, `TurnstileInterceptorTest`, `TurnstileE2eIT` (PR #81) | Met. Production needs its own `TURNSTILE_SECRET_KEY` at deploy time |
+| Sign-up and password reset always need a Turnstile bot check, and sign-in needs one after repeated failures from an address; an unreachable Cloudflare fails closed | `TurnstileIT`, `TurnstileInterceptorTest`, `TurnstileE2eIT` | Met. Production needs its own `TURNSTILE_SECRET_KEY` at deploy time |
 | Reset links are single-use and expire, a reset ends every session and is confirmed by email, and reset emails are limited per hour | `PasswordResetIT` | Met |
 | Changing a password needs the current one and ends the user's other sessions | `PasswordResetIT.changePassword_*` | Met |
 | A new email address is confirmed by a link, and the old address is told | `EmailChangeIT` | Met |
@@ -89,7 +89,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Anything not opened is refused: unknown API paths, paths outside the API, handlers without a rule | `SecurityConfigurationTest` | Met |
 | The matrix proves authorization, not just that an endpoint answered with an error. Method security runs after Spring validates the body, so a caller without the role can get 400 instead of 403 for an invalid body. Every endpoint that reads a body therefore has a sample body that passes validation. Callers who are let through must reach the handler with no validation or malformed-request error, and callers who aren't must get a security refusal with the right status: 401 without a token the route accepts (anonymous, or the other audience's token), 403 for a signed-in caller without the role. Path variables are filled with real-looking values (a date for date variables). | `AuthorizationMatrixIT.caller_isLetThroughOnlyWhenTheMatrixSaysSo`, `AuthorizationMatrixIT.matrix_givesEveryBodyEndpointSampleBody` (fails when an endpoint that reads a body has no sample) | Met for phase 2; enforced for later phases |
 | Operator tokens are accepted only on platform routes | `AuthorizationMatrixIT`, `AccessTokenTest.issueForTenant_operatorAudience_isRefused` | Met |
-| Refused calls by signed-in users are audited, and the audit log can't be changed | `AuditLogIT`, `AuthorizationDeniedLoggerTest`, `RuntimeLoginIT` | Met |
+| Refused calls by signed-in users are audited, and the audit log can't be changed | `AuditLogIT`, `AuthorizationDeniedLoggerTest`, `RuntimeLoginIT` (PR #85, KAN-209) | Met once PR #85 merges |
 
 ## Transport and browser
 

@@ -11,6 +11,7 @@ import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -93,8 +94,9 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
-  /** Routes that accept operator tokens only (AccessTokenConfiguration.PLATFORM_PATHS). */
-  private static final String PLATFORM_PREFIX = "/api/v1/platform/";
+  /** Routes that accept operator tokens only, taken from the token filter's own pattern. */
+  private static final String PLATFORM_PREFIX =
+      AccessTokenConfiguration.PLATFORM_PATHS.replace("**", "");
 
   /** A path variable such as {@code {id}}, as the handler mapping lists it. */
   private static final Pattern PATH_VARIABLE = Pattern.compile("\\{([^}/]+)}");
@@ -306,8 +308,9 @@ class AuthorizationMatrixIT {
   }
 
   /**
-   * The path with each {@code {variable}} filled in: today's date for a variable named like a date,
-   * a random id otherwise, so the request reaches the security rules and the handler.
+   * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
+   * application's clocks use, for a variable named like a date, a random id otherwise, so the
+   * request reaches the security rules and the handler.
    */
   private static String concrete(String path) {
     Matcher variable = PATH_VARIABLE.matcher(path);
@@ -315,7 +318,9 @@ class AuthorizationMatrixIT {
     while (variable.find()) {
       String name = variable.group(1).toLowerCase(Locale.ROOT);
       String value =
-          name.contains("date") ? LocalDate.now().toString() : UUID.randomUUID().toString();
+          name.contains("date")
+              ? LocalDate.now(ZoneOffset.UTC).toString()
+              : UUID.randomUUID().toString();
       variable.appendReplacement(filled, value);
     }
     return variable.appendTail(filled).toString();
