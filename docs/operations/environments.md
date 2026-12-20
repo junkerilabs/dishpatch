@@ -13,7 +13,8 @@ set up only when the launch is approved. The frontend is hosted separately on Ve
 
 ## Shape
 
-`deploy/compose.yaml` runs two containers:
+`deploy/compose.yaml` runs two containers, and a third where printing is on (see "Printer
+broker"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
   running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
@@ -161,10 +162,26 @@ configuration is kept as code in `deploy/mosquitto/`:
   exact configuration.
 - **Persistence on**, so QoS 2 jobs survive a restart. No WebSocket listener.
 
-Where the broker runs is still the owner's decision (see "Monthly cost"). Mosquitto needs raw TCP
-from the internet on 8883, which the staging Docker host can serve. Monitoring and alerts
-(KAN-169) and the runbook for restarts, adding a printer and rotating credentials (KAN-203) come
-with those stories.
+The broker runs on the staging Docker host, as the `mosquitto` service in `deploy/compose.yaml`
+(owner's decision, Dec 19). It starts only on hosts whose `deploy/.env` sets
+`COMPOSE_PROFILES=printing`; production leaves it out until go-live, and each environment has
+its own accounts, certificate and data volume. To set it up on a host:
+
+1. Copy `docker/mosquitto/start.sh` beside the deploy directory, keeping the repository layout
+   (`/opt/dishpatch/docker/mosquitto/start.sh` next to `/opt/dishpatch/deploy/`), along with
+   `deploy/mosquitto/`.
+2. Point a DNS name at the host for the broker, get a certificate for it, and put
+   `fullchain.pem` and `privkey.pem` in `MQTT_CERT_DIR`, readable by uid 1883 only. Restart the
+   broker after each renewal: `docker compose -f compose.yaml restart mosquitto`.
+3. In `deploy/.env`, set `COMPOSE_PROFILES=printing`, `MQTT_HOST` to that name, the worker
+   account, one `MQTT_PRINTER_ACCOUNTS` pair per printer, and `PRINTING_ENABLED=true`.
+4. Open TCP port 8883 (`MQTT_PUBLIC_PORT`) in the host's firewall, then
+   `docker compose -f compose.yaml up -d`.
+
+The app reaches the broker by `MQTT_HOST` inside the host (a network alias), so its TLS
+connection checks the same certificate the printers see. Monitoring and alerts (KAN-169) and the
+runbook for restarts, adding a printer and rotating credentials (KAN-203) come with those
+stories.
 
 ## Backups
 
@@ -185,6 +202,6 @@ The hosting budget is under $50 a month for everything until there are paying cu
 | Production host | Chosen at launch |
 | GitHub Actions and the GitHub container registry | Free for this public repository |
 | Grafana Cloud free tier | Free |
-| MQTT broker (KAN-205) | Added once its host is chosen |
+| MQTT broker (KAN-205) | Runs on the staging Docker host, no added cost |
 
 Update this table whenever a host, a plan or a price changes.

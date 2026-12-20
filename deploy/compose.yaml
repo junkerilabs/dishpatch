@@ -126,6 +126,48 @@ services:
       retries: 10
     logging: *logging
 
+  mosquitto:
+    # The printers' MQTT broker (KAN-205): TLS on 8883, per-printer accounts and topic rules, with
+    # its configuration in deploy/mosquitto/. Same pinned release as local development and the
+    # tests. It runs only where COMPOSE_PROFILES includes "printing" in deploy/.env, which is set on
+    # the staging host and stays off in production until go-live.
+    profiles: [printing]
+    image: eclipse-mosquitto:2.0.23
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
+    environment:
+      # Checked by start.sh, so a host without printing doesn't need these set.
+      MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:-}
+      MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:-}
+      MQTT_PRINTER_ACCOUNTS: ${MQTT_PRINTER_ACCOUNTS:-}
+    # Printers in the restaurants connect from the internet, so this port is published on every
+    # interface. The broker accepts only TLS clients with an account.
+    ports:
+      - "${MQTT_PUBLIC_PORT:-8883}:8883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      - ../docker/mosquitto/start.sh:/mosquitto/config/start.sh:ro
+      # fullchain.pem and privkey.pem for MQTT_HOST, readable by the broker's user (uid 1883).
+      - ${MQTT_CERT_DIR:-./mosquitto/certs}:/mosquitto/certs:ro
+      - mosquitto-data:/mosquitto/data
+    networks:
+      default:
+        # The app reaches the broker by its public name, so the worker's TLS connection checks the
+        # same certificate the printers see, without leaving the host.
+        aliases:
+          - ${MQTT_HOST:-mosquitto.invalid}
+    mem_limit: 64m
+    memswap_limit: 64m
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8883"]
+      interval: 30s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    logging: *logging
+
 # A fixed subnet keeps the gateway address, which TRUSTED_PROXIES names, the same across restarts.
 networks:
   default:
@@ -135,3 +177,4 @@ networks:
 
 volumes:
   postgres-data:
+  mosquitto-data:
