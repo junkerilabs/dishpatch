@@ -27,11 +27,19 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Currency;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,6 +97,31 @@ class MenuItemsIT {
     assertThat(second.getPrice().scale()).isEqualTo(2);
     assertThat(second.getTags()).containsExactly("spicy", "vegan");
     assertThat(second.getImageUrl()).contains("https://img.example/momo.jpg");
+  }
+
+  @Test
+  void concurrentCreates_ofSharedAndLocationItems_inOneCategory_getTheirOwnPositions()
+      throws Exception {
+    CyclicBarrier start = new CyclicBarrier(2);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<MenuItem>> created = new ArrayList<>();
+      for (UUID location : Arrays.asList(null, main)) {
+        created.add(
+            pool.submit(() -> {
+              start.await(10, TimeUnit.SECONDS);
+              return create(owner, shared, location, "Dal");
+            }));
+      }
+      Set<Integer> positions = new HashSet<>();
+      for (Future<MenuItem> item : created) {
+        positions.add(item.get(30, TimeUnit.SECONDS).getSortOrder().orElseThrow());
+      }
+
+      assertThat(positions).containsExactlyInAnyOrder(0, 1);
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test

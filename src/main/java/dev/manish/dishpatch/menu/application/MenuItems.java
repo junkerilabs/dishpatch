@@ -13,6 +13,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -38,6 +39,7 @@ public class MenuItems {
   private final MenuCategoryRepository categories;
   private final MenuItemLocationOverrideRepository overrides;
   private final MenuAccess access;
+  private final EntityManager entities;
   private final Clock clock;
 
   /**
@@ -47,6 +49,7 @@ public class MenuItems {
    * @param categories reads the categories items belong to
    * @param overrides reads and saves locations' settings for shared items
    * @param access checks who may change what, and records each change
+   * @param entities re-reads a row once its menu is locked
    * @param clock the time archives and sold-out times are checked against
    */
   MenuItems(
@@ -54,11 +57,13 @@ public class MenuItems {
       MenuCategoryRepository categories,
       MenuItemLocationOverrideRepository overrides,
       MenuAccess access,
+      EntityManager entities,
       Clock clock) {
     this.items = items;
     this.categories = categories;
     this.overrides = overrides;
     this.access = access;
+    this.entities = entities;
     this.clock = clock;
   }
 
@@ -99,12 +104,13 @@ public class MenuItems {
           MenuErrorCode.ITEM_LOCATION_MISMATCH,
           "An item in a location's category belongs to that location");
     }
+    access.requireEditor(staff, draft.locationId());
+    lock(categoryLocation, draft.locationId());
+    entities.refresh(category);
     if (category.isArchived()) {
       throw new DomainException(
           MenuErrorCode.CATEGORY_ARCHIVED, "Restore the category before adding items to it");
     }
-    access.requireEditor(staff, draft.locationId());
-    access.lock(draft.locationId());
     int position = activeIn(draft.categoryId()).size();
     MenuItem item =
         draft.locationId() == null
@@ -346,6 +352,21 @@ public class MenuItems {
     }
   }
 
+  /**
+   * Locks the menus a change to items touches before any row is read for it: the category's menu,
+   * whose positions the change may move, and the item's own menu when it differs. The brand-wide
+   * menu always comes first, so two changes never wait on each other's locks.
+   *
+   * @param categoryLocation the category's location, or {@code null} for the brand-wide menu
+   * @param itemLocation the item's location, or {@code null} for a shared item
+   */
+  private void lock(UUID categoryLocation, UUID itemLocation) {
+    access.lock(categoryLocation);
+    if (!Objects.equals(categoryLocation, itemLocation)) {
+      access.lock(itemLocation);
+    }
+  }
+
   private void renumber(List<MenuItem> inOrder) {
     for (int position = 0; position < inOrder.size(); position++) {
       MenuItem item = inOrder.get(position);
@@ -365,7 +386,10 @@ public class MenuItems {
   private MenuItem editable(StaffMember staff, UUID itemId, IfMatch precondition) {
     MenuItem item = item(itemId);
     access.requireEditorOf(staff, item.getLocationId().orElse(null));
-    access.lock(item.getLocationId().orElse(null));
+    lock(
+        category(item.getCategoryId()).getLocationId().orElse(null),
+        item.getLocationId().orElse(null));
+    entities.refresh(item);
     precondition.check(item.getVersion());
     return item;
   }
