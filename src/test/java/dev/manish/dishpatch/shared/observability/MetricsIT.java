@@ -26,9 +26,10 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * The meters Spring Boot and the libraries record for us, with the tags, histogram and series
- * limits from application.yml (KAN-169).
+ * limits from application.yml (KAN-169). The environment tag and the export switch are pinned so
+ * that variables set in the shell or on a CI runner can't change the result.
  */
-@SpringBootTest
+@SpringBootTest(properties = {"DEPLOY_ENVIRONMENT=local", "OTLP_METRICS_ENABLED=false"})
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
 class MetricsIT {
@@ -62,9 +63,11 @@ class MetricsIT {
     String path = "/api/v1/nothing-here-" + UUID.randomUUID();
     mvc.perform(get(path));
 
-    assertThat(meters.find("http.server.requests").meters())
-        .map(meter -> meter.getId().getTag("uri"))
-        .doesNotContain(path);
+    List<String> uris =
+        meters.find("http.server.requests").meters().stream()
+            .map(meter -> meter.getId().getTag("uri"))
+            .toList();
+    assertThat(uris).contains("UNKNOWN").doesNotContain(path);
   }
 
   @Test
@@ -72,6 +75,7 @@ class MetricsIT {
     assertThat(meters.find("hikaricp.connections.active").meters()).isNotEmpty();
     assertThat(meters.find("jvm.memory.used").meters()).isNotEmpty();
     assertThat(taskStats).isInstanceOf(MicrometerStatsRegistry.class);
+    assertThat(meters.find("dbscheduler_task_completions").meters()).isNotEmpty();
   }
 
   @Test
