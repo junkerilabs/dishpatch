@@ -20,7 +20,7 @@ public interface LocationIntegrations {
    */
   static String secretContext(
       UUID tenantId, UUID locationId, IntegrationProvider provider, String name) {
-    return "location-integrations:" + tenantId + ":" + locationId + ":" + provider + ":" + name;
+    return "location-integrations:%s:%s:%s:%s".formatted(tenantId, locationId, provider, name);
   }
 
   /**

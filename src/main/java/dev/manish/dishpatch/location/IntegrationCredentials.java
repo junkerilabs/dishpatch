@@ -38,7 +38,7 @@ public record IntegrationCredentials(
   public String secret(String name) {
     String secret = secrets.get(name);
     if (secret == null) {
-      throw new IllegalStateException("The " + provider + " integration has no " + name);
+      throw new IllegalStateException("The %s integration has no %s".formatted(provider, name));
     }
     return secret;
   }
@@ -46,14 +46,7 @@ public record IntegrationCredentials(
   /** Names the location and provider but none of the secrets. */
   @Override
   public String toString() {
-    return "IntegrationCredentials[locationId="
-        + locationId
-        + ", provider="
-        + provider
-        + ", settings="
-        + settings
-        + ", secrets="
-        + secrets.keySet()
-        + "]";
+    return "IntegrationCredentials[locationId=%s, provider=%s, settings=%s, secrets=%s]"
+        .formatted(locationId, provider, settings, secrets.keySet());
   }
 }
