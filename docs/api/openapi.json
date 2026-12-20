@@ -2001,6 +2001,94 @@
         "tags" : [ "public-location-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/cart-check" : {
+      "post" : {
+        "operationId" : "checkCart",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CartCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CartCheckResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The restaurant has no such location"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location is not taking orders, or an item or choice is sold out"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The cart breaks a rule; the problem's code says which"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Check a cart against the location and its menu before checkout",
+        "tags" : [ "cart-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/delivery-check" : {
       "post" : {
         "operationId" : "checkDelivery",
@@ -4908,6 +4996,197 @@
           }
         },
         "required" : [ "availability" ]
+      },
+      "CartAddressRequest" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "countryCode" : {
+            "type" : "string",
+            "example" : "US",
+            "minLength" : 1,
+            "pattern" : "[A-Z]{2}"
+          },
+          "line1" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "line2" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "postalCode" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
+          "region" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "CartCheckRequest" : {
+        "type" : "object",
+        "properties" : {
+          "delivery" : {
+            "$ref" : "#/components/schemas/CartDeliveryRequest"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CartLineRequest"
+            },
+            "maxItems" : 50,
+            "minItems" : 1
+          }
+        },
+        "required" : [ "fulfillment", "lines" ]
+      },
+      "CartCheckResponse" : {
+        "type" : "object",
+        "properties" : {
+          "deliveryFee" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "deliveryZoneId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CartLineResponse"
+            }
+          },
+          "subtotal" : {
+            "$ref" : "#/components/schemas/Money"
+          }
+        }
+      },
+      "CartChoiceResponse" : {
+        "type" : "object",
+        "properties" : {
+          "choiceId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "choiceName" : {
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "priceDelta" : {
+            "$ref" : "#/components/schemas/Money"
+          }
+        }
+      },
+      "CartDeliveryRequest" : {
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "$ref" : "#/components/schemas/CartAddressRequest"
+          },
+          "point" : {
+            "$ref" : "#/components/schemas/CartPointRequest"
+          }
+        }
+      },
+      "CartLineRequest" : {
+        "type" : "object",
+        "properties" : {
+          "choiceIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            },
+            "maxItems" : 100,
+            "minItems" : 0
+          },
+          "itemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 50,
+            "minimum" : 1
+          },
+          "specialInstructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "itemId" ]
+      },
+      "CartLineResponse" : {
+        "type" : "object",
+        "properties" : {
+          "choices" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CartChoiceResponse"
+            }
+          },
+          "itemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "itemName" : {
+            "type" : "string"
+          },
+          "itemPrice" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "lineTotal" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "unitPrice" : {
+            "$ref" : "#/components/schemas/Money"
+          }
+        }
+      },
+      "CartPointRequest" : {
+        "type" : "object",
+        "properties" : {
+          "latitude" : {
+            "type" : "number",
+            "format" : "double",
+            "maximum" : 90,
+            "minimum" : -90
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double",
+            "maximum" : 180,
+            "minimum" : -180
+          }
+        },
+        "required" : [ "latitude", "longitude" ]
       },
       "CategoryChanges" : {
         "type" : "object",

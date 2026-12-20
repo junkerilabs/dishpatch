@@ -126,7 +126,9 @@ public class SecurityConfiguration {
     "/api/v1/auth/password/reset",
     "/api/v1/auth/email/confirm",
     // The storefront's delivery check, open to visitors and rate limited.
-    "/api/v1/locations/*/delivery-check"
+    "/api/v1/locations/*/delivery-check",
+    // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
+    "/api/v1/locations/*/cart-check"
   };
 
   /**

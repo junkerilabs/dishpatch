@@ -185,6 +185,13 @@ dishpatch:
         path: /api/v1/locations/*/delivery-check
         capacity: ${RATE_LIMIT_DELIVERY_CHECK:30}
         period: 1m
+      # The storefront checks the cart as the customer changes it, and a delivery address can cost
+      # a Google lookup.
+      - name: cart-check
+        method: POST
+        path: /api/v1/locations/*/cart-check
+        capacity: ${RATE_LIMIT_CART_CHECK:60}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
