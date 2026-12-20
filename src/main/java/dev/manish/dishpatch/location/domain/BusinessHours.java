@@ -229,9 +229,8 @@ public final class BusinessHours {
   }
 
   private List<OpeningWindow> windowsOn(LocalDate date) {
-    Optional<OpeningWindow> replaced = special.get(date);
-    if (replaced != null) { // skipcq: JAVA-C1003 the map holds empty for a closed date
-      return replaced.stream().toList();
+    if (special.containsKey(date)) { // an empty window marks a closed date
+      return special.get(date).stream().toList();
     }
     return weekly.getOrDefault(date.getDayOfWeek(), List.of());
   }
