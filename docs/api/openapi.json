@@ -16194,7 +16194,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -16205,22 +16206,26 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
@@ -16325,7 +16330,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[\\P{Cc}\\t\\n\\r]*"
           }
         },
         "required" : [ "itemId" ]
@@ -17363,7 +17369,8 @@
           "name" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "phone" : {
             "type" : "string",
@@ -18458,7 +18465,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -18469,22 +18477,26 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
@@ -18498,7 +18510,8 @@
           "instructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[\\P{Cc}\\t\\n\\r]*"
           },
           "latitude" : {
             "type" : "number",
@@ -18619,7 +18632,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[\\P{Cc}\\t\\n\\r]*"
           }
         },
         "required" : [ "itemId" ]
@@ -19180,7 +19194,8 @@
           "couponCode" : {
             "type" : "string",
             "maxLength" : 50,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\p{Cc}]*"
           },
           "delivery" : {
             "$ref" : "#/components/schemas/OrderDeliveryRequest"
@@ -19207,7 +19222,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[\\P{Cc}\\t\\n\\r]*"
           },
           "tip" : {
             "type" : "string"
