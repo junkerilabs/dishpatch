@@ -1,0 +1,34 @@
+CBT--|MAKALU PIZZA|
+C----|123 Main St, Allentown, PA 18101|
+C----|(484) 753-2984|
+L----|============================================|
+CBTW-|** DELIVERY **|
+CBTW-|#ORDER-00002|
+C----|JAMES D.  -  Oct 13, 9:27 PM|
+L----|============================================|
+LB---| DELIVER BY 9:57 PM|
+L----|--------------------------------------------|
+LB---| DELIVER TO|
+L----| James Doe - (484) 753-2984|
+L----| 123 Oak Ave, Apt 4, Allentown, PA 18101|
+L----|--------------------------------------------|
+LB---| DROP-OFF: LEAVE AT DOOR|
+L----| DRIVER: Gate code 1234|
+L----|--------------------------------------------|
+LB---| NOTE: Ring the side door|
+L----|--------------------------------------------|
+LB---| 1x FRIED CALAMARI                    $12.95|
+LB---| 2x CHICKEN MOMO                      $17.00|
+L----|      + Steamed|
+L----|      + Extra sauce                    $1.00|
+L----|      NOTE: no cilantro|
+L----|--------------------------------------------|
+L----| 3 ITEMS|
+L----| Subtotal                             $30.95|
+L----| Tax                                   $1.86|
+LBT--| TOTAL                                $32.81|
+L----|============================================|
+LB--I|        PAID ONLINE - DO NOT CHARGE         |
+L----|============================================|
+L----||
+C----|Thank you for your order, James!|
