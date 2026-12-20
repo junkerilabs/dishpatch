@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.zaxxer.hikari.HikariDataSource;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
@@ -110,9 +111,10 @@ class DatabaseConnectionIT {
 
   @Test
   void slowStatement_isLoggedWithDurationButWithoutParameterValues(CapturedOutput output) {
+    String marker = TestData.secret("", 32);
     Integer result =
         jdbc.sql("select 1 from pg_sleep(0.2) where :marker is not null")
-            .param("marker", "parameter-value-never-logged")
+            .param("marker", marker)
             .query(Integer.class)
             .single();
 
@@ -121,7 +123,7 @@ class DatabaseConnectionIT {
         .contains("Slow query: ")
         .contains("ms, succeeded")
         .contains("pg_sleep(0.2)")
-        .doesNotContain("parameter-value-never-logged");
+        .doesNotContain(marker);
   }
 
   @Test

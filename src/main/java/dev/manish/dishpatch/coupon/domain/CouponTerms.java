@@ -62,7 +62,7 @@ public record CouponTerms(
               freeItemId != null && percentOff == null && amountOff == null && minimumSpend == null;
         };
     if (!fits) {
-      throw invalid("The terms do not fit a " + type + " coupon");
+      throw invalid("The terms do not fit a %s coupon".formatted(type));
     }
     if (percentOff != null && (percentOff.signum() < 0 || percentOff.compareTo(HUNDRED) > 0)) {
       throw invalid("The percentage off must be 0 to 100");
@@ -83,7 +83,7 @@ public record CouponTerms(
   }
 
   private static DomainException invalid(String detail) {
-    return new DomainException(CouponErrorCode.COUPON_TERMS_INVALID, detail + ".");
+    return new DomainException(CouponErrorCode.COUPON_TERMS_INVALID, "%s.".formatted(detail));
   }
 
   /**

@@ -103,7 +103,7 @@ class AccountE2eIT extends ApiE2eTest {
     String email = newEmail();
     register(browser, email, PASSWORD).expectStatus().isAccepted();
 
-    String wrongPassword = refusedLogin(browser, email, "not the password");
+    String wrongPassword = refusedLogin(browser, email, WRONG_PASSWORD);
     String unknownEmail = refusedLogin(browser, newEmail(), PASSWORD);
 
     assertThat(wrongPassword).isEqualTo(unknownEmail).isEqualTo("INVALID_CREDENTIALS");
@@ -116,7 +116,7 @@ class AccountE2eIT extends ApiE2eTest {
     register(browser, email, PASSWORD).expectStatus().isAccepted();
 
     for (int attempt = 0; attempt < 5; attempt++) {
-      refusedLogin(browser, email, "not the password");
+      refusedLogin(browser, email, WRONG_PASSWORD);
     }
 
     assertThat(refusedLogin(browser, email, PASSWORD)).isEqualTo("INVALID_CREDENTIALS");

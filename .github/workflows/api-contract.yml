@@ -3,9 +3,13 @@ name: API contract
 # Compares the pull request's committed OpenAPI contract with the one on the target branch and
 # fails on a breaking change, unless the pull request carries the api-breaking-change label.
 # The build job already proves that docs/api/openapi.json matches what the application serves.
+#
+# In the merge queue the job is skipped, which counts as passing. The pull request run already
+# compared its own changes with main, and a queue commit carries no labels to read.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  merge_group:
 
 permissions: {}
 
@@ -21,6 +25,7 @@ env:
 jobs:
   breaking-changes:
     name: Breaking changes
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
