@@ -41,7 +41,7 @@ class CouponE2eIT extends ApiE2eTest {
     ApiSession owner = signedIn(tenant, Role.OWNER);
 
     JsonNode created = create(owner, coupon("Lunch20", Map.of("locationIds", List.of(location))));
-    String path = COUPONS + "/" + created.get("id").asString();
+    String path = "%s/%s".formatted(COUPONS, created.get("id").asString());
     assertThat(created.get("percentOff").decimalValue()).isEqualByComparingTo("20");
     assertThat(created.get("locationIds").get(0).asString()).isEqualTo(location.toString());
     assertThat(created.get("usesCount").asInt()).isZero();
@@ -50,7 +50,7 @@ class CouponE2eIT extends ApiE2eTest {
         .send(
             HttpMethod.PUT,
             path,
-            coupon("LUNCH25", Map.of("percentOff", 25, "maxUsesPerCustomer", 1)),
+            coupon("LUNCH25", Map.of("percentOff", "25", "maxUsesPerCustomer", 1)),
             ifMatch(created))
         .expectStatus()
         .isOk()
@@ -62,18 +62,18 @@ class CouponE2eIT extends ApiE2eTest {
         .jsonPath("$.locationIds.length()")
         .isEqualTo(0);
     owner
-        .send(HttpMethod.POST, path + "/archive", null, ifMatch(created))
+        .send(HttpMethod.POST, "%s/archive".formatted(path), null, ifMatch(created))
         .expectStatus()
         .isEqualTo(412);
     owner
-        .send(HttpMethod.POST, path + "/archive", null, anyVersion())
+        .send(HttpMethod.POST, "%s/archive".formatted(path), null, anyVersion())
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.archivedAt")
         .exists();
     owner
-        .get(COUPONS + "?archived=true")
+        .get("%s?archived=true".formatted(COUPONS))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -87,7 +87,7 @@ class CouponE2eIT extends ApiE2eTest {
         .jsonPath("$.page.totalElements")
         .isEqualTo(0);
     owner
-        .send(HttpMethod.POST, path + "/restore", null, anyVersion())
+        .send(HttpMethod.POST, "%s/restore".formatted(path), null, anyVersion())
         .expectStatus()
         .isOk()
         .expectBody()
@@ -110,7 +110,7 @@ class CouponE2eIT extends ApiE2eTest {
         .jsonPath("$.code")
         .isEqualTo("COUPON_CODE_TAKEN");
     owner
-        .post(COUPONS, coupon("BOTH", Map.of("amountOff", 5)))
+        .post(COUPONS, coupon("BOTH", Map.of("amountOff", "5.00")))
         .expectStatus()
         .isEqualTo(422)
         .expectBody()
@@ -154,7 +154,7 @@ class CouponE2eIT extends ApiE2eTest {
     Map<String, Object> body = new HashMap<>();
     body.put("code", code);
     body.put("type", "PERCENTAGE");
-    body.put("percentOff", 20);
+    body.put("percentOff", "20");
     body.put("validFrom", "2027-01-01T00:00:00Z");
     body.putAll(extra);
     return body;
@@ -175,7 +175,7 @@ class CouponE2eIT extends ApiE2eTest {
   }
 
   private static Consumer<HttpHeaders> ifMatch(JsonNode coupon) {
-    return headers -> headers.setIfMatch("\"" + coupon.get("version").asLong() + "\"");
+    return headers -> headers.setIfMatch("\"%d\"".formatted(coupon.get("version").asLong()));
   }
 
   private static Consumer<HttpHeaders> anyVersion() {

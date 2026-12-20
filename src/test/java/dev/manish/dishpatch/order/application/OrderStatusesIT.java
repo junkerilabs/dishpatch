@@ -69,7 +69,12 @@ class OrderStatusesIT {
       "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
   private static final List<String> TABLES =
       Stream.of(
-              List.of("order_status_history", "order_item_modifiers", "order_items", "orders"),
+              List.of(
+                  "order_status_history",
+                  "order_item_modifiers",
+                  "order_items",
+                  "orders",
+                  "coupons"),
               OrderMenu.TABLES,
               List.of("user_roles", "users", "locations"))
           .flatMap(List::stream)
@@ -89,6 +94,7 @@ class OrderStatusesIT {
   @Autowired private ApplicationEvents events;
 
   private JdbcClient jdbc;
+  private UUID couponId;
   private TwoTenants tenants;
   private UUID locationId;
   private UUID customerId;
@@ -102,6 +108,7 @@ class OrderStatusesIT {
     tenants =
         TwoTenants.create(
             tenantRepository, "sts-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
+    couponId = OrderFixtures.saveCoupon(jdbc, tenants.owner().getId());
     inOwner(() -> {
       locationId = locations.save(location()).getId();
       menu = OrderMenu.save(categories, items, groups);
@@ -243,7 +250,12 @@ class OrderStatusesIT {
                 .save(
                     Order.place(
                         OrderFixtures.guestPickup(
-                            locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-2")))
+                            locationId,
+                            menu.burgerId(),
+                            menu.colaId(),
+                            menu.cheeseId(),
+                            "MS-2",
+                            couponId)))
                 .getId());
 
     assertCode(
@@ -290,7 +302,12 @@ class OrderStatusesIT {
                 .save(
                     Order.place(
                         OrderFixtures.guestPickup(
-                            locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-3")))
+                            locationId,
+                            menu.burgerId(),
+                            menu.colaId(),
+                            menu.cheeseId(),
+                            "MS-3",
+                            couponId)))
                 .getId());
 
     assertCode(

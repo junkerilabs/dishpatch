@@ -120,7 +120,7 @@ public class CouponController {
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<CouponResponse> create(@Valid @RequestBody CouponRequest request) {
     Coupon coupon = coupons.create(request.draft());
-    return ResponseEntity.created(URI.create(PATH + "/" + coupon.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, coupon.getId())))
         .eTag(IfMatch.etag(coupon.getVersion()).formattedTag())
         .body(CouponResponse.from(coupon));
   }
