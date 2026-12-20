@@ -6,8 +6,11 @@ import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
+import dev.manish.dishpatch.location.infrastructure.SubscriptionEventRepository;
+import dev.manish.dishpatch.platform.PlanCatalog;
 import dev.manish.dishpatch.shared.media.ImageUploads;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -47,6 +50,26 @@ class LocationConfiguration {
       SpecialHoursRepository specialHours,
       ApplicationEventPublisher events) {
     return new LocationManagement(locations, specialHours, events, CLOCK);
+  }
+
+  /**
+   * Each location's plan and billing state.
+   *
+   * @param locations the location table
+   * @param subscriptions the billing records
+   * @param events the billing history
+   * @param plans the platform's plans
+   * @param audit publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationBilling locationBilling(
+      LocationRepository locations,
+      LocationSubscriptionRepository subscriptions,
+      SubscriptionEventRepository events,
+      PlanCatalog plans,
+      ApplicationEventPublisher audit) {
+    return new LocationBilling(locations, subscriptions, events, plans, audit, CLOCK);
   }
 
   /**

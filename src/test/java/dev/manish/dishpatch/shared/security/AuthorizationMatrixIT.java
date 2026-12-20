@@ -80,6 +80,8 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
+  private static final Set<Caller> OPERATORS = EnumSet.of(Caller.PLATFORM_OPERATOR);
+
   private static final Pattern PATH_VARIABLE = Pattern.compile("\\{[^}]+}");
 
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
@@ -102,6 +104,18 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/client-config", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
           new Endpoint(HttpMethod.PUT, "/api/v1/admin/branding", OWNERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/plans", OPERATORS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
+              OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/users/invitations", MANAGERS),

@@ -58,7 +58,7 @@ public class LocationImageController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public UploadTicketResponse sign(@PathVariable UUID locationId) {
+  public UploadTicketResponse signLocationImageUpload(@PathVariable UUID locationId) {
     return UploadTicketResponse.of(images.ticket(locationId));
   }
 
@@ -80,7 +80,7 @@ public class LocationImageController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<AdminLocationResponse> attach(
+  public ResponseEntity<AdminLocationResponse> setLocationImage(
       @PathVariable UUID locationId, @Valid @RequestBody ImageRequest request) {
     return LocationManagementController.respond(images.attach(locationId, request.publicId()));
   }
@@ -95,7 +95,7 @@ public class LocationImageController {
   @PreAuthorize(LocationManagementController.CAN_MANAGE)
   @Operation(operationId = "removeLocationImage", summary = "Remove a location's photo")
   @ApiResponse(responseCode = "200", description = "OK")
-  public ResponseEntity<AdminLocationResponse> remove(@PathVariable UUID locationId) {
+  public ResponseEntity<AdminLocationResponse> removeLocationImage(@PathVariable UUID locationId) {
     return LocationManagementController.respond(images.remove(locationId));
   }
 

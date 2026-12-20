@@ -1,0 +1,271 @@
+package dev.manish.dishpatch.location.application;
+
+import dev.manish.dishpatch.location.domain.BillingState;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.domain.LocationSubscription;
+import dev.manish.dishpatch.location.domain.SubscriptionEvent;
+import dev.manish.dishpatch.location.domain.SubscriptionStatus;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
+import dev.manish.dishpatch.location.infrastructure.SubscriptionEventRepository;
+import dev.manish.dishpatch.platform.PlanCatalog;
+import dev.manish.dishpatch.platform.PlanCatalog.PlanSummary;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Each location's plan and billing state (KAN-162). Platform operators set it; the restaurant sees
+ * its plan and any warning. Nothing is blocked: billing is manual and only warns, since plan
+ * enforcement was dropped (KAN-83).
+ */
+public class LocationBilling {
+
+  private final LocationRepository locations;
+  private final LocationSubscriptionRepository subscriptions;
+  private final SubscriptionEventRepository events;
+  private final PlanCatalog plans;
+  private final ApplicationEventPublisher audit;
+  private final Clock clock;
+
+  /**
+   * Creates the use cases.
+   *
+   * @param locations the location table
+   * @param subscriptions the billing records
+   * @param events the billing history
+   * @param plans the platform's plans
+   * @param audit publishes audit events
+   * @param clock the source of the current time
+   */
+  public LocationBilling(
+      LocationRepository locations,
+      LocationSubscriptionRepository subscriptions,
+      SubscriptionEventRepository events,
+      PlanCatalog plans,
+      ApplicationEventPublisher audit,
+      Clock clock) {
+    this.locations = locations;
+    this.subscriptions = subscriptions;
+    this.events = events;
+    this.plans = plans;
+    this.audit = audit;
+    this.clock = clock;
+  }
+
+  /**
+   * A location of the bound tenant's billing, with its latest changes, for an operator.
+   *
+   * @param locationId the location
+   * @return the billing
+   */
+  @Transactional(readOnly = true)
+  public BillingView get(UUID locationId) {
+    requireLocation(locationId);
+    return view(locationId, subscriptions.findByLocationId(locationId).orElse(null));
+  }
+
+  /**
+   * Sets a location's plan, status, dates and note. Starting a trial without an end date on a plan
+   * with trial days ends it that many days from now.
+   *
+   * @param locationId the location
+   * @param change the new state
+   * @param operatorId the operator who made it
+   * @return the billing after the change
+   * @throws DomainException with {@code PLAN_NOT_AVAILABLE} when the plan does not exist, or is no
+   *     longer offered and the location is not already on it
+   */
+  @Transactional
+  public BillingView change(UUID locationId, LocationSubscription.Billing change, UUID operatorId) {
+    requireLocation(locationId);
+    Optional<LocationSubscription> existing = subscriptions.findByLocationId(locationId);
+    LocationSubscription.Billing before =
+        existing.map(LocationSubscription::getBilling).orElse(null);
+    PlanSummary plan =
+        plans
+            .find(change.planId())
+            .filter(p -> p.active() || (before != null && before.planId().equals(p.id())))
+            .orElseThrow(() ->
+                new DomainException(
+                    LocationErrorCode.PLAN_NOT_AVAILABLE,
+                    "Plan " + change.planId() + " is not offered"));
+    Instant now = clock.instant();
+    LocationSubscription.Billing after = withTrialEnd(change, plan, now);
+    LocationSubscription subscription =
+        existing
+            .map(s -> {
+              s.change(after, now);
+              return s;
+            })
+            .orElseGet(() -> new LocationSubscription(locationId, after, now));
+    LocationSubscription saved = subscriptions.saveAndFlush(subscription);
+    events.save(new SubscriptionEvent(locationId, before, after, operatorId));
+    audit.publishEvent(
+        new AuditEvent(
+            "LOCATION_BILLING_CHANGED",
+            AuditEvent.Outcome.SUCCESS,
+            operatorId,
+            "location",
+            locationId.toString()));
+    return view(locationId, saved);
+  }
+
+  /**
+   * The plan and billing state of each of the bound tenant's locations, for its staff.
+   *
+   * @param pageable the page of locations
+   * @return one status per location
+   */
+  @Transactional(readOnly = true)
+  public Page<LocationPlanStatus> statuses(Pageable pageable) {
+    Page<Location> page = locations.findAllBy(pageable);
+    Map<UUID, LocationSubscription> byLocation =
+        subscriptions.findByLocationIdIn(page.map(Location::getId).getContent()).stream()
+            .collect(Collectors.toMap(LocationSubscription::getLocationId, Function.identity()));
+    Map<UUID, PlanSummary> planById =
+        plans.findAll(byLocation.values().stream().map(s -> s.getBilling().planId()).toList());
+    Instant now = clock.instant();
+    return page.map(location -> {
+      LocationSubscription subscription = byLocation.get(location.getId());
+      LocationSubscription.Billing billing =
+          subscription == null ? null : subscription.getBilling();
+      PlanSummary plan = billing == null ? null : planById.get(billing.planId());
+      return new LocationPlanStatus(
+          location.getId(),
+          location.getName(),
+          plan == null ? null : plan.name(),
+          BillingState.of(billing, now));
+    });
+  }
+
+  private static LocationSubscription.Billing withTrialEnd(
+      LocationSubscription.Billing change, PlanSummary plan, Instant now) {
+    if (change.status() != SubscriptionStatus.TRIALING
+        || change.trialEndsAt() != null
+        || plan.trialDays() == 0) {
+      return change;
+    }
+    return new LocationSubscription.Billing(
+        change.planId(),
+        change.status(),
+        now.plus(Duration.ofDays(plan.trialDays())),
+        change.paidThrough(),
+        change.note());
+  }
+
+  private BillingView view(UUID locationId, LocationSubscription subscription) {
+    List<SubscriptionEvent> history =
+        events.findFirst20ByLocationIdOrderByCreatedAtDescIdDesc(locationId);
+    Set<UUID> planIds = new HashSet<>();
+    if (subscription != null) {
+      planIds.add(subscription.getBilling().planId());
+    }
+    history.forEach(event -> {
+      planIds.add(event.getToPlanId());
+      if (event.getFromPlanId() != null) {
+        planIds.add(event.getFromPlanId());
+      }
+    });
+    Map<UUID, PlanSummary> planById = plans.findAll(planIds);
+    LocationSubscription.Billing billing = subscription == null ? null : subscription.getBilling();
+    return new BillingView(
+        locationId,
+        billing,
+        billing == null ? null : name(planById, billing.planId()),
+        subscription == null ? null : subscription.getCanceledAt().orElse(null),
+        subscription == null ? null : subscription.getVersion(),
+        BillingState.of(billing, clock.instant()),
+        history.stream()
+            .map(event ->
+                new BillingView.Change(
+                    event.getFromStatus(),
+                    event.getToStatus(),
+                    event.getFromPlanId() == null ? null : name(planById, event.getFromPlanId()),
+                    name(planById, event.getToPlanId()),
+                    event.getNote(),
+                    event.getCreatedAt()))
+            .toList());
+  }
+
+  // Plans are never deleted while history points at them (foreign keys), so every id resolves.
+  private static String name(Map<UUID, PlanSummary> plans, UUID id) {
+    return plans.get(id).name();
+  }
+
+  private void requireLocation(UUID id) {
+    if (locations.findById(id).isEmpty()) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id);
+    }
+  }
+
+  /**
+   * A location's billing and its latest changes.
+   *
+   * @param locationId the location
+   * @param billing the plan, status and dates, or {@code null} when it has none
+   * @param planName the plan's name, or {@code null}
+   * @param canceledAt when it was canceled, or {@code null}
+   * @param version the record's version, or {@code null} when it has none
+   * @param state what it means for the restaurant now
+   * @param history up to 20 changes, newest first
+   */
+  public record BillingView(
+      UUID locationId,
+      LocationSubscription.Billing billing,
+      String planName,
+      Instant canceledAt,
+      Long version,
+      BillingState state,
+      List<Change> history) {
+
+    /** Copies the history so the record stays unchangeable. */
+    public BillingView {
+      history = List.copyOf(history);
+    }
+
+    /**
+     * One change.
+     *
+     * @param fromStatus the status before, or {@code null} for the first
+     * @param toStatus the status after
+     * @param fromPlan the plan's name before, or {@code null}
+     * @param toPlan the plan's name after
+     * @param note the operator's note
+     * @param at when it was made
+     */
+    public record Change(
+        SubscriptionStatus fromStatus,
+        SubscriptionStatus toStatus,
+        String fromPlan,
+        String toPlan,
+        String note,
+        Instant at) {}
+  }
+
+  /**
+   * One location's plan and billing state, as its staff see it.
+   *
+   * @param locationId the location
+   * @param name the location's name
+   * @param plan the plan's name, or {@code null} when it has none
+   * @param state what billing means for it now
+   */
+  public record LocationPlanStatus(UUID locationId, String name, String plan, BillingState state) {}
+}
