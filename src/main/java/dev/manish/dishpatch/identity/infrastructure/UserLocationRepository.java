@@ -56,8 +56,10 @@ public interface UserLocationRepository extends Repository<UserLocation, UUID> {
    */
   @Query(
       value =
-          "select u.id as userId, u.name as name, u.email as email from UserLocation ul, User u"
-              + " where u.id = ul.userId and ul.locationId = :locationId order by u.name, u.id",
+          """
+          select u.id as userId, u.name as name, u.email as email from UserLocation ul, User u
+          where u.id = ul.userId and ul.locationId = :locationId order by u.name, u.id\
+          """,
       countQuery = "select count(ul) from UserLocation ul where ul.locationId = :locationId")
   Page<LocationMember> findMembers(@Param("locationId") UUID locationId, Pageable pageable);
 
