@@ -59,6 +59,7 @@ jobs:
             # An API error (outage, rate limit) is treated as "not reported yet" and retried on the
             # next poll, so it cannot fail the check on its own.
             if ! statuses="$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100")"; then
+              echo "::warning::Could not read commit statuses; retrying on the next poll."
               statuses='[]'
             fi
             status_of() {
@@ -70,7 +71,8 @@ jobs:
             codepeel="$(status_of 'codepeel/premerge' 'codepeel[bot]')"
             if ! sonar="$(gh api "repos/$REPO/commits/$sha/check-runs?check_name=SonarCloud%20Code%20Analysis&app_id=$SONARCLOUD_APP_ID&filter=latest" \
               --jq '.check_runs[0] | if . == null then "missing" elif .status != "completed" then "pending" else .conclusion end')"; then
-              sonar=missing
+              echo "::warning::Could not read SonarCloud's check run; retrying on the next poll."
+              sonar=pending
             fi
             echo "SonarCloud: $sonar, DeepSource: $deepsource, CodePeel: $codepeel"
 
