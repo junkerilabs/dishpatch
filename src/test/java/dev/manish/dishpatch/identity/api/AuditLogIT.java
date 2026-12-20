@@ -15,11 +15,13 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -48,8 +50,13 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(PostgresContainerConfiguration.class)
 class AuditLogIT {
 
-  private static final String PASSWORD = "correct horse battery";
   private static final String BROWSER = "AuditTest/1.0";
+
+  private final String email = TestData.email();
+  private final String ownerEmail = TestData.email();
+  private final String password = TestData.password();
+  private final String wrongPassword = TestData.password();
+  private final String clientIp = TestData.ipv4();
 
   @Autowired private MockMvc mvc;
   @Autowired private UserRepository users;
@@ -75,11 +82,11 @@ class AuditLogIT {
 
   @Test
   void signIn_recordsSuccessAndFailure_withTheRequestDetails() throws Exception {
-    User ana = saveUser("ana@example.com", Role.CUSTOMER);
+    User ana = saveUser(email, Role.CUSTOMER);
 
-    login("Ana@Example.com ", "wrong password", "req-audit-0001")
+    login(email.toUpperCase(Locale.ROOT) + " ", wrongPassword, "req-audit-0001")
         .andExpect(status().isUnauthorized());
-    login("ana@example.com", PASSWORD, "req-audit-0002").andExpect(status().isOk());
+    login(email, password, "req-audit-0002").andExpect(status().isOk());
 
     assertThat(rows())
         .containsExactly(
@@ -87,28 +94,35 @@ class AuditLogIT {
                 "action", "SIGN_IN_FAILED",
                 "outcome", "FAILURE",
                 "actor", "",
-                "target", "email:ana@example.com",
-                "ip", "127.0.0.1",
+                "target", "email:" + email,
+                "ip", clientIp,
                 "agent", BROWSER,
                 "request", "req-audit-0001"),
             Map.of(
-                "action", "SIGN_IN_SUCCEEDED",
-                "outcome", "SUCCESS",
-                "actor", ana.getId().toString(),
-                "target", "user:" + ana.getId(),
-                "ip", "127.0.0.1",
-                "agent", BROWSER,
-                "request", "req-audit-0002"));
+                "action",
+                "SIGN_IN_SUCCEEDED",
+                "outcome",
+                "SUCCESS",
+                "actor",
+                ana.getId().toString(),
+                "target",
+                "user:" + ana.getId(),
+                "ip",
+                clientIp,
+                "agent",
+                BROWSER,
+                "request",
+                "req-audit-0002"));
   }
 
   @Test
   void lockout_recordsTheLockAndTheRefusedSignIn() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
+    saveUser(email, Role.CUSTOMER);
 
     for (int i = 0; i < 5; i++) {
-      login("ana@example.com", "wrong password", null).andExpect(status().isUnauthorized());
+      login(email, wrongPassword, null).andExpect(status().isUnauthorized());
     }
-    login("ana@example.com", PASSWORD, null).andExpect(status().isUnauthorized());
+    login(email, password, null).andExpect(status().isUnauthorized());
 
     assertThat(actions())
         .containsExactly(
@@ -123,8 +137,8 @@ class AuditLogIT {
 
   @Test
   void passwordChange_isRecordedWithTheUserAsActor() throws Exception {
-    User ana = saveUser("ana@example.com", Role.CUSTOMER);
-    String token = accessToken(login("ana@example.com", PASSWORD, null).andReturn());
+    User ana = saveUser(email, Role.CUSTOMER);
+    String token = accessToken(login(email, password, null).andReturn());
 
     mvc.perform(
             post("/api/v1/auth/password/change")
@@ -133,8 +147,7 @@ class AuditLogIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     json.writeValueAsString(
-                        Map.of(
-                            "currentPassword", PASSWORD, "newPassword", "a brand new passphrase"))))
+                        Map.of("currentPassword", password, "newPassword", TestData.password()))))
         .andExpect(status().isOk());
 
     assertThat(rows())
@@ -148,7 +161,7 @@ class AuditLogIT {
 
   @Test
   void roleChanges_andDisabling_areRecorded() {
-    User ana = saveUser("ana@example.com", Role.CUSTOMER);
+    User ana = saveUser(email, Role.CUSTOMER);
 
     inTransaction(() -> {
       User user = users.findById(ana.getId()).orElseThrow();
@@ -168,8 +181,8 @@ class AuditLogIT {
 
   @Test
   void reusedRefreshToken_isRecorded() throws Exception {
-    User ana = saveUser("ana@example.com", Role.CUSTOMER);
-    Cookie stolen = refreshCookie(login("ana@example.com", PASSWORD, null).andReturn());
+    User ana = saveUser(email, Role.CUSTOMER);
+    Cookie stolen = refreshCookie(login(email, password, null).andReturn());
     refresh(stolen).andExpect(status().isOk());
     jdbc.sql(
             "update refresh_tokens set used_at = used_at - interval '1 minute' where token_hash ="
@@ -190,8 +203,8 @@ class AuditLogIT {
 
   @Test
   void signedInCallerRefused_isRecorded_anonymousCallerIsNot() throws Exception {
-    User ana = saveUser("ana@example.com", Role.CUSTOMER);
-    String token = accessToken(login("ana@example.com", PASSWORD, null).andReturn());
+    User ana = saveUser(email, Role.CUSTOMER);
+    String token = accessToken(login(email, password, null).andReturn());
 
     mvc.perform(get("/api/v1/audit-events").header("X-Tenant", slug))
         .andExpect(status().isUnauthorized());
@@ -213,9 +226,9 @@ class AuditLogIT {
 
   @Test
   void owner_pagesTheTenantsLog_newestFirst_andFiltersByAction() throws Exception {
-    saveUser("owner@example.com", Role.OWNER);
-    login("owner@example.com", "wrong password", null).andExpect(status().isUnauthorized());
-    String token = accessToken(login("owner@example.com", PASSWORD, null).andReturn());
+    saveUser(ownerEmail, Role.OWNER);
+    login(ownerEmail, wrongPassword, null).andExpect(status().isUnauthorized());
+    String token = accessToken(login(ownerEmail, password, null).andReturn());
 
     mvc.perform(
             get("/api/v1/audit-events")
@@ -225,7 +238,7 @@ class AuditLogIT {
         .andExpect(jsonPath("$.page.totalElements").value(2))
         .andExpect(jsonPath("$.content[0].action").value("SIGN_IN_SUCCEEDED"))
         .andExpect(jsonPath("$.content[1].action").value("SIGN_IN_FAILED"))
-        .andExpect(jsonPath("$.content[1].targetId").value("owner@example.com"));
+        .andExpect(jsonPath("$.content[1].targetId").value(ownerEmail));
 
     mvc.perform(
             get("/api/v1/audit-events")
@@ -238,11 +251,11 @@ class AuditLogIT {
 
   @Test
   void owner_seesNothingFromAnotherTenant() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    login("ana@example.com", "wrong password", null).andExpect(status().isUnauthorized());
+    saveUser(email, Role.CUSTOMER);
+    login(email, wrongPassword, null).andExpect(status().isUnauthorized());
     useNewTenant();
-    saveUser("owner@example.com", Role.OWNER);
-    String token = accessToken(login("owner@example.com", PASSWORD, null).andReturn());
+    saveUser(ownerEmail, Role.OWNER);
+    String token = accessToken(login(ownerEmail, password, null).andReturn());
 
     mvc.perform(
             get("/api/v1/audit-events")
@@ -255,8 +268,8 @@ class AuditLogIT {
 
   @Test
   void entries_cannotBeChangedOrRemoved() throws Exception {
-    saveUser("ana@example.com", Role.CUSTOMER);
-    login("ana@example.com", PASSWORD, null).andExpect(status().isOk());
+    saveUser(email, Role.CUSTOMER);
+    login(email, password, null).andExpect(status().isOk());
 
     assertThatThrownBy(() ->
             jdbc.sql("update audit_events set action = 'NOTHING' where tenant_id = ?")
@@ -286,6 +299,10 @@ class AuditLogIT {
             .with(csrf())
             .header("X-Tenant", slug)
             .header("User-Agent", BROWSER)
+            .with(servletRequest -> {
+              servletRequest.setRemoteAddr(clientIp);
+              return servletRequest;
+            })
             .contentType(MediaType.APPLICATION_JSON)
             .content(json.writeValueAsString(Map.of("email", email, "password", password)));
     if (requestId != null) {
@@ -328,7 +345,7 @@ class AuditLogIT {
 
   private User saveUser(String email, Role role) {
     return inTransaction(
-        () -> users.save(new User(email, passwordEncoder.encode(PASSWORD), "Ana", role)));
+        () -> users.save(new User(email, passwordEncoder.encode(password), "Ana", role)));
   }
 
   /** Runs repository work for the test's tenant, which the repositories require to be bound. */
