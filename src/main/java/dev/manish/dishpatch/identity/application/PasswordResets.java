@@ -8,6 +8,7 @@ import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

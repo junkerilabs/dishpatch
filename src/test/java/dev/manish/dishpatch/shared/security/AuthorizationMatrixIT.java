@@ -124,6 +124,12 @@ class AuthorizationMatrixIT {
               "/api/v1/orders",
               EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup",
+              PUBLIC,
+              "{\"orderNumber\":\"MS-1\",\"email\":\"guest@example.com\"}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}",
               EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),

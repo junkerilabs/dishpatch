@@ -1,0 +1,137 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.application.GuestOrders;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Guests check their order over real HTTP without an account (KAN-208): by the order number and
+ * their email, or by the link from their confirmation, and never anyone else's order.
+ */
+class GuestOrderE2eIT extends ApiE2eTest {
+
+  private static final String PATH = "/api/v1/orders/lookup";
+
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private GuestOrders guestOrders;
+  @Autowired private OrderRepository orders;
+  @Autowired private OrderStatusChangeRepository history;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private ModifierGroupRepository groups;
+  @Autowired private TransactionTemplate transactions;
+
+  @Test
+  void guests_findTheirOrderByNumberAndEmailOrByLink_andNothingElse() {
+    Tenant tenant = newTenant();
+    final UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID order =
+        save(
+            tenant,
+            menu ->
+                OrderFixtures.guestPickup(
+                    location, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-7"));
+    UUID staff = UUID.randomUUID();
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              history.save(OrderStatusChange.placed(order, OrderFixtures.PLACED_AT));
+              return history.save(
+                  OrderStatusChange.byUser(
+                      order,
+                      OrderStatus.PENDING,
+                      OrderStatus.CONFIRMED,
+                      staff,
+                      "Kitchen has it",
+                      OrderFixtures.PLACED_AT.plusSeconds(60)));
+            }));
+    String token = TwoTenants.as(tenant, () -> guestOrders.issueLink(order));
+    ApiSession guest = browser(tenant);
+
+    var found =
+        lookUp(guest, "MS-7", "ANA@example.com")
+            .expectStatus()
+            .isOk()
+            .expectHeader()
+            .cacheControl(org.springframework.http.CacheControl.noStore())
+            .expectBody()
+            .returnResult();
+    JsonNode body = JsonMapper.shared().readTree(found.getResponseBody());
+    assertThat(body.get("id").asString()).isEqualTo(order.toString());
+    assertThat(body.get("guest").get("email").asString()).isEqualTo("ana@example.com");
+    JsonNode confirmed = body.get("history").get(1);
+    assertThat(confirmed.get("to").asString()).isEqualTo("CONFIRMED");
+    assertThat(confirmed.get("reason").asString()).isEqualTo("Kitchen has it");
+    assertThat(confirmed.hasNonNull("changedBy")).isFalse();
+    assertThat(new String(found.getResponseBody(), java.nio.charset.StandardCharsets.UTF_8))
+        .doesNotContain(staff.toString());
+
+    guest
+        .get(PATH + "/" + token)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.orderNumber")
+        .isEqualTo("MS-7");
+    lookUp(guest, "MS-7", "someone@example.com")
+        .expectStatus()
+        .isNotFound()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ORDER_NOT_FOUND");
+    guest.get(PATH + "/" + token + "x").expectStatus().isNotFound();
+
+    ApiSession elsewhere = browser(newTenant());
+    lookUp(elsewhere, "MS-7", "ana@example.com").expectStatus().isNotFound();
+    elsewhere.get(PATH + "/" + token).expectStatus().isNotFound();
+  }
+
+  @Test
+  void signedInCustomersOrders_cannotBeFoundAsGuestOrders() {
+    Tenant tenant = newTenant();
+    final UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = UUID.randomUUID();
+    save(
+        tenant,
+        menu -> OrderFixtures.customerPickupPaidOnline(location, customer, menu.colaId(), "MS-8"));
+
+    lookUp(browser(tenant), "MS-8", "ana@example.com").expectStatus().isNotFound();
+  }
+
+  private ResponseSpec lookUp(ApiSession session, String orderNumber, String email) {
+    return session.post(PATH, Map.of("orderNumber", orderNumber, "email", email));
+  }
+
+  private UUID save(Tenant tenant, Function<OrderMenu, NewOrder> order) {
+    return TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              OrderMenu menu = OrderMenu.save(categories, items, groups);
+              return orders.saveAndFlush(Order.place(order.apply(menu))).getId();
+            }));
+  }
+}

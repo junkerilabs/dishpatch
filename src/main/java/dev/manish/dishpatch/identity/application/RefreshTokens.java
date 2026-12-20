@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.domain.RefreshToken;
 import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
 import dev.manish.dishpatch.identity.domain.UserAccessChanged;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

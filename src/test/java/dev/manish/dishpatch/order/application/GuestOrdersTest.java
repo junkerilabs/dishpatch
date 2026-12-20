@@ -1,0 +1,108 @@
+package dev.manish.dishpatch.order.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.application.OrderQueries.Detail;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class GuestOrdersTest {
+
+  private final OrderRepository orders = mock(OrderRepository.class);
+  private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
+
+  @Test
+  void issueLink_keepsOnlyTheTokensHash() {
+    Order order = guestOrder();
+    when(orders.findById(order.getId())).thenReturn(Optional.of(order));
+
+    String token = at(OrderFixtures.PLACED_AT).issueLink(order.getId());
+
+    assertThat(token).hasSize(43);
+    assertThat(ReflectionTestUtils.getField(order, "guestLookupTokenHash"))
+        .isEqualTo(OpaqueTokens.hash(token));
+    verify(orders).saveAndFlush(order);
+  }
+
+  @Test
+  void issueLink_forMissingOrder_isNotFound() {
+    UUID missing = UUID.randomUUID();
+    when(orders.findById(missing)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> at(OrderFixtures.PLACED_AT).issueLink(missing))
+        .isInstanceOf(DomainException.class)
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(OrderErrorCode.ORDER_NOT_FOUND);
+  }
+
+  @Test
+  void byNumber_matchesTheEmailInAnyCase_andMissesReadAsNotFound() {
+    Order order = guestOrder();
+    when(orders.findFirstByOrderNumberAndGuestEmailOrderByPlacedAtDesc("MS-1", "ana@example.com"))
+        .thenReturn(Optional.of(order));
+    GuestOrders guests = at(OrderFixtures.PLACED_AT);
+
+    Detail found = guests.byNumber(" MS-1 ", " Ana@Example.COM ");
+
+    assertThat(found.order().id()).isEqualTo(order.getId());
+    assertThatThrownBy(() -> guests.byNumber("MS-1", "someone@example.com"))
+        .isInstanceOf(DomainException.class)
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(OrderErrorCode.ORDER_NOT_FOUND);
+  }
+
+  @Test
+  void byLink_opensTheOrderUntilTheLinkRunsOut() {
+    Order order = guestOrder();
+    when(orders.findByGuestLookupTokenHash(OpaqueTokens.hash("token")))
+        .thenReturn(Optional.of(order));
+    Instant lastMoment = OrderFixtures.PLACED_AT.plus(GuestOrders.LINK_VALIDITY).minusSeconds(1);
+
+    assertThat(at(lastMoment).byLink("token").order().id()).isEqualTo(order.getId());
+    assertThatThrownBy(() -> at(lastMoment.plusSeconds(1)).byLink("token"))
+        .isInstanceOf(DomainException.class)
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(OrderErrorCode.ORDER_NOT_FOUND);
+    assertThatThrownBy(() -> at(lastMoment).byLink("another"))
+        .isInstanceOf(DomainException.class)
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(OrderErrorCode.ORDER_NOT_FOUND);
+  }
+
+  private GuestOrders at(Instant now) {
+    when(history.findByOrderIdOrderByChangedAtAscIdAsc(any(), any())).thenReturn(List.of());
+    return new GuestOrders(
+        orders, new OrderQueries(orders, history), Clock.fixed(now, ZoneOffset.UTC));
+  }
+
+  private static Order guestOrder() {
+    Order order =
+        Order.place(
+            OrderFixtures.guestPickup(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "MS-1"));
+    ReflectionTestUtils.setField(order, "id", UUID.randomUUID());
+    return order;
+  }
+}
