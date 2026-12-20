@@ -6,19 +6,25 @@ import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.menu.MenuChanged;
+import dev.manish.dishpatch.menu.application.MenuItems.ItemChanges;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.menu.infrastructure.PublicMenuQueries;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -60,6 +66,9 @@ class PublicMenusIT {
           "locations");
 
   @Autowired private PublicMenus menus;
+  @Autowired private PublicMenuQueries queries;
+  @Autowired private Clock clock;
+  @Autowired private MenuItems menuItems;
   @Autowired private MenuCategoryRepository categories;
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
@@ -157,6 +166,35 @@ class PublicMenusIT {
     assertThat(all).hasSize(3).noneMatch(name -> name.contains("theirs"));
     assertThat(found).containsExactly("Dish 1");
     assertThat(tagged).hasSize(3);
+  }
+
+  @Test
+  void aChangeMadeThroughOneInstance_isServedByAnother() {
+    addCategory(1);
+    // A second instance hears no events from this one, as on another server.
+    PublicMenus otherServer = new PublicMenus(queries, clock);
+    PublicMenus.Item before = firstItem(otherServer);
+    MenuItem stored = inOwner(() -> items.findById(before.id()).orElseThrow());
+
+    inOwner(() ->
+        menuItems.update(
+            StaffMember.owner(UUID.randomUUID()),
+            stored.getId(),
+            IfMatch.require(IfMatch.etag(stored.getVersion()).formattedTag()),
+            new ItemChanges(
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of(new BigDecimal("12.25")),
+                Optional.empty(),
+                Optional.empty())));
+
+    assertThat(before.price()).isEqualByComparingTo("9.50");
+    assertThat(firstItem(otherServer).price()).isEqualByComparingTo("12.25");
+    assertThat(firstItem(menus).price()).isEqualByComparingTo("12.25");
+  }
+
+  private PublicMenus.Item firstItem(PublicMenus server) {
+    return inOwner(() -> server.menu(locationId).categories().getFirst().items().getFirst());
   }
 
   @Test

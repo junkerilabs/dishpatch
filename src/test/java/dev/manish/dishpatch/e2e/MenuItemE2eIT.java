@@ -1,11 +1,14 @@
 package dev.manish.dishpatch.e2e;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -152,6 +155,61 @@ class MenuItemE2eIT extends ApiE2eTest {
         .jsonPath("$.code")
         .isEqualTo("OWNERS_ONLY");
     staff.get(ITEMS + "?categoryId=" + category).expectStatus().isForbidden();
+  }
+
+  @Test
+  void anotherRestaurant_cannotFindOrChangeTheMenu_andSeesNoneOfIt() {
+    Tenant tenant = newTenant();
+    final UUID location = saveLocation(tenant);
+    ApiSession owner = signIn(tenant, Role.OWNER);
+    String category = created(owner, "/api/v1/menu/categories", Map.of("name", "Mains"));
+    String dal = created(owner, ITEMS, Map.of("categoryId", category, "name", "Dal", "price", 9));
+    Tenant otherTenant = newTenant();
+    ApiSession otherOwner = signIn(otherTenant, Role.OWNER);
+
+    otherOwner.get(ITEMS + "?categoryId=" + category).expectStatus().isNotFound();
+    otherOwner.get(ITEMS + "/" + dal + "/locations").expectStatus().isNotFound();
+    otherOwner
+        .send(
+            HttpMethod.PUT,
+            ITEMS + "/" + dal + "/availability",
+            Map.of("availability", "HIDDEN"),
+            anyVersion())
+        .expectStatus()
+        .isNotFound();
+    otherOwner
+        .send(HttpMethod.POST, ITEMS + "/" + dal + "/archive", null, anyVersion())
+        .expectStatus()
+        .isNotFound();
+    otherOwner
+        .send(
+            HttpMethod.POST, "/api/v1/menu/categories/" + category + "/archive", null, anyVersion())
+        .expectStatus()
+        .isNotFound();
+
+    String theirView =
+        new String(
+            browser(otherTenant)
+                .get("/api/v1/locations/" + location + "/menu")
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody(),
+            StandardCharsets.UTF_8);
+    assertThat(theirView).doesNotContain("Dal").doesNotContain("Mains");
+    assertThat(
+            json(owner
+                    .get(ITEMS + "?categoryId=" + category)
+                    .expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+                .get(0)
+                .get("availability")
+                .asString())
+        .isEqualTo("AVAILABLE");
   }
 
   private ApiSession signIn(Tenant tenant, Role role) {
