@@ -187,8 +187,7 @@ public class MenuCategories {
         || !new HashSet<>(categoryIds).equals(new HashSet<>(activeIds))) {
       throw new DomainException(
           MenuErrorCode.CATEGORY_ORDER_MISMATCH,
-          "List every active category of this menu once; the menu may have changed since you read"
-              + " it");
+          "List each active category once; the menu may have changed since you read it");
     }
     renumber(
         categoryIds.stream()

@@ -251,8 +251,10 @@ class MenuCategoriesIT {
   private long revision(UUID location) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select revision from menu_revisions where tenant_id = ?"
-                + " and location_key = coalesce(?::uuid, '00000000-0000-0000-0000-000000000000')")
+            """
+            select revision from menu_revisions where tenant_id = ?
+            and location_key = coalesce(?::uuid, '00000000-0000-0000-0000-000000000000')\
+            """)
         .params(owner().getId(), location)
         .query(Long.class)
         .single();
