@@ -36,6 +36,11 @@ services:
       DATABASE_SLOW_QUERY_THRESHOLD: ${DATABASE_SLOW_QUERY_THRESHOLD:-500ms}
       # Must stay under half of stop_grace_period above.
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-30s}
+      # Metrics export over OTLP (docs/operations/metrics.md). Off until a service is chosen.
+      DEPLOY_ENVIRONMENT: ${DEPLOY_ENVIRONMENT}
+      OTLP_METRICS_ENABLED: ${OTLP_METRICS_ENABLED:-false}
+      OTLP_METRICS_URL: ${OTLP_METRICS_URL:-}
+      MANAGEMENT_OTLP_METRICS_EXPORT_HEADERS_AUTHORIZATION: ${OTLP_METRICS_AUTHORIZATION:-}
       # Largest JSON request body in bytes; the default matches application.yml.
       JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
       API_DOCS_ENABLED: "false"

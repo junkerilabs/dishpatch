@@ -163,6 +163,12 @@ dev.manish.dishpatch
   and phone numbers in every string value as a safety net; it is not a licence to log them.
 - One completion line is logged per request (`method`, matched `route`, `status`,
   `durationMs`). Do not add per-request access logging elsewhere.
+- Metrics: Spring Boot already records HTTP requests, the connection pool, the JVM and
+  db-scheduler tasks. A feature adds a business meter only when an alert or dashboard needs it,
+  with `MeterRegistry` (`Counter`, `Timer` or a gauge), named `dishpatch.<area>.<thing>`, for
+  example `dishpatch.orders.placed`. Tags have a small fixed set of values (outcome, provider,
+  channel), never tenant, user, order or location ids, because each value is a new series and
+  the hosted service limits them. See `docs/operations/metrics.md`.
 - `ERROR` is for something an operator must act on, `WARN` for something unexpected that the system
   handled, `INFO` for business events, `DEBUG` for diagnosis.
 
