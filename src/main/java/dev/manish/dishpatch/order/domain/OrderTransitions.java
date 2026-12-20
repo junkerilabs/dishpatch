@@ -44,6 +44,7 @@ public final class OrderTransitions {
   /** The statuses a customer may still cancel from, before the kitchen starts. */
   private static final Set<OrderStatus> CUSTOMER_CANCELLABLE = EnumSet.of(PENDING, CONFIRMED);
 
+  /** Holds only static rules, so it is never created. */
   private OrderTransitions() {}
 
   /**

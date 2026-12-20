@@ -145,6 +145,14 @@ public class OrderStatuses {
     return saved;
   }
 
+  /**
+   * Saves a status change with its history row and publishes {@link OrderStatusChanged}, all in the
+   * current transaction.
+   *
+   * @param order the order, already at its new status
+   * @param change the history row for the change
+   * @return the saved order, with its new version
+   */
   private Order record(Order order, OrderStatusChange change) {
     Order saved = orders.saveAndFlush(order);
     history.save(change);
@@ -158,10 +166,22 @@ public class OrderStatuses {
     return saved;
   }
 
+  /**
+   * Finds an order of the current tenant.
+   *
+   * @param orderId the order
+   * @return the order
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND} when there is no such order
+   */
   private Order find(UUID orderId) {
     return orders.findById(orderId).orElseThrow(OrderStatuses::notFound);
   }
 
+  /**
+   * The error for an order the caller can't see.
+   *
+   * @return the error
+   */
   private static DomainException notFound() {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }
