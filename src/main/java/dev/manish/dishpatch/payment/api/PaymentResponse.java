@@ -22,7 +22,7 @@ public record PaymentResponse(
     @Schema(description = "The location's Stripe.js key; empty when the location saved none")
         String publishableKey,
     PaymentStatus status,
-    BigDecimal amount,
+    @Schema(type = "string", example = "24.50") BigDecimal amount,
     String currency) {
 
   static PaymentResponse of(PaymentStart start) {

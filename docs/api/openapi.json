@@ -1775,7 +1775,8 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string",
+            "example" : "24.50"
           },
           "clientSecret" : {
             "type" : "string"
@@ -1864,6 +1865,13 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "managedLocationIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            }
+          },
           "name" : {
             "type" : "string"
           },
@@ -1872,13 +1880,6 @@
             "items" : {
               "type" : "string",
               "enum" : [ "CUSTOMER", "STAFF", "MANAGER", "OWNER" ]
-            }
-          },
-          "managedLocationIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string",
-              "format" : "uuid"
             }
           }
         }

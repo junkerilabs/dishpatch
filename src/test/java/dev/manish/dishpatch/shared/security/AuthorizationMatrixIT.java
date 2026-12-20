@@ -113,16 +113,16 @@ class AuthorizationMatrixIT {
               EnumSet.of(Caller.OWNER)),
           new Endpoint(
               HttpMethod.PUT,
-              "/api/v1/locations/{locationId}/integrations/STRIPE",
+              "/api/v1/locations/{locationId}/integrations/{provider}",
               EnumSet.of(Caller.OWNER),
               "{\"enabled\":false}"),
           new Endpoint(
               HttpMethod.DELETE,
-              "/api/v1/locations/{locationId}/integrations/STRIPE",
+              "/api/v1/locations/{locationId}/integrations/{provider}",
               EnumSet.of(Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
-              "/api/v1/locations/{locationId}/integrations/STRIPE/test",
+              "/api/v1/locations/{locationId}/integrations/{provider}/test",
               EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
@@ -229,9 +229,16 @@ class AuthorizationMatrixIT {
     };
   }
 
-  /** Fills each path variable, such as {@code {locationId}}, with a random id. */
+  /**
+   * Fills each path variable: a known provider for {@code {provider}}, so method security is
+   * reached rather than a type mismatch, and a random id for the rest, such as {@code
+   * {locationId}}, for which no row exists.
+   */
   private static String withIds(String path) {
-    return PATH_VARIABLE.matcher(path).replaceAll(match -> UUID.randomUUID().toString());
+    return PATH_VARIABLE
+        .matcher(path)
+        .replaceAll(
+            match -> "{provider}".equals(match.group()) ? "STRIPE" : UUID.randomUUID().toString());
   }
 
   private static String code(MockHttpServletResponse response) throws Exception {
