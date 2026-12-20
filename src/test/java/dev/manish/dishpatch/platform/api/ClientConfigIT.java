@@ -14,6 +14,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -29,6 +30,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -40,18 +43,21 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
-@TestPropertySource(
-    properties = {
-      "dishpatch.location.maps.server-key=" + ClientConfigIT.MAPS_SERVER_KEY,
-      "dishpatch.location.maps.browser-key=maps-browser-key",
-      "dishpatch.security.turnstile.enabled=true",
-      "dishpatch.security.turnstile.secret-key=" + ClientConfigIT.TURNSTILE_SECRET,
-      "dishpatch.security.turnstile.site-key=turnstile-site-key"
-    })
+@TestPropertySource(properties = "dishpatch.security.turnstile.enabled=true")
 class ClientConfigIT {
 
-  static final String MAPS_SERVER_KEY = "maps-server-only-value";
-  static final String TURNSTILE_SECRET = "turnstile-server-only-value";
+  private static final String MAPS_SERVER_KEY = TestData.secret("AIza", 35);
+  private static final String MAPS_BROWSER_KEY = TestData.secret("AIza", 35);
+  private static final String TURNSTILE_SECRET = TestData.secret("0x", 38);
+  private static final String TURNSTILE_SITE_KEY = TestData.secret("0x", 22);
+
+  @DynamicPropertySource
+  static void keys(DynamicPropertyRegistry registry) {
+    registry.add("dishpatch.location.maps.server-key", () -> MAPS_SERVER_KEY);
+    registry.add("dishpatch.location.maps.browser-key", () -> MAPS_BROWSER_KEY);
+    registry.add("dishpatch.security.turnstile.secret-key", () -> TURNSTILE_SECRET);
+    registry.add("dishpatch.security.turnstile.site-key", () -> TURNSTILE_SITE_KEY);
+  }
 
   /** Every field the response may hold; anything else could leak a setting. */
   private static final Set<String> ALLOWED_FIELDS =
@@ -86,7 +92,7 @@ class ClientConfigIT {
 
   @BeforeEach
   void setUp() {
-    tenant = tenants.save(new Tenant("brand-" + UUID.randomUUID(), "Momo House"));
+    tenant = tenants.save(new Tenant("brand-%s".formatted(UUID.randomUUID()), "Momo House"));
   }
 
   @Test
@@ -100,8 +106,8 @@ class ClientConfigIT {
             .andExpect(jsonPath("$.branding.logoUrl").doesNotExist())
             .andExpect(jsonPath("$.features.maps").value(true))
             .andExpect(jsonPath("$.features.botProtection").value(true))
-            .andExpect(jsonPath("$.publicKeys.mapsBrowserKey").value("maps-browser-key"))
-            .andExpect(jsonPath("$.publicKeys.turnstileSiteKey").value("turnstile-site-key"))
+            .andExpect(jsonPath("$.publicKeys.mapsBrowserKey").value(MAPS_BROWSER_KEY))
+            .andExpect(jsonPath("$.publicKeys.turnstileSiteKey").value(TURNSTILE_SITE_KEY))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -168,7 +174,7 @@ class ClientConfigIT {
             "{\"termsUrl\": \"https://\"}",
             "{\"privacyUrl\": \"https://exa mple.com\"}",
             "{\"brandColor\": \"red\"}",
-            "{\"logoUrl\": \"https://" + "a".repeat(2050) + "\"}")) {
+            "{\"logoUrl\": \"https://%s\"}".formatted("a".repeat(2050)))) {
       as("OWNER", put(BrandingController.PATH).header(HttpHeaders.IF_MATCH, "\"0\"").content(body))
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
@@ -206,7 +212,7 @@ class ClientConfigIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -214,8 +220,10 @@ class ClientConfigIT {
   private List<String> auditActions() {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where target_type = 'tenant'"
-                + " and target_id = :id order by created_at, id")
+            """
+            select action from audit_events where target_type = 'tenant'
+            and target_id = :id order by created_at, id
+            """)
         .param("id", tenant.getId().toString())
         .query(String.class)
         .list();
@@ -230,7 +238,7 @@ class ClientConfigIT {
       fields.add(path);
       JsonNode child = node.get(name);
       if (child.isObject()) {
-        fields.addAll(fieldsOf(child, path + "."));
+        fields.addAll(fieldsOf(child, "%s.".formatted(path)));
       }
     }
     return fields;
