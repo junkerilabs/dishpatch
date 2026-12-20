@@ -1,0 +1,28 @@
+package dev.manish.dishpatch.order.infrastructure;
+
+import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.repository.Repository;
+
+/** Writes and reads orders' status history. Entries are never changed or deleted. */
+public interface OrderStatusChangeRepository extends Repository<OrderStatusChange, UUID> {
+
+  /**
+   * Records a status change.
+   *
+   * @param change the entry
+   * @return the saved entry
+   */
+  OrderStatusChange save(OrderStatusChange change);
+
+  /**
+   * An order's history, oldest first.
+   *
+   * @param orderId the order
+   * @param limit the most entries to return
+   * @return the entries
+   */
+  List<OrderStatusChange> findByOrderIdOrderByChangedAtAscIdAsc(UUID orderId, Limit limit);
+}

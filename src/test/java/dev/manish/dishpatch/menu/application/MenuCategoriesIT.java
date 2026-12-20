@@ -56,7 +56,8 @@ class MenuCategoriesIT {
 
   @BeforeEach
   void setUp() {
-    tenants = TwoTenants.create(tenantRepository, "menu-categories-" + UUID.randomUUID());
+    tenants =
+        TwoTenants.create(tenantRepository, "menu-categories-%s".formatted(UUID.randomUUID()));
     owner = StaffMember.owner(UUID.randomUUID());
     events.received.clear();
   }
@@ -239,7 +240,10 @@ class MenuCategoriesIT {
   private List<String> positions(Optional<UUID> location) {
     List<String> out = new ArrayList<>();
     for (MenuCategory category : as(() -> categories.list(owner, location))) {
-      out.add(category.getName() + ":" + category.getSortOrder().map(String::valueOf).orElse("-"));
+      out.add(
+          "%s:%s"
+              .formatted(
+                  category.getName(), category.getSortOrder().map(String::valueOf).orElse("-")));
     }
     return out;
   }

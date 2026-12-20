@@ -48,11 +48,11 @@ class MenuCategoryE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PATCH,
-            CATEGORIES + "/" + drinksId,
+            "%s/%s".formatted(CATEGORIES, drinksId),
             Map.of("name", "Cold drinks"),
             headers -> {
               headers.setContentType(MediaType.valueOf("application/merge-patch+json"));
-              headers.setIfMatch("\"" + drinks.get("version").asLong() + "\"");
+              headers.setIfMatch("\"%d\"".formatted(drinks.get("version").asLong()));
             })
         .expectStatus()
         .isOk()
@@ -78,20 +78,20 @@ class MenuCategoryE2eIT extends ApiE2eTest {
         .isEqualTo(1);
 
     owner
-        .send(HttpMethod.POST, CATEGORIES + "/" + sidesId + "/archive", null, anyVersion())
+        .send(HttpMethod.POST, "%s/%s/archive".formatted(CATEGORIES, sidesId), null, anyVersion())
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.archived")
         .isEqualTo(true);
     owner
-        .send(HttpMethod.POST, CATEGORIES + "/" + sidesId + "/archive", null, ifMatch(sides))
+        .send(HttpMethod.POST, "%s/%s/archive".formatted(CATEGORIES, sidesId), null, ifMatch(sides))
         .expectStatus()
         .isEqualTo(412);
     owner
         .send(
             HttpMethod.POST,
-            CATEGORIES + "/" + sidesId + "/restore",
+            "%s/%s/restore".formatted(CATEGORIES, sidesId),
             null,
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
@@ -125,7 +125,7 @@ class MenuCategoryE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/locations/" + location + "/staff/" + manager,
+            "/api/v1/locations/%s/staff/%s".formatted(location, manager),
             null,
             headers -> {})
         .expectStatus()
@@ -135,7 +135,7 @@ class MenuCategoryE2eIT extends ApiE2eTest {
 
     create(signedInManager, Map.of("name", "Specials", "locationId", location.toString()));
     signedInManager
-        .get(CATEGORIES + "?locationId=" + location)
+        .get("%s?locationId=%s".formatted(CATEGORIES, location))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -171,7 +171,7 @@ class MenuCategoryE2eIT extends ApiE2eTest {
 
   /** The version the caller read first, which every later change has made stale. */
   private static Consumer<HttpHeaders> ifMatch(JsonNode category) {
-    return headers -> headers.setIfMatch("\"" + category.get("version").asLong() + "\"");
+    return headers -> headers.setIfMatch("\"%d\"".formatted(category.get("version").asLong()));
   }
 
   private static Consumer<HttpHeaders> anyVersion() {

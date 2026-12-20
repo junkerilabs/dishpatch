@@ -115,7 +115,7 @@ public class MenuCategoryController {
             request.locationId(),
             request.name(),
             Optional.ofNullable(request.description()).orElse(""));
-    return ResponseEntity.created(URI.create(PATH + "/" + category.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, category.getId())))
         .eTag(IfMatch.etag(category.getVersion()).formattedTag())
         .body(CategoryResponse.from(category));
   }
@@ -223,10 +223,22 @@ public class MenuCategoryController {
     return ResponseEntity.noContent().build();
   }
 
+  /**
+   * The caller, with the locations they work at.
+   *
+   * @param accessToken the caller's access token
+   * @return the caller
+   */
   private StaffMember staff(Jwt accessToken) {
     return StaffMember.signedIn(accessToken, managedLocations);
   }
 
+  /**
+   * Answers with a category and its version as the ETag.
+   *
+   * @param category the category
+   * @return the response
+   */
   private static ResponseEntity<CategoryResponse> respond(MenuCategory category) {
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(category.getVersion()).formattedTag())
