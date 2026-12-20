@@ -50,6 +50,11 @@ skipped in the queue.
 To queue a pull request, use "Merge when ready" on the pull request, or enable auto-merge with the
 squash method through the API.
 
+`Aiven integration tests` comes from `.github/workflows/integration-db.yml`. It runs the migrations
+and the integration tests against the shared Aiven PostgreSQL 18 server on every pull request and
+after every merge (see `integration-database.md`). It is not required yet; add it to the list once
+it has passed reliably.
+
 ## Related repository settings
 
 - **Settings > General > Pull Requests:** only "Allow squash merging" is enabled, and
@@ -63,9 +68,11 @@ squash method through the API.
 Dependabot pull requests too. Dependabot workflows read only the Dependabot secrets, so `SONAR_TOKEN` and
 `DEEPSOURCE_DSN` are stored under both **Settings > Secrets and variables > Actions** and
 **Settings > Secrets and variables > Dependabot**. See `sonarcloud-token.md` for rotation.
+`DATABASE_URL`, which `Aiven integration tests` needs, is stored in both places too.
 
 ## Changing the check names
 
 If a job name in `.github/workflows/ci.yml`, `.github/workflows/api-contract.yml` or
-`.github/workflows/review-gate.yml` changes, or a reviewing app renames its check,
+`.github/workflows/review-gate.yml` or `.github/workflows/integration-db.yml` changes, or a
+reviewing app renames its check,
 update the required check in the ruleset in the same pull request, or merges will be blocked waiting for a check that never runs.

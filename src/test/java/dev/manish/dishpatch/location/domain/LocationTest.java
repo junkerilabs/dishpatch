@@ -3,12 +3,14 @@ package dev.manish.dishpatch.location.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.support.TestData;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -86,11 +88,12 @@ class LocationTest {
   @Test
   void describe_storesTheTextAndTheEmailInLowerCase() {
     Location location = location("main");
+    String email = TestData.email();
 
-    location.describe("Since 1999", " Hello@Example.COM ");
+    location.describe("Since 1999", " " + email.toUpperCase(Locale.ROOT) + " ");
 
     assertThat(location.getDescription()).contains("Since 1999");
-    assertThat(location.getEmail()).contains("hello@example.com");
+    assertThat(location.getEmail()).contains(email);
     location.describe(null, null);
     assertThat(location.getDescription()).isEmpty();
     assertThat(location.getEmail()).isEmpty();
