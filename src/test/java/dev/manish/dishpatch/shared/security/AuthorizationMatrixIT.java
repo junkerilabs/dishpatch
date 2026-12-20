@@ -105,16 +105,37 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
-          new Endpoint(HttpMethod.POST, REVIEWS, MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              REVIEWS,
+              MANAGERS_AND_OWNERS,
+              """
+              {"reviewerName": "Priya S.", "rating": 5, "body": "Best momo in town.",
+               "reviewedAt": "2026-11-02T18:30:00Z", "source": "GOOGLE"}
+              """),
           new Endpoint(HttpMethod.GET, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
-          new Endpoint(HttpMethod.PATCH, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PATCH, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS, "{\"hidden\": true}"),
           new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.GET, PRINTERS, STAFF_AND_ABOVE),
-          new Endpoint(HttpMethod.POST, PRINTERS, MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              PRINTERS,
+              MANAGERS_AND_OWNERS,
+              "{\"cpuId\": \"60A44C3B0F12\", \"name\": \"Kitchen\", \"role\": \"KITCHEN\"}"),
           new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.GET, PRINTER_SETTINGS, MANAGERS_AND_OWNERS),
-          new Endpoint(HttpMethod.PUT, PRINTER_SETTINGS, MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              PRINTER_SETTINGS,
+              MANAGERS_AND_OWNERS,
+              """
+              {"autoPrint": "ON_PLACED", "customerCopies": 1, "kitchenCopies": 1,
+               "charset": "ASCII", "codeTable": 0,
+               "receipt": {"headerText": "", "footerText": "", "fullCustomerName": false,
+                           "largeItems": false, "hiddenSections": []}}
+              """),
           new Endpoint(HttpMethod.GET, PRINT_JOBS, STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST, PRINT_JOBS, STAFF_AND_ABOVE, "{\"document\":\"KITCHEN_TICKET\"}"),
