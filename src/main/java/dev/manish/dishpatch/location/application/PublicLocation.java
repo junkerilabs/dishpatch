@@ -16,6 +16,7 @@ import java.util.Collection;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -113,7 +114,7 @@ public record PublicLocation(
         weeklyHours,
         special,
         Duration.ofMinutes(rules.lastOrderBufferMinutes()),
-        closedUntil,
+        Objects.requireNonNullElse(closedUntil, BusinessHours.NOT_CLOSED),
         acceptingOrders);
   }
 
