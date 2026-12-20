@@ -12,6 +12,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -40,7 +41,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainerConfiguration.class)
 class IntegrationRepositoriesIT {
 
-  private static final String KEY = "pk_test_aaaaaaaaaaaa";
+  private static final String KEY = TestData.secret("pk_test_", 24);
 
   @Autowired private LocationIntegrationRepository integrations;
   @Autowired private IntegrationEventRepository events;
