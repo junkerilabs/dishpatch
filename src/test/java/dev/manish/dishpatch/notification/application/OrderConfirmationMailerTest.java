@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
+import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
 import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -36,13 +37,16 @@ class OrderConfirmationMailerTest {
   private final CustomerContacts customers = mock(CustomerContacts.class);
   private final GuestOrderLinks links = mock(GuestOrderLinks.class);
   private final Mailer mail = mock(Mailer.class);
+  private final OrderEmailSettings settings = mock(OrderEmailSettings.class);
   private final OrderConfirmationMailer mailer =
       new OrderConfirmationMailer(
           orders,
           locations,
-          customers,
-          links,
-          new OrderEmailProperties(URI.create("https://shop.test/orders/lookup")),
+          new OrderRecipients(
+              customers,
+              links,
+              new OrderEmailProperties(URI.create("https://shop.test/orders/lookup"))),
+          settings,
           mail);
 
   @Test
@@ -55,11 +59,14 @@ class OrderConfirmationMailerTest {
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
     when(links.issueLink(order.id())).thenReturn("tok-en");
+    when(settings.forLocation(order.locationId()))
+        .thenReturn(new Choice(true, true, true, true, Optional.of("hello@harbor.test")));
 
     mailer.send(order.id());
 
     MailMessage sent = sent();
     assertThat(sent.to()).isEqualTo("ana@example.com");
+    assertThat(sent.replyTo()).isEqualTo("hello@harbor.test");
     assertThat(sent.subject()).isEqualTo("Your order MS-7 is placed");
     assertThat(sent.template()).isEqualTo("order-confirmation");
     Map<String, Object> variables = sent.variables();
@@ -97,11 +104,13 @@ class OrderConfirmationMailerTest {
     when(locations.find(order.locationId())).thenReturn(Optional.empty());
     when(customers.find(customer))
         .thenReturn(Optional.of(new CustomerContacts.Contact("bo@example.com", "Bo")));
+    when(settings.forLocation(order.locationId())).thenReturn(Choice.DEFAULT);
 
     mailer.send(order.id());
 
     MailMessage sent = sent();
     assertThat(sent.to()).isEqualTo("bo@example.com");
+    assertThat(sent.replyTo()).isNull();
     assertThat(sent.variables())
         .containsEntry("link", "")
         .containsEntry("locationName", "")
