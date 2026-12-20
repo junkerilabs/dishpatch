@@ -3,6 +3,7 @@ package dev.manish.dishpatch.order.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -164,6 +165,27 @@ class PayableOrderAccessTest {
     assertThat(reader.cancelUnpaid(orderId, "never paid")).isFalse();
     UUID missing = UUID.randomUUID();
     assertThatThrownBy(() -> reader.cancelUnpaid(missing, "never paid"))
+        .isInstanceOf(DomainException.class);
+  }
+
+  @Test
+  void startPreparingPaid_movesOnlyPendingPaidOrders_once() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isFalse();
+
+    order.recordPaymentReceived();
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.PREPARING, "recovered");
+
+    order.moveTo(OrderStatus.PREPARING);
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isFalse();
+    verify(statuses, times(1)).changeBySystem(orderId, OrderStatus.PREPARING, "recovered");
+    UUID missing = UUID.randomUUID();
+    assertThatThrownBy(() -> reader.startPreparingPaid(missing, "recovered"))
         .isInstanceOf(DomainException.class);
   }
 }
