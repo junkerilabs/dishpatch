@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -66,19 +67,23 @@ class TurnstileInterceptorTest {
 
   @Test
   void siteverify_keepsTheSecretOutOfToString() {
-    assertThat(new TurnstileClient.Siteverify("secret-value", "token", "10.0.0.1").toString())
-        .doesNotContain("secret-value");
+    String secret = TestData.secret("", 40);
+    TurnstileClient.Siteverify siteverify =
+        new TurnstileClient.Siteverify(secret, TestData.secret("", 40), TestData.ipv4());
+
+    assertThat(siteverify.toString()).doesNotContain(secret);
   }
 
   private TurnstileInterceptor interceptor(boolean failOpen) {
     return new TurnstileInterceptor(
         cloudflare,
-        new TurnstileProperties(true, "test-secret", failOpen, 3, Duration.ofMinutes(15)));
+        new TurnstileProperties(
+            true, TestData.secret("", 40), failOpen, 3, Duration.ofMinutes(15)));
   }
 
   private static MockHttpServletRequest withToken() {
     MockHttpServletRequest request = new MockHttpServletRequest();
-    request.addHeader(RequiresTurnstile.HEADER, "token");
+    request.addHeader(RequiresTurnstile.HEADER, TestData.secret("", 40));
     return request;
   }
 
