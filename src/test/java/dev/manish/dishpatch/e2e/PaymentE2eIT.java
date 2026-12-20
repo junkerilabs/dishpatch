@@ -28,9 +28,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Paying for an order by card over real HTTP (KAN-111), with Stripe's API stubbed: the customer
- * gets one PaymentIntent for the stored total and asking again returns it, and only the customer or
- * a manager of the order's location may start it (BR-006).
+ * Paying for an order by card over real HTTP (KAN-111, KAN-119), with Stripe's API stubbed: the
+ * customer gets one PaymentIntent for the stored total and asking again returns it, and only the
+ * customer or a manager of the order's location may start it (BR-006).
  */
 class PaymentE2eIT extends ApiE2eTest {
 
@@ -182,6 +182,69 @@ class PaymentE2eIT extends ApiE2eTest {
     assertThat(paymentStatus(jdbc, shortOrder)).isEqualTo("PENDING");
   }
 
+  @Test
+  void misroutedRepeatedAndLateWebhooks_changeNothing_andOtherRestaurantsSeeNoOrder() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String intent = startPayment(ana, order);
+
+    String success = succeeded(tenant, location, order, intent, 250);
+    Tenant otherRestaurant = newTenant();
+    UUID otherLocation = stripeAccounts.saveLocation(otherRestaurant);
+    StripeStub.deliver(browser(otherRestaurant), otherLocation, success, StripeStub.signed(success))
+        .expectStatus()
+        .isOk();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql("select status from integration_events where tenant_id = ?")
+                        .param(otherRestaurant.getId())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("IGNORED"));
+    assertThat(paymentStatus(jdbc, order)).isEqualTo("PENDING");
+
+    String lateFailure = failed(intent);
+    for (String event : new String[] {success, success, lateFailure}) {
+      StripeStub.deliver(ana, location, event, StripeStub.signed(event)).expectStatus().isOk();
+    }
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> {
+          assertThat(waitingEvents(jdbc, tenant)).isZero();
+          assertThat(paymentStatus(jdbc, order)).isEqualTo("PAID");
+        });
+    assertThat(
+            jdbc.sql("select status from payments where external_id = ?")
+                .param(intent)
+                .query(String.class)
+                .single())
+        .isEqualTo("SUCCEEDED");
+    assertThat(
+            jdbc.sql("select count(*) from integration_events where tenant_id = ?")
+                .param(tenant.getId())
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
+
+    String otherEmail = newEmail();
+    saveUser(otherRestaurant, otherEmail, Role.CUSTOMER);
+    ApiSession stranger = browser(otherRestaurant);
+    stranger.signIn(otherEmail, PASSWORD);
+    stranger.post(path(order), Map.of()).expectStatus().isNotFound();
+  }
+
   private String startPayment(ApiSession session, UUID order) {
     String intentId = stubIntent();
     session.post(path(order), Map.of()).expectStatus().isOk();
@@ -197,6 +260,23 @@ class PaymentE2eIT extends ApiE2eTest {
         "metadata":{"tenantId":"%s","orderId":"%s","locationId":"%s"}}\
         """
             .formatted(intentId, amount, tenant.getId(), order, location));
+  }
+
+  private static String failed(String intentId) {
+    return event(
+        "payment_intent.payment_failed",
+        "{\"id\":\""
+            + intentId
+            + "\",\"object\":\"payment_intent\",\"amount\":250,\"currency\":\"usd\","
+            + "\"status\":\"requires_payment_method\",\"metadata\":{}}");
+  }
+
+  private static long waitingEvents(JdbcClient jdbc, Tenant tenant) {
+    return jdbc.sql(
+            "select count(*) from integration_events where tenant_id = ? and status = 'RECEIVED'")
+        .param(tenant.getId())
+        .query(Long.class)
+        .single();
   }
 
   private static String disputed(String intentId) {
