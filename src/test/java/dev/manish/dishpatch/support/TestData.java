@@ -1,7 +1,7 @@
 package dev.manish.dishpatch.support;
 
+import java.security.SecureRandom;
 import java.util.Locale;
-import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -9,9 +9,9 @@ import net.datafaker.Faker;
 
 /**
  * Made-up values for tests: emails, names, IP addresses and fake keys and tokens, drawn from
- * Datafaker so no test holds a literal that looks like a secret or someone's address. Every value
- * is new within a run, and the sequence comes from a fixed seed, so a failing run can be repeated.
- * Set {@code -Dtest.data.seed=<number>} to try another sequence.
+ * Datafaker so no test holds a literal that looks like a secret or someone's address. Values are
+ * random on every run, and no email repeats within a run. Tests check a value's shape or compare it
+ * with the same variable, never with an exact generated value.
  *
  * <p>Use this class rather than writing values by hand or making another Faker. Its methods are
  * guarded by one lock because a Faker is not safe to share between threads.
@@ -19,11 +19,7 @@ import net.datafaker.Faker;
 // skipcq: JAVA-W1088 A test-data helper, not a test class; the Test prefix names what it holds.
 public final class TestData {
 
-  /** The seed used unless {@code test.data.seed} names another. */
-  public static final long DEFAULT_SEED = 20_261_220L;
-
-  private static final Random RANDOM = new Random(Long.getLong("test.data.seed", DEFAULT_SEED));
-  private static final Faker FAKER = new Faker(Locale.ENGLISH, RANDOM);
+  private static final Faker FAKER = new Faker(Locale.ENGLISH, new SecureRandom());
   private static final AtomicLong COUNTER = new AtomicLong();
   private static final ReentrantLock LOCK = new ReentrantLock();
 
