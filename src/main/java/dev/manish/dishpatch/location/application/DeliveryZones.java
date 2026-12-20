@@ -91,7 +91,7 @@ public class DeliveryZones {
     if (zones.countByLocationId(locationId) >= DeliveryZone.MAX_PER_LOCATION) {
       throw new DomainException(
           LocationErrorCode.DELIVERY_ZONE_LIMIT_REACHED,
-          "A location may have " + DeliveryZone.MAX_PER_LOCATION + " delivery zones");
+          "A location may have %d delivery zones".formatted(DeliveryZone.MAX_PER_LOCATION));
     }
     DeliveryZone saved = save(new DeliveryZone(locationId, shape, terms));
     audit("DELIVERY_ZONE_CREATED", saved.getId());
@@ -194,14 +194,16 @@ public class DeliveryZones {
   private Location location(UUID id) {
     return locations
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id)));
   }
 
   private DeliveryZone zone(UUID locationId, UUID zoneId) {
     return zones
         .findByIdAndLocationId(zoneId, locationId)
-        .orElseThrow(
-            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No delivery zone " + zoneId));
+        .orElseThrow(() ->
+            new DomainException(
+                PlatformErrorCode.NOT_FOUND, "No delivery zone %s".formatted(zoneId)));
   }
 
   private DeliveryZone save(DeliveryZone zone) {
@@ -211,7 +213,7 @@ public class DeliveryZones {
       if (String.valueOf(e.getMessage()).contains(NAME_CONSTRAINT)) {
         throw new DomainException(
             LocationErrorCode.DELIVERY_ZONE_NAME_TAKEN,
-            "Another zone is already called " + zone.getName());
+            "Another zone is already called %s".formatted(zone.getName()));
       }
       throw e;
     }

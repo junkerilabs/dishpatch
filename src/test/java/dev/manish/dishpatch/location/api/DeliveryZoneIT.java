@@ -19,6 +19,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,6 +33,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -40,7 +43,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.json.JsonMapper;
 
 /** Delivery zones and the storefront's delivery check against PostGIS (KAN-79). */
-@SpringBootTest(properties = "dishpatch.location.maps.server-key=test-server-key")
+@SpringBootTest
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
 class DeliveryZoneIT {
@@ -61,6 +64,13 @@ class DeliveryZoneIT {
        {"latitude": 40.761, "longitude": -73.980}, {"latitude": 40.761, "longitude": -73.990}]
       """;
 
+  // The location's address, as a customer would send it.
+  private static final String ADDRESS =
+      """
+      {"line1": "1501 Broadway", "city": "New York", "region": "NY",
+       "postalCode": "10036", "countryCode": "US"}
+      """;
+
   @Autowired private MockMvc mvc;
   @Autowired private TenantRepository tenants;
   @Autowired private AccessTokenIssuer tokens;
@@ -72,15 +82,23 @@ class DeliveryZoneIT {
   private Tenant tenant;
   private String location;
 
+  @DynamicPropertySource
+  static void mapsSettings(DynamicPropertyRegistry registry) {
+    String serverKey = TestData.secret("AIza", 35);
+    registry.add("dishpatch.location.maps.server-key", () -> serverKey);
+  }
+
   @BeforeEach
   void setUp() throws Exception {
-    tenant = tenants.save(new Tenant("zones-" + UUID.randomUUID(), "Zones"));
+    tenant = tenants.save(new Tenant("zones-%s".formatted(UUID.randomUUID()), "Zones"));
     location = createLocation();
     JdbcClient.create(dataSource)
         .sql(
-            "update locations set accepts_delivery = true, delivery_fee = 5.00,"
-                + " min_order_amount = 15.00,"
-                + " point = ST_SetSRID(ST_MakePoint(?, ?), 4326) where id = ?")
+            """
+            update locations set accepts_delivery = true, delivery_fee = 5.00,
+             min_order_amount = 15.00, point = ST_SetSRID(ST_MakePoint(?, ?), 4326)
+             where id = ?
+            """)
         .params(LNG, LAT, UUID.fromString(location))
         .update();
   }
@@ -100,7 +118,7 @@ class DeliveryZoneIT {
             .andReturn();
     String id = idOf(result);
 
-    assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION)).endsWith(zones() + "/" + id);
+    assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION)).endsWith(zone(id));
     assertThat(auditActions(id)).containsExactly("DELIVERY_ZONE_CREATED");
   }
 
@@ -116,11 +134,11 @@ class DeliveryZoneIT {
         .andExpect(jsonPath("$[1].name").value("Nearby"))
         .andExpect(jsonPath("$[1].radiusMeters").value(1000));
 
-    as("MANAGER", put(zones() + "/" + id).content(radius("Nearby", 1500, "2.00")))
+    as("MANAGER", put(zone(id)).content(radius("Nearby", 1500, "2.00")))
         .andExpect(status().isPreconditionRequired());
     as(
             "MANAGER",
-            put(zones() + "/" + id)
+            put(zone(id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(radius("Nearby", 1500, "2.00")))
         .andExpect(status().isOk())
@@ -129,10 +147,8 @@ class DeliveryZoneIT {
         .andExpect(jsonPath("$.radiusMeters").value(1500))
         .andExpect(jsonPath("$.deliveryFee").value("2.00"));
 
-    as("MANAGER", delete(zones() + "/" + id)).andExpect(status().isNoContent());
-    as("MANAGER", delete(zones() + "/" + id))
-        .andExpect(status().isNotFound())
-        .andExpect(matchesContract());
+    as("MANAGER", delete(zone(id))).andExpect(status().isNoContent());
+    as("MANAGER", delete(zone(id))).andExpect(status().isNotFound()).andExpect(matchesContract());
     assertThat(auditActions(id))
         .containsExactly("DELIVERY_ZONE_CREATED", "DELIVERY_ZONE_UPDATED", "DELIVERY_ZONE_DELETED");
   }
@@ -150,7 +166,7 @@ class DeliveryZoneIT {
   @Test
   void create_pastTheLimit_isConflict() throws Exception {
     for (int i = 0; i < 20; i++) {
-      create(radius("Zone " + i, 100 + i, null));
+      create(radius("Zone %d".formatted(i), 100 + i, null));
     }
 
     as("MANAGER", post(zones()).content(radius("One too many", 500, null)))
@@ -175,9 +191,10 @@ class DeliveryZoneIT {
         List.of(
             area("Crossed", crossed, null, null),
             area("Line", sameCorner, null, null),
-            "{\"name\": \"Both\", \"kind\": \"RADIUS\", \"radiusMeters\": 10, \"boundary\": "
-                + SQUARE
-                + "}",
+            """
+            {"name": "Both", "kind": "RADIUS", "radiusMeters": 10, "boundary": %s}
+            """
+                .formatted(SQUARE),
             "{\"name\": \"None\", \"kind\": \"AREA\"}")) {
       as("MANAGER", post(zones()).content(body))
           .andExpect(status().isBadRequest())
@@ -197,11 +214,11 @@ class DeliveryZoneIT {
 
   @Test
   void zones_ofUnknownLocation_areNotFound() throws Exception {
-    as("MANAGER", get("/api/v1/admin/locations/" + UUID.randomUUID() + "/delivery-zones"))
+    as("MANAGER", get("/api/v1/admin/locations/%s/delivery-zones".formatted(UUID.randomUUID())))
         .andExpect(status().isNotFound());
     as(
             "MANAGER",
-            put(zones() + "/" + UUID.randomUUID())
+            put(zone(UUID.randomUUID().toString()))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(radius("Nearby", 1000, null)))
         .andExpect(status().isNotFound());
@@ -295,8 +312,12 @@ class DeliveryZoneIT {
 
   @Test
   void check_bothOrNeitherPlace_isValidationFailed() throws Exception {
-    String both = "{\"point\": {\"latitude\": 1, \"longitude\": 1}, \"address\": " + addressJson();
-    for (String body : List.of("{}", both + "}")) {
+    String both =
+        """
+        {"point": {"latitude": 1, "longitude": 1}, "address": %s}
+        """
+            .formatted(ADDRESS);
+    for (String body : List.of("{}", both)) {
       check(body)
           .andExpect(status().isBadRequest())
           .andExpect(matchesContract())
@@ -308,7 +329,7 @@ class DeliveryZoneIT {
   @Test
   void check_locationOfAnotherRestaurant_isNotFound() throws Exception {
     create(area("Square", SQUARE, null, null));
-    Tenant other = tenants.save(new Tenant("zones-" + UUID.randomUUID(), "Other"));
+    Tenant other = tenants.save(new Tenant("zones-%s".formatted(UUID.randomUUID()), "Other"));
 
     mvc.perform(
             post("/api/v1/locations/{id}/delivery-check", location)
@@ -333,7 +354,11 @@ class DeliveryZoneIT {
   }
 
   private String zones() {
-    return "/api/v1/admin/locations/" + location + "/delivery-zones";
+    return "/api/v1/admin/locations/%s/delivery-zones".formatted(location);
+  }
+
+  private String zone(String id) {
+    return "%s/%s".formatted(zones(), id);
   }
 
   private String idOf(MvcResult result) throws Exception {
@@ -366,7 +391,7 @@ class DeliveryZoneIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -374,8 +399,10 @@ class DeliveryZoneIT {
   private List<String> auditActions(String zoneId) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where target_type = 'delivery_zone'"
-                + " and target_id = :id order by created_at, id")
+            """
+            select action from audit_events where target_type = 'delivery_zone'
+             and target_id = :id order by created_at, id
+            """)
         .param("id", zoneId)
         .query(String.class)
         .list();
@@ -383,16 +410,17 @@ class DeliveryZoneIT {
 
   private static String radius(String name, int meters, String fee) {
     return "{\"name\": \"%s\", \"kind\": \"RADIUS\", \"radiusMeters\": %d%s}"
-        .formatted(name, meters, fee == null ? "" : ", \"deliveryFee\": \"" + fee + "\"");
+        .formatted(name, meters, optional("deliveryFee", fee));
   }
 
   private static String area(String name, String boundary, String fee, String minimum) {
     return "{\"name\": \"%s\", \"kind\": \"AREA\", \"boundary\": %s%s%s}"
         .formatted(
-            name,
-            boundary,
-            fee == null ? "" : ", \"deliveryFee\": \"" + fee + "\"",
-            minimum == null ? "" : ", \"minOrderAmount\": \"" + minimum + "\"");
+            name, boundary, optional("deliveryFee", fee), optional("minOrderAmount", minimum));
+  }
+
+  private static String optional(String field, String value) {
+    return value == null ? "" : ", \"%s\": \"%s\"".formatted(field, value);
   }
 
   private static String point(double latitude, double longitude) {
@@ -400,13 +428,7 @@ class DeliveryZoneIT {
   }
 
   private static String address(String line1, String postalCode) {
-    return "{\"address\": "
-        + addressJson().replace("1501 Broadway", line1).replace("10036", postalCode)
-        + "}";
-  }
-
-  private static String addressJson() {
-    return "{\"line1\": \"1501 Broadway\", \"city\": \"New York\", \"region\": \"NY\","
-        + " \"postalCode\": \"10036\", \"countryCode\": \"US\"}";
+    return "{\"address\": %s}"
+        .formatted(ADDRESS.replace("1501 Broadway", line1).replace("10036", postalCode));
   }
 }

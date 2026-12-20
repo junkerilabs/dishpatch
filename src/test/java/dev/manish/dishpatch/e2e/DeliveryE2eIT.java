@@ -34,7 +34,7 @@ class DeliveryE2eIT extends ApiE2eTest {
 
     manager
         .post(
-            "/api/v1/admin/locations/" + id + "/delivery-zones",
+            "/api/v1/admin/locations/%s/delivery-zones".formatted(id),
             Map.of(
                 "name", "Downtown",
                 "kind", "AREA",
@@ -50,7 +50,7 @@ class DeliveryE2eIT extends ApiE2eTest {
 
     browser(tenant)
         .post(
-            "/api/v1/locations/" + id + "/delivery-check",
+            "/api/v1/locations/%s/delivery-check".formatted(id),
             Map.of("point", Map.of("latitude", 30.27, "longitude", -97.74)))
         .expectStatus()
         .isOk()
@@ -63,7 +63,7 @@ class DeliveryE2eIT extends ApiE2eTest {
         .isEqualTo("2.50");
     browser(tenant)
         .post(
-            "/api/v1/locations/" + id + "/delivery-check",
+            "/api/v1/locations/%s/delivery-check".formatted(id),
             Map.of("point", Map.of("latitude", 30.40, "longitude", -97.74)))
         .expectStatus()
         .isOk()

@@ -16,6 +16,7 @@ import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,7 +34,7 @@ class GeocoderTest {
 
   private final GeocodedAddressRepository stored = mock(GeocodedAddressRepository.class);
   private final GoogleGeocoding google = mock(GoogleGeocoding.class);
-  private final Geocoder geocoder = geocoder("server-key");
+  private final Geocoder geocoder = geocoder(TestData.secret("AIza", 35));
 
   @Test
   void normalize_foldsCaseSpacesAndCompatibilityCharacters() {

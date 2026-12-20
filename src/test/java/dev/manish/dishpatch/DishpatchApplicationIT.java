@@ -22,11 +22,12 @@ class DishpatchApplicationIT {
   @Autowired private Flyway flyway;
 
   @Test
-  void contextLoads_withTestcontainersDatabase_connectsToPostgres17() {
+  void contextLoads_withTestDatabase_connectsToTheExpectedPostgresMajor() {
     String version =
         JdbcClient.create(dataSource).sql("show server_version").query(String.class).single();
 
-    assertThat(version).startsWith("17.");
+    assertThat(version)
+        .startsWith(String.format("%d.", PostgresContainerConfiguration.POSTGRES_MAJOR));
   }
 
   @Test
