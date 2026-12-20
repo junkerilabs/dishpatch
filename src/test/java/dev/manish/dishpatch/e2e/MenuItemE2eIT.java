@@ -67,11 +67,11 @@ class MenuItemE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PATCH,
-            ITEMS + "/" + dalId,
+            "%s/%s".formatted(ITEMS, dalId),
             Map.of("price", 10.25),
             headers -> {
               headers.setContentType(MediaType.valueOf("application/merge-patch+json"));
-              headers.setIfMatch("\"" + dal.get("version").asLong() + "\"");
+              headers.setIfMatch("\"%d\"".formatted(dal.get("version").asLong()));
             })
         .expectStatus()
         .isOk()
@@ -81,7 +81,7 @@ class MenuItemE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            ITEMS + "/" + dalId + "/availability",
+            "%s/%s/availability".formatted(ITEMS, dalId),
             Map.of(
                 "availability",
                 "SOLD_OUT",
@@ -96,7 +96,7 @@ class MenuItemE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            ITEMS + "/order",
+            "%s/order".formatted(ITEMS),
             Map.of("categoryId", category, "itemIds", List.of(momo, dalId)),
             headers -> {})
         .expectStatus()
@@ -104,7 +104,7 @@ class MenuItemE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            ITEMS + "/" + dalId + "/locations/" + location,
+            "%s/%s/locations/%s".formatted(ITEMS, dalId, location),
             Map.of("price", 11),
             headers -> {})
         .expectStatus()
@@ -114,7 +114,7 @@ class MenuItemE2eIT extends ApiE2eTest {
         .isEqualTo(11);
 
     owner
-        .get(ITEMS + "?categoryId=" + category)
+        .get("%s?categoryId=%s".formatted(ITEMS, category))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -123,7 +123,7 @@ class MenuItemE2eIT extends ApiE2eTest {
         .jsonPath("$[1].tags[0]")
         .isEqualTo("vegan");
     owner
-        .get(ITEMS + "/" + dalId + "/locations")
+        .get("%s/%s/locations".formatted(ITEMS, dalId))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -131,7 +131,10 @@ class MenuItemE2eIT extends ApiE2eTest {
         .isEqualTo(location.toString());
     owner
         .send(
-            HttpMethod.DELETE, ITEMS + "/" + dalId + "/locations/" + location, null, headers -> {})
+            HttpMethod.DELETE,
+            "%s/%s/locations/%s".formatted(ITEMS, dalId, location),
+            null,
+            headers -> {})
         .expectStatus()
         .isNoContent();
   }
@@ -151,7 +154,7 @@ class MenuItemE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("OWNERS_ONLY");
-    staff.get(ITEMS + "?categoryId=" + category).expectStatus().isForbidden();
+    staff.get("%s?categoryId=%s".formatted(ITEMS, category)).expectStatus().isForbidden();
   }
 
   private ApiSession signIn(Tenant tenant, Role role) {

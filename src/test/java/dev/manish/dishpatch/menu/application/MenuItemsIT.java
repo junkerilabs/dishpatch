@@ -61,7 +61,7 @@ class MenuItemsIT {
 
   @BeforeEach
   void setUp() {
-    tenants = TwoTenants.create(tenantRepository, "menu-items-" + UUID.randomUUID());
+    tenants = TwoTenants.create(tenantRepository, "menu-items-%s".formatted(UUID.randomUUID()));
     owner = StaffMember.owner(UUID.randomUUID());
     main = saveLocation(tenants.owner());
     shared = as(() -> categories.create(owner, null, "Mains", "")).getId();
@@ -283,7 +283,7 @@ class MenuItemsIT {
 
   private List<String> positions() {
     return as(() -> items.list(owner, shared)).stream()
-        .map(i -> i.getName() + ":" + i.getSortOrder().map(String::valueOf).orElse("-"))
+        .map(i -> "%s:%s".formatted(i.getName(), i.getSortOrder().map(String::valueOf).orElse("-")))
         .toList();
   }
 
