@@ -1480,7 +1480,8 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string",
+            "example" : "24.50"
           },
           "clientSecret" : {
             "type" : "string"
