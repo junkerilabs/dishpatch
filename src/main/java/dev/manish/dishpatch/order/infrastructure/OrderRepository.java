@@ -57,7 +57,7 @@ public interface OrderRepository extends Repository<Order, UUID> {
    */
   @Query(
       """
-      select o from Order o
+      select o from CustomerOrder o
       where o.status = dev.manish.dishpatch.order.OrderStatus.PENDING
         and o.paymentMethod = dev.manish.dishpatch.order.domain.PaymentMethod.ONLINE
         and o.paymentStatus in (
