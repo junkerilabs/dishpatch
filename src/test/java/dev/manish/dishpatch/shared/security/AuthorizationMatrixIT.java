@@ -552,7 +552,11 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/coupons/{couponId}/stats", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}/uses", EnumSet.of(Caller.OWNER)),
           new Endpoint(
-              HttpMethod.GET, "/api/v1/coupons/{couponId}/uses/export", EnumSet.of(Caller.OWNER)));
+              HttpMethod.GET, "/api/v1/coupons/{couponId}/uses/export", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/analytics",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
