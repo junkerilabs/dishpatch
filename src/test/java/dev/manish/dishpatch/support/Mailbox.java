@@ -86,7 +86,7 @@ public final class Mailbox {
   public static String find(Pattern pattern, String text) {
     Matcher matcher = pattern.matcher(text);
     if (!matcher.find()) {
-      throw new AssertionError("No match for " + pattern + " in " + text);
+      throw new AssertionError("No match for %s in %s".formatted(pattern, text));
     }
     return matcher.group(1);
   }

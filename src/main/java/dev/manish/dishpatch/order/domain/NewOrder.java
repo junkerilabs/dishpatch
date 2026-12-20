@@ -1,0 +1,84 @@
+package dev.manish.dishpatch.order.domain;
+
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Everything an order is written from, once the cart is validated and priced (KAN-193).
+ *
+ * @param locationId the location
+ * @param orderNumber the number from the location's sequence (KAN-94)
+ * @param customer the signed-in customer or the guest
+ * @param fulfillment pickup or delivery
+ * @param deliveryAddress where a delivery order goes; empty for pickup
+ * @param paymentMethod how the customer pays
+ * @param taxRate the location's tax rate the order was priced with
+ * @param breakdown the priced amounts, in the location's currency
+ * @param lines the lines, in the order the customer added them
+ * @param coupon the coupon used; empty for none
+ * @param specialInstructions the customer's note for the whole order, saved as typed (BR-012);
+ *     empty for none
+ * @param placedAt when the order was placed, from the application clock
+ */
+public record NewOrder(
+    UUID locationId,
+    String orderNumber,
+    OrderCustomer customer,
+    Fulfillment fulfillment,
+    Optional<DeliveryAddress> deliveryAddress,
+    PaymentMethod paymentMethod,
+    BigDecimal taxRate,
+    PriceBreakdown breakdown,
+    List<NewOrderLine> lines,
+    Optional<AppliedCoupon> coupon,
+    String specialInstructions,
+    Instant placedAt) {
+
+  /**
+   * Checks the parts and copies the lines.
+   *
+   * @throws IllegalArgumentException if there are no lines, or a delivery order has no address or a
+   *     pickup order has one
+   */
+  public NewOrder {
+    Objects.requireNonNull(locationId, "locationId");
+    Objects.requireNonNull(orderNumber, "orderNumber");
+    Objects.requireNonNull(customer, "customer");
+    Objects.requireNonNull(fulfillment, "fulfillment");
+    Objects.requireNonNull(deliveryAddress, "deliveryAddress");
+    Objects.requireNonNull(paymentMethod, "paymentMethod");
+    Objects.requireNonNull(taxRate, "taxRate");
+    Objects.requireNonNull(breakdown, "breakdown");
+    lines = List.copyOf(lines);
+    Objects.requireNonNull(coupon, "coupon");
+    Objects.requireNonNull(specialInstructions, "specialInstructions");
+    Objects.requireNonNull(placedAt, "placedAt");
+    if (lines.isEmpty()) {
+      throw new IllegalArgumentException("An order needs at least one line");
+    }
+    if ((fulfillment == Fulfillment.DELIVERY) != deliveryAddress.isPresent()) {
+      throw new IllegalArgumentException("A delivery order needs an address; pickup has none");
+    }
+  }
+
+  /**
+   * The coupon an order used.
+   *
+   * @param couponId the coupon
+   * @param code the code the customer entered
+   */
+  public record AppliedCoupon(UUID couponId, String code) {
+
+    /** Checks the parts. */
+    public AppliedCoupon {
+      Objects.requireNonNull(couponId, "couponId");
+      Objects.requireNonNull(code, "code");
+    }
+  }
+}

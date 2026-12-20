@@ -40,7 +40,8 @@ public class MailPasswordKeyRotation {
   /**
    * The work itself, kept apart from the schedule so it can be tested directly.
    *
-   * @param tenants runs the work once per active tenant
+   * @param tenants runs the work once per active tenant; suspended tenants are skipped
+   *     (docs/operations/secret-encryption.md)
    * @param settings moves one tenant's password
    * @return the rotation
    */
@@ -49,14 +50,21 @@ public class MailPasswordKeyRotation {
       TenantJobs tenants, TenantMailSettingsService settings) {
     return () -> {
       AtomicInteger moved = new AtomicInteger();
-      tenants.forEachActiveTenant(
-          TASK_NAME,
-          tenantId -> {
-            if (settings.moveToPrimaryKey()) {
-              moved.incrementAndGet();
-            }
-          });
+      TenantJobs.Summary summary =
+          tenants.forEachActiveTenant(
+              TASK_NAME,
+              tenantId -> {
+                if (settings.moveToPrimaryKey()) {
+                  moved.incrementAndGet();
+                }
+              });
       LOG.info("Moved {} SMTP passwords to the primary encryption key", moved.get());
+      if (summary.failed() > 0) {
+        // A failed run shows in scheduled_tasks, so nobody removes the old key while some
+        // passwords still need it.
+        throw new IllegalStateException(
+            summary.failed() + " tenants' SMTP passwords could not be moved; keep the old key");
+      }
       return moved.get();
     };
   }

@@ -9,12 +9,15 @@ import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Checks every table that the migrations create against the database conventions in ADR 0011, so a
@@ -72,7 +75,7 @@ class SchemaConventionsIT {
   private static final int ROW_BEFORE_UPDATE = 1 | 2 | 16;
 
   @Autowired private DataSource dataSource;
-  @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private PostgreSQLContainer postgres;
 
   private JdbcClient jdbc;
 
@@ -84,7 +87,7 @@ class SchemaConventionsIT {
   @Test
   void migrations_createTheSharedTables() {
     List<String> tables =
-        jdbc.sql("with own as (" + OWN_TABLES + ") select relname from own order by relname")
+        jdbc.sql("with own as (%s) select relname from own order by relname".formatted(OWN_TABLES))
             .query(String.class)
             .list();
 
@@ -290,11 +293,18 @@ class SchemaConventionsIT {
 
   @Test
   void referenceWithoutTheTenant_isReported() {
-    TransactionTemplate rolledBack = new TransactionTemplate(transactionManager);
+    // Creating tables takes the schema owner; the application's login may not (KAN-209).
+    DataSource owner =
+        new SimpleDriverDataSource(
+            new Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+    JdbcClient asOwner = JdbcClient.create(owner);
+    TransactionTemplate rolledBack =
+        new TransactionTemplate(new DataSourceTransactionManager(owner));
     List<String> violations =
         rolledBack.execute(status -> {
           status.setRollbackOnly();
-          jdbc.sql(
+          asOwner
+              .sql(
                   """
                   create table probe_parents (
                     id uuid primary key, tenant_id uuid not null, unique (tenant_id, id));
@@ -306,14 +316,19 @@ class SchemaConventionsIT {
                     foreign key (tenant_id, parent_id) references probe_parents (tenant_id, id));
                   """)
               .update();
-          return violations(SINGLE_TENANT_REFERENCES);
+          return violations(asOwner, SINGLE_TENANT_REFERENCES);
         });
 
     assertThat(violations).singleElement(as(STRING)).startsWith("probe_loose: ");
   }
 
   private List<String> violations(String query) {
-    return jdbc.sql("with own as (" + OWN_TABLES + ") " + query + " order by 1")
+    return violations(jdbc, query);
+  }
+
+  private static List<String> violations(JdbcClient client, String query) {
+    return client
+        .sql("with own as (%s) %s order by 1".formatted(OWN_TABLES, query))
         .query(String.class)
         .list();
   }
