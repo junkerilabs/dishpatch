@@ -91,7 +91,7 @@ public class RefundPricing {
       if (asked > line.unitsLeft()) {
         throw new DomainException(
             RefundErrorCode.REFUND_MORE_THAN_LEFT,
-            "Only " + line.unitsLeft() + " units of that item are left to refund");
+            "Only %d units of that item are left to refund".formatted(line.unitsLeft()));
       }
       alreadyRefundedValue =
           alreadyRefundedValue.plus(line.unitPrice().times(line.refundedUnits()));
@@ -125,6 +125,14 @@ public class RefundPricing {
         .minus(MoneyShares.shareOf(amount, before, subtotal));
   }
 
+  /**
+   * Adds up the units asked for per line, so a line named twice counts once.
+   *
+   * @param selections the units asked for
+   * @param lines the order's lines by id
+   * @return units per line
+   * @throws DomainException if a line is not on the order or a unit count is below one
+   */
   private static Map<UUID, Integer> merged(
       List<Selection> selections, Map<UUID, RefundableOrder.Line> lines) {
     Map<UUID, Integer> units = new LinkedHashMap<>();
@@ -142,12 +150,26 @@ public class RefundPricing {
     return units;
   }
 
+  /**
+   * A refund of a set amount: no item, tax or discount shares, and in full only when it pays back
+   * everything that is left.
+   *
+   * @param order the order
+   * @param amount the amount to pay back
+   * @return the quote
+   */
   private static RefundQuote amountRefund(RefundableOrder order, Money amount) {
     Money zero = Money.zero(amount.currency());
     return new RefundQuote(
         amount, zero, zero, zero, Map.of(), false, amount.equals(order.remaining()));
   }
 
+  /**
+   * Refuses a refund on an order that has nothing left to pay back.
+   *
+   * @param order the order
+   * @throws DomainException if the order was already refunded in full
+   */
   private static void requireSomethingLeft(RefundableOrder order) {
     if (order.remaining().amount().signum() == 0) {
       throw new DomainException(
@@ -155,11 +177,18 @@ public class RefundPricing {
     }
   }
 
+  /**
+   * Refuses an amount larger than what is left to pay back.
+   *
+   * @param order the order
+   * @param amount the amount asked for
+   * @throws DomainException if the amount is more than what is left
+   */
   private static void requireWithinRemaining(RefundableOrder order, Money amount) {
     if (amount.isGreaterThan(order.remaining())) {
       throw new DomainException(
           RefundErrorCode.REFUND_EXCEEDS_REMAINING,
-          "At most " + order.remaining().amount().toPlainString() + " is left to refund");
+          "At most %s is left to refund".formatted(order.remaining().amount().toPlainString()));
     }
   }
 
