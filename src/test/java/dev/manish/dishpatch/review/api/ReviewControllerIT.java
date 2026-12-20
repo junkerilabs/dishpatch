@@ -13,6 +13,7 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestLocations;
+import dev.manish.dishpatch.support.TestStaff;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -233,6 +234,23 @@ class ReviewControllerIT {
         .andExpect(status().isBadRequest());
   }
 
+  @Test
+  void managerOfAnotherLocation_cannotSeeHiddenReviews() throws Exception {
+    UUID elsewhere = TestStaff.assignedTo(jdbc, owner.id(), TestLocations.insert(jdbc, owner.id()));
+    String token =
+        tokens
+            .issueForTenant(TokenAudience.STAFF, elsewhere, owner.id(), List.of("MANAGER"))
+            .value();
+
+    mvc.perform(
+            get(reviews(owner))
+                .param("includeHidden", "true")
+                .header("X-Tenant", owner.slug())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token)))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+  }
+
   private Tenant newTenant() {
     UUID id = UUID.randomUUID();
     String slug = "reviews-" + id;
@@ -276,10 +294,13 @@ class ReviewControllerIT {
 
   private MockHttpServletRequestBuilder as(
       Tenant tenant, String role, MockHttpServletRequestBuilder request) {
+    // Staff and managers work at the tenant's location; owners act at every location (BR-007).
+    UUID userId =
+        "OWNER".equals(role)
+            ? UUID.randomUUID()
+            : TestStaff.assignedTo(jdbc, tenant.id(), tenant.locationId());
     String token =
-        tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.id(), List.of(role))
-            .value();
+        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.id(), List.of(role)).value();
     return request
         .header("X-Tenant", tenant.slug())
         .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token));
