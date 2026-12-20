@@ -159,6 +159,31 @@ class AuthorizationMatrixIT {
        "minOrderAmount": "15.00"}
       """;
 
+  /** A plan's terms that pass validation, including the primitive trial days. */
+  private static final String PLAN_TERMS =
+      """
+      {"name": "Starter", "price": "49.00", "currency": "USD", "trialDays": 14}\
+      """;
+
+  /** A new plan that passes validation; the code is filled in. */
+  private static final String NEW_PLAN =
+      """
+      {"code": "%s", "terms": %s}
+      """;
+
+  /** A plan update that passes validation. */
+  private static final String PLAN_UPDATE =
+      """
+      {"terms": %s, "active": true}
+      """
+          .formatted(PLAN_TERMS);
+
+  /** A location's billing that passes validation; the plan id is filled in. */
+  private static final String LOCATION_BILLING =
+      """
+      {"planId": "%s", "status": "ACTIVE", "note": "Paid by card"}
+      """;
+
   /** A delivery check for a point, which needs no address lookup. */
   private static final String DELIVERY_CHECK =
       """
@@ -223,8 +248,12 @@ class AuthorizationMatrixIT {
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
-          new Endpoint(HttpMethod.POST, "/api/v1/platform/plans", OPERATORS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/plans",
+              OPERATORS,
+              NEW_PLAN.formatted("matrix-%d".formatted(System.nanoTime()), PLAN_TERMS)),
+          new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS, PLAN_UPDATE),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
@@ -232,7 +261,8 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
-              OPERATORS),
+              OPERATORS,
+              LOCATION_BILLING.formatted(UUID.randomUUID())),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
           new Endpoint(

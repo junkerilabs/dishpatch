@@ -47,6 +47,15 @@ class LocationBillingIT {
        "phone": "+15125550123", "timeZone": "America/Chicago",
        "currency": "USD", "orderPrefix": "M-"}
       """;
+  private static final String PLAN =
+      """
+      {"code": "%s",
+       "terms": {"name": "%s", "price": "29", "currency": "USD", "trialDays": %d}}
+      """;
+  private static final String TRIAL_ENDING =
+      """
+      {"planId": "%s", "status": "TRIALING", "trialEndsAt": "%s"}
+      """;
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantRepository tenants;
@@ -61,7 +70,7 @@ class LocationBillingIT {
 
   @BeforeEach
   void setUp() throws Exception {
-    tenant = tenants.save(new Tenant("bill-" + UUID.randomUUID(), "Billing"));
+    tenant = tenants.save(new Tenant("bill-%s".formatted(UUID.randomUUID()), "Billing"));
     location = createLocation();
     trialPlan = createPlan("Trial plan", 14);
     paidPlan = createPlan("Paid plan", 0);
@@ -143,22 +152,9 @@ class LocationBillingIT {
 
   @Test
   void unknownLocationOrTenant_isNotFound() throws Exception {
-    asOperator(
-            get(
-                "/api/v1/platform/tenants/"
-                    + tenant.getId()
-                    + "/locations/"
-                    + UUID.randomUUID()
-                    + "/billing"))
+    asOperator(get(billing(tenant.getId(), UUID.randomUUID().toString())))
         .andExpect(status().isNotFound());
-    asOperator(
-            get(
-                "/api/v1/platform/tenants/"
-                    + UUID.randomUUID()
-                    + "/locations/"
-                    + location
-                    + "/billing"))
-        .andExpect(status().isNotFound());
+    asOperator(get(billing(UUID.randomUUID(), location))).andExpect(status().isNotFound());
   }
 
   @Test
@@ -172,14 +168,7 @@ class LocationBillingIT {
   @Test
   void manager_seesEachLocationsPlanAndWarning() throws Exception {
     String expired = Instant.now().minus(Duration.ofDays(1)).toString();
-    asOperator(
-            put(billing())
-                .content(
-                    "{\"planId\": \""
-                        + trialPlan
-                        + "\", \"status\": \"TRIALING\", \"trialEndsAt\": \""
-                        + expired
-                        + "\"}"))
+    asOperator(put(billing()).content(TRIAL_ENDING.formatted(trialPlan, expired)))
         .andExpect(status().isOk());
 
     asStaff("MANAGER", get("/api/v1/admin/billing"))
@@ -200,7 +189,11 @@ class LocationBillingIT {
   }
 
   private String billing() {
-    return "/api/v1/platform/tenants/" + tenant.getId() + "/locations/" + location + "/billing";
+    return billing(tenant.getId(), location);
+  }
+
+  private static String billing(UUID tenantId, String locationId) {
+    return "/api/v1/platform/tenants/%s/locations/%s/billing".formatted(tenantId, locationId);
   }
 
   private static String change(String plan, String status, String paidThrough, String note) {
@@ -220,18 +213,9 @@ class LocationBillingIT {
   }
 
   private String createPlan(String name, int trialDays) throws Exception {
-    String code = "plan-" + UUID.randomUUID().toString().substring(0, 8);
+    String code = "plan-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
     String body =
-        asOperator(
-                post("/api/v1/platform/plans")
-                    .content(
-                        "{\"code\": \""
-                            + code
-                            + "\", \"terms\": {\"name\": \""
-                            + name
-                            + "\", \"price\": \"29\", \"currency\": \"USD\", \"trialDays\": "
-                            + trialDays
-                            + "}}"))
+        asOperator(post("/api/v1/platform/plans").content(PLAN.formatted(code, name, trialDays)))
             .andExpect(status().isCreated())
             .andReturn()
             .getResponse()
@@ -253,7 +237,7 @@ class LocationBillingIT {
     String token = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
     return mvc.perform(
         request
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON));
   }
 
@@ -266,7 +250,7 @@ class LocationBillingIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -274,8 +258,10 @@ class LocationBillingIT {
   private List<String> auditActions() {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where target_type = 'location'"
-                + " and target_id = :id and action like 'LOCATION_BILLING%'")
+            """
+            select action from audit_events where target_type = 'location'
+             and target_id = :id and action like 'LOCATION_BILLING%'
+            """)
         .param("id", location)
         .query(String.class)
         .list();

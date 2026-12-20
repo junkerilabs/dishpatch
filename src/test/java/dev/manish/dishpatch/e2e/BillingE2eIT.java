@@ -60,7 +60,7 @@ class BillingE2eIT extends ApiE2eTest {
                 "/api/v1/platform/plans",
                 Map.of(
                     "code",
-                    "starter-" + UUID.randomUUID().toString().substring(0, 6),
+                    "starter-%s".formatted(UUID.randomUUID().toString().substring(0, 6)),
                     "terms",
                     Map.of(
                         "name", "Starter", "price", "29.00", "currency", "USD", "trialDays", 14)),
@@ -76,7 +76,7 @@ class BillingE2eIT extends ApiE2eTest {
     operator
         .send(
             HttpMethod.PUT,
-            "/api/v1/platform/tenants/" + tenant.getId() + "/locations/" + location + "/billing",
+            "/api/v1/platform/tenants/%s/locations/%s/billing".formatted(tenant.getId(), location),
             Map.of("planId", plan, "status", "TRIALING"),
             asOperator())
         .expectStatus()
