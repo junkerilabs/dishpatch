@@ -86,6 +86,22 @@ class PayableOrderAccess implements PayableOrders {
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
+  public boolean startPreparingPaid(UUID orderId, String reason) {
+    Order order =
+        orders
+            .findById(orderId)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    if (order.getStatus() != OrderStatus.PENDING
+        || order.getPaymentStatus() != PaymentStatus.PAID) {
+      return false;
+    }
+    statuses.changeBySystem(orderId, OrderStatus.PREPARING, reason);
+    return true;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
   public void recordRefund(
       UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
     Order order =

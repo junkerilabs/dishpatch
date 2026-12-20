@@ -100,17 +100,36 @@ class AbandonedOrderSweepTest {
   }
 
   @Test
-  void stripesSuccess_marksTheOrderPaid() {
+  void stripesSuccess_marksTheOrderPaid_andStartsPreparingIt() {
     PayableOrder order = due(location);
     stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     Intent succeeded = intent(PaymentStatus.SUCCEEDED);
     when(stripe.retrieve(location, "pi_" + order.id())).thenReturn(succeeded);
     when(settlement.settle(succeeded.payment())).thenReturn(Settlement.PAID);
+    when(orders.startPreparingPaid(order.id(), AbandonedOrderSweep.RECOVERED)).thenReturn(true);
 
     assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.RECOVERED, 1));
     assertThat(count("recovered")).isEqualTo(1);
+    verify(orders).startPreparingPaid(order.id(), AbandonedOrderSweep.RECOVERED);
+    verify(orders, never()).cancelUnpaid(any(), any());
+  }
+
+  @Test
+  void flaggedOrAlreadySettledSuccess_leavesTheOrderAlone() {
+    PayableOrder order = due(location);
+    stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    Intent succeeded = intent(PaymentStatus.SUCCEEDED);
+    when(stripe.retrieve(location, "pi_" + order.id())).thenReturn(succeeded);
 
     when(settlement.settle(succeeded.payment())).thenReturn(Settlement.FLAGGED);
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
+    when(settlement.settle(succeeded.payment())).thenReturn(Settlement.UNCHANGED);
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
+    verify(orders, never()).startPreparingPaid(any(), any());
+
+    // A webhook moved the order on between the payment and the move: nothing happens twice.
+    when(settlement.settle(succeeded.payment())).thenReturn(Settlement.PAID);
+    when(orders.startPreparingPaid(order.id(), AbandonedOrderSweep.RECOVERED)).thenReturn(false);
     assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
     verify(orders, never()).cancelUnpaid(any(), any());
   }
