@@ -29,6 +29,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
 import java.time.Instant;
@@ -99,19 +100,20 @@ class OrderStatusesIT {
   void createLocationAndCustomer() {
     jdbc = JdbcClient.create(dataSource);
     tenants =
-        TwoTenants.create(tenantRepository, "sts-" + UUID.randomUUID().toString().substring(0, 8));
+        TwoTenants.create(
+            tenantRepository, "sts-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
     inOwner(() -> {
       locationId = locations.save(location()).getId();
       menu = OrderMenu.save(categories, items, groups);
-      customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
+      customerId = users.save(new User(TestData.email(), HASH, "Ana", Role.CUSTOMER)).getId();
       // Status history names who made each change, and its foreign key needs real users.
       staff =
           StaffMember.at(
-              users.save(new User("sam@example.com", HASH, "Sam", Role.STAFF)).getId(),
+              users.save(new User(TestData.email(), HASH, "Sam", Role.STAFF)).getId(),
               Set.of(locationId));
       owner =
           StaffMember.owner(
-              users.save(new User("olu@example.com", HASH, "Olu", Role.OWNER)).getId());
+              users.save(new User(TestData.email(), HASH, "Olu", Role.OWNER)).getId());
       return null;
     });
   }
@@ -120,7 +122,9 @@ class OrderStatusesIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
@@ -308,6 +312,25 @@ class OrderStatusesIT {
         .isEqualTo(OrderStatus.CONFIRMED);
   }
 
+  @Test
+  void latePayment_forCancelledOrder_isRecordedButSendsNoConfirmation() {
+    UUID id =
+        inOwner(() ->
+            orders
+                .save(
+                    Order.place(
+                        OrderFixtures.guestPickup(
+                            locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-4")))
+                .getId());
+    inOwner(() -> statuses.changeByStaff(id, OrderStatus.CANCELLED, version(0), "", staff));
+
+    Order paid = inOwner(() -> statuses.recordPaymentReceived(id));
+
+    assertThat(paid.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    assertThat(paid.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    assertThat(events.stream(OrderPaid.class)).isEmpty();
+  }
+
   private UUID cashDelivery(String number) {
     return inOwner(() -> {
       Order order =
@@ -319,13 +342,20 @@ class OrderStatusesIT {
   }
 
   private static IfMatch version(long version) {
-    return IfMatch.require("\"" + version + "\"");
+    return IfMatch.require("\"%d\"".formatted(version));
   }
 
   /** Waits until the second change is blocked on the first one's row lock. */
   private void waitUntilBlocked() throws InterruptedException {
     Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
-    while (jdbc.sql("select count(*) from pg_stat_activity where wait_event_type = 'Lock'")
+    // A row lock wait shows on the waiting session, not as a lock on the table, so look for a
+    // session of this database blocked on a statement that touches the orders table.
+    while (jdbc.sql(
+                """
+                select count(*) from pg_stat_activity
+                where wait_event_type = 'Lock' and datname = current_database()
+                  and query ilike '%orders%'\
+                """)
             .query(Long.class)
             .single()
         == 0) {

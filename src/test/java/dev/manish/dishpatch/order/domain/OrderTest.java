@@ -30,7 +30,7 @@ class OrderTest {
     assertThat(order.getLocationId()).isEqualTo(LOCATION);
     assertThat(order.getOrderNumber()).isEqualTo("MS-1");
     assertThat(order.getCustomer())
-        .isEqualTo(new OrderCustomer.Guest("Ana", "ana@example.com", "+12125550123"));
+        .isEqualTo(new OrderCustomer.Guest("Ana", OrderFixtures.GUEST_EMAIL, "+12125550123"));
     assertThat(order.getFulfillment()).isEqualTo(Fulfillment.PICKUP);
     assertThat(order.getDeliveryAddress()).isEmpty();
     assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING);

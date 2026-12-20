@@ -1,0 +1,45 @@
+package dev.manish.dishpatch.printing.domain;
+
+import static java.util.Objects.requireNonNull;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/**
+ * One ordered item as it prints.
+ *
+ * @param name the item's name at the time of the order
+ * @param quantity how many were ordered
+ * @param unitPrice the price of one, add-ons included
+ * @param addOns the chosen add-ons and modifiers
+ * @param notes the customer's instructions for this item, or empty
+ */
+public record PrintableItem(
+    String name, int quantity, BigDecimal unitPrice, List<AddOn> addOns, String notes) {
+
+  /** Requires every part and a positive quantity; copies the add-ons. */
+  public PrintableItem {
+    requireNonNull(name, "name");
+    if (quantity <= 0) {
+      throw new IllegalArgumentException("quantity must be positive, got %d".formatted(quantity));
+    }
+    requireNonNull(unitPrice, "unitPrice");
+    addOns = List.copyOf(addOns);
+    requireNonNull(notes, "notes");
+  }
+
+  /**
+   * A chosen add-on or modifier.
+   *
+   * @param name what was chosen
+   * @param unitPrice what it adds to one item, zero when free
+   */
+  public record AddOn(String name, BigDecimal unitPrice) {
+
+    /** Requires both parts. */
+    public AddOn {
+      requireNonNull(name, "name");
+      requireNonNull(unitPrice, "unitPrice");
+    }
+  }
+}

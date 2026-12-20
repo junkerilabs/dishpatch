@@ -47,7 +47,7 @@ class OrderViewsTest {
     assertThat(view.placedAt()).isEqualTo(OrderFixtures.PLACED_AT);
     assertThat(view.customerId()).isEmpty();
     assertThat(view.guest())
-        .contains(new OrderView.Guest("Ana", "ana@example.com", "+12125550123"));
+        .contains(new OrderView.Guest("Ana", OrderFixtures.GUEST_EMAIL, "+12125550123"));
     assertThat(view.isDelivery()).isFalse();
     assertThat(view.specialInstructions()).isEqualTo("Ring the bell");
     assertThat(view.payment()).isEqualTo(OrderView.Payment.AWAITING_CARD_PAYMENT);

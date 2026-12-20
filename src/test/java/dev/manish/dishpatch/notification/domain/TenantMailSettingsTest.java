@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Credentials;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Sender;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Server;
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -14,7 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TenantMailSettingsTest {
 
   private static final Server SERVER = new Server("smtp.pasta.test", 587, TlsMode.STARTTLS);
-  private static final Sender SENDER = new Sender("orders@pasta.test", "Pasta Place");
+  private static final Sender SENDER = new Sender(TestData.email(), "Pasta Place");
 
   @Test
   void getCredentials_withoutSignIn_isNone() {
@@ -25,7 +26,7 @@ class TenantMailSettingsTest {
 
   @Test
   void getCredentials_withSignIn_keepsTheEncryptedPassword() {
-    Credentials credentials = new Credentials("shop-user", "encrypted");
+    Credentials credentials = new Credentials("shop-user", TestData.hex(32));
 
     TenantMailSettings settings = new TenantMailSettings(SERVER, credentials, SENDER);
 
@@ -50,8 +51,11 @@ class TenantMailSettingsTest {
 
   @Test
   void credentials_toString_leavesTheNameAndPasswordOut() {
-    assertThat(new Credentials("shop-user", "encrypted").toString())
-        .isEqualTo("Credentials[signsIn=true]");
+    String passwordEncrypted = TestData.hex(32);
+
+    assertThat(new Credentials("shop-user", passwordEncrypted).toString())
+        .isEqualTo("Credentials[signsIn=true]")
+        .doesNotContain(passwordEncrypted);
   }
 
   @Test

@@ -47,7 +47,7 @@ class OrderPlacementIT {
 
   @Test
   void placedOrders_publishOrderPlaced_andReadBackWithTheirLines() {
-    String slug = "plc-" + UUID.randomUUID().toString().substring(0, 8);
+    String slug = "plc-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
     Tenant tenant = tenants.save(new Tenant(slug, slug));
 
     UUID orderId =
