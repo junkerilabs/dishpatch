@@ -177,8 +177,12 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/menu/categories", MENU_EDITORS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/menu/categories", MENU_EDITORS, "{\"name\":\"Drinks\"}"),
-          new Endpoint(HttpMethod.PATCH, "/api/v1/menu/categories/{categoryId}", MENU_EDITORS),
+              HttpMethod.POST, "/api/v1/menu/categories", MENU_EDITORS, json("name", "Drinks")),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/menu/categories/{categoryId}",
+              MENU_EDITORS,
+              json("name", "Drinks")),
           new Endpoint(
               HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/archive", MENU_EDITORS),
           new Endpoint(
