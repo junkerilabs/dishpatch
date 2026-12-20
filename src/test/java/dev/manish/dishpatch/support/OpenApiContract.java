@@ -171,7 +171,7 @@ public final class OpenApiContract {
   private void check(
       String requestMethod, String pattern, int responseStatus, String contentType, String body) {
     String method = requestMethod.toLowerCase(Locale.ROOT);
-    String operation = method.toUpperCase(Locale.ROOT) + " " + pattern;
+    String operation = "%s %s".formatted(method.toUpperCase(Locale.ROOT), pattern);
     JsonNode responses = document.path("paths").path(pattern).path(method).path("responses");
     if (responses.isMissingNode()) {
       throw new AssertionError("%s is not in the OpenAPI document".formatted(operation));
@@ -244,6 +244,6 @@ public final class OpenApiContract {
       return WILDCARD_MEDIA_TYPE;
     }
     MediaType parsed = MediaType.parseMediaType(contentType);
-    return parsed.getType() + "/" + parsed.getSubtype();
+    return "%s/%s".formatted(parsed.getType(), parsed.getSubtype());
   }
 }
