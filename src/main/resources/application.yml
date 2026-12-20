@@ -201,6 +201,12 @@ dishpatch:
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
 
+  abandoned-orders:
+    # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
+    # the legacy system. Each run checks at most batch-size orders per restaurant.
+    after: 12h
+    batch-size: 100
+    interval: 5m
   # refunds.owner-approval-above: refunds above this amount, in the order's currency, need an
   # owner (KAN-117). Left unset, managers refund any amount at their own locations.
   stripe:

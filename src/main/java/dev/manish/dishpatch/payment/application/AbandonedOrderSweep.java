@@ -1,0 +1,193 @@
+package dev.manish.dishpatch.payment.application;
+
+import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.order.PayableOrder;
+import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
+import dev.manish.dishpatch.shared.error.DomainException;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Closes online orders whose payment never arrived (KAN-108). Webhooks settle almost every payment,
+ * so this only handles the few they missed: a bounded batch of the oldest orders past the limit,
+ * one at a time. The provider is asked only when no webhook said how the payment ended. A payment
+ * that succeeded marks its order paid; one still going through is left alone; anything else has its
+ * PaymentIntent cancelled first, so no late payment can arrive, and then the order is cancelled
+ * through the state machine and its coupon use given back (BR-014). When a location's provider does
+ * not answer, the rest of its orders wait for the next run.
+ */
+@Service
+@EnableConfigurationProperties(AbandonedOrderProperties.class)
+public class AbandonedOrderSweep {
+
+  /** The meter that counts what each run did, tagged by outcome. */
+  static final String METER = "dishpatch.abandoned.orders";
+
+  static final String NEVER_PAID = "The online payment never arrived.";
+
+  private static final Logger LOG = LoggerFactory.getLogger(AbandonedOrderSweep.class);
+
+  private final PayableOrders orders;
+  private final PaymentRepository payments;
+  private final StripePaymentIntents stripe;
+  private final PaymentSettlement settlement;
+  private final CouponUsage coupons;
+  private final AbandonedOrderProperties properties;
+  private final Clock clock;
+  private final MeterRegistry meters;
+  private final TransactionTemplate transactions;
+
+  /**
+   * Creates the sweep.
+   *
+   * @param orders reads and cancels orders
+   * @param payments reads the orders' payments
+   * @param stripe asks the provider and cancels intents
+   * @param settlement applies the provider's answer
+   * @param coupons gives coupon uses back
+   * @param properties the age limit and batch size
+   * @param clock the current time
+   * @param meters counts outcomes
+   * @param transactionManager cancels each order in its own transaction
+   */
+  AbandonedOrderSweep(
+      PayableOrders orders,
+      PaymentRepository payments,
+      StripePaymentIntents stripe,
+      PaymentSettlement settlement,
+      CouponUsage coupons,
+      AbandonedOrderProperties properties,
+      Clock clock,
+      MeterRegistry meters,
+      PlatformTransactionManager transactionManager) {
+    this.orders = orders;
+    this.payments = payments;
+    this.stripe = stripe;
+    this.settlement = settlement;
+    this.coupons = coupons;
+    this.properties = properties;
+    this.clock = clock;
+    this.meters = meters;
+    this.transactions = new TransactionTemplate(transactionManager);
+  }
+
+  /**
+   * Runs one batch for the current tenant.
+   *
+   * @return how many orders ended each way
+   */
+  public Map<Outcome, Integer> sweep() {
+    List<PayableOrder> due =
+        orders.awaitingPaymentSince(
+            clock.instant().minus(properties.after()), properties.batchSize());
+    Map<Outcome, Integer> counts = new EnumMap<>(Outcome.class);
+    Set<UUID> unreachable = new HashSet<>();
+    for (PayableOrder order : due) {
+      Outcome outcome;
+      if (unreachable.contains(order.locationId())) {
+        outcome = Outcome.SKIPPED;
+      } else {
+        try {
+          outcome = close(order);
+        } catch (DomainException e) {
+          if (e.code() != PaymentErrorCode.PAYMENT_PROVIDER_FAILED
+              && e.code() != PaymentErrorCode.PAYMENTS_NOT_CONFIGURED) {
+            throw e;
+          }
+          LOG.warn(
+              "The payment provider of location {} did not answer; its orders wait for the next"
+                  + " run",
+              order.locationId());
+          unreachable.add(order.locationId());
+          outcome = Outcome.SKIPPED;
+        }
+      }
+      counts.merge(outcome, 1, Integer::sum);
+      meters.counter(METER, "outcome", outcome.tag()).increment();
+    }
+    meters.counter(METER, "outcome", "checked").increment(due.size());
+    return counts;
+  }
+
+  private Outcome close(PayableOrder order) {
+    Optional<Payment> latest = payments.findFirstByOrderIdOrderByAttemptDesc(order.id());
+    if (latest.isEmpty()) {
+      return cancel(order);
+    }
+    Payment payment = latest.get();
+    return switch (payment.getStatus()) {
+      // A success that did not mark the order paid was flagged for staff (KAN-112).
+      case SUCCEEDED -> Outcome.LEFT;
+      // A webhook already said the payment ended unpaid.
+      case CANCELED -> cancel(order);
+      default -> ask(order, payment);
+    };
+  }
+
+  private Outcome ask(PayableOrder order, Payment payment) {
+    Intent intent = stripe.retrieve(order.locationId(), payment.getExternalId());
+    return switch (intent.status()) {
+      case SUCCEEDED ->
+          settlement.settle(intent.payment()) == Settlement.PAID ? Outcome.RECOVERED : Outcome.LEFT;
+      case PROCESSING, REQUIRES_CAPTURE -> Outcome.LEFT;
+      case CANCELED -> {
+        settlement.settle(intent.payment());
+        yield cancel(order);
+      }
+      default -> {
+        Intent cancelled = stripe.cancel(order.locationId(), payment.getExternalId());
+        settlement.settle(cancelled.payment());
+        yield cancelled.status() == PaymentStatus.CANCELED ? cancel(order) : Outcome.LEFT;
+      }
+    };
+  }
+
+  private Outcome cancel(PayableOrder order) {
+    Boolean cancelled =
+        transactions.execute(status -> {
+          boolean done = orders.cancelUnpaid(order.id(), NEVER_PAID);
+          if (done) {
+            coupons.release(order.id());
+          }
+          return done;
+        });
+    return Boolean.TRUE.equals(cancelled) ? Outcome.CANCELLED : Outcome.LEFT;
+  }
+
+  /** How the sweep ended for one order. */
+  public enum Outcome {
+    /** Cancelled for non-payment. */
+    CANCELLED,
+    /** The payment had succeeded; the order is now paid. */
+    RECOVERED,
+    /** Left as it was: the payment is going through, or staff must look. */
+    LEFT,
+    /** Not checked this run, because its location's provider did not answer. */
+    SKIPPED;
+
+    String tag() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+  }
+}

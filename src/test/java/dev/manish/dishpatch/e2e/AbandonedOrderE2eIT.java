@@ -1,0 +1,150 @@
+package dev.manish.dishpatch.e2e;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.payment.application.AbandonedOrderSweep;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.ScenarioColumns;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
+import org.junit.jupiter.params.provider.CsvFileSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * The golden abandoned-order scenarios (KAN-108) against the database and a stubbed Stripe: the
+ * sweep picks unpaid online orders past the 12-hour limit and cancels them, marks paid the ones
+ * Stripe says succeeded, and leaves alone payments still going through.
+ */
+class AbandonedOrderE2eIT extends ApiE2eTest {
+
+  private static final String ROWS = "/scenarios/order-states/abandoned-orders.csv";
+  // A row's age is set this much short of its minutes, so a row at exactly the limit stays
+  // younger than it while the test runs, and a row one minute past stays older.
+  private static final Duration SLACK = Duration.ofSeconds(30);
+
+  @Autowired private WireMockServer stripeApi;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private StripeStub.Orders stripeOrders;
+  @Autowired private AbandonedOrderSweep sweep;
+  @Autowired private DataSource dataSource;
+
+  @AfterEach
+  void resetStripe() {
+    stripeApi.resetAll();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvFileSource(resources = ROWS, numLinesToSkip = 1)
+  void abandonedOrders(ArgumentsAccessor row) {
+    ScenarioColumns columns = ScenarioColumns.of(ROWS);
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String status = upper(columns, row, "status");
+    String paymentStatus = upper(columns, row, "payment_status");
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql(
+            "update orders set payment_method = ?, status = ?, payment_status = ?, placed_at = ?"
+                + " where id = ?")
+        .params(
+            upper(columns, row, "payment_method"),
+            status,
+            paymentStatus,
+            Timestamp.from(
+                Instant.now()
+                    .minus(Duration.ofMinutes(Long.parseLong(columns.get(row, "age_minutes"))))
+                    .plus(SLACK)),
+            order)
+        .update();
+    String provider = columns.get(row, "provider_payment_status");
+    String intent = "pi_" + UUID.randomUUID().toString().replace("-", "");
+    if (!"none".equals(provider)) {
+      stripeOrders.started(
+          tenant,
+          order,
+          intent,
+          "PAID".equals(paymentStatus)
+              ? PaymentStatus.SUCCEEDED
+              : PaymentStatus.REQUIRES_PAYMENT_METHOD);
+      stubIntent(tenant, location, order, intent, provider);
+    }
+
+    TwoTenants.as(tenant, sweep::sweep);
+
+    Map<String, Object> after =
+        jdbc.sql("select status, payment_status from orders where id = ?")
+            .param(order)
+            .query()
+            .singleRow();
+    switch (columns.get(row, "outcome")) {
+      case "CANCELLED" -> {
+        assertThat(after).containsEntry("status", "CANCELLED");
+        stripeApi.verify(
+            "none".equals(provider) ? 0 : 1,
+            postRequestedFor(urlPathEqualTo("/v1/payment_intents/" + intent + "/cancel")));
+      }
+      // The order is now paid. Like a payment reported by webhook, it then waits for staff to
+      // accept it; legacy moved it straight to preparing, which is an open question.
+      case "PAID_AND_PREPARING" -> assertThat(after).containsEntry("payment_status", "PAID");
+      default -> {
+        assertThat(after)
+            .containsEntry("status", status)
+            .containsEntry("payment_status", paymentStatus);
+        stripeApi.verify(
+            0, postRequestedFor(urlPathEqualTo("/v1/payment_intents/" + intent + "/cancel")));
+      }
+    }
+  }
+
+  private void stubIntent(Tenant tenant, UUID location, UUID order, String intent, String status) {
+    String body =
+        "{\"id\":\""
+            + intent
+            + "\",\"object\":\"payment_intent\",\"amount\":250,\"currency\":\"usd\",\"status\":\""
+            + status
+            + "\",\"metadata\":{\"tenantId\":\""
+            + tenant.getId()
+            + "\",\"orderId\":\""
+            + order
+            + "\",\"locationId\":\""
+            + location
+            + "\"}}";
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/payment_intents/" + intent))
+            .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(body)));
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/" + intent + "/cancel"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        body.replace("\"status\":\"" + status + "\"", "\"status\":\"canceled\""))));
+  }
+
+  private static String upper(ScenarioColumns columns, ArgumentsAccessor row, String column) {
+    return columns.get(row, column).toUpperCase(Locale.ROOT);
+  }
+}
