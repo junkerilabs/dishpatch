@@ -374,6 +374,16 @@ springdoc:
       - url: /
 
 ---
+# The first-operator command (KAN-164): no web server, and the command stops the application once
+# the operator exists. See OperatorSetupConfiguration for how to run it.
+spring:
+  config:
+    activate:
+      on-profile: create-operator
+  main:
+    web-application-type: none
+
+---
 # Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` reads the same
 # .env file as Docker Compose. Other environments get their values from real environment variables.
 spring:

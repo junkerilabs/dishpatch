@@ -99,6 +99,26 @@ run it the same way once its host is chosen. See
 [docs/operations/environments.md](docs/operations/environments.md) for setup, deploys, secrets
 and cost.
 
+### First platform operator
+
+A new environment has no platform operator. Create the first one once with the
+`create-operator` profile; the password is read from a file (such as a mounted secret) or typed at
+the prompt, never from the command line:
+
+```sh
+docker run --rm -it --env-file .env \
+  -e SPRING_PROFILES_ACTIVE=prod,create-operator \
+  -e DISHPATCH_OPERATOR_SETUP_EMAIL=ops@example.com \
+  -e DISHPATCH_OPERATOR_SETUP_NAME="Platform Ops" \
+  dishpatch:local
+```
+
+Add `-e DISHPATCH_OPERATOR_SETUP_PASSWORD_FILE=/run/secrets/operator_password` with the file
+mounted to skip the prompt.
+
+It refuses when an operator already exists; set `DISHPATCH_OPERATOR_SETUP_FORCE=true` to add
+another. The new account is recorded in the platform audit log.
+
 ## Project layout
 
 ```
