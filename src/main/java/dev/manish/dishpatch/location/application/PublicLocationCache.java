@@ -66,8 +66,8 @@ public class PublicLocationCache {
     Location location =
         locations
             .findById(id)
-            .orElseThrow(
-                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id));
+            .orElseThrow(() ->
+                new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id)));
     return PublicLocation.of(location, special(List.of(id)).getOrDefault(id, List.of()));
   }
 

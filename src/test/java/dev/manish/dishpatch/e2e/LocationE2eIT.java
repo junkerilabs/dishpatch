@@ -44,7 +44,7 @@ class LocationE2eIT extends ApiE2eTest {
 
     String etag =
         visitor
-            .get("/api/v1/locations/" + id)
+            .get("/api/v1/locations/%s".formatted(id))
             .expectStatus()
             .isOk()
             .expectHeader()
@@ -60,7 +60,7 @@ class LocationE2eIT extends ApiE2eTest {
     visitor
         .send(
             HttpMethod.GET,
-            "/api/v1/locations/" + id,
+            "/api/v1/locations/%s".formatted(id),
             null,
             headers -> headers.setIfNoneMatch(etag))
         .expectStatus()
@@ -71,7 +71,7 @@ class LocationE2eIT extends ApiE2eTest {
   void visitor_ofAnotherRestaurant_cannotReadTheLocation() {
     UUID id = saveLocation(newTenant());
 
-    browser(newTenant()).get("/api/v1/locations/" + id).expectStatus().isNotFound();
+    browser(newTenant()).get("/api/v1/locations/%s".formatted(id)).expectStatus().isNotFound();
   }
 
   private UUID saveLocation(Tenant tenant) {
