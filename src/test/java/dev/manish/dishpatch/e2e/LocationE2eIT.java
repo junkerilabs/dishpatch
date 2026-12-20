@@ -154,14 +154,14 @@ class LocationE2eIT extends ApiE2eTest {
     String id = saveLocation(tenant).toString();
 
     manager
-        .get("/api/v1/admin/locations/" + id + "/maps-config")
+        .get("/api/v1/admin/locations/%s/maps-config".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.browserKey")
         .doesNotExist();
     manager
-        .post("/api/v1/admin/locations/" + id + "/geocode", Map.of())
+        .post("/api/v1/admin/locations/%s/geocode".formatted(id), Map.of())
         .expectStatus()
         .isEqualTo(503)
         .expectBody()
