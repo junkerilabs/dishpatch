@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -80,6 +81,41 @@ class LocationTest {
     location.replaceWeeklyHours(List.of(sunday, evening, lunch));
 
     assertThat(location.getWeeklyHours()).containsExactly(lunch, evening, sunday);
+  }
+
+  @Test
+  void describe_storesTheTextAndTheEmailInLowerCase() {
+    Location location = location("main");
+
+    location.describe("Since 1999", " Hello@Example.COM ");
+
+    assertThat(location.getDescription()).contains("Since 1999");
+    assertThat(location.getEmail()).contains("hello@example.com");
+    location.describe(null, null);
+    assertThat(location.getDescription()).isEmpty();
+    assertThat(location.getEmail()).isEmpty();
+  }
+
+  @Test
+  void changeLegalText_replacesBothTexts() {
+    Location location = location("main");
+
+    location.changeLegalText("Terms", "Privacy");
+
+    assertThat(location.getTermsOfService()).contains("Terms");
+    assertThat(location.getPrivacyPolicy()).contains("Privacy");
+  }
+
+  @Test
+  void closeUntilAndReopen_setAndClearTheEarlyClosure() {
+    Location location = location("main");
+    Instant until = Instant.parse("2027-01-01T05:00:00Z");
+
+    location.closeUntil(until);
+    assertThat(location.getClosedUntil()).contains(until);
+
+    location.reopen();
+    assertThat(location.getClosedUntil()).isEmpty();
   }
 
   private static Location location(String slug) {

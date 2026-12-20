@@ -23,6 +23,7 @@ import dev.manish.dishpatch.order.domain.OrderStatus;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.ZoneId;
@@ -147,7 +148,7 @@ class OrderRepositoriesIT {
   @Test
   void save_customerDeliveryOrder_keepsTheCustomerAndAddress() {
     UUID customer =
-        inOwner(() -> users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId());
+        inOwner(() -> users.save(new User(TestData.email(), HASH, "Ana", Role.CUSTOMER)).getId());
 
     UUID id =
         inOwner(() ->

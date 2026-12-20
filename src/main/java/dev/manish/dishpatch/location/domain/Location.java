@@ -154,6 +154,43 @@ public class Location extends TenantOwnedEntity {
   }
 
   /**
+   * Changes the contact details customers see.
+   *
+   * @param description a short text about the location, or null for none
+   * @param email the contact email, or null for none; stored trimmed in lower case
+   */
+  public void describe(String description, String email) {
+    this.description = description;
+    this.email = email == null ? null : email.strip().toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * Replaces the location's legal text, shown as plain text.
+   *
+   * @param termsOfService the terms, or null for none
+   * @param privacyPolicy the privacy policy, or null for none
+   */
+  public void changeLegalText(String termsOfService, String privacyPolicy) {
+    this.termsOfService = termsOfService;
+    this.privacyPolicy = privacyPolicy;
+  }
+
+  /**
+   * Closes the location early until a moment, such as the end of the day; it reopens by itself
+   * then, with no job to reset it.
+   *
+   * @param until when the closure ends
+   */
+  public void closeUntil(Instant until) {
+    this.closedUntil = Objects.requireNonNull(until, "until");
+  }
+
+  /** Ends an early closure now. */
+  public void reopen() {
+    this.closedUntil = null;
+  }
+
+  /**
    * Replaces the numbers pricing and checkout read.
    *
    * @param rules the new rules
