@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.order.domain.Order;
@@ -12,10 +13,13 @@ import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +58,30 @@ class PayableOrderAccess implements PayableOrders {
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaid(UUID orderId) {
     statuses.recordPaymentReceived(orderId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<PayableOrder> awaitingPaymentSince(Instant placedBefore, int limit) {
+    return orders.findAwaitingPaymentPlacedBefore(placedBefore, Limit.of(limit)).stream()
+        .map(PayableOrderAccess::payable)
+        .toList();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean cancelUnpaid(UUID orderId, String reason) {
+    PayableOrder order =
+        orders
+            .findById(orderId)
+            .map(PayableOrderAccess::payable)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    if (order.status() != OrderStatus.PENDING || !order.awaitingPayment()) {
+      return false;
+    }
+    statuses.changeBySystem(orderId, OrderStatus.CANCELLED, reason);
+    return true;
   }
 
   @Override

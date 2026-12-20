@@ -130,6 +130,15 @@ class StripePaymentIntentsTest {
   }
 
   @Test
+  void cancel_returnsTheCancelledIntent() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/pi_1/cancel"))
+            .willReturn(json(INTENT.replace("requires_payment_method", "canceled"))));
+
+    assertThat(intents.cancel(location, "pi_1").status()).isEqualTo(PaymentStatus.CANCELED);
+  }
+
+  @Test
   void stripeErrors_becomeProviderFailures() {
     STRIPE.stubFor(
         post(urlPathEqualTo("/v1/payment_intents"))
@@ -151,6 +160,7 @@ class StripePaymentIntentsTest {
         intents.create(
             new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
     assertProviderFailure(() -> intents.retrieve(location, "pi_1"));
+    assertProviderFailure(() -> intents.cancel(location, "pi_1"));
   }
 
   @Test

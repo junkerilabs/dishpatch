@@ -1,0 +1,228 @@
+package dev.manish.dishpatch.payment.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.PayableOrder;
+import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.application.AbandonedOrderSweep.Outcome;
+import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+
+class AbandonedOrderSweepTest {
+
+  private static final Instant NOW = Instant.parse("2027-03-15T16:00:00Z");
+  private static final Instant CUTOFF = NOW.minus(Duration.ofHours(12));
+
+  private final UUID location = UUID.randomUUID();
+  private final PayableOrders orders = mock(PayableOrders.class);
+  private final PaymentRepository payments = mock(PaymentRepository.class);
+  private final StripePaymentIntents stripe = mock(StripePaymentIntents.class);
+  private final PaymentSettlement settlement = mock(PaymentSettlement.class);
+  private final CouponUsage coupons = mock(CouponUsage.class);
+  private final List<PayableOrder> queue = new ArrayList<>();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final AbandonedOrderSweep sweep =
+      new AbandonedOrderSweep(
+          orders,
+          payments,
+          stripe,
+          settlement,
+          coupons,
+          new AbandonedOrderProperties(Duration.ofHours(12), 50, Duration.ofMinutes(5)),
+          Clock.fixed(NOW, ZoneOffset.UTC),
+          meters,
+          mock(PlatformTransactionManager.class));
+
+  @Test
+  void ordersWithNoPayment_areCancelled_andTheirCouponUseGivenBack() {
+    PayableOrder order = due(location);
+    when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.CANCELLED, 1));
+
+    verify(coupons).release(order.id());
+    verify(stripe, never()).retrieve(any(), any());
+    assertThat(count("cancelled")).isEqualTo(1);
+    assertThat(count("checked")).isEqualTo(1);
+  }
+
+  @Test
+  void ordersNoLongerWaiting_areLeft() {
+    PayableOrder order = due(location);
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
+
+    verify(coupons, never()).release(order.id());
+  }
+
+  @Test
+  void webhookOutcomes_areUsedWithoutAskingStripe() {
+    PayableOrder flagged = due(location);
+    PayableOrder cancelled = due(location);
+    stored(flagged, PaymentStatus.SUCCEEDED);
+    stored(cancelled, PaymentStatus.CANCELED);
+    when(orders.cancelUnpaid(cancelled.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
+
+    verify(stripe, never()).retrieve(any(), any());
+  }
+
+  @Test
+  void stripesSuccess_marksTheOrderPaid() {
+    PayableOrder order = due(location);
+    stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    Intent succeeded = intent(PaymentStatus.SUCCEEDED);
+    when(stripe.retrieve(location, "pi_" + order.id())).thenReturn(succeeded);
+    when(settlement.settle(succeeded.payment())).thenReturn(Settlement.PAID);
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.RECOVERED, 1));
+    assertThat(count("recovered")).isEqualTo(1);
+
+    when(settlement.settle(succeeded.payment())).thenReturn(Settlement.FLAGGED);
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
+    verify(orders, never()).cancelUnpaid(any(), any());
+  }
+
+  @Test
+  void paymentsGoingThrough_areLeftAlone() {
+    PayableOrder processing = due(location);
+    PayableOrder capturing = due(location);
+    stored(processing, PaymentStatus.PROCESSING);
+    stored(capturing, PaymentStatus.REQUIRES_CAPTURE);
+    when(stripe.retrieve(location, "pi_" + processing.id()))
+        .thenReturn(intent(PaymentStatus.PROCESSING));
+    when(stripe.retrieve(location, "pi_" + capturing.id()))
+        .thenReturn(intent(PaymentStatus.REQUIRES_CAPTURE));
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 2));
+
+    verify(stripe, never()).cancel(any(), any());
+  }
+
+  @Test
+  void unpaidIntents_areCancelledAtStripeBeforeTheOrder() {
+    PayableOrder order = due(location);
+    stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(location, "pi_" + order.id()))
+        .thenReturn(intent(PaymentStatus.REQUIRES_PAYMENT_METHOD));
+    Intent cancelled = intent(PaymentStatus.CANCELED);
+    when(stripe.cancel(location, "pi_" + order.id())).thenReturn(cancelled);
+    when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.CANCELLED, 1));
+
+    verify(settlement).settle(cancelled.payment());
+  }
+
+  @Test
+  void intentsStripeAlreadyCancelled_cancelTheOrder_andOnesThatWouldNotCancelAreLeft() {
+    PayableOrder gone = due(location);
+    PayableOrder stubborn = due(location);
+    stored(gone, PaymentStatus.REQUIRES_ACTION);
+    stored(stubborn, PaymentStatus.REQUIRES_ACTION);
+    when(stripe.retrieve(location, "pi_" + gone.id())).thenReturn(intent(PaymentStatus.CANCELED));
+    when(stripe.retrieve(location, "pi_" + stubborn.id()))
+        .thenReturn(intent(PaymentStatus.REQUIRES_ACTION));
+    when(stripe.cancel(location, "pi_" + stubborn.id()))
+        .thenReturn(intent(PaymentStatus.PROCESSING));
+    when(orders.cancelUnpaid(gone.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.CANCELLED, 1, Outcome.LEFT, 1));
+
+    verify(orders, never()).cancelUnpaid(stubborn.id(), AbandonedOrderSweep.NEVER_PAID);
+  }
+
+  @Test
+  void aLocationWhoseProviderFails_waitsForTheNextRun_whileOthersCarryOn() {
+    UUID elsewhere = UUID.randomUUID();
+    PayableOrder first = due(location);
+    PayableOrder second = due(location);
+    final PayableOrder other = due(elsewhere);
+    stored(first, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    stored(second, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(location, "pi_" + first.id()))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "down"));
+    when(orders.cancelUnpaid(other.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.SKIPPED, 2, Outcome.CANCELLED, 1));
+
+    verify(stripe, never()).retrieve(location, "pi_" + second.id());
+    assertThat(count("skipped")).isEqualTo(2);
+  }
+
+  @Test
+  void otherErrors_stopTheRun() {
+    PayableOrder order = due(location);
+    when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID))
+        .thenThrow(new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "gone"));
+
+    assertThatThrownBy(sweep::sweep).isInstanceOf(DomainException.class);
+  }
+
+  private PayableOrder due(UUID locationId) {
+    PayableOrder order =
+        new PayableOrder(
+            UUID.randomUUID(),
+            locationId,
+            "MS-1",
+            Optional.empty(),
+            OrderStatus.PENDING,
+            true,
+            true,
+            Money.of("2.50", "USD"));
+    queue.add(order);
+    when(orders.awaitingPaymentSince(CUTOFF, 50)).thenReturn(List.copyOf(queue));
+    return order;
+  }
+
+  private void stored(PayableOrder order, PaymentStatus status) {
+    when(payments.findFirstByOrderIdOrderByAttemptDesc(order.id()))
+        .thenReturn(
+            Optional.of(
+                Payment.stripe(
+                    order.id(), location, 1, "pi_" + order.id(), status, order.total())));
+  }
+
+  private static Intent intent(PaymentStatus status) {
+    return new Intent(
+        new ReportedPayment("pi_x", status, 250, Currency.getInstance("USD"), Map.of()), null);
+  }
+
+  private double count(String outcome) {
+    return meters.counter(AbandonedOrderSweep.METER, "outcome", outcome).count();
+  }
+}

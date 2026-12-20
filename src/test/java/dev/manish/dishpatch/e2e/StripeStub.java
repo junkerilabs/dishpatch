@@ -158,6 +158,26 @@ class StripeStub {
     }
 
     /**
+     * Records a card payment started for an order, with a status no webhook has changed yet.
+     *
+     * @param tenant the restaurant
+     * @param orderId the order
+     * @param intentId the Stripe PaymentIntent
+     * @param status the stored status
+     */
+    void started(Tenant tenant, UUID orderId, String intentId, PaymentStatus status) {
+      TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(state -> {
+                Order order = orders.findById(orderId).orElseThrow();
+                return payments.saveAndFlush(
+                    Payment.stripe(
+                        orderId, order.getLocationId(), 1, intentId, status, order.getTotal()));
+              }));
+    }
+
+    /**
      * Records that an order's card payment succeeded, as verified webhooks do.
      *
      * @param tenant the restaurant
