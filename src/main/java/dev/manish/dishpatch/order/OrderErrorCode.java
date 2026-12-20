@@ -19,7 +19,10 @@ public enum OrderErrorCode implements ErrorCode {
   ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
 
   /** A page cursor that this API did not hand out, or that was changed (KAN-97). */
-  ORDER_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor");
+  ORDER_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor"),
+
+  /** A report range that ends before it starts or covers more than 366 days (KAN-212). */
+  REPORT_RANGE_INVALID(HttpStatus.BAD_REQUEST, "Invalid report range");
 
   private final HttpStatus status;
   private final String title;
