@@ -28,6 +28,12 @@ public class LocationProfileLookup implements LocationProfiles {
     return locations.findById(id).map(LocationProfileLookup::profile);
   }
 
+  /**
+   * Copies what other modules may know of a location into the public record.
+   *
+   * @param location the stored location
+   * @return its profile
+   */
   private static LocationProfile profile(Location location) {
     PostalAddress address = location.getAddress();
     return new LocationProfile(
