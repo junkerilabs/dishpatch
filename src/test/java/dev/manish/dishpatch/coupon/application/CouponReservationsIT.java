@@ -11,7 +11,11 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
@@ -30,6 +34,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,20 +57,25 @@ class CouponReservationsIT {
   private static final String HASH =
       "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
   private static final List<String> TABLES =
-      List.of(
-          "coupon_redemptions",
-          "order_status_history",
-          "order_item_modifiers",
-          "order_items",
-          "orders",
-          "coupon_scopes",
-          "coupons",
-          "user_roles",
-          "users",
-          "locations");
+      Stream.of(
+              List.of(
+                  "coupon_redemptions",
+                  "order_status_history",
+                  "order_item_modifiers",
+                  "order_items",
+                  "orders",
+                  "coupon_scopes",
+                  "coupons"),
+              OrderMenu.TABLES,
+              List.of("user_roles", "users", "locations"))
+          .flatMap(List::stream)
+          .toList();
 
   @Autowired private CouponUsage usage;
   @Autowired private OrderRepository orders;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private ModifierGroupRepository groups;
   @Autowired private LocationRepository locations;
   @Autowired private UserRepository users;
   @Autowired private TenantRepository tenantRepository;
@@ -76,6 +86,7 @@ class CouponReservationsIT {
   private TwoTenants tenants;
   private UUID locationId;
   private UUID customerId;
+  private OrderMenu menu;
   private int orderNumber;
 
   @BeforeEach
@@ -85,6 +96,7 @@ class CouponReservationsIT {
         TwoTenants.create(tenantRepository, "use-" + UUID.randomUUID().toString().substring(0, 8));
     inOwner(() -> {
       locationId = locations.save(location()).getId();
+      menu = OrderMenu.save(categories, items, groups);
       customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
       return null;
     });
@@ -242,9 +254,9 @@ class CouponReservationsIT {
                 Order.place(
                     OrderFixtures.guestPickup(
                         locationId,
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
+                        menu.burgerId(),
+                        menu.colaId(),
+                        menu.cheeseId(),
                         number,
                         coupon)))
             .getId());
