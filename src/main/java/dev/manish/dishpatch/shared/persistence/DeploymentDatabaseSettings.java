@@ -21,6 +21,6 @@ public record DeploymentDatabaseSettings(
 
   @Override
   public String toString() {
-    return "DeploymentDatabaseSettings[url=" + url + ", username=" + username + "]";
+    return "DeploymentDatabaseSettings[url=%s, username=%s]".formatted(url, username);
   }
 }
