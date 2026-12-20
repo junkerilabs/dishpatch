@@ -56,7 +56,11 @@ jobs:
           deadline=$(( $(date +%s) + 55 * 60 ))
           while :; do
             # Newest status first; take the latest one each app posted for its context.
-            statuses="$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100")"
+            # An API error (outage, rate limit) is treated as "not reported yet" and retried on the
+            # next poll, so it cannot fail the check on its own.
+            if ! statuses="$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100")"; then
+              statuses='[]'
+            fi
             status_of() {
               jq -r --arg ctx "$1" --arg bot "$2" \
                 '[.[] | select(.context == $ctx and .creator.login == $bot)][0].state // "missing"' \
@@ -64,8 +68,10 @@ jobs:
             }
             deepsource="$(status_of 'DeepSource: Java' 'deepsource-io[bot]')"
             codepeel="$(status_of 'codepeel/premerge' 'codepeel[bot]')"
-            sonar="$(gh api "repos/$REPO/commits/$sha/check-runs?check_name=SonarCloud%20Code%20Analysis&app_id=$SONARCLOUD_APP_ID&filter=latest" \
-              --jq '.check_runs[0] | if . == null then "missing" elif .status != "completed" then "pending" else .conclusion end')"
+            if ! sonar="$(gh api "repos/$REPO/commits/$sha/check-runs?check_name=SonarCloud%20Code%20Analysis&app_id=$SONARCLOUD_APP_ID&filter=latest" \
+              --jq '.check_runs[0] | if . == null then "missing" elif .status != "completed" then "pending" else .conclusion end')"; then
+              sonar=missing
+            fi
             echo "SonarCloud: $sonar, DeepSource: $deepsource, CodePeel: $codepeel"
 
             failed=""
