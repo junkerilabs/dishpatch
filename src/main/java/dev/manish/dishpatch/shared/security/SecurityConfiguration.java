@@ -9,6 +9,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
+import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
@@ -18,10 +22,12 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -55,7 +61,11 @@ import tools.jackson.databind.json.JsonMapper;
  * browser calls are allowed only from the exact origins in {@link CorsProperties}.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({CorsProperties.class, RateLimitProperties.class})
+@EnableConfigurationProperties({
+  CorsProperties.class,
+  RateLimitProperties.class,
+  PlatformAccessProperties.class
+})
 public class SecurityConfiguration {
 
   /** Content-Security-Policy for API responses, which are data and never a page. */
@@ -102,6 +112,17 @@ public class SecurityConfiguration {
     "/actuator/health/liveness",
     "/actuator/health/readiness",
     "/actuator/info"
+  };
+
+  /**
+   * Operator sign-in, open to anonymous callers from an allowed network. The rest of the platform
+   * routes need an operator token, also only from an allowed network.
+   */
+  private static final String[] PLATFORM_AUTH_PATHS = {
+    "/api/v1/platform/auth/csrf",
+    "/api/v1/platform/auth/login",
+    "/api/v1/platform/auth/refresh",
+    "/api/v1/platform/auth/logout"
   };
 
   /** The API, whose handlers each carry their own authorization rule. */
@@ -175,8 +196,11 @@ public class SecurityConfiguration {
       CorsConfigurationSource cors,
       AuthenticationManagerResolver<HttpServletRequest> accessTokens,
       JsonMapper jsonMapper,
-      RateLimitProperties rateLimits)
+      RateLimitProperties rateLimits,
+      PlatformAccessProperties platformAccess)
       throws Exception {
+    AuthorizationManager<RequestAuthorizationContext> platformNetwork =
+        fromNetworks(platformAccess.matchers());
     RequestMatcher docs = docsRequests();
     SecurityProblems problems = new SecurityProblems(jsonMapper);
     AuthenticationEntryPoint unauthenticated = problems.authenticationEntryPoint();
@@ -212,6 +236,12 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(API_DOCS_PATHS)
                 .permitAll()
+                .requestMatchers(PLATFORM_AUTH_PATHS)
+                .access(platformNetwork)
+                .requestMatchers(AccessTokenConfiguration.PLATFORM_PATHS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork, AuthenticatedAuthorizationManager.authenticated()))
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
@@ -242,6 +272,20 @@ public class SecurityConfiguration {
         .addFilterAfter(
             new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
         .build();
+  }
+
+  /**
+   * Allows a request from one of the networks, or any request when there are none.
+   *
+   * @param networks the allowed ranges
+   * @return the rule
+   */
+  static AuthorizationManager<RequestAuthorizationContext> fromNetworks(
+      List<IpAddressMatcher> networks) {
+    return (authentication, context) ->
+        new AuthorizationDecision(
+            networks.isEmpty()
+                || networks.stream().anyMatch(network -> network.matches(context.getRequest())));
   }
 
   /**

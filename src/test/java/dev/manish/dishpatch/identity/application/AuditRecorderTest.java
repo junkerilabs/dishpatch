@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.identity.domain.ActorType;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
+import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
 import dev.manish.dishpatch.identity.domain.PlatformAuditEntry;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
@@ -88,6 +89,26 @@ class AuditRecorderTest {
     assertThat(entry.getValue().getTargetType()).contains("plan");
     assertThat(entry.getValue().getTargetId()).contains("p-1");
     assertThat(entry.getValue().getRequest().clientIp()).isNull();
+    verifyNoInteractions(entries);
+  }
+
+  @Test
+  void onOperatorAuditEvent_isRecordedInThePlatformLogWithTheOperator() {
+    UUID operatorId = UUID.randomUUID();
+
+    recorder.onOperatorAuditEvent(
+        new OperatorAuditEvent(
+            new AuditEvent(
+                "OPERATOR_SIGN_IN_SUCCEEDED",
+                AuditEvent.Outcome.SUCCESS,
+                operatorId,
+                "operator",
+                operatorId.toString()),
+            operatorId));
+
+    ArgumentCaptor<PlatformAuditEntry> entry = ArgumentCaptor.captor();
+    verify(platformEntries).save(entry.capture());
+    assertThat(entry.getValue().getActorId()).contains(operatorId);
     verifyNoInteractions(entries);
   }
 

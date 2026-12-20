@@ -99,7 +99,7 @@ public final class AccessTokenIssuer {
       TokenAudience audience, UUID subject, UUID tenantId, Collection<String> roles) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
-    Instant expiresAt = issuedAt.plus(properties.timeToLive());
+    Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
     JwtClaimsSet.Builder claims =
         JwtClaimsSet.builder()
             .issuer(audience.issuer(properties.issuer()))

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.application;
 import dev.manish.dishpatch.identity.domain.ActorType;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.identity.domain.AuditEntry.RequestDetails;
+import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
 import dev.manish.dishpatch.identity.domain.PlatformAuditEntry;
 import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
 import dev.manish.dishpatch.identity.domain.User;
@@ -77,6 +78,18 @@ public class AuditRecorder {
   @Transactional
   public void onAuditEvent(AuditEvent event) {
     record(event, event.actorId() != null ? event.actorId() : currentActor().orElse(null));
+  }
+
+  /**
+   * Records an operator's sign-in or session event in the platform log.
+   *
+   * @param event what happened, and to which operator
+   */
+  @EventListener
+  @Transactional
+  public void onOperatorAuditEvent(OperatorAuditEvent event) {
+    platformEntries.save(
+        new PlatformAuditEntry(event.event(), event.operatorId(), requestDetails()));
   }
 
   /**

@@ -17,12 +17,10 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -269,14 +267,7 @@ public class SignInController {
    * @return the response
    */
   private static ResponseEntity<TokenResponse> session(SignIn signIn) {
-    Duration maxAge = Duration.between(Instant.now(), signIn.refreshToken().expiresAt());
-    return ResponseEntity.ok()
-        .header(
-            HttpHeaders.SET_COOKIE, refreshCookie(signIn.refreshToken().value(), maxAge).toString())
-        .header(HttpHeaders.CACHE_CONTROL, "no-store")
-        .body(
-            new TokenResponse(
-                signIn.accessToken().value(), "Bearer", signIn.accessToken().expiresAt()));
+    return SessionResponses.session(signIn, REFRESH_COOKIE, AUTH_PATH);
   }
 
   /**
@@ -285,27 +276,7 @@ public class SignInController {
    * @return the response
    */
   private static ResponseEntity<Void> signedOut() {
-    return ResponseEntity.noContent()
-        .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO).toString())
-        .header(HttpHeaders.CACHE_CONTROL, "no-store")
-        .build();
-  }
-
-  /**
-   * The refresh cookie: HttpOnly, Secure, SameSite=Strict, and sent only to the auth endpoints.
-   *
-   * @param value the token value, or empty to clear it
-   * @param maxAge how long the browser keeps it; zero deletes it
-   * @return the cookie
-   */
-  private static ResponseCookie refreshCookie(String value, Duration maxAge) {
-    return ResponseCookie.from(REFRESH_COOKIE, value)
-        .httpOnly(true)
-        .secure(true)
-        .sameSite("Strict")
-        .path(AUTH_PATH)
-        .maxAge(maxAge)
-        .build();
+    return SessionResponses.signedOut(REFRESH_COOKIE, AUTH_PATH);
   }
 
   /**

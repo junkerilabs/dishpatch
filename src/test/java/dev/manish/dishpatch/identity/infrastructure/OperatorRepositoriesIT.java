@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.identity.application.ExpiredTokenCleanup;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRefreshToken;
@@ -44,6 +45,7 @@ class OperatorRepositoriesIT {
   @Autowired private PlatformAuditEntryRepository platformAudit;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private ExpiredTokenCleanup.ExpiredTokens expiredTokens;
 
   private final List<UUID> created = new ArrayList<>();
   private JdbcClient jdbc;
@@ -153,6 +155,28 @@ class OperatorRepositoriesIT {
     });
     transaction.executeWithoutResult(
         status -> tokens.findLockedByTokenHash(other).orElseThrow().revoke(NOW.plusSeconds(1)));
+  }
+
+  @Test
+  void expiredOperatorTokens_areRemovedByTheNightlyCleanup() {
+    Operator operator = save(new Operator(email(), HASH, "Olga"));
+    String expired = hash('d');
+    String live = hash('e');
+    transaction.executeWithoutResult(status -> {
+      tokens.save(new OperatorRefreshToken(operator.getId(), UUID.randomUUID(), expired, NOW));
+      tokens.save(
+          new OperatorRefreshToken(
+              operator.getId(), UUID.randomUUID(), live, NOW.plusSeconds(3600)));
+    });
+
+    expiredTokens.removeExpiredBefore(NOW.plusSeconds(1));
+
+    assertThat(
+            jdbc.sql("select token_hash from operator_refresh_tokens where operator_id = ?")
+                .param(operator.getId())
+                .query(String.class)
+                .list())
+        .containsExactly(live);
   }
 
   @Test

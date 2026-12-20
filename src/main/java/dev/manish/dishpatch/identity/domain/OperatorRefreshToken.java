@@ -17,7 +17,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "operator_refresh_tokens")
 @GlobalEntity("operator sessions belong to the platform, not to a tenant")
-public class OperatorRefreshToken extends AuditedEntity {
+public class OperatorRefreshToken extends AuditedEntity implements RotatingToken {
 
   @Column(nullable = false, updatable = false)
   private UUID operatorId;
@@ -62,11 +62,17 @@ public class OperatorRefreshToken extends AuditedEntity {
     return operatorId;
   }
 
+  @Override
+  public UUID getSubjectId() {
+    return getOperatorId();
+  }
+
   /**
    * The rotation family.
    *
    * @return the family id
    */
+  @Override
   public UUID getFamilyId() {
     return familyId;
   }
@@ -76,6 +82,7 @@ public class OperatorRefreshToken extends AuditedEntity {
    *
    * @return the expiry time
    */
+  @Override
   public Instant getExpiresAt() {
     return expiresAt;
   }
@@ -85,6 +92,7 @@ public class OperatorRefreshToken extends AuditedEntity {
    *
    * @return the time, or empty while unused
    */
+  @Override
   public Optional<Instant> getUsedAt() {
     return Optional.ofNullable(usedAt);
   }
@@ -94,6 +102,7 @@ public class OperatorRefreshToken extends AuditedEntity {
    *
    * @return the time, or empty while not revoked
    */
+  @Override
   public Optional<Instant> getRevokedAt() {
     return Optional.ofNullable(revokedAt);
   }
@@ -103,6 +112,7 @@ public class OperatorRefreshToken extends AuditedEntity {
    *
    * @param when the time of the exchange
    */
+  @Override
   public void markUsed(Instant when) {
     usedAt = Objects.requireNonNull(when, "when");
   }

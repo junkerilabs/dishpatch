@@ -1,5 +1,8 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRefreshTokenRepository;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -26,7 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * any other and a wrong password still extends the lock.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(SignInProperties.class)
+@EnableConfigurationProperties({SignInProperties.class, OperatorSignInProperties.class})
 public class SignInConfiguration {
 
   private static final Clock CLOCK = Clock.systemUTC();
@@ -92,5 +95,68 @@ public class SignInConfiguration {
       ApplicationEventPublisher events,
       SignInProperties properties) {
     return new RefreshTokens(tokens, events, properties, CLOCK);
+  }
+
+  /**
+   * Platform operators' sign-in (KAN-155). Its authentication manager is separate from the tenant
+   * users' one and publishes no Spring Security events: the service audits each attempt itself, in
+   * the platform log, and the tenant listeners never see an operator.
+   *
+   * @param operators the operator table
+   * @param lockouts counts operators' wrong passwords
+   * @param properties the operators' lockout limits
+   * @param passwordEncoder checks and upgrades password hashes
+   * @param accessTokens signs operator access tokens
+   * @param sessions operator refresh tokens
+   * @param events where audit events are published
+   * @param transactions runs the writes after a sign-in
+   * @return the use cases
+   */
+  @Bean
+  @SuppressWarnings("ParameterNumber") // skipcq: JAVA-R1000 the use case's collaborators
+  OperatorSignInService operatorSignInService(
+      OperatorRepository operators,
+      OperatorLockouts lockouts,
+      OperatorSignInProperties properties,
+      PasswordEncoder passwordEncoder,
+      AccessTokenIssuer accessTokens,
+      OperatorRefreshTokens sessions,
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
+    OperatorAccounts accounts = new OperatorAccounts(operators, CLOCK, transactions);
+    DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts);
+    provider.setPasswordEncoder(passwordEncoder);
+    provider.setUserDetailsPasswordService(accounts);
+    provider.setPreAuthenticationChecks(user -> {});
+    provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
+    return new OperatorSignInService(
+        new ProviderManager(provider),
+        accounts,
+        operators,
+        lockouts,
+        properties,
+        accessTokens,
+        sessions,
+        events,
+        transactions,
+        CLOCK);
+  }
+
+  /**
+   * Platform operators' sessions.
+   *
+   * @param tokens the operator refresh token table
+   * @param events where a reused token is reported
+   * @param properties how long an operator session lasts
+   * @param signIn the reuse grace window
+   * @return the sessions
+   */
+  @Bean
+  OperatorRefreshTokens operatorRefreshTokens(
+      OperatorRefreshTokenRepository tokens,
+      ApplicationEventPublisher events,
+      OperatorSignInProperties properties,
+      SignInProperties signIn) {
+    return new OperatorRefreshTokens(tokens, events, properties, signIn, CLOCK);
   }
 }

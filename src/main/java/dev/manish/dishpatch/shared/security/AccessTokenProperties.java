@@ -28,10 +28,12 @@ import org.springframework.validation.annotation.Validated;
  *
  * @param issuer the issuer the tokens name, normally the API's public URL; each audience adds its
  *     own suffix ({@link TokenAudience#issuer(String)})
- * @param timeToLive how long an access token is valid, 15 minutes by default
+ * @param timeToLive how long a tenant user's access token is valid, 15 minutes by default
  * @param customerKeys signing secrets for customer tokens, newest first
  * @param staffKeys signing secrets for staff tokens, newest first
  * @param operatorKeys signing secrets for platform operator tokens, newest first
+ * @param operatorTimeToLive how long a platform operator's access token is valid, 5 minutes by
+ *     default: operators can do the most, so a stolen token is useful for the least time
  */
 @Validated
 @ConfigurationProperties("dishpatch.security.access-tokens")
@@ -41,7 +43,9 @@ public record AccessTokenProperties(
         Duration timeToLive,
     @NotEmpty List<@NotBlank @Size(min = 32) String> customerKeys,
     @NotEmpty List<@NotBlank @Size(min = 32) String> staffKeys,
-    @NotEmpty List<@NotBlank @Size(min = 32) String> operatorKeys) {
+    @NotEmpty List<@NotBlank @Size(min = 32) String> operatorKeys,
+    @NotNull @DurationMin(minutes = 1) @DurationMax(minutes = 15) @DefaultValue("5m")
+        Duration operatorTimeToLive) {
 
   /** Keeps the lists immutable and refuses a secret that two audiences share. */
   public AccessTokenProperties {
@@ -61,6 +65,16 @@ public record AccessTokenProperties(
   }
 
   /**
+   * How long an access token for an audience is valid.
+   *
+   * @param audience the audience
+   * @return the lifetime
+   */
+  public Duration timeToLive(TokenAudience audience) {
+    return audience == TokenAudience.OPERATOR ? operatorTimeToLive : timeToLive;
+  }
+
+  /**
    * The signing secrets of one audience, newest first.
    *
    * @param audience the audience
@@ -77,7 +91,8 @@ public record AccessTokenProperties(
   /** Leaves the secrets out, so they never reach a log or an error report. */
   @Override
   public String toString() {
-    return "AccessTokenProperties[issuer=" + issuer + ", timeToLive=" + timeToLive + "]";
+    return "AccessTokenProperties[issuer=%s, timeToLive=%s, operatorTimeToLive=%s]"
+        .formatted(issuer, timeToLive, operatorTimeToLive);
   }
 
   /**

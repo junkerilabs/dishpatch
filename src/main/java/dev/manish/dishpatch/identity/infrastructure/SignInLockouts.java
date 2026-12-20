@@ -18,6 +18,21 @@ import org.springframework.stereotype.Component;
 @Component
 public class SignInLockouts {
 
+  /**
+   * The lock after one more wrong password: none below the threshold, then the first lock doubling
+   * with each further one, up to the longest. Shared with the operators' lockout.
+   */
+  static final String NEXT_LOCKED_UNTIL =
+      """
+      CASE
+          WHEN failed_login_count + 1 >= :threshold THEN
+              CAST(:now AS timestamptz) + make_interval(secs => least(
+                  CAST(:maxLockSeconds AS double precision),
+                  :firstLockSeconds * power(2, least(failed_login_count + 1 - :threshold, 30))))
+          ELSE locked_until
+      END\
+      """;
+
   private final TenantJdbc jdbc;
 
   /**
@@ -47,16 +62,11 @@ public class SignInLockouts {
             """
             UPDATE users
             SET failed_login_count = failed_login_count + 1,
-                locked_until = CASE
-                    WHEN failed_login_count + 1 >= :threshold THEN
-                        CAST(:now AS timestamptz) + make_interval(secs => least(
-                            CAST(:maxLockSeconds AS double precision),
-                            :firstLockSeconds * power(2, least(failed_login_count + 1 - :threshold, 30))))
-                    ELSE locked_until
-                END
+                locked_until = %s
             WHERE tenant_id = :tenantId AND email = :email
             RETURNING failed_login_count
-            """)
+            """
+                .formatted(NEXT_LOCKED_UNTIL))
         .param("email", email)
         .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
         .param("threshold", threshold)
