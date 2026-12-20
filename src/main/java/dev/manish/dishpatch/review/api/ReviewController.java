@@ -3,6 +3,8 @@ package dev.manish.dishpatch.review.api;
 import dev.manish.dishpatch.review.application.Reviews;
 import dev.manish.dishpatch.review.domain.Review;
 import dev.manish.dishpatch.review.domain.ReviewSource;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
@@ -31,6 +33,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -64,14 +68,17 @@ public class ReviewController {
   private static final SortAllowlist SORTS = SortAllowlist.of("reviewedAt");
 
   private final Reviews reviews;
+  private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param reviews reads and changes reviews
+   * @param managedLocations reads the locations a manager works at
    */
-  public ReviewController(Reviews reviews) {
+  public ReviewController(Reviews reviews, ManagedLocations managedLocations) {
     this.reviews = reviews;
+    this.managedLocations = managedLocations;
   }
 
   /**
@@ -102,7 +109,11 @@ public class ReviewController {
           @RequestParam(defaultValue = "false")
           boolean includeHidden,
       @ParameterObject @PageableDefault(sort = "reviewedAt", direction = Sort.Direction.DESC)
-          Pageable pageable) {
+          Pageable pageable,
+      @AuthenticationPrincipal Jwt accessToken) {
+    if (includeHidden) {
+      worksAt(accessToken, locationId);
+    }
     PagedModel<ReviewResponse> page =
         new PagedModel<>(
             reviews
@@ -141,7 +152,10 @@ public class ReviewController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<ReviewResponse> getReview(
-      @PathVariable UUID locationId, @PathVariable UUID reviewId) {
+      @PathVariable UUID locationId,
+      @PathVariable UUID reviewId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(ResponseEntity.ok(), reviews.get(locationId, reviewId));
   }
 
@@ -178,7 +192,10 @@ public class ReviewController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<ReviewResponse> addReview(
-      @PathVariable UUID locationId, @RequestBody AddReviewRequest request) {
+      @PathVariable UUID locationId,
+      @RequestBody AddReviewRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     Review added =
         reviews.add(
             locationId,
@@ -234,7 +251,9 @@ public class ReviewController {
       @PathVariable UUID locationId,
       @PathVariable UUID reviewId,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
-      @RequestBody ReviewChanges changes) {
+      @RequestBody ReviewChanges changes,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(
         ResponseEntity.ok(),
         reviews.update(locationId, reviewId, IfMatch.require(ifMatch), changes.hidden()));
@@ -259,9 +278,17 @@ public class ReviewController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<Void> removeReview(
-      @PathVariable UUID locationId, @PathVariable UUID reviewId) {
+      @PathVariable UUID locationId,
+      @PathVariable UUID reviewId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     reviews.remove(locationId, reviewId);
     return ResponseEntity.noContent().build();
+  }
+
+  /** Managers act only at their own locations (BR-007). */
+  private void worksAt(Jwt accessToken, UUID locationId) {
+    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
   }
 
   /** The review with its {@code ETag}. */

@@ -7,6 +7,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.printing.domain.PrinterMessage;
 import dev.manish.dishpatch.printing.infrastructure.PrinterSightings;
 import dev.manish.dishpatch.support.TestLocations;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -30,8 +31,12 @@ class PrinterE2eIT extends ApiE2eTest {
     Tenant tenant = newTenant();
     String managerEmail = newEmail();
     String staffEmail = newEmail();
-    saveUser(tenant, managerEmail, Role.MANAGER);
-    saveUser(tenant, staffEmail, Role.STAFF);
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    final UUID managerId = saveUser(tenant, managerEmail, Role.MANAGER).getId();
+    final UUID staffId = saveUser(tenant, staffEmail, Role.STAFF).getId();
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
     ApiSession manager = browser(tenant);
     manager.signIn(managerEmail, PASSWORD);
     ApiSession staff = browser(tenant);
@@ -39,6 +44,17 @@ class PrinterE2eIT extends ApiE2eTest {
     String cpuId = "E2E" + UUID.randomUUID().toString().replace("-", "").substring(0, 9);
     UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
     String printers = "/api/v1/locations/" + locationId + "/printers";
+    manager.get(printers).expectStatus().isForbidden();
+    for (UUID worker : List.of(managerId, staffId)) {
+      owner
+          .send(
+              HttpMethod.PUT,
+              "/api/v1/locations/" + locationId + "/staff/" + worker,
+              null,
+              headers -> {})
+          .expectStatus()
+          .isNoContent();
+    }
 
     String location =
         manager

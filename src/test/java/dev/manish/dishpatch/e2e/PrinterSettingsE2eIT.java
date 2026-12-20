@@ -24,10 +24,22 @@ class PrinterSettingsE2eIT extends ApiE2eTest {
   void manager_readsTheDefaults_thenTurnsOnKitchenTickets() {
     Tenant tenant = newTenant();
     String email = newEmail();
-    saveUser(tenant, email, Role.MANAGER);
+    final UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
     UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/locations/" + locationId + "/staff/" + managerId,
+            null,
+            headers -> {})
+        .expectStatus()
+        .isNoContent();
     String settings = "/api/v1/locations/" + locationId + "/printer-settings";
 
     manager
