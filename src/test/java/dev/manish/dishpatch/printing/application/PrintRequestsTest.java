@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
@@ -99,11 +100,52 @@ class PrintRequestsTest {
   }
 
   @Test
+  void orderPlaced_awaitingItsCardPayment_schedulesNothing() {
+    printsAutomatically(AutoPrint.ON_PLACED);
+    OrderView unpaid = mock(OrderView.class);
+    given(unpaid.payment()).willReturn(OrderView.Payment.AWAITING_CARD_PAYMENT);
+    given(orders.find(ORDER)).willReturn(Optional.of(unpaid));
+
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void recoveredPayment_movingThePendingOrderStraightToPreparing_schedulesOneAutomaticTask() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.PREPARING, NOW));
+
+    assertThat(scheduled("auto:" + ORDER).reason()).isEqualTo(PrintReason.AUTOMATIC);
+  }
+
+  @Test
+  void repeatedAcceptance_asksForTheSameSingleTask() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+    OrderStatusChanged accepted =
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.PREPARING, NOW);
+
+    requests.onOrderStatusChanged(accepted);
+    requests.onOrderStatusChanged(accepted);
+
+    ArgumentCaptor<SchedulableInstance<PrintTask>> captor =
+        ArgumentCaptor.forClass(SchedulableInstance.class);
+    verify(scheduler, times(2)).scheduleIfNotExists(captor.capture());
+    assertThat(captor.getAllValues())
+        .extracting(SchedulableInstance::getId)
+        .containsOnly("auto:" + ORDER);
+  }
+
+  @Test
   void otherStatusChange_schedulesNothing() {
     printsAutomatically(AutoPrint.ON_ACCEPTED);
 
     requests.onOrderStatusChanged(
         new OrderStatusChanged(ORDER, LOCATION, OrderStatus.CONFIRMED, OrderStatus.PREPARING, NOW));
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CANCELLED, NOW));
 
     verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
   }
