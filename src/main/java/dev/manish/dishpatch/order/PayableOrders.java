@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.order;
 
 import dev.manish.dishpatch.pricing.RefundableOrder;
+import dev.manish.dishpatch.shared.Money;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,4 +35,18 @@ public interface PayableOrders {
    * @return the order, or empty when the tenant has no such order
    */
   Optional<RefundableOrder> refundable(UUID orderId);
+
+  /**
+   * Records money the payment provider gave back for an order (KAN-118): the amount, the units an
+   * item refund covered, and the order's payment status after it. Runs in the caller's transaction;
+   * call it once per settled refund.
+   *
+   * @param orderId the order
+   * @param amount what went back
+   * @param units the units per order line for an item refund; empty otherwise
+   * @param paidBackInFull whether the customer now has everything back
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  void recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull);
 }

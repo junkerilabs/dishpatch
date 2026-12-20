@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -401,6 +402,39 @@ public class Order extends TenantOwnedEntity {
       case PARTIALLY_REFUNDED, REFUNDED ->
           throw new IllegalStateException("A refunded order cannot take a new payment");
     };
+  }
+
+  /**
+   * Records money the payment provider gave back (KAN-118): the amount, the units an item refund
+   * covered, and the payment status after it.
+   *
+   * @param amount what went back
+   * @param units the units per line for an item refund; empty otherwise
+   * @param paidBackInFull whether the customer now has everything back
+   * @throws IllegalStateException if the order is not paid, or the refund is more than is left
+   * @throws IllegalArgumentException if a line is not on this order or has too few units left
+   */
+  public void recordRefund(Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
+    if (paymentStatus != PaymentStatus.PAID && paymentStatus != PaymentStatus.PARTIALLY_REFUNDED) {
+      throw new IllegalStateException("Only a paid order can be refunded, not " + paymentStatus);
+    }
+    Money refunded = getRefundedAmount().plus(amount);
+    if (refunded.isGreaterThan(getTotal())
+        || !amount.isGreaterThan(Money.zero(amount.currency()))) {
+      throw new IllegalStateException("A refund of " + amount.amount() + " does not fit the order");
+    }
+    units.forEach((lineId, count) ->
+        lines.stream()
+            .filter(line -> lineId.equals(line.getId()))
+            .findFirst()
+            .orElseThrow(
+                () -> new IllegalArgumentException("Line " + lineId + " is not on the order"))
+            .refund(count));
+    refundedAmount = refunded.amount();
+    paymentStatus =
+        paidBackInFull || refunded.equals(getTotal())
+            ? PaymentStatus.REFUNDED
+            : PaymentStatus.PARTIALLY_REFUNDED;
   }
 
   /** Whether this is an online order whose money has not arrived (BR-023). */

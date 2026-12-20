@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -10,9 +11,12 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -110,5 +114,23 @@ class PayableOrderAccessTest {
           assertThat(line.refundedUnits()).isZero();
         });
     assertThat(reader.refundable(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void recordRefund_savesTheRefundedOrder() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    order.recordPaymentReceived();
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    reader.recordRefund(orderId, Money.of("1.00", "USD"), Map.of(), false);
+
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
+    verify(orders).saveAndFlush(order);
+    UUID missing = UUID.randomUUID();
+    Money one = Money.of("1.00", "USD");
+    assertThatThrownBy(() -> reader.recordRefund(missing, one, Map.of(), false))
+        .isInstanceOf(DomainException.class);
   }
 }

@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.payment.application;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -11,6 +10,8 @@ import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
+import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeRefunds;
@@ -31,8 +32,10 @@ class RefundSubmissionTest {
   private final RefundRepository refunds = mock(RefundRepository.class);
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final StripeRefunds stripe = mock(StripeRefunds.class);
+  private final RefundSettlement settlement = mock(RefundSettlement.class);
   private final RefundSubmission submission =
-      new RefundSubmission(refunds, payments, stripe, mock(PlatformTransactionManager.class));
+      new RefundSubmission(
+          refunds, payments, stripe, settlement, mock(PlatformTransactionManager.class));
   private Refund refund;
   private TenantContext.Scope tenant;
 
@@ -57,7 +60,7 @@ class RefundSubmissionTest {
     when(refunds.findById(refund.getId())).thenReturn(Optional.of(refund));
     when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
     when(stripe.create(tenantId, refund, "pi_1"))
-        .thenReturn(new StripeRefunds.ProviderRefund("re_1", "pending", null));
+        .thenReturn(new StripeRefunds.ProviderRefund("re_1", "failed", "expired_or_canceled_card"));
   }
 
   @AfterEach
@@ -66,13 +69,26 @@ class RefundSubmissionTest {
   }
 
   @Test
-  void submit_sendsThePendingRefundOnce_andKeepsStripesId() {
-    submission.submit(refund.getId());
+  void submit_sendsThePendingRefund_andSettlesStripesAnswer() {
     submission.submit(refund.getId());
 
-    assertThat(refund.getExternalId()).contains("re_1");
     verify(stripe).create(tenantId, refund, "pi_1");
-    verify(refunds).saveAndFlush(refund);
+    verify(settlement)
+        .settle(
+            new ReportedRefund(
+                Optional.of(refund.getId()),
+                "re_1",
+                RefundStatus.FAILED,
+                Optional.of("expired_or_canceled_card")));
+  }
+
+  @Test
+  void submit_skipsRefundsAlreadySent() {
+    refund.recordProviderId("re_1");
+
+    submission.submit(refund.getId());
+
+    verify(stripe, never()).create(any(), any(), any());
   }
 
   @Test
