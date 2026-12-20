@@ -19,8 +19,10 @@ import dev.manish.dishpatch.support.TwoTenants;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -42,17 +44,19 @@ class GuestOrderE2eIT extends ApiE2eTest {
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private DataSource dataSource;
 
   @Test
   void guests_findTheirOrderByNumberAndEmailOrByLink_andNothingElse() {
     Tenant tenant = newTenant();
     final UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID coupon = OrderFixtures.saveCoupon(JdbcClient.create(dataSource), tenant.getId());
     final UUID order =
         save(
             tenant,
             menu ->
                 OrderFixtures.guestPickup(
-                    location, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-7"));
+                    location, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-7", coupon));
     UUID staff = UUID.randomUUID();
     TwoTenants.as(
         tenant,
@@ -68,6 +72,11 @@ class GuestOrderE2eIT extends ApiE2eTest {
                       "Kitchen has it",
                       OrderFixtures.PLACED_AT.plusSeconds(60)));
             }));
+    // A link works for 30 days after the order, so the fixture's order is moved to today.
+    JdbcClient.create(dataSource)
+        .sql("update orders set placed_at = now() where id = :id")
+        .param("id", order)
+        .update();
     String token = TwoTenants.as(tenant, () -> guestOrders.issueLink(order));
     ApiSession guest = browser(tenant);
 
