@@ -73,4 +73,19 @@ public interface PayableOrders {
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
   boolean cancelUnpaid(UUID orderId, String reason);
+
+  /**
+   * Starts preparing an online order whose payment the abandoned-order check found and recorded
+   * (KAN-108). The order goes straight from pending to preparing with the system as the actor, so a
+   * paid customer is not left waiting for staff to accept it. Runs in the caller's transaction, the
+   * one that recorded the payment.
+   *
+   * @param orderId the order
+   * @param reason why, kept in the order's history
+   * @return true if the order moved; false if it is no longer pending or is not paid, so a repeat
+   *     moves nothing
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  boolean startPreparingPaid(UUID orderId, String reason);
 }
