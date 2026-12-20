@@ -1664,7 +1664,8 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string",
+            "example" : "24.50"
           },
           "clientSecret" : {
             "type" : "string"
@@ -1776,16 +1777,16 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"
           },
           "discountShare" : {
-            "type" : "number"
+            "type" : "string"
           },
           "itemValue" : {
-            "type" : "number"
+            "type" : "string"
           },
           "items" : {
             "type" : "array",
@@ -1800,7 +1801,7 @@
             "type" : "boolean"
           },
           "taxShare" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -1808,7 +1809,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number",
+            "type" : "string",
             "description" : "For an amount refund: a positive amount in whole cents"
           },
           "items" : {
@@ -1837,7 +1838,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"
@@ -1924,10 +1925,10 @@
             "type" : "string"
           },
           "pending" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunded" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunds" : {
             "type" : "array",
@@ -1936,10 +1937,10 @@
             }
           },
           "remaining" : {
-            "type" : "number"
+            "type" : "string"
           },
           "total" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
