@@ -198,22 +198,29 @@ class AuthorizationMatrixIT {
               MENU_EDITORS,
               "?categoryId=%s".formatted(UUID.randomUUID())),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items", MENU_EDITORS, SAMPLE_ITEM),
-          new Endpoint(HttpMethod.PATCH, "/api/v1/menu/items/{itemId}", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PATCH, "/api/v1/menu/items/{itemId}", MENU_EDITORS, json("name", "Dal")),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/menu/items/{itemId}/availability",
               MENU_EDITORS,
-              "{\"availability\":\"AVAILABLE\"}"),
+              json("availability", "AVAILABLE")),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/archive", MENU_EDITORS),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/restore", MENU_EDITORS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/menu/items/order",
               MENU_EDITORS,
-              "{\"categoryId\":\"" + UUID.randomUUID() + "\",\"itemIds\":[]}"),
+              """
+              {"categoryId":"%s","itemIds":[]}\
+              """
+                  .formatted(UUID.randomUUID())),
           new Endpoint(HttpMethod.GET, "/api/v1/menu/items/{itemId}/locations", MENU_EDITORS),
           new Endpoint(
-              HttpMethod.PUT, "/api/v1/menu/items/{itemId}/locations/{locationId}", MENU_EDITORS),
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/locations/{locationId}",
+              MENU_EDITORS,
+              json("availability", "AVAILABLE")),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/menu/items/{itemId}/locations/{locationId}",
