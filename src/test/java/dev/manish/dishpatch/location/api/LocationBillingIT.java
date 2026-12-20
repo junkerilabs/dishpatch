@@ -142,6 +142,42 @@ class LocationBillingIT {
   }
 
   @Test
+  void change_firstBillingOnPlanNoLongerOffered_isRefused() throws Exception {
+    JdbcClient.create(dataSource)
+        .sql("update plans set active = false where id = ?")
+        .param(UUID.fromString(paidPlan))
+        .update();
+
+    asOperator(put(billing()).content(change(paidPlan, "ACTIVE", null, null)))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("PLAN_NOT_AVAILABLE"));
+  }
+
+  @Test
+  void trial_withChosenEndOrOnPlanWithoutTrialDays_keepsWhatTheOperatorSent() throws Exception {
+    String chosenEnd =
+        Instant.now()
+            .plus(Duration.ofDays(3))
+            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+            .toString()
+            .replace("Z", ".000Z");
+
+    asOperator(
+            put(billing())
+                .content(
+                    "{\"planId\": \""
+                        + trialPlan
+                        + "\", \"status\": \"TRIALING\", \"trialEndsAt\": \""
+                        + chosenEnd
+                        + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.trialEndsAt").value(chosenEnd));
+    asOperator(put(billing()).content(change(paidPlan, "TRIALING", null, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.trialEndsAt").doesNotExist());
+  }
+
+  @Test
   void unknownLocationOrTenant_isNotFound() throws Exception {
     asOperator(
             get(

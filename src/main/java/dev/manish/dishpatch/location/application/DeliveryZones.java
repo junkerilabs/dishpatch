@@ -12,6 +12,7 @@ import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.math.BigDecimal;
@@ -22,7 +23,6 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -205,16 +205,13 @@ public class DeliveryZones {
   }
 
   private DeliveryZone save(DeliveryZone zone) {
-    try {
-      return zones.saveAndFlush(zone);
-    } catch (DataIntegrityViolationException e) {
-      if (String.valueOf(e.getMessage()).contains(NAME_CONSTRAINT)) {
-        throw new DomainException(
-            LocationErrorCode.DELIVERY_ZONE_NAME_TAKEN,
-            "Another zone is already called " + zone.getName());
-      }
-      throw e;
-    }
+    return UniqueConstraints.save(
+        () -> zones.saveAndFlush(zone),
+        NAME_CONSTRAINT,
+        () ->
+            new DomainException(
+                LocationErrorCode.DELIVERY_ZONE_NAME_TAKEN,
+                "Another zone is already called " + zone.getName()));
   }
 
   private void audit(String action, UUID id) {

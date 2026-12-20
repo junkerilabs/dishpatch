@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
@@ -83,6 +85,17 @@ class GoogleGeocodingTest {
           .isExactlyInstanceOf(GoogleGeocoding.MapsUnavailableException.class)
           .hasMessageNotContaining(KEY);
     }
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  void refusal_withoutServerKey_isStillReported(String key) {
+    GoogleGeocoding keyless =
+        new GoogleGeocoding(client, new MapsProperties(key, null, Duration.ofDays(30)));
+    given(client.geocode("a", key)).willReturn(new Answer("REQUEST_DENIED", null, "No key"));
+
+    assertThatThrownBy(() -> keyless.lookUp("a"))
+        .isExactlyInstanceOf(GoogleGeocoding.MapsUnavailableException.class);
   }
 
   @Test

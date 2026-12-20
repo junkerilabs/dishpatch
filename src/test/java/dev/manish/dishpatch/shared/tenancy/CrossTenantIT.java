@@ -4,6 +4,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -29,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -57,6 +61,7 @@ class CrossTenantIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TenancyProbeRepository probes;
   @Autowired private LocationRepository locations;
+  @Autowired private UserRepository users;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
 
@@ -84,7 +89,27 @@ class CrossTenantIT {
         new CrossTenantCase(
             "probe read with raw SQL", CrossTenantIT::seedProbe, "/api/v1/probes/{id}/name"),
         new CrossTenantCase(
-            "public location read", CrossTenantIT::seedLocation, "/api/v1/locations/{id}"));
+            "public location read", CrossTenantIT::seedLocation, "/api/v1/locations/{id}"),
+        new CrossTenantCase(
+            "public announcements of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/announcements"),
+        new CrossTenantCase(
+            "staff location read", CrossTenantIT::seedLocation, "/api/v1/admin/locations/{id}"),
+        new CrossTenantCase(
+            "staff announcements of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/announcements"),
+        new CrossTenantCase(
+            "staff delivery zones of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/delivery-zones"),
+        new CrossTenantCase(
+            "staff maps settings of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/maps-config"),
+        new CrossTenantCase(
+            "staff user read", CrossTenantIT::seedUser, "/api/v1/admin/users/{id}"));
   }
 
   /** Reads probes the two ways module code reads tenant-owned data. */
@@ -129,15 +154,19 @@ class CrossTenantIT {
 
   @AfterEach
   void removeTenants() {
-    // Deleting a tenant cascades to its probes; locations are never cascaded, so they go first.
+    // Deleting a tenant cascades to its probes; locations and users are never cascaded, so they go
+    // first.
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     JdbcClient jdbc = JdbcClient.create(dataSource);
     jdbc.sql("delete from locations where tenant_id in (:ids)").param("ids", ids).update();
+    jdbc.sql("delete from users where tenant_id in (:ids)").param("ids", ids).update();
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("cases")
+  // A signed-in owner, for the staff endpoints; method security still runs without the filters.
+  @WithMockUser(roles = "OWNER")
   void otherTenantsId_isNotFound_whileTheOwnerReadsIt(CrossTenantCase endpoint) throws Exception {
     UUID[] ids = tenants.seedBoth(() -> endpoint.seed().apply(this));
     UUID ownersId = ids[0];
@@ -173,6 +202,11 @@ class CrossTenantIT {
                     Currency.getInstance("USD"),
                     "M-"))
             .getId());
+  }
+
+  private UUID seedUser() {
+    return transaction.execute(status ->
+        users.save(new User("staff@example.com", "not-a-real-hash", "Sam", Role.STAFF)).getId());
   }
 
   private static DomainException notFound() {

@@ -80,6 +80,19 @@ class StaffManagementTest {
         .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
   }
 
+  @Test
+  void owners_withAnotherActiveOwner_canBeDisabledOrKeptOwner() {
+    User caller = user(Role.OWNER);
+    User owner = user(Role.OWNER);
+    given(users.countActiveOwners()).willReturn(2L);
+    given(users.saveAndFlush(any())).willAnswer(call -> call.getArgument(0));
+
+    assertThat(staff.changeRole(caller.getId(), owner.getId(), Role.OWNER).getStaffRole())
+        .contains(Role.OWNER);
+    assertThat(staff.changeStatus(caller.getId(), owner.getId(), UserStatus.DISABLED).getStatus())
+        .isEqualTo(UserStatus.DISABLED);
+  }
+
   private User user(Role role) {
     User user = new User(UUID.randomUUID() + "@example.com", "{noop}x", "U", role);
     UUID id = UUID.randomUUID();

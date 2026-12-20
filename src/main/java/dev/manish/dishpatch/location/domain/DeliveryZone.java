@@ -98,15 +98,6 @@ public class DeliveryZone extends TenantOwnedEntity {
   }
 
   /**
-   * The location the zone belongs to.
-   *
-   * @return the location id
-   */
-  public UUID getLocationId() {
-    return locationId;
-  }
-
-  /**
    * The zone's name, shown to staff and customers.
    *
    * @return the name

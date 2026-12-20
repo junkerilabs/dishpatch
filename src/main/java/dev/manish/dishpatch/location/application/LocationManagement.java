@@ -10,6 +10,7 @@ import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
@@ -23,7 +24,6 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
@@ -302,17 +302,13 @@ public class LocationManagement {
   }
 
   private Location save(Location location) {
-    try {
-      return locations.saveAndFlush(location);
-    } catch (DataIntegrityViolationException e) {
-      // The unique constraint is the check, so two requests for one slug cannot both win.
-      if (String.valueOf(e.getMessage()).contains(SLUG_CONSTRAINT)) {
-        throw new DomainException(
-            LocationErrorCode.LOCATION_SLUG_TAKEN,
-            "Slug " + location.getSlug() + " is already used");
-      }
-      throw e;
-    }
+    return UniqueConstraints.save(
+        () -> locations.saveAndFlush(location),
+        SLUG_CONSTRAINT,
+        () ->
+            new DomainException(
+                LocationErrorCode.LOCATION_SLUG_TAKEN,
+                "Slug " + location.getSlug() + " is already used"));
   }
 
   private void audit(String action, UUID id) {

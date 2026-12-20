@@ -6,6 +6,7 @@ import dev.manish.dishpatch.platform.domain.PlanErrorCode;
 import dev.manish.dishpatch.platform.infrastructure.PlanRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.Collection;
 import java.util.List;
@@ -16,7 +17,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -112,15 +112,12 @@ public class Plans implements PlanCatalog {
   }
 
   private Plan save(Plan plan) {
-    try {
-      return plans.saveAndFlush(plan);
-    } catch (DataIntegrityViolationException e) {
-      if (String.valueOf(e.getMessage()).contains(CODE_CONSTRAINT)) {
-        throw new DomainException(
-            PlanErrorCode.PLAN_CODE_TAKEN, "Plan code " + plan.getCode() + " is already used");
-      }
-      throw e;
-    }
+    return UniqueConstraints.save(
+        () -> plans.saveAndFlush(plan),
+        CODE_CONSTRAINT,
+        () ->
+            new DomainException(
+                PlanErrorCode.PLAN_CODE_TAKEN, "Plan code " + plan.getCode() + " is already used"));
   }
 
   private static PlanSummary summary(Plan plan) {

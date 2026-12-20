@@ -21,6 +21,7 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -51,6 +53,7 @@ class AddressIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private TransactionTemplate transactions;
   @Autowired private JsonMapper json;
+  @Autowired private DataSource dataSource;
 
   private Tenant tenant;
   private UUID ana;
@@ -115,6 +118,28 @@ class AddressIT {
         .andExpect(matchesContract());
     as(ana, put(ADDRESSES + "/" + work).content(address("Old", false)))
         .andExpect(status().isPreconditionRequired());
+  }
+
+  @Test
+  void geocodedDefault_showsItsCoordinatesAndStaysDefaultWhenMarkedAgain() throws Exception {
+    String home = create(ana, "Home", true);
+    JdbcClient.create(dataSource)
+        .sql(
+            "update customer_addresses set point = ST_SetSRID(ST_MakePoint(-97.5, 30.25), 4326)"
+                + " where id = ?")
+        .param(UUID.fromString(home))
+        .update();
+
+    as(
+            ana,
+            put(ADDRESSES + "/" + home)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(address("Home", true)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.isDefault").value(true))
+        .andExpect(jsonPath("$.latitude").value("30.25"))
+        .andExpect(jsonPath("$.longitude").value("-97.5"));
   }
 
   @Test
