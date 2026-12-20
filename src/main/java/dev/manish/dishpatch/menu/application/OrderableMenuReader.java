@@ -31,6 +31,7 @@ class OrderableMenuReader implements OrderableMenu {
             item.id(),
             new Item(
                 item.id(),
+                category.id(),
                 item.name(),
                 item.price(),
                 item.availability() == Availability.AVAILABLE,
