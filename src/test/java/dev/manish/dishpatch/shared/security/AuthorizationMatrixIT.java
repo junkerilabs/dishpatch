@@ -94,6 +94,13 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** A pickup cart that passes validation, for an item no tenant has. */
+  private static final String SAMPLE_CART =
+      """
+      {"fulfillment":"PICKUP","lines":[{"itemId":"%s","quantity":1}]}\
+      """
+          .formatted(UUID.randomUUID());
+
   /** Managers and owners: everyone who runs a location. */
   private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -475,6 +482,8 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/menu/items", PUBLIC, "?q=dal"),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
               REVIEWS,
