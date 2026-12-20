@@ -11,46 +11,25 @@ import org.springframework.context.annotation.Configuration;
 
 class MailSettingsTest {
 
-  private static final String KEY = "dishpatch.mail.settings-encryption-key=";
-  private static final String SALT = "dishpatch.mail.settings-encryption-salt=";
-
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
           .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
-          .withUserConfiguration(Settings.class)
-          .withPropertyValues(
-              "dishpatch.mail.from-address=no-reply@dishpatch.test",
-              "dishpatch.mail.from-name=Dishpatch");
+          .withUserConfiguration(Settings.class);
 
   @Test
-  void startup_withKeyAndSalt_succeeds() {
+  void startup_withSender_succeeds() {
     runner
-        .withPropertyValues(KEY + "k".repeat(32), SALT + "0123456789abcdef")
+        .withPropertyValues(
+            "dishpatch.mail.from-address=no-reply@dishpatch.test",
+            "dishpatch.mail.from-name=Dishpatch")
         .run(context -> assertThat(context).hasNotFailed());
   }
 
   @Test
-  void startup_withoutKeyOrSalt_fails() {
-    runner.withPropertyValues(KEY, SALT).run(context -> assertThat(context).hasFailed());
-  }
-
-  @Test
-  void startup_withPlaceholderSalt_fails() {
+  void startup_withoutSenderAddress_fails() {
     runner
-        .withPropertyValues(KEY + "k".repeat(32), SALT + "replace-with-openssl-rand-hex-16")
+        .withPropertyValues("dishpatch.mail.from-address=", "dishpatch.mail.from-name=Dishpatch")
         .run(context -> assertThat(context).hasFailed());
-  }
-
-  @Test
-  void toString_leavesTheKeyAndSaltOut() {
-    MailSettings settings =
-        new MailSettings(
-            "no-reply@dishpatch.test", "Dishpatch", "k".repeat(32), "0123456789abcdef", false);
-
-    assertThat(settings.toString())
-        .contains("no-reply@dishpatch.test")
-        .doesNotContain("k".repeat(32))
-        .doesNotContain("0123456789abcdef");
   }
 
   @Configuration(proxyBeanMethods = false)

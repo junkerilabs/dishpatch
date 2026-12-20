@@ -86,10 +86,10 @@ fake those headers.
   port 587 is required by default; for TLS from the first byte set `MAIL_SMTP_PORT=465`,
   `MAIL_IMPLICIT_TLS=true` and `MAIL_STARTTLS=false`. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME`
   are the sender. A missing host or sender address stops the application at startup.
-- `MAIL_SETTINGS_ENCRYPTION_KEY` (at least 32 characters, `openssl rand -base64 48`) and
-  `MAIL_SETTINGS_ENCRYPTION_SALT` (hex, `openssl rand -hex 16`) encrypt restaurants' SMTP
-  passwords in the database. Use different values per environment and keep them: changing either
-  makes the stored passwords unreadable, and every restaurant has to enter its password again.
+- `SECRETS_KEYSET` is a Tink key set in JSON that encrypts secrets stored in the database, such as
+  restaurants' SMTP passwords. Use a different key set per environment and keep it in the secret
+  store; a missing or unreadable key set stops the application at startup. How to make and rotate
+  it is in [secret encryption](secret-encryption.md).
 
 ## Health checks
 
