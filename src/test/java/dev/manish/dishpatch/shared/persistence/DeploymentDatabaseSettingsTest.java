@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.DishpatchApplication;
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -17,8 +19,10 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith(OutputCaptureExtension.class)
 class DeploymentDatabaseSettingsTest {
 
-  // Long enough to pass the size check; a plain made-up value, not a secret.
-  private static final String LONG_PASSWORD = "x".repeat(20);
+  // Long enough to pass the size check.
+  private static final String LONG_PASSWORD = TestData.password();
+
+  private static final String OWNER_PASSWORD = "o".repeat(20);
 
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner().withUserConfiguration(DeploymentDatabaseConfiguration.class);
@@ -33,8 +37,10 @@ class DeploymentDatabaseSettingsTest {
                     "--spring.profiles.active=prod",
                     // Set empty here so a DATABASE_URL exported in the shell cannot fill it.
                     "--spring.datasource.url=",
-                    "--spring.datasource.username=dishpatch",
-                    "--spring.datasource.password=weakpass1")
+                    "--spring.datasource.username=dishpatch_app",
+                    "--spring.datasource.password=weakpass1",
+                    "--spring.flyway.user=dishpatch",
+                    "--spring.flyway.password=" + LONG_PASSWORD)
                 .close())
         .hasRootCauseInstanceOf(BindValidationException.class)
         .rootCause()
@@ -49,13 +55,20 @@ class DeploymentDatabaseSettingsTest {
         .withPropertyValues(
             "spring.profiles.active=prod",
             "spring.datasource.url=jdbc:postgresql://db:5432/dishpatch",
-            "spring.datasource.username=dishpatch",
-            "spring.datasource.password=" + LONG_PASSWORD)
+            "spring.datasource.username=dishpatch_app",
+            "spring.datasource.password=" + LONG_PASSWORD,
+            "spring.flyway.user=dishpatch",
+            "spring.flyway.password=" + OWNER_PASSWORD)
         .run(context -> {
           JdbcConnectionDetails details = context.getBean(JdbcConnectionDetails.class);
           assertThat(details.getJdbcUrl()).isEqualTo("jdbc:postgresql://db:5432/dishpatch");
-          assertThat(details.getUsername()).isEqualTo("dishpatch");
+          assertThat(details.getUsername()).isEqualTo("dishpatch_app");
           assertThat(details.getPassword()).isEqualTo(LONG_PASSWORD);
+
+          FlywayConnectionDetails migrations = context.getBean(FlywayConnectionDetails.class);
+          assertThat(migrations.getJdbcUrl()).isEqualTo("jdbc:postgresql://db:5432/dishpatch");
+          assertThat(migrations.getUsername()).isEqualTo("dishpatch");
+          assertThat(migrations.getPassword()).isEqualTo(OWNER_PASSWORD);
         });
   }
 
@@ -66,7 +79,9 @@ class DeploymentDatabaseSettingsTest {
             "spring.profiles.active=prod",
             "spring.datasource.url=jdbc:postgresql://db:5432/dishpatch",
             "spring.datasource.username= ",
-            "spring.datasource.password=" + LONG_PASSWORD)
+            "spring.datasource.password=" + LONG_PASSWORD,
+            "spring.flyway.user=dishpatch",
+            "spring.flyway.password=" + OWNER_PASSWORD)
         .run(context ->
             assertThat(context)
                 .getFailure()
@@ -76,8 +91,29 @@ class DeploymentDatabaseSettingsTest {
   }
 
   @Test
+  void prod_missingOrShortMigrationLogin_fails() {
+    runner
+        .withPropertyValues(
+            "spring.profiles.active=prod",
+            "spring.datasource.url=jdbc:postgresql://db:5432/dishpatch",
+            "spring.datasource.username=dishpatch_app",
+            "spring.datasource.password=" + LONG_PASSWORD,
+            "spring.flyway.password=short")
+        .run(context ->
+            assertThat(context)
+                .getFailure()
+                .rootCause()
+                .isInstanceOf(BindValidationException.class)
+                .hasMessageContaining("spring.flyway.user")
+                .hasMessageContaining("spring.flyway.password"));
+  }
+
+  @Test
   void otherProfiles_leaveTheConnectionToSpringBoot() {
-    runner.run(context -> assertThat(context).doesNotHaveBean(JdbcConnectionDetails.class));
+    runner.run(context -> {
+      assertThat(context).doesNotHaveBean(JdbcConnectionDetails.class);
+      assertThat(context).doesNotHaveBean(FlywayConnectionDetails.class);
+    });
   }
 
   @Test
@@ -86,5 +122,8 @@ class DeploymentDatabaseSettingsTest {
         new DeploymentDatabaseSettings("jdbc:postgresql://db/d", "app", LONG_PASSWORD);
 
     assertThat(settings.toString()).doesNotContain(LONG_PASSWORD).contains("app");
+    assertThat(new DeploymentMigrationSettings("owner", OWNER_PASSWORD).toString())
+        .doesNotContain(OWNER_PASSWORD)
+        .contains("owner");
   }
 }

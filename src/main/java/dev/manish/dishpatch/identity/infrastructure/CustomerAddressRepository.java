@@ -56,8 +56,10 @@ public interface CustomerAddressRepository extends Repository<CustomerAddress, U
    */
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query(
-      "update CustomerAddress a set a.defaultAddress = false, a.version = a.version + 1"
-          + " where a.userId = :userId and a.defaultAddress = true")
+      """
+      update CustomerAddress a set a.defaultAddress = false, a.version = a.version + 1
+      where a.userId = :userId and a.defaultAddress = true
+      """)
   int clearDefault(@Param("userId") UUID userId);
 
   /**

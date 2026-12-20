@@ -10,6 +10,7 @@ import dev.manish.dishpatch.location.infrastructure.GoogleGeocodingClient.Answer
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocodingClient.Geometry;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocodingClient.LatLng;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocodingClient.Result;
+import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -22,7 +23,7 @@ import org.springframework.web.client.ResourceAccessException;
 /** The lookup's handling of Google's answers, without the retry proxy (LocationMapsIT runs it). */
 class GoogleGeocodingTest {
 
-  private static final String KEY = "server-key";
+  private static final String KEY = TestData.secret("AIza", 35);
 
   private final GoogleGeocodingClient client = mock(GoogleGeocodingClient.class);
   private final GoogleGeocoding google =
@@ -59,7 +60,8 @@ class GoogleGeocodingTest {
     given(client.geocode("c", KEY))
         .willThrow(
             new ResourceAccessException(
-                "I/O error on GET request for \"https://x/?key=" + KEY + "\"", new IOException()));
+                "I/O error on GET request for \"https://x/?key=%s\"".formatted(KEY),
+                new IOException()));
 
     assertThatThrownBy(() -> google.lookUp("a")).isInstanceOf(GoogleGeocoding.BusyException.class);
     assertThatThrownBy(() -> google.lookUp("b"))
@@ -74,7 +76,7 @@ class GoogleGeocodingTest {
   @Test
   void refusalsAndUnknownAnswers_areNotRetried() {
     given(client.geocode("a", KEY))
-        .willReturn(new Answer("REQUEST_DENIED", null, "The key " + KEY + " is invalid"));
+        .willReturn(new Answer("REQUEST_DENIED", null, "The key %s is invalid".formatted(KEY)));
     given(client.geocode("b", KEY)).willThrow(new HttpClientErrorException(HttpStatus.FORBIDDEN));
     given(client.geocode("c", KEY)).willReturn(new Answer(null, null, null));
 

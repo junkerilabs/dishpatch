@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.application.EmailChanges;
 import dev.manish.dishpatch.identity.application.Profiles;
 import dev.manish.dishpatch.identity.application.Profiles.Profile;
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
@@ -49,16 +50,20 @@ public class ProfileController {
 
   private final Profiles profiles;
   private final EmailChanges emailChanges;
+  private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param profiles reads and changes profiles
    * @param emailChanges asks for an email change
+   * @param managedLocations reads the locations a staff member or manager works at
    */
-  public ProfileController(Profiles profiles, EmailChanges emailChanges) {
+  public ProfileController(
+      Profiles profiles, EmailChanges emailChanges, ManagedLocations managedLocations) {
     this.profiles = profiles;
     this.emailChanges = emailChanges;
+    this.managedLocations = managedLocations;
   }
 
   /**
@@ -74,7 +79,7 @@ public class ProfileController {
       description = "OK",
       headers = @Header(name = HttpHeaders.ETAG, description = "Send it back in If-Match"),
       content = @Content(schema = @Schema(implementation = ProfileResponse.class)))
-  public ResponseEntity<ProfileResponse> get(@AuthenticationPrincipal Jwt accessToken) {
+  public ResponseEntity<ProfileResponse> getProfile(@AuthenticationPrincipal Jwt accessToken) {
     return respond(profiles.get(userId(accessToken)));
   }
 
@@ -109,7 +114,7 @@ public class ProfileController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<ProfileResponse> update(
+  public ResponseEntity<ProfileResponse> updateProfile(
       @AuthenticationPrincipal Jwt accessToken,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @Valid @RequestBody ProfileChanges changes) {
@@ -159,10 +164,11 @@ public class ProfileController {
    * @param profile the profile
    * @return the response
    */
-  private static ResponseEntity<ProfileResponse> respond(Profile profile) {
+  private ResponseEntity<ProfileResponse> respond(Profile profile) {
+    List<UUID> locations = managedLocations.of(profile.id()).stream().sorted().toList();
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(profile.version()).formattedTag())
-        .body(ProfileResponse.from(profile));
+        .body(ProfileResponse.from(profile, locations));
   }
 
   /**
@@ -220,20 +226,33 @@ public class ProfileController {
    * @param emailVerified whether the user proved they own the email
    * @param name the name people read
    * @param roles the roles the user holds, in a fixed order
+   * @param managedLocationIds the locations a staff member or manager works at, sorted; empty for
+   *     owners, who act at every location, and for customers
    */
   public record ProfileResponse(
-      UUID id, String email, boolean emailVerified, String name, List<Role> roles) {
+      UUID id,
+      String email,
+      boolean emailVerified,
+      String name,
+      List<Role> roles,
+      List<UUID> managedLocationIds) {
 
     /**
      * Copies a profile for the response.
      *
      * @param profile the profile
+     * @param managedLocationIds the user's locations, sorted
      * @return the response body
      */
-    static ProfileResponse from(Profile profile) {
-      // skipcq: JAVA-W1035 a record with five fields, not a class of static members
+    static ProfileResponse from(Profile profile, List<UUID> managedLocationIds) {
+      // skipcq: JAVA-W1035 a record with six fields, not a class of static members
       return new ProfileResponse(
-          profile.id(), profile.email(), profile.emailVerified(), profile.name(), profile.roles());
+          profile.id(),
+          profile.email(),
+          profile.emailVerified(),
+          profile.name(),
+          profile.roles(),
+          managedLocationIds);
     }
   }
 }

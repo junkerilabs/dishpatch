@@ -87,7 +87,8 @@ public class AnnouncementController {
     Announcement created = announcements.create(locationId, request.toContent());
     return ResponseEntity.created(
             URI.create(
-                "/api/v1/admin/locations/" + locationId + "/announcements/" + created.getId()))
+                "/api/v1/admin/locations/%s/announcements/%s"
+                    .formatted(locationId, created.getId())))
         .eTag(IfMatch.etag(created.getVersion()).formattedTag())
         .body(AnnouncementResponse.of(created));
   }
