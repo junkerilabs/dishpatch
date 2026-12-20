@@ -5,18 +5,23 @@ import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Dispute;
 import com.stripe.model.Event;
 import com.stripe.model.PaymentIntent;
+import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import com.stripe.net.ApiResource;
+import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads a stored Stripe event with the SDK's own models (KAN-115), so the handlers see only what
- * they act on: a PaymentIntent's latest state or a new dispute.
+ * they act on: a PaymentIntent's or a refund's latest state, or a new dispute.
  */
 @Component
 public class StripeEvents {
@@ -33,6 +38,10 @@ public class StripeEvents {
 
   /** A customer disputed a charge with their bank. */
   static final String DISPUTE_CREATED = "charge.dispute.created";
+
+  /** The events that report a refund's new state (KAN-118). */
+  static final Set<String> REFUND_EVENTS =
+      Set.of("refund.created", "refund.updated", "refund.failed", "charge.refund.updated");
 
   private final JsonMapper json;
 
@@ -65,7 +74,40 @@ public class StripeEvents {
           dispute.getId(),
           Objects.toString(dispute.getReason(), "unknown"));
     }
+    if (REFUND_EVENTS.contains(eventType)) {
+      return new Data.RefundUpdate(reported(object(payload, Refund.class)));
+    }
     return new Data.Other();
+  }
+
+  /**
+   * What Stripe says about a refund.
+   *
+   * @param refund Stripe's refund
+   * @return the report
+   * @throws IllegalArgumentException when the refund has no id
+   */
+  public static ReportedRefund reported(Refund refund) {
+    if (refund.getId() == null) {
+      throw new IllegalArgumentException("The Stripe refund has no id");
+    }
+    Optional<UUID> refundId =
+        Optional.ofNullable(refund.getMetadata())
+            .map(metadata -> metadata.get(StripeRefunds.REFUND_ID))
+            .flatMap(StripeEvents::uuid);
+    return new ReportedRefund(
+        refundId,
+        refund.getId(),
+        RefundStatus.fromStripe(refund.getStatus()),
+        Optional.ofNullable(refund.getFailureReason()));
+  }
+
+  private static Optional<UUID> uuid(String text) {
+    try {
+      return Optional.of(UUID.fromString(text));
+    } catch (IllegalArgumentException notOurs) {
+      return Optional.empty();
+    }
   }
 
   private <T extends StripeObject> T object(Map<String, Object> payload, Class<T> type) {
@@ -104,6 +146,13 @@ public class StripeEvents {
      * @param reason Stripe's reason code, such as {@code fraudulent}
      */
     record DisputeOpened(String paymentIntentId, String disputeId, String reason) implements Data {}
+
+    /**
+     * A refund's latest state.
+     *
+     * @param refund the report
+     */
+    record RefundUpdate(ReportedRefund refund) implements Data {}
 
     /** An event type with no handler. */
     record Other() implements Data {}

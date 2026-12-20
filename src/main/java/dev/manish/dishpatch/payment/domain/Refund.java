@@ -130,6 +130,37 @@ public class Refund extends TenantOwnedEntity {
   }
 
   /**
+   * Records that the provider gave the money back.
+   *
+   * @return true if the refund was pending; false for a repeat or a refund already settled
+   */
+  public boolean succeed() {
+    if (status != RefundStatus.PENDING) {
+      return false;
+    }
+    status = RefundStatus.SUCCEEDED;
+    return true;
+  }
+
+  /**
+   * Records that the provider could not give the money back. Stripe can fail a refund it first
+   * reported as succeeded, so a succeeded refund can fail too; the caller decides what that means
+   * for the order.
+   *
+   * @param why the provider's reason, or empty
+   * @return true if this changed the refund; false for a repeat
+   */
+  public boolean fail(Optional<String> why) {
+    if (status == RefundStatus.FAILED) {
+      return false;
+    }
+    status = RefundStatus.FAILED;
+    String text = why.map(String::strip).filter(reason -> !reason.isEmpty()).orElse("unknown");
+    failureReason = text.length() > MAX_REASON ? text.substring(0, MAX_REASON) : text;
+    return true;
+  }
+
+  /**
    * The order.
    *
    * @return the order id

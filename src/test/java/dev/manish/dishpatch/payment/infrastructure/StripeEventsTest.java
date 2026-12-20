@@ -3,9 +3,14 @@ package dev.manish.dishpatch.payment.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.stripe.model.Refund;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,6 +55,46 @@ class StripeEventsTest {
                     {"id":"dp_1","object":"dispute","payment_intent":"pi_1","reason":"fraudulent"}\
                     """)))
         .isEqualTo(new StripeEvents.Data.DisputeOpened("pi_1", "dp_1", "fraudulent"));
+  }
+
+  @Test
+  void refundEvents_readTheRefundAndOurId() {
+    UUID refundId = UUID.randomUUID();
+
+    assertThat(
+            events.read(
+                "refund.failed",
+                payload(
+                    "{\"id\":\"re_1\",\"object\":\"refund\",\"status\":\"failed\","
+                        + "\"failure_reason\":\"lost_or_stolen_card\","
+                        + "\"metadata\":{\"refundId\":\""
+                        + refundId
+                        + "\"}}")))
+        .isEqualTo(
+            new StripeEvents.Data.RefundUpdate(
+                new ReportedRefund(
+                    Optional.of(refundId),
+                    "re_1",
+                    RefundStatus.FAILED,
+                    Optional.of("lost_or_stolen_card"))));
+  }
+
+  @Test
+  void refundsMadeElsewhere_haveNoIdOfOurs() {
+    Refund elsewhere = new Refund();
+    elsewhere.setId("re_2");
+    elsewhere.setStatus("succeeded");
+    Refund foreignMetadata = new Refund();
+    foreignMetadata.setId("re_3");
+    foreignMetadata.setMetadata(Map.of("refundId", "x"));
+    ReportedRefund noMetadata = StripeEvents.reported(elsewhere);
+    ReportedRefund otherMetadata = StripeEvents.reported(foreignMetadata);
+
+    assertThat(noMetadata.refundId()).isEmpty();
+    assertThat(noMetadata.status()).isEqualTo(RefundStatus.SUCCEEDED);
+    assertThat(otherMetadata.refundId()).isEmpty();
+    assertThatThrownBy(() -> StripeEvents.reported(new Refund()))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

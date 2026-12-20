@@ -16,10 +16,12 @@ import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -28,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Refunding a card-paid order over real HTTP (KAN-117), with Stripe's API stubbed: an owner
  * previews and asks for a refund, a retry with the same key is answered from the first request,
  * what is pending counts as given back, and the refund is sent to Stripe once with its own key.
+ * Stripe's answer and its refund webhooks settle the refund and the order (KAN-118).
  */
 class RefundE2eIT extends ApiE2eTest {
 
@@ -36,6 +39,7 @@ class RefundE2eIT extends ApiE2eTest {
   @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private StripeStub.Orders stripeOrders;
+  @Autowired private DataSource dataSource;
 
   @AfterEach
   void resetStripe() {
@@ -117,6 +121,103 @@ class RefundE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void stripesSuccess_isRecordedOnTheOrderOnce() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    stubRefund("succeeded");
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    refund(owner, order, "key-1", FULL).expectStatus().isAccepted();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(paymentStatus(order)).isEqualTo("REFUNDED"));
+    owner
+        .get(path(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.refunded")
+        .isEqualTo(2.5)
+        .jsonPath("$.pending")
+        .isEqualTo(0)
+        .jsonPath("$.refunds[0].status")
+        .isEqualTo("SUCCEEDED");
+  }
+
+  @Test
+  void refundFailedWebhooks_giveTheMoneyBackToRefund() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID order = paidOrder(tenant, location);
+    stubRefund("pending");
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+    String refundId =
+        JsonMapper.shared()
+            .readTree(
+                refund(owner, order, "key-1", FULL)
+                    .expectStatus()
+                    .isAccepted()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+            .get("id")
+            .asString();
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() -> stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds"))));
+
+    String failed =
+        "{\"id\":\"evt_"
+            + UUID.randomUUID().toString().replace("-", "")
+            + "\",\"object\":\"event\",\"type\":\"refund.failed\",\"data\":{\"object\":"
+            + "{\"id\":\"re_e2e\",\"object\":\"refund\",\"status\":\"failed\","
+            + "\"failure_reason\":\"expired_or_canceled_card\",\"metadata\":{\"refundId\":\""
+            + refundId
+            + "\"}}}}";
+    StripeStub.deliver(browser(tenant), location, failed, StripeStub.signed(failed))
+        .expectStatus()
+        .isOk();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            owner
+                .get(path(order))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.refunds[0].status")
+                .isEqualTo("FAILED")
+                .jsonPath("$.refunds[0].failureReason")
+                .isEqualTo("expired_or_canceled_card")
+                .jsonPath("$.remaining")
+                .isEqualTo(2.5));
+    assertThat(paymentStatus(order)).isEqualTo("PAID");
+  }
+
+  private void stubRefund(String status) {
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/refunds"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        "{\"id\":\"re_e2e\",\"object\":\"refund\",\"amount\":250,"
+                            + "\"status\":\""
+                            + status
+                            + "\"}")));
+  }
+
+  private String paymentStatus(UUID order) {
+    return JdbcClient.create(dataSource)
+        .sql("select payment_status from orders where id = ?")
+        .param(order)
+        .query(String.class)
+        .single();
+  }
+
+  @Test
   void requests_needReasonsAndKeys() {
     Tenant tenant = newTenant();
     UUID order = paidOrder(tenant);
@@ -150,7 +251,10 @@ class RefundE2eIT extends ApiE2eTest {
   }
 
   private UUID paidOrder(Tenant tenant) {
-    UUID location = stripeAccounts.saveLocation(tenant);
+    return paidOrder(tenant, stripeAccounts.saveLocation(tenant));
+  }
+
+  private UUID paidOrder(Tenant tenant, UUID location) {
     UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     UUID order =
         stripeOrders.save(

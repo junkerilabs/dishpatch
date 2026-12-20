@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.shared.Money;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -47,6 +48,43 @@ class RefundTest {
     assertThat(refund.getExternalId()).contains("re_1");
     assertThatThrownBy(() -> refund.recordProviderId("re_2"))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void succeed_movesOnFromPendingOnce() {
+    Refund refund = full("Cold");
+
+    assertThat(refund.succeed()).isTrue();
+    assertThat(refund.succeed()).isFalse();
+    assertThat(refund.getStatus()).isEqualTo(RefundStatus.SUCCEEDED);
+  }
+
+  @Test
+  void fail_keepsTheProvidersReason_evenAfterSuccess() {
+    Refund pending = full("Cold");
+    assertThat(pending.fail(Optional.of(" expired_or_canceled_card "))).isTrue();
+    assertThat(pending.fail(Optional.of("other"))).isFalse();
+    assertThat(pending.getStatus()).isEqualTo(RefundStatus.FAILED);
+    assertThat(pending.getFailureReason()).contains("expired_or_canceled_card");
+    assertThat(pending.succeed()).isFalse();
+
+    Refund succeeded = full("Cold");
+    succeeded.succeed();
+    assertThat(succeeded.fail(Optional.of(" "))).isTrue();
+    assertThat(succeeded.getFailureReason()).contains("unknown");
+
+    Refund longReason = full("Cold");
+    longReason.fail(Optional.of("y".repeat(Refund.MAX_REASON + 9)));
+    assertThat(longReason.getFailureReason().orElseThrow()).hasSize(Refund.MAX_REASON);
+  }
+
+  @Test
+  void statuses_readFromStripe() {
+    assertThat(RefundStatus.fromStripe("succeeded")).isEqualTo(RefundStatus.SUCCEEDED);
+    assertThat(RefundStatus.fromStripe("failed")).isEqualTo(RefundStatus.FAILED);
+    assertThat(RefundStatus.fromStripe("canceled")).isEqualTo(RefundStatus.FAILED);
+    assertThat(RefundStatus.fromStripe("requires_action")).isEqualTo(RefundStatus.PENDING);
+    assertThat(RefundStatus.fromStripe(null)).isEqualTo(RefundStatus.PENDING);
   }
 
   @Test

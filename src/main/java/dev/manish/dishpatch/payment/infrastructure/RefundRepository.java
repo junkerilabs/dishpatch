@@ -36,4 +36,12 @@ public interface RefundRepository extends Repository<Refund, UUID> {
    */
   @EntityGraph(attributePaths = "items")
   List<Refund> findByOrderIdOrderByCreatedAtAscIdAsc(UUID orderId, Limit limit);
+
+  /**
+   * The refund with a provider id.
+   *
+   * @param externalId the provider's id, such as {@code re_123}
+   * @return the refund, or empty when the tenant has none with that id
+   */
+  Optional<Refund> findByExternalId(String externalId);
 }
