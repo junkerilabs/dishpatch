@@ -21,6 +21,6 @@ public record DeploymentMigrationSettings(
 
   @Override
   public String toString() {
-    return "DeploymentMigrationSettings[user=" + user + "]";
+    return "DeploymentMigrationSettings[user=%s]".formatted(user);
   }
 }
