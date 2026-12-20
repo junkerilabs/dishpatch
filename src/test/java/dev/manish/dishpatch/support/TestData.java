@@ -3,6 +3,8 @@ package dev.manish.dishpatch.support;
 import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import net.datafaker.Faker;
 
 /**
@@ -12,7 +14,7 @@ import net.datafaker.Faker;
  * Set {@code -Dtest.data.seed=<number>} to try another sequence.
  *
  * <p>Use this class rather than writing values by hand or making another Faker. Its methods are
- * synchronized because a Faker is not safe to share between threads.
+ * guarded by one lock because a Faker is not safe to share between threads.
  */
 // skipcq: JAVA-W1088 A test-data helper, not a test class; the Test prefix names what it holds.
 public final class TestData {
@@ -23,6 +25,7 @@ public final class TestData {
   private static final Random RANDOM = new Random(Long.getLong("test.data.seed", DEFAULT_SEED));
   private static final Faker FAKER = new Faker(Locale.ENGLISH, RANDOM);
   private static final AtomicLong COUNTER = new AtomicLong();
+  private static final ReentrantLock LOCK = new ReentrantLock();
 
   private TestData() {}
 
@@ -32,8 +35,9 @@ public final class TestData {
    *
    * @return the address in lower case
    */
-  public static synchronized String email() {
-    String name = FAKER.name().firstName().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+  public static String email() {
+    String name =
+        locked(() -> FAKER.name().firstName().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""));
     return "%s.%d@example.com".formatted(name, COUNTER.incrementAndGet());
   }
 
@@ -42,8 +46,8 @@ public final class TestData {
    *
    * @return the name
    */
-  public static synchronized String fullName() {
-    return FAKER.name().fullName();
+  public static String fullName() {
+    return locked(() -> FAKER.name().fullName());
   }
 
   /**
@@ -51,8 +55,8 @@ public final class TestData {
    *
    * @return twenty letters and digits
    */
-  public static synchronized String password() {
-    return FAKER.regexify("[A-Za-z0-9]{20}");
+  public static String password() {
+    return locked(() -> FAKER.regexify("[A-Za-z0-9]{20}"));
   }
 
   /**
@@ -60,8 +64,8 @@ public final class TestData {
    *
    * @return the address in dotted form
    */
-  public static synchronized String ipv4() {
-    return FAKER.internet().ipV4Address();
+  public static String ipv4() {
+    return locked(() -> FAKER.internet().ipV4Address());
   }
 
   /**
@@ -69,8 +73,8 @@ public final class TestData {
    *
    * @return the address
    */
-  public static synchronized String ipv6() {
-    return FAKER.internet().ipV6Address();
+  public static String ipv6() {
+    return locked(() -> FAKER.internet().ipV6Address());
   }
 
   /**
@@ -79,8 +83,8 @@ public final class TestData {
    * @param length how many hex digits
    * @return the string
    */
-  public static synchronized String hex(int length) {
-    return FAKER.regexify("[0-9a-f]{%d}".formatted(length));
+  public static String hex(int length) {
+    return locked(() -> FAKER.regexify("[0-9a-f]{%d}".formatted(length)));
   }
 
   /**
@@ -91,7 +95,16 @@ public final class TestData {
    * @param length how many characters follow the prefix
    * @return the value
    */
-  public static synchronized String secret(String prefix, int length) {
-    return prefix.concat(FAKER.regexify("[A-Za-z0-9]{%d}".formatted(length)));
+  public static String secret(String prefix, int length) {
+    return prefix.concat(locked(() -> FAKER.regexify("[A-Za-z0-9]{%d}".formatted(length))));
+  }
+
+  private static <T> T locked(Supplier<T> value) {
+    LOCK.lock();
+    try {
+      return value.get();
+    } finally {
+      LOCK.unlock();
+    }
   }
 }
