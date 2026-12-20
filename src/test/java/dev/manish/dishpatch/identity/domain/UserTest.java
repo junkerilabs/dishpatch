@@ -81,7 +81,7 @@ class UserTest {
 
   @Test
   void changeStaffRole_keepsTheCustomerRoleAndLeavesOneStaffRole() {
-    User user = new User("a@example.com", "{noop}x", "A", Role.CUSTOMER);
+    User user = new User(email, "{noop}x", "A", Role.CUSTOMER);
     user.grant(Role.STAFF);
 
     user.changeStaffRole(Role.OWNER);
@@ -94,7 +94,7 @@ class UserTest {
 
   @Test
   void enable_afterDisable_letsTheUserInAndIsAudited() {
-    User user = new User("a@example.com", "{noop}x", "A", Role.STAFF);
+    User user = new User(email, "{noop}x", "A", Role.STAFF);
     ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
     user.disable();
 
@@ -110,12 +110,12 @@ class UserTest {
 
   @Test
   void enable_beforeTheFirstSave_recordsNothing() {
-    User user = new User("a@example.com", "{noop}x", "A", Role.STAFF);
+    User user = new User(email, "{noop}x", "A", Role.STAFF);
     user.disable();
     user.enable();
 
     assertThat(user.domainEvents()).isEmpty();
-    assertThat(new User("b@example.com", "{noop}x", "B", Role.CUSTOMER).getStaffRole()).isEmpty();
+    assertThat(new User(TestData.email(), "{noop}x", "B", Role.CUSTOMER).getStaffRole()).isEmpty();
   }
 
   @Test

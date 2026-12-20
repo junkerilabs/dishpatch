@@ -324,7 +324,7 @@ public class User extends TenantOwnedEntity {
    */
   public void changeStaffRole(Role role) {
     if (!Objects.requireNonNull(role, "role").isStaff()) {
-      throw new IllegalArgumentException("Not a staff role: " + role);
+      throw new IllegalArgumentException("Not a staff role: %s".formatted(role));
     }
     grant(role);
     for (Role held : List.copyOf(getRoles())) {

@@ -81,9 +81,11 @@ public interface UserRepository extends Repository<User, UUID> {
    * @return the count
    */
   @Query(
-      "select count(distinct u) from User u join u.roles r"
-          + " where r.role = dev.manish.dishpatch.identity.domain.Role.OWNER"
-          + " and u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE")
+      """
+      select count(distinct u) from User u join u.roles r
+      where r.role = dev.manish.dishpatch.identity.domain.Role.OWNER
+        and u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE
+      """)
   long countActiveOwners();
 
   /**
