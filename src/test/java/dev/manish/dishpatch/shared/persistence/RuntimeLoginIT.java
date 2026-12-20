@@ -2,6 +2,7 @@ package dev.manish.dishpatch.shared.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.sql.Connection;
@@ -11,7 +12,6 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
@@ -137,22 +137,18 @@ class RuntimeLoginIT {
     }
   }
 
-  // The script runs inside the PostgreSQL image, so this needs the test container; the Aiven run
-  // has none and covers only what runs against the database.
   @Test
-  @DisabledIfEnvironmentVariable(
-      named = "DISHPATCH_TEST_EXTERNAL_DATABASE",
-      matches = "true",
-      disabledReason = "runs the login script inside the test container")
   void loginScript_refusesToResetTheSchemaOwner() throws Exception {
+    // The script runs inside the PostgreSQL image, so this needs the test container. A run
+    // against an external database, such as the Aiven workflow's, has none.
+    PostgreSQLContainer postgres = container.getIfAvailable();
+    assumeTrue(postgres != null, "runs the login script inside the test container");
     var result =
-        container
-            .getObject()
-            .execInContainer(
-                "sh",
-                "-c",
-                "APP_DB_USERNAME=\"$POSTGRES_USER\" APP_DB_PASSWORD=unused sh"
-                    + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
+        postgres.execInContainer(
+            "sh",
+            "-c",
+            "APP_DB_USERNAME=\"$POSTGRES_USER\" APP_DB_PASSWORD=unused sh"
+                + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
 
     assertThat(result.getExitCode()).isEqualTo(1);
     assertThat(result.getStderr()).contains("must differ from POSTGRES_USER");

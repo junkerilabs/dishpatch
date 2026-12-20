@@ -27,8 +27,10 @@ permissions: {}
 # request run never drops a run for main. GitHub keeps one waiting run per line: a newer one replaces
 # it, and the replaced run shows as cancelled until it is run again.
 concurrency:
+  # Fork pull requests (which skip the job) get a line per fork, so they never replace a waiting run.
   group: >-
-    ${{ github.event_name == 'pull_request' && 'aiven-integration-pull-requests'
+    ${{ github.event_name == 'pull_request'
+    && format('aiven-integration-pull-requests-{0}', github.event.pull_request.head.repo.full_name)
     || format('aiven-integration-{0}', github.ref) }}
   cancel-in-progress: false
 
@@ -150,6 +152,13 @@ jobs:
           ./mvnw -B -ntp verify
           -Dspring.test.context.cache.maxSize=1
           -Dspring-boot.start.maxAttempts=240
+
+      # Masking covers logs, not artifact files: take the host out of the reports before upload.
+      - name: Remove the database host from the test reports
+        if: ${{ !cancelled() && env.PGHOST != '' }}
+        run: |
+          grep -rlF -- "$PGHOST" target/surefire-reports target/failsafe-reports 2>/dev/null \
+            | xargs -r sed -i "s|$PGHOST|database-host|g"
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
