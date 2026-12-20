@@ -12,11 +12,9 @@ import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * One attempt to collect an order's total through the location's payment provider (KAN-111). The
@@ -25,6 +23,8 @@ import java.util.stream.Collectors;
 @Entity
 @Table(name = "payments")
 public class Payment extends TenantOwnedEntity {
+
+  static final int MAX_FLAG_REASON = 500;
 
   @Column(nullable = false, updatable = false)
   private UUID orderId;
@@ -119,23 +119,23 @@ public class Payment extends TenantOwnedEntity {
   }
 
   /**
-   * Flags the payment for staff because the provider's report does not match the order. The order
-   * is not marked paid.
+   * Flags the payment for staff, such as when the provider's report does not match the order or the
+   * customer disputed it. The first flag is kept, so a repeat changes nothing.
    *
-   * @param mismatches what does not match; not empty
+   * @param reason why, in words for staff
    * @param at when it was found
+   * @return true if the payment was not flagged before
    */
-  public void flag(List<PaymentMismatch> mismatches, Instant at) {
-    if (mismatches.isEmpty()) {
-      throw new IllegalArgumentException("A flag needs a reason");
+  public boolean flag(String reason, Instant at) {
+    if (reason.isBlank() || reason.length() > MAX_FLAG_REASON) {
+      throw new IllegalArgumentException("A flag needs a reason of at most 500 characters");
     }
-    this.flagReason =
-        "The payment does not match its order: "
-            + mismatches.stream()
-                .map(PaymentMismatch::description)
-                .collect(Collectors.joining(", "))
-            + ".";
+    if (flagReason != null) {
+      return false;
+    }
+    this.flagReason = reason;
     this.flaggedAt = Objects.requireNonNull(at, "at");
+    return true;
   }
 
   /**

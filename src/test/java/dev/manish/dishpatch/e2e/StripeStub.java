@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.stripe.net.Webhook;
 import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationIntegration;
@@ -12,13 +13,19 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -33,6 +40,41 @@ class StripeStub {
 
   /** The publishable key every test location gets. */
   static final String PUBLISHABLE_KEY = "pk_test_aaaaaaaaaaaa";
+
+  /**
+   * Delivers a webhook as Stripe does, with the raw body and its signature header.
+   *
+   * @param session any browser session of the restaurant
+   * @param location the location whose webhook address it goes to
+   * @param event the event's JSON
+   * @param signature the Stripe-Signature header
+   * @return the response
+   */
+  static ResponseSpec deliver(ApiSession session, UUID location, String event, String signature) {
+    return session.send(
+        HttpMethod.POST,
+        "/webhooks/stripe/" + location,
+        event.getBytes(StandardCharsets.UTF_8),
+        headers -> headers.set("Stripe-Signature", signature));
+  }
+
+  /**
+   * Signs a payload with the test locations' webhook secret, now, as Stripe signs it.
+   *
+   * @param payload the raw body
+   * @return the Stripe-Signature header
+   */
+  static String signed(String payload) {
+    try {
+      long timestamp = Instant.now().getEpochSecond();
+      return "t="
+          + timestamp
+          + ",v1="
+          + Webhook.Util.computeHmacSha256(WEBHOOK_SECRET, timestamp + "." + payload);
+    } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+      throw new IllegalStateException(e);
+    }
+  }
 
   @Bean(initMethod = "start", destroyMethod = "stop")
   WireMockServer stripeApi() {

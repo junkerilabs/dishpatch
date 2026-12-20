@@ -7,6 +7,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
@@ -16,12 +18,15 @@ import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -35,6 +40,7 @@ class PaymentE2eIT extends ApiE2eTest {
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private OrderRepository orders;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private DataSource dataSource;
 
   @AfterEach
   void resetStripe() {
@@ -136,6 +142,105 @@ class PaymentE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("PAYMENT_NOT_NEEDED");
+  }
+
+  @Test
+  void signedSuccessWebhooks_markOrdersPaid_whileMismatchesAndDisputesFlagPayments() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID paidOrder =
+        saveOrder(
+            tenant,
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-1"));
+    UUID shortOrder =
+        saveOrder(
+            tenant,
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-2"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String paidIntent = startPayment(ana, paidOrder);
+    String shortIntent = startPayment(ana, shortOrder);
+
+    String success = succeeded(tenant, location, paidOrder, paidIntent, 250);
+    StripeStub.deliver(ana, location, success, StripeStub.signed(success)).expectStatus().isOk();
+    String underpaid = succeeded(tenant, location, shortOrder, shortIntent, 249);
+    StripeStub.deliver(ana, location, underpaid, StripeStub.signed(underpaid))
+        .expectStatus()
+        .isOk();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> {
+          assertThat(paymentStatus(jdbc, paidOrder)).isEqualTo("PAID");
+          assertThat(flag(jdbc, shortIntent)).contains("amount paid differs");
+        });
+
+    String dispute = disputed(paidIntent);
+    StripeStub.deliver(ana, location, dispute, StripeStub.signed(dispute)).expectStatus().isOk();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(flag(jdbc, paidIntent)).contains("disputed"));
+    assertThat(paymentStatus(jdbc, shortOrder)).isEqualTo("PENDING");
+  }
+
+  private String startPayment(ApiSession session, UUID order) {
+    String intentId = stubIntent();
+    session.post(path(order), Map.of()).expectStatus().isOk();
+    return intentId;
+  }
+
+  private static String succeeded(
+      Tenant tenant, UUID location, UUID order, String intentId, long amount) {
+    return event(
+        "payment_intent.succeeded",
+        "{\"id\":\""
+            + intentId
+            + "\",\"object\":\"payment_intent\",\"amount\":"
+            + amount
+            + ",\"currency\":\"usd\",\"status\":\"succeeded\",\"metadata\":{\"tenantId\":\""
+            + tenant.getId()
+            + "\",\"orderId\":\""
+            + order
+            + "\",\"locationId\":\""
+            + location
+            + "\"}}");
+  }
+
+  private static String disputed(String intentId) {
+    return event(
+        "charge.dispute.created",
+        "{\"id\":\"dp_"
+            + UUID.randomUUID().toString().replace("-", "")
+            + "\",\"object\":\"dispute\",\"payment_intent\":\""
+            + intentId
+            + "\",\"reason\":\"fraudulent\"}");
+  }
+
+  private static String event(String type, String object) {
+    return "{\"id\":\"evt_"
+        + UUID.randomUUID().toString().replace("-", "")
+        + "\",\"object\":\"event\",\"type\":\""
+        + type
+        + "\",\"data\":{\"object\":"
+        + object
+        + "}}";
+  }
+
+  private static String paymentStatus(JdbcClient jdbc, UUID order) {
+    return jdbc.sql("select payment_status from orders where id = ?")
+        .param(order)
+        .query(String.class)
+        .single();
+  }
+
+  private static String flag(JdbcClient jdbc, String intentId) {
+    return jdbc.sql("select coalesce(flag_reason, '') from payments where external_id = ?")
+        .param(intentId)
+        .query(String.class)
+        .single();
   }
 
   private UUID saveOrder(Tenant tenant, NewOrder order) {
