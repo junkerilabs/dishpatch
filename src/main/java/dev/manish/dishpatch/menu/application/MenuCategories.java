@@ -90,9 +90,11 @@ public class MenuCategories {
     MenuCategory category;
     if (locationId == null) {
       staff.requireEveryLocation();
+      lockMenu(null);
       category = MenuCategory.brandWide(name, description, nextPosition(null));
     } else {
       requireLocation(staff, locationId);
+      lockMenu(locationId);
       category = MenuCategory.forLocation(locationId, name, description, nextPosition(locationId));
     }
     MenuCategory saved = categories.saveAndFlush(category);
@@ -118,6 +120,7 @@ public class MenuCategories {
       Optional<String> name,
       Optional<String> description) {
     MenuCategory category = editable(staff, categoryId, precondition);
+    lockMenu(category.getLocationId().orElse(null));
     category.rename(
         name.orElse(category.getName()),
         description.orElseGet(() -> category.getDescription().orElse("")));
@@ -140,6 +143,7 @@ public class MenuCategories {
       return category;
     }
     UUID locationId = category.getLocationId().orElse(null);
+    lockMenu(locationId);
     category.archive(clock.instant());
     categories.flush();
     renumber(inScope(locationId).stream().filter(c -> !c.isArchived()).toList());
@@ -161,7 +165,9 @@ public class MenuCategories {
     if (!category.isArchived()) {
       return category;
     }
-    category.restore(nextPosition(category.getLocationId().orElse(null)));
+    UUID locationId = category.getLocationId().orElse(null);
+    lockMenu(locationId);
+    category.restore(nextPosition(locationId));
     return save(category);
   }
 
@@ -181,6 +187,7 @@ public class MenuCategories {
     } else {
       requireLocation(staff, locationId);
     }
+    lockMenu(locationId);
     List<MenuCategory> active = inScope(locationId).stream().filter(c -> !c.isArchived()).toList();
     List<UUID> activeIds = active.stream().map(MenuCategory::getId).toList();
     if (categoryIds.size() != activeIds.size()
@@ -237,7 +244,18 @@ public class MenuCategories {
   }
 
   /**
-   * Saves a category and raises the revision of its menu.
+   * Raises a menu's revision before its categories are read or changed. The counter row stays
+   * locked until the transaction ends, so changes to the same menu run one after another: two new
+   * categories never get the same position, and a reorder never works from an outdated list.
+   *
+   * @param locationId the location whose own menu changes, or {@code null} for the brand-wide menu
+   */
+  private void lockMenu(UUID locationId) {
+    revisions.raise(locationId);
+  }
+
+  /**
+   * Saves a category and publishes the change of its menu.
    *
    * @param category the new or changed category
    * @return the saved category
@@ -249,12 +267,12 @@ public class MenuCategories {
   }
 
   /**
-   * Raises a menu's revision and publishes {@link MenuChanged}, inside the current transaction.
+   * Publishes {@link MenuChanged} inside the current transaction. The menu's revision was already
+   * raised by {@link #lockMenu}.
    *
    * @param locationId the location whose own menu changed, or {@code null} for the brand-wide menu
    */
   private void changed(UUID locationId) {
-    revisions.raise(locationId);
     events.publishEvent(MenuChanged.at(locationId));
   }
 
