@@ -19,6 +19,12 @@ public enum LocationScopeErrorCode implements ErrorCode {
   private final HttpStatus status;
   private final String title;
 
+  /**
+   * Pairs a code with the HTTP status and problem title it is reported with.
+   *
+   * @param status the HTTP status of the error response
+   * @param title the short, fixed title of the problem
+   */
   LocationScopeErrorCode(HttpStatus status, String title) {
     this.status = status;
     this.title = title;

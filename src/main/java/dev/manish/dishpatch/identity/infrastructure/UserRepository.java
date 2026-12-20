@@ -36,6 +36,14 @@ public interface UserRepository extends Repository<User, UUID> {
   Optional<User> findById(UUID id);
 
   /**
+   * Whether the current tenant has a user with this id.
+   *
+   * @param id the user id
+   * @return true when there is one
+   */
+  boolean existsById(UUID id);
+
+  /**
    * Finds a user with a given status, such as one who may still sign in.
    *
    * @param id the user id

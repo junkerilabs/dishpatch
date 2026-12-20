@@ -18,6 +18,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -231,7 +232,7 @@ class StaffLocationsIT {
   }
 
   private UUID saveUser(Tenant tenant, String name, Role role) {
-    String email = "u-" + UUID.randomUUID() + "@example.com";
+    String email = TestData.email();
     return inTransaction(tenant, () -> users.save(new User(email, HASH, name, role)).getId());
   }
 
