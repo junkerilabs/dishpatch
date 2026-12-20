@@ -139,12 +139,18 @@ public class StaffLocations implements ManagedLocations {
    */
   @Transactional(readOnly = true)
   public Set<UUID> locationsOf(UUID userId) {
-    if (users.findById(userId).isEmpty()) {
+    if (!users.existsById(userId)) {
       throw notFound("No such user");
     }
     return of(userId);
   }
 
+  /**
+   * Refuses a location the current tenant doesn't have.
+   *
+   * @param locationId the location
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when there is no such location
+   */
   private void requireLocation(UUID locationId) {
     boolean exists =
         Boolean.TRUE.equals(
@@ -163,6 +169,12 @@ public class StaffLocations implements ManagedLocations {
         action, AuditEvent.Outcome.SUCCESS, null, TARGET_TYPE, userId + "/" + locationId);
   }
 
+  /**
+   * The error for a user or location the current tenant doesn't have.
+   *
+   * @param detail what was not found
+   * @return the error
+   */
   private static DomainException notFound(String detail) {
     return new DomainException(PlatformErrorCode.NOT_FOUND, detail);
   }

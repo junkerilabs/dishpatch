@@ -7,6 +7,7 @@ import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.Mailbox;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +19,7 @@ import org.junit.jupiter.api.Test;
 class PasswordE2eIT extends ApiE2eTest {
 
   private static final String AUTH = SignInController.AUTH_PATH;
-  private static final String NEW_PASSWORD = "a brand new passphrase";
+  private static final String NEW_PASSWORD = UUID.randomUUID().toString();
   private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @Test
@@ -91,7 +92,7 @@ class PasswordE2eIT extends ApiE2eTest {
     browser
         .post(
             AUTH + "/password/change",
-            Map.of("currentPassword", "not my password", "newPassword", NEW_PASSWORD))
+            Map.of("currentPassword", WRONG_PASSWORD, "newPassword", NEW_PASSWORD))
         .expectStatus()
         .isEqualTo(422)
         .expectBody()
