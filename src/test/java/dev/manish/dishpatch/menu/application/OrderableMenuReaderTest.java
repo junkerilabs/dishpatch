@@ -44,6 +44,9 @@ class OrderableMenuReaderTest {
     assertThat(items).hasSize(2);
     OrderableMenu.Item orderable = items.get(curry.id());
     assertThat(orderable.name()).isEqualTo("Curry");
+    assertThat(orderable.categoryId())
+        .isNotNull()
+        .isNotEqualTo(items.get(samosa.id()).categoryId());
     assertThat(orderable.price()).isEqualByComparingTo("9.50");
     assertThat(orderable.available()).isTrue();
     assertThat(orderable.groups())
