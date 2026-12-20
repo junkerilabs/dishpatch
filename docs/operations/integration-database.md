@@ -27,8 +27,8 @@ limit, to its job summary.
 
 Pull request runs take turns: only one runs at a time across all pull requests, and a running one is
 never cancelled. Runs for `main` take turns in a line of their own, so they are never dropped for a
-pull request run. GitHub keeps one waiting run per line; a newer one replaces it, and the replaced
-run shows as cancelled until it is run again (re-run it from the Actions tab or push). Each run has
+pull request run. Waiting runs queue in order, up to 100 per line (`queue: max`), so no pull request
+is left with a cancelled required check because a newer run came in behind it. Each run has
 its own database, so a `main` run and a pull request run can overlap safely. Within a run, the test
 contexts share the one database, so only one Spring test context is kept open at a time
 (`spring.test.context.cache.maxSize=1`). A second open context would run its own background-task
