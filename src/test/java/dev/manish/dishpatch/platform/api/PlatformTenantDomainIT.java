@@ -17,6 +17,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,7 +71,7 @@ class PlatformTenantDomainIT {
     String host = slug + ".example.com";
     JsonNode added =
         read(
-            asOperator(post(domains()).content(domain(" " + host.toUpperCase() + ". ")))
+            asOperator(post(domains()).content(domain(" " + host.toUpperCase(Locale.ROOT) + ". ")))
                 .andExpect(status().isCreated())
                 .andExpect(matchesContract())
                 .andExpect(header().exists(HttpHeaders.LOCATION))
@@ -138,7 +139,7 @@ class PlatformTenantDomainIT {
     String host = slug + ".example.com";
     asOperator(post(domains()).content(domain(host))).andExpect(status().isCreated());
 
-    asOperator(post(domains()).content(domain(host.toUpperCase())))
+    asOperator(post(domains()).content(domain(host.toUpperCase(Locale.ROOT))))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("TENANT_DOMAIN_TAKEN"));

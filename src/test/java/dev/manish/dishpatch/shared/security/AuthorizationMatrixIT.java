@@ -164,6 +164,24 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/restore",
               OPERATORS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations/{provider}",
+              OPERATORS,
+              "{\"enabled\":false}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations/{provider}",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/integrations/{provider}"
+                  + "/test",
+              OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/location-categories", OPERATORS),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/location-categories", OPERATORS),
           new Endpoint(
