@@ -3187,8 +3187,7 @@
             "pattern" : "(?s).*\\S.*"
           },
           "priceDelta" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           }
         }
       },
@@ -3201,8 +3200,7 @@
             "minLength" : 0
           },
           "priceDelta" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           }
         },
         "required" : [ "name" ]
@@ -3228,7 +3226,7 @@
             "format" : "int32"
           },
           "priceDelta" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -3326,8 +3324,7 @@
             "minLength" : 0
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "tags" : {
             "type" : "array",
@@ -3448,8 +3445,7 @@
             "pattern" : "(?s).*\\S.*"
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "tags" : {
             "type" : "array",
@@ -3499,7 +3495,7 @@
             "format" : "int32"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -3525,8 +3521,7 @@
             "enum" : [ "AVAILABLE", "SOLD_OUT", "HIDDEN" ]
           },
           "price" : {
-            "type" : "number",
-            "minimum" : 0.0
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -3550,7 +3545,7 @@
             "format" : "uuid"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
@@ -3777,7 +3772,7 @@
             "type" : "string"
           },
           "priceDelta" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -3834,7 +3829,7 @@
             "type" : "string"
           },
           "price" : {
-            "type" : "number"
+            "type" : "string"
           },
           "soldOutUntil" : {
             "type" : "string",
