@@ -66,7 +66,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Restaurants' SMTP passwords are encrypted in the database | `TenantMailSettingsTest`, `TenantMailSettingsServiceTest` | Met |
 | Payment and integration keys are encrypted in the database | KAN-143 (in progress) | Open |
 | Secrets live only in environment variables and `deploy/.env`; the whole Git history is scanned for secrets in CI | `docs/operations/security-scanning.md`, required check "Scan history for secrets" | Met |
-| The application's database login can't change the schema, the audit log or Flyway's history | `RuntimeLoginIT` (PR #85, KAN-209) | Met once PR #85 merges |
+| The application's database login can't change the schema, the audit log or Flyway's history | `RuntimeLoginIT` (KAN-209) | Met |
 
 ## Tenant isolation
 
@@ -89,7 +89,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Anything not opened is refused: unknown API paths, paths outside the API, handlers without a rule | `SecurityConfigurationTest` | Met |
 | The matrix proves authorization, not just that an endpoint answered with an error. Method security runs after Spring validates the body, so a caller without the role can get 400 instead of 403 for an invalid body. Every endpoint that reads a body therefore has a sample body that passes validation. Callers who are let through must reach the handler with no validation or malformed-request error, and callers who aren't must get a security refusal with the right status: 401 without a token the route accepts (anonymous, or the other audience's token), 403 for a signed-in caller without the role. Path variables are filled with real-looking values (a date for date variables). | `AuthorizationMatrixIT.caller_isLetThroughOnlyWhenTheMatrixSaysSo`, `AuthorizationMatrixIT.matrix_givesEveryBodyEndpointSampleBody` (fails when an endpoint that reads a body has no sample) | Met for phase 2; enforced for later phases |
 | Operator tokens are accepted only on platform routes | `AuthorizationMatrixIT`, `AccessTokenTest.issueForTenant_operatorAudience_isRefused` | Met |
-| Refused calls by signed-in users are audited, and the audit log can't be changed | `AuditLogIT`, `AuthorizationDeniedLoggerTest`, `RuntimeLoginIT` (PR #85, KAN-209) | Met once PR #85 merges |
+| Refused calls by signed-in users are audited, and the audit log can't be changed | `AuditLogIT`, `AuthorizationDeniedLoggerTest`, `RuntimeLoginIT` (KAN-209) | Met |
 
 ## Transport and browser
 
