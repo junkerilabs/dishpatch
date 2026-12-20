@@ -1,0 +1,158 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Order lists and details over real HTTP (KAN-97): owners see every location, managers only theirs
+ * (BR-007), customers only their own orders, and pages follow one another by cursor without gaps or
+ * repeats.
+ */
+class OrderE2eIT extends ApiE2eTest {
+
+  private static final String PATH = "/api/v1/orders";
+
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private StripeStub.Orders stripeOrders;
+
+  @Test
+  void owners_pageEveryOrderByCursor_andManagersSeeOnlyTheirLocation() {
+    Tenant tenant = newTenant();
+    UUID main = stripeAccounts.saveLocation(tenant);
+    UUID harbor = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    List<UUID> all = new ArrayList<>();
+    for (int i = 0; i < 3; i++) {
+      all.add(order(tenant, main, customer, "MS-" + i));
+    }
+    all.add(order(tenant, harbor, customer, "HB-1"));
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    List<String> seen = new ArrayList<>();
+    String cursor = null;
+    do {
+      JsonNode page = read(owner, PATH + "?size=3" + (cursor == null ? "" : "&cursor=" + cursor));
+      page.get("orders").forEach(order -> seen.add(order.get("id").asString()));
+      cursor = page.hasNonNull("nextCursor") ? page.get("nextCursor").asString() : null;
+    } while (cursor != null);
+    assertThat(seen)
+        .hasSize(4)
+        .doesNotHaveDuplicates()
+        .containsExactlyInAnyOrderElementsOf(all.stream().map(UUID::toString).toList());
+
+    String managerEmail = newEmail();
+    UUID manager = saveUser(tenant, managerEmail, Role.MANAGER).getId();
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/locations/" + harbor + "/staff/" + manager,
+            null,
+            headers -> {})
+        .expectStatus()
+        .is2xxSuccessful();
+    ApiSession boss = browser(tenant);
+    boss.signIn(managerEmail, PASSWORD);
+    JsonNode harborOnly = read(boss, PATH);
+    assertThat(harborOnly.get("orders")).hasSize(1);
+    assertThat(harborOnly.get("orders").get(0).get("orderNumber").asString()).isEqualTo("HB-1");
+    boss.get(PATH + "?locationId=" + main)
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOCATION_NOT_ASSIGNED");
+    boss.get(PATH + "/" + all.get(0)).expectStatus().isNotFound();
+    boss.get(PATH + "/" + all.get(3))
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .exists("ETag")
+        .expectBody()
+        .jsonPath("$.lines[0].itemName")
+        .isEqualTo("Cola")
+        .jsonPath("$.payment")
+        .isEqualTo("AWAITING_CARD_PAYMENT")
+        .jsonPath("$.totals.total")
+        .isEqualTo(2.5);
+  }
+
+  @Test
+  void customers_seeOnlyTheirOwnOrders_andFiltersNarrowTheList() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID ana = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID theirs = order(tenant, location, ana, "MS-1");
+    final UUID someoneElses =
+        order(tenant, location, saveUser(tenant, newEmail(), Role.CUSTOMER).getId(), "MS-2");
+    ApiSession customer = browser(tenant);
+    customer.signIn(email, PASSWORD);
+
+    JsonNode mine = read(customer, PATH);
+    assertThat(mine.get("orders")).hasSize(1);
+    assertThat(mine.get("orders").get(0).get("id").asString()).isEqualTo(theirs.toString());
+    assertThat(mine.hasNonNull("nextCursor")).isFalse();
+    customer.get(PATH + "/" + theirs).expectStatus().isOk();
+    customer.get(PATH + "/" + someoneElses).expectStatus().isNotFound();
+
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+    assertThat(read(owner, PATH + "?orderNumber=MS-2").get("orders")).hasSize(1);
+    assertThat(read(owner, PATH + "?status=CONFIRMED").get("orders")).isEmpty();
+    assertThat(read(owner, PATH + "?fulfillment=PICKUP").get("orders")).hasSize(2);
+    assertThat(read(owner, PATH + "?fulfillment=DELIVERY").get("orders")).isEmpty();
+    assertThat(
+            read(owner, PATH + "?from=2000-01-01T00:00:00Z&to=2001-01-01T00:00:00Z").get("orders"))
+        .isEmpty();
+  }
+
+  @Test
+  void badCursorsAndSizes_areRefused() {
+    Tenant tenant = newTenant();
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    owner
+        .get(PATH + "?cursor=bm8tc2VwYXJhdG9y")
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ORDER_CURSOR_INVALID");
+    owner
+        .get(PATH + "?size=101")
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("VALIDATION_FAILED");
+  }
+
+  private UUID order(Tenant tenant, UUID location, UUID customer, String number) {
+    return stripeOrders.save(
+        tenant, cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, number));
+  }
+
+  private ApiSession signedIn(Tenant tenant, Role role) {
+    String email = newEmail();
+    saveUser(tenant, email, role);
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
+  }
+
+  private static JsonNode read(ApiSession session, String path) {
+    return JsonMapper.shared()
+        .readTree(
+            session.get(path).expectStatus().isOk().expectBody().returnResult().getResponseBody());
+  }
+}

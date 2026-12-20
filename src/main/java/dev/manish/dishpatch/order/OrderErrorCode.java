@@ -19,7 +19,10 @@ public enum OrderErrorCode implements ErrorCode {
   ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
 
   /** A payment was reported for an order whose money was already paid back. */
-  ORDER_ALREADY_REFUNDED(HttpStatus.CONFLICT, "Order already refunded");
+  ORDER_ALREADY_REFUNDED(HttpStatus.CONFLICT, "Order already refunded"),
+
+  /** A page cursor that this API did not hand out, or that was changed (KAN-97). */
+  ORDER_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor");
 
   private final HttpStatus status;
   private final String title;

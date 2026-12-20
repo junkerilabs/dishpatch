@@ -11,7 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves the current tenant's orders. Orders are never deleted. */
-public interface OrderRepository extends Repository<Order, UUID> {
+public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRepository {
 
   /**
    * Saves a new or changed order with its lines.
