@@ -12,14 +12,19 @@ import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.pricing.PricedOrder;
 import dev.manish.dishpatch.pricing.PricingRequest;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 /** Orders priced by the real calculator, for the order tests. */
 public final class OrderFixtures {
+
+  /** The guest's email as the order keeps it: the fixture passes it upper-cased. */
+  public static final String GUEST_EMAIL = TestData.email();
 
   /** When the fixture orders are placed. */
   public static final Instant PLACED_AT = Instant.parse("2026-12-19T17:00:00Z");
@@ -54,7 +59,7 @@ public final class OrderFixtures {
     return new NewOrder(
         locationId,
         orderNumber,
-        new OrderCustomer.Guest(" Ana ", "Ana@Example.com", "+12125550123"),
+        new OrderCustomer.Guest(" Ana ", GUEST_EMAIL.toUpperCase(Locale.ROOT), "+12125550123"),
         Fulfillment.PICKUP,
         Optional.empty(),
         PaymentMethod.ONLINE,

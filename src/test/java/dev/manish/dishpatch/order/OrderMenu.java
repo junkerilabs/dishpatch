@@ -47,6 +47,7 @@ public record OrderMenu(UUID burgerId, UUID colaId, UUID cheeseId) {
         items.save(MenuItem.brandWide(category, "Burger", "", new BigDecimal("9.50"), 0)).getId();
     UUID cola =
         items.save(MenuItem.brandWide(category, "Cola", "", new BigDecimal("2.50"), 1)).getId();
+    // skipcq: JAVA-W1035 a record with three fields, not a class of static members
     return new OrderMenu(burger, cola, cheese);
   }
 }

@@ -10,6 +10,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
 import java.util.Map;
 import java.util.UUID;
@@ -40,8 +41,6 @@ import tools.jackson.databind.json.JsonMapper;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 class CsrfCookieIT {
 
-  private static final String PASSWORD = "correct horse battery";
-
   @Autowired private MockMvc mvc;
   @Autowired private UserRepository users;
   @Autowired private PasswordEncoder passwordEncoder;
@@ -57,12 +56,12 @@ class CsrfCookieIT {
         .sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, slug, slug)
         .update();
+    String email = TestData.email();
+    String password = TestData.password();
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      users.save(
-          new User("ana@example.com", passwordEncoder.encode(PASSWORD), "Ana", Role.CUSTOMER));
+      users.save(new User(email, passwordEncoder.encode(password), "Ana", Role.CUSTOMER));
     }
-    String credentials =
-        json.writeValueAsString(Map.of("email", "ana@example.com", "password", PASSWORD));
+    String credentials = json.writeValueAsString(Map.of("email", email, "password", password));
 
     MvcResult csrf =
         mvc.perform(get("/api/v1/auth/csrf").header("X-Tenant", slug))
@@ -96,7 +95,7 @@ class CsrfCookieIT {
     mvc.perform(
             post("/api/v1/auth/login")
                 .header("X-Tenant", slug)
-                .header("X-XSRF-TOKEN", "not-the-token")
+                .header("X-XSRF-TOKEN", TestData.secret("", 36))
                 .cookie(xsrf)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(credentials))

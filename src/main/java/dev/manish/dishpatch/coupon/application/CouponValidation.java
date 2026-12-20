@@ -65,6 +65,6 @@ public class CouponValidation implements CouponChecks {
   }
 
   private static DomainException refused(CouponErrorCode code) {
-    return new DomainException(code, code.title() + ".");
+    return new DomainException(code, "%s.".formatted(code.title()));
   }
 }

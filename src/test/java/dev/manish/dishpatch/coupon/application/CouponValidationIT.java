@@ -31,6 +31,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -106,7 +107,8 @@ class CouponValidationIT {
   void createMenu() {
     jdbc = JdbcClient.create(dataSource);
     tenants =
-        TwoTenants.create(tenantRepository, "cpn-" + UUID.randomUUID().toString().substring(0, 8));
+        TwoTenants.create(
+            tenantRepository, "cpn-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
     inOwner(() -> {
       locationId = locations.save(location()).getId();
       categoryId = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
@@ -119,7 +121,8 @@ class CouponValidationIT {
               .getId();
       colaId =
           items.save(MenuItem.brandWide(categoryId, "Cola", "", new BigDecimal("2.50"), 1)).getId();
-      customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
+      customerId =
+          users.save(new User(TestData.email(), HASH, TestData.fullName(), Role.CUSTOMER)).getId();
       return null;
     });
   }
@@ -128,7 +131,9 @@ class CouponValidationIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }

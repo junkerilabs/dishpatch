@@ -145,7 +145,7 @@ class CouponScenarioTest {
                   assertThat(error.code())
                       .isEqualTo(
                           CouponErrorCode.valueOf(
-                              "COUPON_" + outcome.substring("REJECTED_".length()))));
+                              "COUPON_%s".formatted(outcome.substring("REJECTED_".length())))));
     }
   }
 

@@ -11,6 +11,7 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.EmailChangeRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.support.TestData;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -40,7 +41,7 @@ class EmailChangesTest {
     when(users.findByIdAndStatus(userId, UserStatus.ACTIVE)).thenReturn(Optional.empty());
 
     assertThatExceptionOfType(DomainException.class)
-        .isThrownBy(() -> emailChanges.request(userId, "new@pasta.test", "password"))
+        .isThrownBy(() -> emailChanges.request(userId, TestData.email(), TestData.password()))
         .satisfies(
             refusal -> assertThat(refusal.code()).isEqualTo(IdentityErrorCode.INVALID_CREDENTIALS));
     verifyNoInteractions(changes, emails);

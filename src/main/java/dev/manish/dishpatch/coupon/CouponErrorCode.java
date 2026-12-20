@@ -44,15 +44,7 @@ public enum CouponErrorCode implements ErrorCode {
    * Coupon terms that do not fit the coupon's type, or amounts, dates or limits that make no sense.
    * Not a reason to refuse an order: it comes from creating or changing a coupon.
    */
-  COUPON_TERMS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon terms are not valid"),
-
-  /** Another coupon of the tenant has the same code, in any case. */
-  COUPON_CODE_TAKEN(HttpStatus.CONFLICT, "Coupon code already in use"),
-
-  /** A location, customer, menu item or category the coupon names does not exist. */
-  COUPON_TARGET_NOT_FOUND(
-      HttpStatus.UNPROCESSABLE_CONTENT,
-      "Coupon names a location, customer or item that does not exist");
+  COUPON_TERMS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon terms are not valid");
 
   private final HttpStatus status;
   private final String title;
