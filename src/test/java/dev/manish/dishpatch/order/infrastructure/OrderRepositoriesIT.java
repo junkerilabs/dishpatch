@@ -103,7 +103,9 @@ class OrderRepositoriesIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
@@ -215,16 +217,20 @@ class OrderRepositoriesIT {
   void sequenceTable_countsPerLocation() {
     UUID tenant = tenants.owner().getId();
     jdbc.sql(
-            "insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)"
-                + " values (:id, :t, :l, current_date)")
+            """
+            insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)
+            values (:id, :t, :l, current_date)\
+            """)
         .param("id", UUID.randomUUID())
         .param("t", tenant)
         .param("l", locationId)
         .update();
     long next =
         jdbc.sql(
-                "update order_number_sequences set last_number = last_number + 1"
-                    + " where tenant_id = :t and location_id = :l returning last_number")
+                """
+                update order_number_sequences set last_number = last_number + 1
+                where tenant_id = :t and location_id = :l returning last_number\
+                """)
             .param("t", tenant)
             .param("l", locationId)
             .query(Long.class)
