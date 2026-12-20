@@ -95,10 +95,11 @@ public class PrintRequests {
           PlatformErrorCode.VALIDATION_FAILED,
           "document must be KITCHEN_TICKET or CUSTOMER_RECEIPT.");
     }
-    orders
-        .find(orderId)
-        .filter(order -> order.locationId().equals(locationId))
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "Order not found"));
+    boolean atLocation =
+        orders.find(orderId).filter(order -> order.locationId().equals(locationId)).isPresent();
+    if (!atLocation) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "Order not found");
+    }
     Instant now = clock.instant();
     schedule(
         "reprint:%s:%s:%d".formatted(orderId, document, now.toEpochMilli()),
@@ -123,9 +124,9 @@ public class PrintRequests {
    */
   @Transactional
   public void testPrint(UUID locationId, UUID printerId, UUID requestedBy) {
-    printers
-        .findByIdAndLocationId(printerId, locationId)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "Printer not found"));
+    if (printers.findByIdAndLocationId(printerId, locationId).isEmpty()) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "Printer not found");
+    }
     Instant now = clock.instant();
     schedule(
         "test:%s:%d".formatted(printerId, now.toEpochMilli()),

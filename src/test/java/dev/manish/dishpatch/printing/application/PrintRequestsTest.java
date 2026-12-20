@@ -65,7 +65,7 @@ class PrintRequestsTest {
   }
 
   @Test
-  void orderPlaced_atALocationThatPrintsOnPlacement_schedulesOneAutomaticTask() {
+  void orderPlaced_whereOrdersPrintOnPlacement_schedulesOneAutomaticTask() {
     printsAutomatically(AutoPrint.ON_PLACED);
 
     requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
@@ -78,7 +78,7 @@ class PrintRequestsTest {
   }
 
   @Test
-  void orderPlaced_atALocationThatPrintsOnAcceptanceOrNever_schedulesNothing() {
+  void orderPlaced_whereOrdersPrintLaterOrNever_schedulesNothing() {
     printsAutomatically(AutoPrint.ON_ACCEPTED);
     requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
 
@@ -89,7 +89,7 @@ class PrintRequestsTest {
   }
 
   @Test
-  void orderAccepted_atALocationThatPrintsOnAcceptance_schedulesOneAutomaticTask() {
+  void orderAccepted_whereOrdersPrintOnAcceptance_schedulesOneAutomaticTask() {
     printsAutomatically(AutoPrint.ON_ACCEPTED);
 
     requests.onOrderStatusChanged(
@@ -148,7 +148,7 @@ class PrintRequestsTest {
   }
 
   @Test
-  void reprint_ofATestPageOrNoDocument_isAValidationFailure() {
+  void reprint_ofTestPageOrNoDocument_isValidationFailure() {
     for (PrintDocument document : new PrintDocument[] {PrintDocument.TEST_PAGE, null}) {
       assertThatThrownBy(() -> requests.reprint(LOCATION, ORDER, document, STAFF))
           .isInstanceOfSatisfying(
@@ -158,7 +158,7 @@ class PrintRequestsTest {
   }
 
   @Test
-  void testPrint_onAPrinterAtTheLocation_schedulesATestPageAndAuditsIt() {
+  void testPrint_onPrinterAtTheLocation_schedulesTestPageAndAuditsIt() {
     UUID printerId = UUID.randomUUID();
     given(printers.findByIdAndLocationId(printerId, LOCATION))
         .willReturn(Optional.of(new Printer(LOCATION, "CPU1", "Kitchen", PrinterRole.KITCHEN)));

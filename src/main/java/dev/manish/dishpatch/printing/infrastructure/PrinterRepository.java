@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
 import dev.manish.dishpatch.printing.domain.Printer;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +36,7 @@ public interface PrinterRepository extends Repository<Printer, UUID> {
    * @param locationId the location
    * @return the printers
    */
+  @BoundedResult("one location's printers, a few at a counter and in a kitchen")
   List<Printer> findAllByLocationId(UUID locationId);
 
   /**

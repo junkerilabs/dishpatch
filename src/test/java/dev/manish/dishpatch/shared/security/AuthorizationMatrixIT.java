@@ -82,6 +82,9 @@ class AuthorizationMatrixIT {
 
   private static final String PRINTERS = "/api/v1/locations/{locationId}/printers";
 
+  private static final String PRINT_JOBS =
+      "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
+
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
@@ -112,6 +115,10 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.GET, PRINTER_SETTINGS, MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.PUT, PRINTER_SETTINGS, MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINT_JOBS, STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST, PRINT_JOBS, STAFF_AND_ABOVE, "{\"document\":\"KITCHEN_TICKET\"}"),
+          new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
           new Endpoint(

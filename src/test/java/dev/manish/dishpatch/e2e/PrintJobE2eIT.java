@@ -1,0 +1,108 @@
+package dev.manish.dishpatch.e2e;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.order.TestOrders;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestLocations;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * Staff reprint an order and read its print history, and a manager prints a test page, over real
+ * HTTP (KAN-141). The broker is not part of these tests, so the background jobs find printing
+ * turned off and record nothing.
+ */
+class PrintJobE2eIT extends ApiE2eTest {
+
+  @Autowired private DataSource dataSource;
+  @Autowired private ApplicationContext beans;
+
+  @Test
+  void staffReprintOrder_managerPrintsTestPage_onlyAtTheirOwnLocation() {
+    Tenant tenant = newTenant();
+    String ownerEmail = newEmail();
+    String managerEmail = newEmail();
+    String staffEmail = newEmail();
+    String otherManagerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    UUID managerId = saveUser(tenant, managerEmail, Role.MANAGER).getId();
+    UUID staffId = saveUser(tenant, staffEmail, Role.STAFF).getId();
+    saveUser(tenant, otherManagerEmail, Role.MANAGER);
+    ApiSession owner = signedIn(tenant, ownerEmail);
+    ApiSession manager = signedIn(tenant, managerEmail);
+    ApiSession staff = signedIn(tenant, staffEmail);
+    ApiSession otherManager = signedIn(tenant, otherManagerEmail);
+    UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
+    String location = "/api/v1/locations/" + locationId;
+    owner
+        .send(HttpMethod.PUT, location + "/staff/" + managerId, null, headers -> {})
+        .expectStatus()
+        .isNoContent();
+    owner
+        .send(HttpMethod.PUT, location + "/staff/" + staffId, null, headers -> {})
+        .expectStatus()
+        .isNoContent();
+    UUID orderId = TestOrders.place(beans, tenant.getId(), locationId, "DT-8001");
+    String jobs = location + "/orders/" + orderId + "/print-jobs";
+
+    staff.post(jobs, Map.of("document", "KITCHEN_TICKET")).expectStatus().isAccepted();
+    staff
+        .post(jobs, Map.of("document", "TEST_PAGE"))
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("VALIDATION_FAILED");
+    otherManager
+        .post(jobs, Map.of("document", "KITCHEN_TICKET"))
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOCATION_NOT_ASSIGNED");
+    staff
+        .get(jobs)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.page.totalElements")
+        .isEqualTo(0);
+
+    String printer =
+        manager
+            .post(
+                location + "/printers",
+                Map.of(
+                    "cpuId",
+                    "E2E" + UUID.randomUUID().toString().replace("-", "").substring(0, 9),
+                    "name",
+                    "Counter",
+                    "role",
+                    "RECEIPT"))
+            .expectStatus()
+            .isCreated()
+            .returnResult()
+            .getResponseHeaders()
+            .getLocation()
+            .getPath();
+
+    staff.post(printer + "/test-print", null).expectStatus().isForbidden();
+    manager.post(printer + "/test-print", null).expectStatus().isAccepted();
+    manager
+        .post(location + "/printers/" + UUID.randomUUID() + "/test-print", null)
+        .expectStatus()
+        .isNotFound();
+  }
+
+  private ApiSession signedIn(Tenant tenant, String email) {
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
+  }
+}

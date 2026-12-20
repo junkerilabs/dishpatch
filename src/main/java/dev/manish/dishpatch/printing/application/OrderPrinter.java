@@ -1,7 +1,7 @@
 package dev.manish.dishpatch.printing.application;
 
-import dev.manish.dishpatch.location.LocationProfile;
 import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.CustomerReceipt;
@@ -119,7 +119,8 @@ public class OrderPrinter {
     }
     LocationProfile profile = location.get();
     PrintableOrder document =
-        OrderDocuments.from(order.get(), profile.zone(), locale(profile), new DueTime.Unknown());
+        OrderDocuments.from(
+            order.get(), profile.timeZone(), locale(profile), new DueTime.Unknown());
     PrintableStore store = store(profile);
     List<Printer> available = printers.findAllByLocationId(task.locationId());
     for (PrintDocument kind : documents(task, options)) {
@@ -144,7 +145,7 @@ public class OrderPrinter {
     if (options.customerCopies() > 0) {
       documents.add(PrintDocument.CUSTOMER_RECEIPT);
     }
-    return documents;
+    return List.copyOf(documents);
   }
 
   private static int copies(PrintDocument document, PrintOptions options) {
@@ -175,7 +176,7 @@ public class OrderPrinter {
         options,
         writer ->
             TestPage.lines(
-                location.name(), printer.getName(), clock.instant(), location.zone(), writer));
+                location.name(), printer.getName(), clock.instant(), location.timeZone(), writer));
   }
 
   private static byte[] bytes(
@@ -190,10 +191,10 @@ public class OrderPrinter {
   }
 
   private static PrintableStore store(LocationProfile location) {
-    LocationProfile.Address address = location.address();
+    LocationProfiles.Address address = location.address();
     List<String> lines = new ArrayList<>();
     lines.add(address.line1());
-    if (!address.line2().isBlank()) {
+    if (address.line2() != null && !address.line2().isBlank()) {
       lines.add(address.line2());
     }
     lines.add("%s, %s %s".formatted(address.city(), address.region(), address.postalCode()));

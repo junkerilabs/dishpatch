@@ -37,7 +37,14 @@ public record PrintTask(
 
   static PrintTask automatic(UUID locationId, UUID orderId) {
     return new PrintTask(
-        PrintReason.AUTOMATIC, locationId, orderId, null, null, null, tenant(), requestId());
+        PrintReason.AUTOMATIC,
+        locationId,
+        orderId,
+        null,
+        null,
+        null,
+        currentTenant(),
+        currentRequest());
   }
 
   static PrintTask reprint(
@@ -49,8 +56,8 @@ public record PrintTask(
         document,
         null,
         requestedBy,
-        tenant(),
-        requestId());
+        currentTenant(),
+        currentRequest());
   }
 
   static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy) {
@@ -61,15 +68,15 @@ public record PrintTask(
         PrintDocument.TEST_PAGE,
         printerId,
         requestedBy,
-        tenant(),
-        requestId());
+        currentTenant(),
+        currentRequest());
   }
 
-  private static UUID tenant() {
+  private static UUID currentTenant() {
     return TenantTaskData.currentTenantId();
   }
 
-  private static String requestId() {
+  private static String currentRequest() {
     return RequestIdTaskData.currentRequestId();
   }
 }
