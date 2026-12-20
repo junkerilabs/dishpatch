@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,9 @@ class RateLimitIT {
   @Autowired private MockMvc mvc;
   @Autowired private DataSource dataSource;
 
+  private final String credentials =
+      "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(TestData.email(), TestData.password());
+
   @Test
   void signInOverTheLimit_gets429ProblemWithRetryAfter() throws Exception {
     String slug = "t-" + UUID.randomUUID();
@@ -59,6 +63,6 @@ class RateLimitIT {
             .with(csrf())
             .header("X-Tenant", slug)
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"email\":\"nobody@example.com\",\"password\":\"not the password\"}"));
+            .content(credentials));
   }
 }

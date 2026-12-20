@@ -19,6 +19,9 @@ class TestDataTest {
   void ipAddresses_parse() throws Exception {
     assertThat(InetAddress.getByName(TestData.ipv4()).getAddress()).hasSize(4);
     assertThat(InetAddress.getByName(TestData.ipv6()).getAddress()).hasSize(16);
+    InetAddress publicAddress = InetAddress.getByName(TestData.publicIpv4());
+    assertThat(publicAddress.isLoopbackAddress() || publicAddress.isSiteLocalAddress()).isFalse();
+    assertThat(publicAddress.isLinkLocalAddress()).isFalse();
   }
 
   @Test
