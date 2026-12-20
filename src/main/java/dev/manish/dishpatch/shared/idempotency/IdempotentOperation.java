@@ -1,0 +1,15 @@
+package dev.manish.dishpatch.shared.idempotency;
+
+/**
+ * The requests that take an idempotency key. A key is scoped to one operation, so the same key on
+ * an order and on a payment are two separate keys. The names are stored, so renaming one needs a
+ * migration.
+ */
+public enum IdempotentOperation {
+
+  /** Placing an order. */
+  CREATE_ORDER,
+
+  /** Starting a payment for an order. */
+  CREATE_PAYMENT
+}
