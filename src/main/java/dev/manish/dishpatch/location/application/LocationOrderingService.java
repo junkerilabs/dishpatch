@@ -65,6 +65,13 @@ public class LocationOrderingService implements LocationOrdering {
   }
 
   @Override
+  public Charges charges(UUID locationId) {
+    PublicLocation location = locations.get(locationId);
+    OrderingRules rules = location.rules();
+    return new Charges(rules.taxRate(), new Money(rules.serviceFee(), location.currency()));
+  }
+
+  @Override
   public DeliveryCheck checkDelivery(UUID locationId, double latitude, double longitude) {
     return answer(zones.quote(locationId, new Coordinates(latitude, longitude)));
   }

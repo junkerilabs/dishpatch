@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location;
 
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,6 +64,24 @@ public interface LocationOrdering {
    *     otherwise its general minimum
    */
   record PickupCheck(boolean offered, Money minOrderAmount) {}
+
+  /**
+   * What the location adds to every order: its tax rate and service fee.
+   *
+   * @param locationId the location
+   * @return the charges
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  Charges charges(UUID locationId);
+
+  /**
+   * What a location adds to every order.
+   *
+   * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
+   * @param serviceFee the fee added to every order, in the location's currency
+   */
+  record Charges(BigDecimal taxRate, Money serviceFee) {}
 
   /**
    * A location's ordering status at a moment.

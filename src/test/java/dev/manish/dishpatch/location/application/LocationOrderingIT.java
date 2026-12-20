@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
 import dev.manish.dishpatch.location.LocationOrdering;
+import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
@@ -168,6 +169,24 @@ class LocationOrderingIT {
     assertThat(fallback).isEqualTo(new PickupCheck(true, Money.of("12.00", "USD")));
     assertThat(pickupOnly).isEqualTo(new PickupCheck(false, Money.of("8.00", "USD")));
     assertThatThrownBy(() -> TwoTenants.as(tenants.other(), () -> ordering.checkPickup(own)))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
+  }
+
+  @Test
+  void charges_giveTheTaxRateAndServiceFee() {
+    UUID id = location(null);
+    JdbcClient.create(dataSource)
+        .sql("update locations set tax_rate = 0.08875, service_fee = 1.50 where id = ?")
+        .params(id)
+        .update();
+
+    Charges charges = TwoTenants.as(tenants.owner(), () -> ordering.charges(id));
+
+    assertThat(charges.taxRate()).isEqualByComparingTo("0.08875");
+    assertThat(charges.serviceFee()).isEqualTo(Money.of("1.50", "USD"));
+    assertThatThrownBy(() -> TwoTenants.as(tenants.other(), () -> ordering.charges(id)))
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
