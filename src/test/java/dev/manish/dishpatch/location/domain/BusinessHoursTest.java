@@ -373,7 +373,7 @@ class BusinessHoursTest {
   }
 
   @Test
-  void constructor_withoutAClosureValue_isRefused() {
+  void constructor_withoutClosureValue_isRefused() {
     assertThatThrownBy(() -> new BusinessHours(NEW_YORK, List.of(), Map.of(), BUFFER, null, true))
         .isInstanceOf(NullPointerException.class);
   }
