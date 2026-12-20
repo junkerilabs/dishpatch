@@ -15,6 +15,7 @@ import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.domain.Order;
@@ -294,7 +295,11 @@ class OrderStatusesIT {
         OrderErrorCode.ORDER_NOT_PAID);
 
     Order paid = inOwner(() -> statuses.recordPaymentReceived(id));
+    inOwner(() -> statuses.recordPaymentReceived(id));
     assertThat(paid.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    assertThat(events.stream(OrderPaid.class))
+        .singleElement()
+        .isEqualTo(new OrderPaid(id, locationId));
     assertThat(
             inOwner(() ->
                     statuses.changeByStaff(
