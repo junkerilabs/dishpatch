@@ -1,0 +1,134 @@
+package dev.manish.dishpatch.order.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.PaymentStatus;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class OrderViewsTest {
+
+  private final UUID orderId = UUID.randomUUID();
+  private final UUID location = UUID.randomUUID();
+  private final OrderRepository orders = mock(OrderRepository.class);
+  private final OrderViews views = new OrderViews(orders);
+
+  @Test
+  void guestPickup_readsEveryLineChoiceAndAmountAsStored() {
+    when(orders.findById(orderId))
+        .thenReturn(
+            Optional.of(
+                saved(
+                    OrderFixtures.guestPickup(
+                        location,
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "MS-1"))));
+
+    OrderView view = views.find(orderId).orElseThrow();
+
+    assertThat(view.id()).isEqualTo(orderId);
+    assertThat(view.locationId()).isEqualTo(location);
+    assertThat(view.orderNumber()).isEqualTo("MS-1");
+    assertThat(view.status()).isEqualTo(OrderStatus.PENDING);
+    assertThat(view.placedAt()).isEqualTo(OrderFixtures.PLACED_AT);
+    assertThat(view.customerId()).isEmpty();
+    assertThat(view.guest())
+        .contains(new OrderView.Guest("Ana", "ana@example.com", "+12125550123"));
+    assertThat(view.isDelivery()).isFalse();
+    assertThat(view.specialInstructions()).isEqualTo("Ring the bell");
+    assertThat(view.payment()).isEqualTo(OrderView.Payment.AWAITING_CARD_PAYMENT);
+    assertThat(view.lines()).hasSize(2);
+    OrderView.Line burger = view.lines().get(0);
+    assertThat(burger.itemName()).isEqualTo("Burger");
+    assertThat(burger.quantity()).isEqualTo(2);
+    assertThat(burger.unitPrice()).isEqualByComparingTo("10.50");
+    assertThat(burger.lineTotal()).isEqualByComparingTo("21.00");
+    assertThat(burger.specialInstructions()).isEqualTo("<no onions>");
+    assertThat(burger.modifiers())
+        .singleElement()
+        .satisfies(cheese -> {
+          assertThat(cheese.groupName()).isEqualTo("Extras");
+          assertThat(cheese.choiceName()).isEqualTo("Cheese");
+          assertThat(cheese.priceDelta()).isEqualByComparingTo(BigDecimal.ONE);
+        });
+    assertThat(view.lines().get(1).specialInstructions()).isEmpty();
+    OrderView.Totals totals = view.totals();
+    assertThat(totals.discount()).isEqualTo(Money.of("2.00", "USD"));
+    assertThat(totals.tip()).isEqualTo(Money.of("3.00", "USD"));
+    assertThat(totals.refunded()).isEqualTo(Money.of("0", "USD"));
+    assertThat(
+            totals
+                .subtotal()
+                .minus(totals.discount())
+                .plus(totals.tax())
+                .plus(totals.serviceFee())
+                .plus(totals.deliveryFee())
+                .plus(totals.tip()))
+        .isEqualTo(totals.total());
+  }
+
+  @Test
+  void customerDelivery_readsTheCustomerAddressAndCashPayment() {
+    UUID customer = UUID.randomUUID();
+    when(orders.findById(orderId))
+        .thenReturn(
+            Optional.of(
+                saved(
+                    OrderFixtures.customerDelivery(
+                        location, customer, UUID.randomUUID(), "MS-2"))));
+
+    OrderView view = views.find(orderId).orElseThrow();
+
+    assertThat(view.customerId()).contains(customer);
+    assertThat(view.guest()).isEmpty();
+    assertThat(view.isDelivery()).isTrue();
+    assertThat(view.deliveryAddress())
+        .contains(new OrderView.Address("5 Elm St", "", "New York", "NY", "10002", "US", ""));
+    assertThat(view.payment()).isEqualTo(OrderView.Payment.CASH_DUE);
+    assertThat(view.specialInstructions()).isEmpty();
+  }
+
+  @Test
+  void paymentStates_followThePaymentStatus() {
+    assertThat(paymentWhen(PaymentStatus.PAID)).isEqualTo(OrderView.Payment.PAID);
+    assertThat(paymentWhen(PaymentStatus.FAILED))
+        .isEqualTo(OrderView.Payment.AWAITING_CARD_PAYMENT);
+    assertThat(paymentWhen(PaymentStatus.PARTIALLY_REFUNDED))
+        .isEqualTo(OrderView.Payment.PARTIALLY_REFUNDED);
+    assertThat(paymentWhen(PaymentStatus.REFUNDED)).isEqualTo(OrderView.Payment.REFUNDED);
+  }
+
+  @Test
+  void missingOrders_readAsEmpty() {
+    assertThat(views.find(orderId)).isEmpty();
+  }
+
+  private OrderView.Payment paymentWhen(PaymentStatus status) {
+    Order order =
+        saved(
+            OrderFixtures.guestPickup(
+                location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-3"));
+    ReflectionTestUtils.setField(order, "paymentStatus", status);
+    return OrderViews.view(order).payment();
+  }
+
+  private Order saved(NewOrder order) {
+    Order placed = Order.place(order);
+    ReflectionTestUtils.setField(placed, "id", orderId);
+    return placed;
+  }
+}
