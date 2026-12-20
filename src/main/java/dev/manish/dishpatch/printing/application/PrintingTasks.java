@@ -20,8 +20,6 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class PrintingTasks {
 
-  private static final Clock CLOCK = Clock.systemUTC();
-
   /**
    * Schedules print tasks for new and accepted orders, reprints and test pages.
    *
@@ -30,6 +28,7 @@ public class PrintingTasks {
    * @param orders reads orders
    * @param printers the printer table
    * @param events publishes audit events
+   * @param clock the time source
    * @return the service
    */
   @Bean
@@ -38,8 +37,9 @@ public class PrintingTasks {
       PrintSettings settings,
       OrderLookup orders,
       PrinterRepository printers,
-      ApplicationEventPublisher events) {
-    return new PrintRequests(scheduler, settings, orders, printers, events, CLOCK);
+      ApplicationEventPublisher events,
+      Clock clock) {
+    return new PrintRequests(scheduler, settings, orders, printers, events, clock);
   }
 
   /**
@@ -51,6 +51,7 @@ public class PrintingTasks {
    * @param printers the printer table
    * @param jobs the print job history
    * @param brokers picks the broker for a location
+   * @param clock the time source
    * @return the runner
    */
   @Bean
@@ -60,8 +61,9 @@ public class PrintingTasks {
       PrintSettings settings,
       PrinterRepository printers,
       PrintJobRepository jobs,
-      PrinterBrokers brokers) {
-    return new OrderPrinter(orders, locations, settings, printers, jobs, brokers, CLOCK);
+      PrinterBrokers brokers,
+      Clock clock) {
+    return new OrderPrinter(orders, locations, settings, printers, jobs, brokers, clock);
   }
 
   /**
