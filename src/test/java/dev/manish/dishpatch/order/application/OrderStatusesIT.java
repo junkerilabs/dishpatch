@@ -29,6 +29,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
 import java.time.Instant;
@@ -99,19 +100,20 @@ class OrderStatusesIT {
   void createLocationAndCustomer() {
     jdbc = JdbcClient.create(dataSource);
     tenants =
-        TwoTenants.create(tenantRepository, "sts-" + UUID.randomUUID().toString().substring(0, 8));
+        TwoTenants.create(
+            tenantRepository, "sts-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
     inOwner(() -> {
       locationId = locations.save(location()).getId();
       menu = OrderMenu.save(categories, items, groups);
-      customerId = users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId();
+      customerId = users.save(new User(TestData.email(), HASH, "Ana", Role.CUSTOMER)).getId();
       // Status history names who made each change, and its foreign key needs real users.
       staff =
           StaffMember.at(
-              users.save(new User("sam@example.com", HASH, "Sam", Role.STAFF)).getId(),
+              users.save(new User(TestData.email(), HASH, "Sam", Role.STAFF)).getId(),
               Set.of(locationId));
       owner =
           StaffMember.owner(
-              users.save(new User("olu@example.com", HASH, "Olu", Role.OWNER)).getId());
+              users.save(new User(TestData.email(), HASH, "Olu", Role.OWNER)).getId());
       return null;
     });
   }
@@ -120,7 +122,9 @@ class OrderStatusesIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
@@ -319,7 +323,7 @@ class OrderStatusesIT {
   }
 
   private static IfMatch version(long version) {
-    return IfMatch.require("\"" + version + "\"");
+    return IfMatch.require("\"%d\"".formatted(version));
   }
 
   /** Waits until the second change is blocked on the first one's row lock. */
