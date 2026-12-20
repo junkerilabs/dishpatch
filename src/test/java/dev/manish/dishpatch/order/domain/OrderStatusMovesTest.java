@@ -1,0 +1,85 @@
+package dev.manish.dishpatch.order.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class OrderStatusMovesTest {
+
+  @Test
+  void paymentReceived_isRecordedOnceAndUnlocksTheKitchen() {
+    Order order = OrderStatusScenarioTest.onlineOrder(Fulfillment.PICKUP);
+
+    assertThat(order.recordPaymentReceived()).isTrue();
+    assertThat(order.recordPaymentReceived()).isFalse();
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    assertThat(order.moveTo(OrderStatus.CONFIRMED)).isEqualTo(OrderStatus.PENDING);
+  }
+
+  @Test
+  void failedPayment_canStillArrive() {
+    Order order = OrderStatusScenarioTest.onlineOrder(Fulfillment.DELIVERY);
+    ReflectionTestUtils.setField(order, "paymentStatus", PaymentStatus.FAILED);
+
+    assertThat(order.recordPaymentReceived()).isTrue();
+  }
+
+  @Test
+  void refundedOrder_takesNoNewPayment() {
+    Order order = OrderStatusScenarioTest.paidOrder(Fulfillment.PICKUP);
+    ReflectionTestUtils.setField(order, "paymentStatus", PaymentStatus.REFUNDED);
+
+    assertThatIllegalStateException().isThrownBy(order::recordPaymentReceived);
+    ReflectionTestUtils.setField(order, "paymentStatus", PaymentStatus.PARTIALLY_REFUNDED);
+    assertThatIllegalStateException().isThrownBy(order::recordPaymentReceived);
+  }
+
+  @Test
+  void cashOrder_movesWithoutWaitingForPayment() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerDelivery(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+
+    assertThat(order.getPaymentMethod()).isEqualTo(PaymentMethod.CASH_ON_DELIVERY);
+    assertThat(order.moveTo(OrderStatus.CONFIRMED)).isEqualTo(OrderStatus.PENDING);
+  }
+
+  @Test
+  void refusal_namesBothStatusesInWords() {
+    Order order = OrderStatusScenarioTest.paidOrder(Fulfillment.DELIVERY);
+    ReflectionTestUtils.setField(order, "status", OrderStatus.OUT_FOR_DELIVERY);
+
+    assertThatThrownBy(() -> order.moveTo(OrderStatus.READY))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> {
+              assertThat(error.code()).isEqualTo(OrderErrorCode.ORDER_STATUS_NOT_ALLOWED);
+              assertThat(error.getBody().getDetail())
+                  .isEqualTo("An order that is out for delivery cannot become ready");
+            });
+    assertThatNullPointerException().isThrownBy(() -> order.moveTo(null));
+  }
+
+  @Test
+  void finalStatuses_haveNoNextStep() {
+    for (OrderStatus done :
+        new OrderStatus[] {OrderStatus.DELIVERED, OrderStatus.PICKED_UP, OrderStatus.CANCELLED}) {
+      assertThat(OrderTransitions.next(Fulfillment.DELIVERY, done)).isEmpty();
+      assertThat(OrderTransitions.next(Fulfillment.PICKUP, done)).isEmpty();
+    }
+    assertThat(OrderTransitions.next(Fulfillment.PICKUP, OrderStatus.PENDING))
+        .contains(OrderStatus.PICKED_UP)
+        .doesNotContain(OrderStatus.READY, OrderStatus.DELIVERED);
+  }
+}

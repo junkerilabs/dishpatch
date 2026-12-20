@@ -43,6 +43,9 @@
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
     <cloudinary.version>2.7.0</cloudinary.version>
+    <tink.version>1.24.0</tink.version>
+    <stripe-java.version>35.0.0</stripe-java.version>
+    <wiremock.version>3.13.3</wiremock.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -118,6 +121,18 @@
       <groupId>com.googlecode.libphonenumber</groupId>
       <artifactId>libphonenumber</artifactId>
       <version>${libphonenumber.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Encrypts stored secrets with key ids and rotation (KAN-143). -->
+      <groupId>com.google.crypto.tink</groupId>
+      <artifactId>tink</artifactId>
+      <version>${tink.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Stripe's own Java SDK (KAN-110): one thread-safe StripeClient per location's API key. -->
+      <groupId>com.stripe</groupId>
+      <artifactId>stripe-java</artifactId>
+      <version>${stripe-java.version}</version>
     </dependency>
     <dependency>
       <!-- Scheduled jobs and side-effect tasks on PostgreSQL (ADR 0013). -->
@@ -206,6 +221,13 @@
            Boot BOM. -->
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- In-process HTTP stub that stands in for Stripe's API in the payment tests. -->
+      <groupId>org.wiremock</groupId>
+      <artifactId>wiremock-standalone</artifactId>
+      <version>${wiremock.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

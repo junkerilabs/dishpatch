@@ -4,3 +4,10 @@
 
 # Test fixture: a made-up "api_key" value that the log masker test checks is replaced.
 69c68ad6f969ae0eda8271d6b5297b46b7978650:src/test/java/dev/manish/dishpatch/shared/logging/SensitiveDataMaskerTest.java:generic-api-key:20
+
+# Test fixtures for the Stripe integration settings (KAN-144): made-up publishable and secret key
+# shapes that check the setting validation. They were never keys; later commits replaced them
+# with plainly fake values, but the scan reads the whole history.
+2addaf5eea1cd89ab05fd35bc98903328aa4f3c7:src/test/java/dev/manish/dishpatch/location/domain/LocationIntegrationTest.java:generic-api-key:15
+2addaf5eea1cd89ab05fd35bc98903328aa4f3c7:src/test/java/dev/manish/dishpatch/shared/integration/IntegrationProviderTest.java:stripe-access-token:31
+2addaf5eea1cd89ab05fd35bc98903328aa4f3c7:src/test/java/dev/manish/dishpatch/location/infrastructure/IntegrationRepositoriesIT.java:generic-api-key:43

@@ -29,8 +29,7 @@ class MailerTest {
           systemSender,
           mock(SmtpSenders.class),
           mock(TenantMailSettingsService.class),
-          new MailSettings(
-              "platform@dishpatch.test", "Dishpatch", "k".repeat(32), "ab".repeat(8), false),
+          new MailSettings("platform@dishpatch.test", "Dishpatch", false),
           templates);
 
   @Test

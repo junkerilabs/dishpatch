@@ -1,0 +1,49 @@
+package dev.manish.dishpatch.payment;
+
+import dev.manish.dishpatch.shared.error.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+/** Errors from card payments. */
+public enum PaymentErrorCode implements ErrorCode {
+
+  /**
+   * The location has not turned on its own Stripe account, or its saved keys cannot be read, so it
+   * cannot take card payments. There is no platform-wide fallback key.
+   */
+  PAYMENTS_NOT_CONFIGURED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Card payments are not set up at this location"),
+
+  /**
+   * A webhook whose signature does not match the location's webhook secret, whose timestamp is
+   * outside the tolerance (a replay), or that has no signature or body at all.
+   */
+  WEBHOOK_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST, "Webhook signature is not valid"),
+
+  /** The order is paid in cash, or was cancelled, so there is nothing to pay by card. */
+  PAYMENT_NOT_NEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card payment"),
+
+  /** The order's payment has already arrived. */
+  ORDER_ALREADY_PAID(HttpStatus.CONFLICT, "Order already paid"),
+
+  /** Stripe could not be reached or refused the call; trying again later may work. */
+  PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer");
+
+  private final HttpStatus status;
+  private final String title;
+
+  /** Binds each code to the status it is sent with and the title people read. */
+  PaymentErrorCode(HttpStatus status, String title) {
+    this.status = status;
+    this.title = title;
+  }
+
+  @Override
+  public HttpStatus status() {
+    return status;
+  }
+
+  @Override
+  public String title() {
+    return title;
+  }
+}

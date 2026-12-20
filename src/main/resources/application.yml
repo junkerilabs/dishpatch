@@ -260,14 +260,26 @@ dishpatch:
         capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
         period: 15m
 
+  secrets:
+    # Tink key set that encrypts stored secrets such as restaurants' SMTP passwords (KAN-143). No
+    # default: the application does not start without it. Tests set a throwaway key set in
+    # src/test/resources/config. See docs/operations/secret-encryption.md.
+    keyset: ${SECRETS_KEYSET:}
+
+  stripe:
+    # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
+    # failed on the network with the same idempotency key, so a charge is never taken twice.
+    connect-timeout: 5s
+    read-timeout: 30s
+    max-network-retries: 2
+    # A location's client is rebuilt from its saved key at least this often, so a key changed on
+    # another instance takes effect within this time; this instance drops it at once.
+    client-ttl: 5m
+
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.
     from-address: ${MAIL_FROM_ADDRESS:no-reply@dishpatch.localhost}
     from-name: ${MAIL_FROM_NAME:Dishpatch}
-    # Encrypt restaurants' SMTP passwords at rest. No defaults: the application does not start
-    # without them. Tests set throwaway values in src/test/resources/config.
-    settings-encryption-key: ${MAIL_SETTINGS_ENCRYPTION_KEY:}
-    settings-encryption-salt: ${MAIL_SETTINGS_ENCRYPTION_SALT:}
     # Lets a restaurant's account send unencrypted or to a private network address, such as
     # Mailpit on localhost. Local development only; always off under the prod profile.
     allow-unsafe-tenant-servers: ${MAIL_ALLOW_UNSAFE_TENANT_SERVERS:false}

@@ -262,7 +262,41 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/special-hours/{date}",
-              MANAGERS));
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment",
+              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(HttpMethod.POST, "/webhooks/stripe/{locationId}", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/integrations",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/integrations/{provider}",
+              EnumSet.of(Caller.OWNER),
+              "{\"enabled\":false}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/integrations/{provider}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/integrations/{provider}/test",
+              EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
@@ -348,7 +382,7 @@ class AuthorizationMatrixIT {
                   ? MediaType.valueOf("application/merge-patch+json")
                   : MediaType.APPLICATION_JSON)
           .header(HttpHeaders.IF_MATCH, "\"0\"")
-          .content("{}");
+          .content(endpoint.body());
     }
     return switch (caller) {
       case ANONYMOUS -> request.with(csrf());
@@ -367,12 +401,16 @@ class AuthorizationMatrixIT {
     };
   }
 
-  /** A random id for each path variable, such as {@code {locationId}}; no such row exists. */
+  /**
+   * A value for each path variable: a known provider for {@code {provider}}, so method security is
+   * reached rather than a type mismatch, and a random id for the rest, such as {@code
+   * {locationId}}, for which no row exists.
+   */
   private static Object[] pathVariables(Endpoint endpoint) {
     return PATH_VARIABLE
         .matcher(endpoint.path())
         .results()
-        .map(match -> UUID.randomUUID())
+        .map(match -> "{provider}".equals(match.group()) ? "STRIPE" : UUID.randomUUID())
         .toArray();
   }
 
@@ -391,13 +429,20 @@ class AuthorizationMatrixIT {
   }
 
   /**
-   * One endpoint and the callers it lets through.
+   * One endpoint, the callers it lets through, and a request body that passes its validation. Bean
+   * validation runs before method security, so a body that fails it would answer 400 to every
+   * caller and hide the role check; an endpoint that needs fields gets a sample body with them.
    *
    * @param method the HTTP method
    * @param path the path pattern as the handler mapping lists it
    * @param allowed the callers the security rules let through
+   * @param body the request body sent with any method but GET
    */
-  record Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+  record Endpoint(HttpMethod method, String path, Set<Caller> allowed, String body) {
+
+    Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+      this(method, path, allowed, "{}");
+    }
 
     @Override
     public String toString() {

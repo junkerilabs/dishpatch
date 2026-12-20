@@ -1,0 +1,249 @@
+package dev.manish.dishpatch.payment.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.PayableOrder;
+import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.NewIntent;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.ErrorCode;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+
+class PaymentIntentsTest {
+
+  private static final Money TOTAL = Money.of("2.50", "USD");
+
+  private final UUID tenantId = UUID.randomUUID();
+  private final UUID orderId = UUID.randomUUID();
+  private final UUID locationId = UUID.randomUUID();
+  private final UUID customerId = UUID.randomUUID();
+  private final PayableOrders orders = mock(PayableOrders.class);
+  private final PaymentRepository payments = mock(PaymentRepository.class);
+  private final StripePaymentIntents stripe = mock(StripePaymentIntents.class);
+  private final PaymentIntents intents =
+      new PaymentIntents(orders, payments, stripe, mock(PlatformTransactionManager.class));
+  private final Payer customer = new Payer.Customer(customerId);
+  private TenantContext.Scope tenant;
+
+  @BeforeEach
+  void bindTenant() {
+    tenant = TenantContext.open(tenantId);
+    when(payments.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+    when(stripe.publishableKey(locationId)).thenReturn("pk_test_aaaaaaaaaaaa");
+  }
+
+  @AfterEach
+  void unbindTenant() {
+    tenant.close();
+  }
+
+  @Test
+  void firstAsk_createsAttemptOneForTheStoredTotal() {
+    order(OrderStatus.PENDING, true, true);
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    PaymentStart start = intents.start(orderId, customer);
+
+    ArgumentCaptor<NewIntent> created = ArgumentCaptor.forClass(NewIntent.class);
+    verify(stripe).create(created.capture(), eq("order-" + orderId + "-payment-1"));
+    assertThat(created.getValue())
+        .isEqualTo(new NewIntent(tenantId, orderId, locationId, "MS-1", TOTAL));
+    assertThat(start.clientSecret()).isEqualTo("pi_1_secret");
+    assertThat(start.publishableKey()).isEqualTo("pk_test_aaaaaaaaaaaa");
+    assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    assertThat(start.amount()).isEqualTo(TOTAL);
+    assertThat(start.toString()).doesNotContain("secret");
+    ArgumentCaptor<Payment> saved = ArgumentCaptor.forClass(Payment.class);
+    verify(payments).saveAndFlush(saved.capture());
+    assertThat(saved.getValue().getAttempt()).isOne();
+    assertThat(saved.getValue().getExternalId()).isEqualTo("pi_1");
+  }
+
+  @Test
+  void liveAttempt_isPickedUpWithoutNewIntent() {
+    order(OrderStatus.PENDING, true, true);
+    Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_ACTION));
+
+    PaymentStart start = intents.start(orderId, customer);
+
+    assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_ACTION);
+    assertThat(live.getStatus()).isEqualTo(PaymentStatus.REQUIRES_ACTION);
+    verify(stripe, never()).create(any(), anyString());
+  }
+
+  @Test
+  void attemptCancelledAtStripe_startsTheNextAttempt() {
+    order(OrderStatus.PENDING, true, true);
+    final Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(locationId, "pi_1")).thenReturn(intent("pi_1", PaymentStatus.CANCELED));
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_2", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, customer);
+
+    assertThat(live.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    verify(stripe).create(any(), eq("order-" + orderId + "-payment-2"));
+  }
+
+  @Test
+  void attemptAlreadyCancelled_startsTheNextAttemptWithoutReadingIt() {
+    order(OrderStatus.PENDING, true, true);
+    stored(3, PaymentStatus.CANCELED);
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_4", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, customer);
+
+    verify(stripe, never()).retrieve(any(), anyString());
+    verify(stripe).create(any(), eq("order-" + orderId + "-payment-4"));
+  }
+
+  @Test
+  void attemptSavedFirstByAnotherRequest_isTheAnswer() {
+    order(OrderStatus.PENDING, true, true);
+    Payment other =
+        Payment.stripe(
+            orderId, locationId, 1, "pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD, TOTAL);
+    when(payments.findFirstByOrderIdOrderByAttemptDesc(orderId))
+        .thenReturn(Optional.empty(), Optional.of(other));
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+    when(payments.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
+
+    assertThat(intents.start(orderId, customer).clientSecret()).isEqualTo("pi_1_secret");
+  }
+
+  @Test
+  void duplicateForAnotherIntent_isNotHidden() {
+    order(OrderStatus.PENDING, true, true);
+    Payment other =
+        Payment.stripe(
+            orderId, locationId, 1, "pi_9", PaymentStatus.REQUIRES_PAYMENT_METHOD, TOTAL);
+    when(payments.findFirstByOrderIdOrderByAttemptDesc(orderId))
+        .thenReturn(Optional.empty(), Optional.of(other));
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+    when(payments.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
+
+    assertThatThrownBy(() -> intents.start(orderId, customer))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void managerOfTheLocation_andOwner_mayStartIt() {
+    order(OrderStatus.PENDING, true, true);
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, new Payer.Staff(StaffMember.at(UUID.randomUUID(), Set.of(locationId))));
+    intents.start(orderId, new Payer.Staff(StaffMember.owner(UUID.randomUUID())));
+
+    verify(stripe, times(2)).create(any(), anyString());
+  }
+
+  @Test
+  void otherCustomers_managersElsewhere_andMissingOrders_seeNoOrder() {
+    order(OrderStatus.PENDING, true, true);
+
+    assertRefused(new Payer.Customer(UUID.randomUUID()), OrderErrorCode.ORDER_NOT_FOUND);
+    assertRefused(
+        new Payer.Staff(StaffMember.at(UUID.randomUUID(), Set.of(UUID.randomUUID()))),
+        OrderErrorCode.ORDER_NOT_FOUND);
+    when(orders.find(orderId)).thenReturn(Optional.empty());
+    assertRefused(customer, OrderErrorCode.ORDER_NOT_FOUND);
+  }
+
+  @Test
+  void guestOrders_areNoSignedInCustomersToPay() {
+    when(orders.find(orderId))
+        .thenReturn(
+            Optional.of(
+                new PayableOrder(
+                    orderId,
+                    locationId,
+                    "MS-1",
+                    Optional.empty(),
+                    OrderStatus.PENDING,
+                    true,
+                    true,
+                    TOTAL)));
+
+    assertRefused(customer, OrderErrorCode.ORDER_NOT_FOUND);
+  }
+
+  @Test
+  void cashCancelledAndPaidOrders_takeNoCardPayment() {
+    order(OrderStatus.PENDING, false, true);
+    assertRefused(customer, PaymentErrorCode.PAYMENT_NOT_NEEDED);
+
+    order(OrderStatus.CANCELLED, true, true);
+    assertRefused(customer, PaymentErrorCode.PAYMENT_NOT_NEEDED);
+
+    order(OrderStatus.CONFIRMED, true, false);
+    assertRefused(customer, PaymentErrorCode.ORDER_ALREADY_PAID);
+    verify(stripe, never()).create(any(), anyString());
+  }
+
+  private void order(OrderStatus status, boolean online, boolean awaiting) {
+    when(orders.find(orderId))
+        .thenReturn(
+            Optional.of(
+                new PayableOrder(
+                    orderId,
+                    locationId,
+                    "MS-1",
+                    Optional.of(customerId),
+                    status,
+                    online,
+                    awaiting,
+                    TOTAL)));
+  }
+
+  private Payment stored(int attempt, PaymentStatus status) {
+    Payment payment = Payment.stripe(orderId, locationId, attempt, "pi_" + attempt, status, TOTAL);
+    when(payments.findFirstByOrderIdOrderByAttemptDesc(orderId)).thenReturn(Optional.of(payment));
+    when(payments.findById(any())).thenReturn(Optional.of(payment));
+    return payment;
+  }
+
+  private static Intent intent(String id, PaymentStatus status) {
+    return new Intent(id, status, id + "_secret");
+  }
+
+  private void assertRefused(Payer payer, ErrorCode code) {
+    assertThatThrownBy(() -> intents.start(orderId, payer))
+        .isInstanceOfSatisfying(
+            DomainException.class, error -> assertThat(error.code()).isEqualTo(code));
+  }
+}

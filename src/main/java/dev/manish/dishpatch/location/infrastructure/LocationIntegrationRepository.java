@@ -1,0 +1,47 @@
+package dev.manish.dishpatch.location.infrastructure;
+
+import dev.manish.dishpatch.location.domain.LocationIntegration;
+import dev.manish.dishpatch.shared.integration.IntegrationProvider;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.repository.Repository;
+
+/** Reads and saves locations' integrations for the current tenant. */
+public interface LocationIntegrationRepository extends Repository<LocationIntegration, UUID> {
+
+  /**
+   * Saves an integration and writes it now, so the returned one carries its new version.
+   *
+   * @param integration the integration
+   * @return the saved integration
+   */
+  LocationIntegration saveAndFlush(LocationIntegration integration);
+
+  /**
+   * Removes an integration with its settings and secrets.
+   *
+   * @param integration the integration
+   */
+  void delete(LocationIntegration integration);
+
+  /**
+   * Finds a location's integration with one provider.
+   *
+   * @param locationId the location
+   * @param provider the provider
+   * @return the integration, or empty when the location has none with that provider
+   */
+  Optional<LocationIntegration> findByLocationIdAndProvider(
+      UUID locationId, IntegrationProvider provider);
+
+  /**
+   * A location's integrations.
+   *
+   * @param locationId the location
+   * @return the integrations, by provider
+   */
+  @BoundedResult("one row per provider, and the platform knows a handful of providers")
+  List<LocationIntegration> findByLocationIdOrderByProvider(UUID locationId);
+}

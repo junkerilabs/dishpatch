@@ -170,7 +170,7 @@ class MailerIT {
             .param("id", tenantId)
             .query(String.class)
             .single();
-    assertThat(stored).doesNotContain(TENANT_PASSWORD).matches("[0-9a-f]+");
+    assertThat(stored).doesNotContain(TENANT_PASSWORD).matches("[A-Za-z0-9+/]+=*");
   }
 
   @SuppressWarnings("try")
