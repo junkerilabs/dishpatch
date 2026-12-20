@@ -1,0 +1,107 @@
+package dev.manish.dishpatch.order.api;
+
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.application.Checkout;
+import dev.manish.dishpatch.order.application.Checkout.Placed;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
+import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
+import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.web.IfMatch;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Places orders (KAN-193): a signed-in customer's, or a guest's with their name, email and phone.
+ * Staff accounts do not order. Every request needs an {@code Idempotency-Key}, so a retried request
+ * never places a second order.
+ */
+@RestController
+public class CheckoutController {
+
+  /** Where orders are placed. */
+  static final String PATH = "/api/v1/locations/{locationId}/orders";
+
+  private final Checkout checkout;
+
+  /**
+   * Creates the controller.
+   *
+   * @param checkout places orders
+   */
+  public CheckoutController(Checkout checkout) {
+    this.checkout = checkout;
+  }
+
+  /**
+   * Places an order at a location.
+   *
+   * @param locationId the location
+   * @param idempotencyKey the client's key for this request
+   * @param request what to order and how to pay
+   * @param accessToken the signed-in customer, or none for a guest
+   * @return the order as placed, the first time with 201 and on a retry with the same answer
+   */
+  @PostMapping(PATH)
+  @PreAuthorize("isAnonymous() or hasRole('CUSTOMER')")
+  @Operation(operationId = "placeOrder", summary = "Place an order as a customer or a guest")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Placed",
+      headers = @Header(name = IdempotentResponse.REPLAYED_HEADER, description = "true on a retry"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @RateLimitedResponse
+  public ResponseEntity<OrderResponse> placeOrder(
+      @PathVariable UUID locationId,
+      @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,
+      @Valid @RequestBody PlaceOrderRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    OrderCustomer customer = customer(request, accessToken);
+    Placed placed = checkout.place(request.toPlaceOrder(locationId), customer, idempotencyKey);
+    ResponseEntity.BodyBuilder builder =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .eTag(IfMatch.etag(placed.detail().version()).formattedTag())
+            .cacheControl(CacheControl.noStore());
+    if (placed.replayed()) {
+      builder.header(IdempotentResponse.REPLAYED_HEADER, "true");
+    }
+    return builder.body(
+        accessToken == null
+            ? OrderResponse.forGuest(placed.detail())
+            : OrderResponse.of(placed.detail()));
+  }
+
+  private static OrderCustomer customer(PlaceOrderRequest request, Jwt accessToken) {
+    if (accessToken != null) {
+      if (request.guest() != null) {
+        throw new DomainException(
+            OrderErrorCode.GUEST_DETAILS_INVALID,
+            "A signed-in customer orders without guest details");
+      }
+      return new OrderCustomer.SignedIn(UUID.fromString(accessToken.getSubject()));
+    }
+    if (request.guest() == null) {
+      throw new DomainException(
+          OrderErrorCode.GUEST_DETAILS_INVALID, "Give your name, email and phone, or sign in");
+    }
+    return new OrderCustomer.Guest(
+        request.guest().name(), request.guest().email(), request.guest().phone());
+  }
+}

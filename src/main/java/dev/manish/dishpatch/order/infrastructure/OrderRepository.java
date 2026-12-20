@@ -26,6 +26,14 @@ public interface OrderRepository extends Repository<Order, UUID> {
   Order saveAndFlush(Order order);
 
   /**
+   * Whether a customer has placed any order before, which first-order coupons depend on.
+   *
+   * @param customerId the signed-in customer
+   * @return true when the customer has an order
+   */
+  boolean existsByCustomerId(UUID customerId);
+
+  /**
    * Finds an order with its lines in the same query.
    *
    * @param id the order id

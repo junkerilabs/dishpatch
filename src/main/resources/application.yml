@@ -181,8 +181,7 @@ dishpatch:
       token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
   rate-limit:
     # Requests allowed per period for each client address, and for each user when signed in. Over
-    # the limit, the answer is 429 with Retry-After. The story that adds order creation adds its
-    # policy here.
+    # the limit, the answer is 429 with Retry-After.
     policies:
       # An address check can cost a Google lookup, so visitors get a few per minute.
       - name: delivery-check
@@ -196,6 +195,12 @@ dishpatch:
         method: POST
         path: /api/v1/locations/*/cart-check
         capacity: ${RATE_LIMIT_CART_CHECK:60}
+        period: 1m
+      # Placing an order, for guests and customers alike; retries with the same key count too.
+      - name: order-create
+        method: POST
+        path: /api/v1/locations/*/orders
+        capacity: ${RATE_LIMIT_ORDER_CREATE:10}
         period: 1m
       - name: sign-in
         method: POST

@@ -1,0 +1,142 @@
+package dev.manish.dishpatch.order.api;
+
+import dev.manish.dishpatch.cart.Cart;
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * An order to place.
+ *
+ * @param fulfillment {@code PICKUP} or {@code DELIVERY}
+ * @param delivery where and how to deliver, for delivery only
+ * @param lines what to order
+ * @param paymentMethod how the customer pays
+ * @param tip the tip, in the location's currency; none when left out
+ * @param couponCode a store coupon's code, when the customer has one
+ * @param specialInstructions a note for the whole order, saved as typed
+ * @param guest the guest's details, for an order placed without signing in only
+ */
+@Schema(name = "PlaceOrderRequest")
+record PlaceOrderRequest(
+    @NotNull Fulfillment fulfillment,
+    @Valid OrderDelivery delivery,
+    @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid OrderLineRequest> lines,
+    @NotNull PaymentMethod paymentMethod,
+    @Schema(type = "string") BigDecimal tip,
+    @Size(max = 50) String couponCode,
+    @Size(max = Cart.MAX_INSTRUCTIONS) String specialInstructions,
+    @Valid GuestDetails guest) {
+
+  PlaceOrder toPlaceOrder(UUID locationId) {
+    return new PlaceOrder(
+        new Cart(
+            locationId,
+            fulfillment,
+            delivery == null ? null : delivery.toDelivery(),
+            lines.stream().map(OrderLineRequest::toLine).toList()),
+        paymentMethod,
+        tip == null ? BigDecimal.ZERO : tip,
+        Optional.ofNullable(couponCode).filter(code -> !code.isBlank()),
+        Objects.requireNonNullElse(specialInstructions, ""),
+        delivery == null ? null : delivery.instructions());
+  }
+
+  /**
+   * One line.
+   *
+   * @param itemId the menu item
+   * @param quantity how many units
+   * @param choiceIds the modifier choices picked; none when left out
+   * @param specialInstructions a note for the kitchen about this item, saved as typed
+   */
+  @Schema(name = "OrderLineRequest")
+  record OrderLineRequest(
+      @NotNull UUID itemId,
+      @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
+      @Size(max = 100) List<@NotNull UUID> choiceIds,
+      @Size(max = Cart.MAX_INSTRUCTIONS) String specialInstructions) {
+
+    Cart.Line toLine() {
+      return new Cart.Line(
+          itemId,
+          quantity,
+          choiceIds == null ? List.of() : choiceIds,
+          Objects.requireNonNullElse(specialInstructions, ""));
+    }
+  }
+
+  /**
+   * Where and how to deliver.
+   *
+   * @param address the street address
+   * @param latitude degrees north, when the customer picked a point on the map
+   * @param longitude degrees east, when the customer picked a point on the map
+   * @param instructions a note for the driver
+   */
+  @Schema(name = "OrderDeliveryRequest")
+  record OrderDelivery(
+      @NotNull @Valid OrderAddress address,
+      @DecimalMin("-90") @DecimalMax("90") Double latitude,
+      @DecimalMin("-180") @DecimalMax("180") Double longitude,
+      @Size(max = 500) String instructions) {
+
+    Cart.Delivery toDelivery() {
+      return new Cart.Delivery(address.toAddress(), latitude, longitude);
+    }
+  }
+
+  /**
+   * A street address.
+   *
+   * @param line1 street and number
+   * @param line2 suite or unit, or null
+   * @param city the city or town
+   * @param region the state or region
+   * @param postalCode the ZIP or postal code
+   * @param countryCode the ISO 3166-1 alpha-2 country code
+   */
+  @Schema(name = "OrderAddressRequest")
+  record OrderAddress(
+      @NotBlank @Size(max = 200) String line1,
+      @Size(max = 200) String line2,
+      @NotBlank @Size(max = 100) String city,
+      @NotBlank @Size(max = 100) String region,
+      @NotBlank @Size(max = 20) String postalCode,
+      @NotBlank @Pattern(regexp = "[A-Z]{2}") @Schema(example = "US") String countryCode) {
+
+    LocationProfiles.Address toAddress() {
+      return new LocationProfiles.Address(line1, line2, city, region, postalCode, countryCode);
+    }
+  }
+
+  /**
+   * Who a guest is, so the restaurant can reach them.
+   *
+   * @param name the guest's name
+   * @param email the guest's email, for the confirmation
+   * @param phone the guest's phone number in E.164 form
+   */
+  @Schema(name = "GuestDetailsRequest")
+  record GuestDetails(
+      @NotBlank @Size(max = 100) String name,
+      @NotBlank @Email @Size(max = 254) String email,
+      @NotBlank @Pattern(regexp = "\\+[1-9][0-9]{6,14}") String phone) {}
+}
