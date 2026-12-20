@@ -1,0 +1,2 @@
+scenario,description,verdict,role,outcome,source
+role-01,sign-up without a role field creates a customer,keep,,ACCEPTED_AS_CUSTOMER,legacy code services/auth.service.ts register always creates a customer
