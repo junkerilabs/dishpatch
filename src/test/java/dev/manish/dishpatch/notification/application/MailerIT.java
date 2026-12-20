@@ -57,8 +57,11 @@ class MailerIT {
 
   private static final String TENANT_USER = "pasta-smtp";
 
+  /** Made up for each run, so no password is written in the source. */
   private static final String TENANT_PASSWORD = TestData.password();
+
   private static final String TENANT_ADDRESS = TestData.email();
+  private static final String CUSTOMER = TestData.email();
 
   private static final TaskDescriptor<WelcomeMail> WELCOME =
       TaskDescriptor.of("test-welcome-mail", WelcomeMail.class);
@@ -82,8 +85,6 @@ class MailerIT {
   @Autowired private SchedulerClient schedulerClient;
   @Autowired private JdbcClient jdbc;
 
-  private final String recipient = TestData.email();
-
   @DynamicPropertySource
   static void systemSmtp(DynamicPropertyRegistry registry) {
     registry.add("spring.mail.host", () -> "127.0.0.1");
@@ -98,7 +99,7 @@ class MailerIT {
 
   @Test
   void send_withoutTenant_goesThroughSystemAccountWithEscapedHtmlAndTextParts() throws Exception {
-    mailer.send(greeting(recipient, "<b>Ann</b>"));
+    mailer.send(greeting(CUSTOMER, "<b>Ann</b>"));
 
     MimeMessage received = onlyMessage(SYSTEM_SMTP);
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
@@ -116,7 +117,7 @@ class MailerIT {
   @Test
   void send_tenantWithoutOwnAccount_fallsBackToSystemAccount() throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
-      mailer.send(greeting(recipient, "Ann"));
+      mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
     assertThat(onlyMessage(SYSTEM_SMTP).getFrom()[0].toString()).contains("no-reply@");
@@ -128,7 +129,7 @@ class MailerIT {
   void send_tenantWithOwnAccount_signsInThereAndSendsAsTheRestaurant() throws Exception {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
       settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
-      mailer.send(greeting(recipient, "Ann"));
+      mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
     MimeMessage received = onlyMessage(TENANT_SMTP);
@@ -143,7 +144,7 @@ class MailerIT {
   void send_tenantWithWrongPassword_failsInsteadOfFallingBack() {
     try (TenantContext.Scope scope = TenantContext.open(newTenant())) {
       settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TestData.password()));
-      MailMessage message = greeting(recipient, "Ann");
+      MailMessage message = greeting(CUSTOMER, "Ann");
 
       assertThatThrownBy(() -> mailer.send(message)).isInstanceOf(MailException.class);
     }
@@ -173,7 +174,7 @@ class MailerIT {
             .param("id", tenantId)
             .query(String.class)
             .single();
-    assertThat(stored).doesNotContain(TENANT_PASSWORD).matches("[0-9a-f]+");
+    assertThat(stored).doesNotContain(TENANT_PASSWORD).matches("[A-Za-z0-9+/]+=*");
   }
 
   @SuppressWarnings("try")
@@ -194,7 +195,7 @@ class MailerIT {
       settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
       settingsService.remove();
       assertThat(settingsService.find()).isEmpty();
-      mailer.send(greeting(recipient, "Ann"));
+      mailer.send(greeting(CUSTOMER, "Ann"));
     }
 
     onlyMessage(SYSTEM_SMTP);

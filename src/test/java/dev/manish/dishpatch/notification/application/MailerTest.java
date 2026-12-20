@@ -30,8 +30,7 @@ class MailerTest {
           systemSender,
           mock(SmtpSenders.class),
           mock(TenantMailSettingsService.class),
-          new MailSettings(
-              TestData.email(), "Dishpatch", TestData.secret("", 32), TestData.hex(16), false),
+          new MailSettings(TestData.email(), "Dishpatch", false),
           templates);
 
   @Test
@@ -48,11 +47,9 @@ class MailerTest {
 
   @Test
   void mailMessage_toString_leavesTheRecipientAndVariablesOut() {
-    String recipient = TestData.email();
-    MailMessage message = new MailMessage(recipient, "Welcome", "welcome", Map.of("name", "Ada"));
+    MailMessage message =
+        new MailMessage(TestData.email(), "Welcome", "welcome", Map.of("name", "Ada"));
 
-    assertThat(message.toString())
-        .isEqualTo("MailMessage[template=welcome]")
-        .doesNotContain(recipient);
+    assertThat(message.toString()).isEqualTo("MailMessage[template=welcome]");
   }
 }
