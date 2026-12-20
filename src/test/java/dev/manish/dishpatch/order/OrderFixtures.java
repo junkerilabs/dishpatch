@@ -1,0 +1,120 @@
+package dev.manish.dishpatch.order;
+
+import dev.manish.dishpatch.order.domain.DeliveryAddress;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.NewOrderLine;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LocationCharges;
+import dev.manish.dishpatch.pricing.OrderPricing;
+import dev.manish.dishpatch.pricing.PriceLine;
+import dev.manish.dishpatch.pricing.PricedOrder;
+import dev.manish.dishpatch.pricing.PricingRequest;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Orders priced by the real calculator, for the order tests. */
+public final class OrderFixtures {
+
+  /** When the fixture orders are placed. */
+  public static final Instant PLACED_AT = Instant.parse("2026-12-19T17:00:00Z");
+
+  /** Not instantiated; the methods are static. */
+  private OrderFixtures() {}
+
+  /**
+   * A guest pickup order of two burgers (one with cheese) and a cola, at 8 percent tax with a 2.00
+   * coupon and a 3.00 tip.
+   *
+   * @param locationId the location
+   * @param burgerId the burger menu item
+   * @param colaId the cola menu item
+   * @param cheeseId the cheese modifier choice
+   * @param orderNumber the order number
+   * @return the order to write
+   */
+  public static NewOrder guestPickup(
+      UUID locationId, UUID burgerId, UUID colaId, UUID cheeseId, String orderNumber) {
+    PricedOrder priced =
+        new OrderPricing()
+            .price(
+                new PricingRequest(
+                    List.of(
+                        new PriceLine(usd("9.50"), List.of(usd("1.00")), 2),
+                        new PriceLine(usd("2.50"), List.of(), 1)),
+                    Fulfillment.PICKUP,
+                    new LocationCharges(new BigDecimal("0.08"), usd("1.00"), true, usd("4.00")),
+                    usd("2.00"),
+                    usd("3.00")));
+    return new NewOrder(
+        locationId,
+        orderNumber,
+        new OrderCustomer.Guest(" Ana ", "Ana@Example.com", "+12125550123"),
+        Fulfillment.PICKUP,
+        Optional.empty(),
+        PaymentMethod.ONLINE,
+        new BigDecimal("0.08"),
+        priced.breakdown(),
+        List.of(
+            new NewOrderLine(
+                burgerId,
+                "Burger",
+                new BigDecimal("9.50"),
+                List.of(
+                    new NewOrderLine.Modifier(
+                        cheeseId, "Extras", "Cheese", new BigDecimal("1.00"))),
+                "<no onions>",
+                priced.lines().get(0)),
+            new NewOrderLine(
+                colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(1))),
+        Optional.of(new NewOrder.AppliedCoupon(UUID.randomUUID(), "SAVE2")),
+        "Ring the bell",
+        PLACED_AT);
+  }
+
+  /**
+   * A signed-in customer's delivery order of one cola, with no tax, coupon or tip.
+   *
+   * @param locationId the location
+   * @param customerId the customer
+   * @param colaId the cola menu item
+   * @param orderNumber the order number
+   * @return the order to write
+   */
+  public static NewOrder customerDelivery(
+      UUID locationId, UUID customerId, UUID colaId, String orderNumber) {
+    PricedOrder priced =
+        new OrderPricing()
+            .price(
+                new PricingRequest(
+                    List.of(new PriceLine(usd("2.50"), List.of(), 1)),
+                    Fulfillment.DELIVERY,
+                    new LocationCharges(BigDecimal.ZERO, usd("0"), true, usd("4.00")),
+                    usd("0"),
+                    usd("0")));
+    return new NewOrder(
+        locationId,
+        orderNumber,
+        new OrderCustomer.SignedIn(customerId),
+        Fulfillment.DELIVERY,
+        Optional.of(new DeliveryAddress("5 Elm St", null, "New York", "NY", "10002", "us", null)),
+        PaymentMethod.CASH_ON_DELIVERY,
+        BigDecimal.ZERO,
+        priced.breakdown(),
+        List.of(
+            new NewOrderLine(
+                colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(0))),
+        Optional.empty(),
+        "",
+        PLACED_AT);
+  }
+
+  private static Money usd(String amount) {
+    return Money.of(amount, "USD");
+  }
+}
