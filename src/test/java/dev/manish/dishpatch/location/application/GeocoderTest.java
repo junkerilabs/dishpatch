@@ -1,0 +1,136 @@
+package dev.manish.dishpatch.location.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import dev.manish.dishpatch.location.domain.Coordinates;
+import dev.manish.dishpatch.location.domain.GeocodedAddress;
+import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
+import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
+import dev.manish.dishpatch.location.infrastructure.MapsProperties;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+
+class GeocoderTest {
+
+  private static final Instant NOW = Instant.parse("2026-12-19T12:00:00Z");
+  private static final String KEY = "1 main st, new york";
+  private static final Coordinates AT = new Coordinates(40.75, -73.99);
+
+  private final GeocodedAddressRepository stored = mock(GeocodedAddressRepository.class);
+  private final GoogleGeocoding google = mock(GoogleGeocoding.class);
+  private final Geocoder geocoder = geocoder("server-key");
+
+  @Test
+  void normalize_foldsCaseSpacesAndCompatibilityCharacters() {
+    assertThat(Geocoder.normalize("  1 Main\tSt,\n  NEW  York ")).isEqualTo(KEY);
+    assertThat(Geocoder.normalize("１ Main St")).isEqualTo("1 main st");
+  }
+
+  @Test
+  void normalize_refusesBlankAndOverlongAddresses() {
+    assertThatThrownBy(() -> Geocoder.normalize("  \t "))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Geocoder.normalize("a".repeat(501)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(Geocoder.normalize("a".repeat(500))).hasSize(500);
+  }
+
+  @Test
+  void locate_withoutServerKey_isNotConfigured() {
+    assertThatThrownBy(() -> geocoder(" ").locate("1 Main St"))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(LocationErrorCode.MAPS_NOT_CONFIGURED));
+    verify(google, never()).lookUp(any());
+  }
+
+  @Test
+  void locate_freshStoredAnswer_makesNoCall() {
+    given(stored.findByNormalizedAddress(KEY))
+        .willReturn(Optional.of(new GeocodedAddress(KEY, Optional.of(AT), NOW.minusSeconds(60))));
+
+    assertThat(geocoder.locate("1 Main St, New York")).contains(AT);
+    verify(google, never()).lookUp(any());
+  }
+
+  @Test
+  void locate_staleStoredAnswer_isLookedUpAndRefreshed() {
+    GeocodedAddress old =
+        new GeocodedAddress(KEY, Optional.empty(), NOW.minus(Duration.ofDays(31)));
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.of(old));
+    given(google.lookUp(KEY)).willReturn(Optional.of(AT));
+
+    assertThat(geocoder.locate(KEY)).contains(AT);
+    assertThat(old.getCoordinates()).contains(AT);
+    assertThat(old.getGeocodedAt()).isEqualTo(NOW);
+    verify(stored).saveAndFlush(old);
+  }
+
+  @Test
+  void locate_newAddress_storesTheAnswerFoundOrNot() {
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
+    given(google.lookUp(KEY)).willReturn(Optional.empty());
+
+    assertThat(geocoder.locate(KEY)).isEmpty();
+    verify(stored).saveAndFlush(any(GeocodedAddress.class));
+  }
+
+  @Test
+  void locate_sameAddressStoredByAnotherRequest_stillAnswers() {
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
+    given(google.lookUp(KEY)).willReturn(Optional.of(AT));
+    willThrow(new DataIntegrityViolationException("duplicate")).given(stored).saveAndFlush(any());
+
+    assertThat(geocoder.locate(KEY)).contains(AT);
+  }
+
+  @Test
+  void locate_refreshRacingAnotherRefresh_stillAnswers() {
+    given(stored.findByNormalizedAddress(KEY))
+        .willReturn(
+            Optional.of(
+                new GeocodedAddress(KEY, Optional.empty(), NOW.minus(Duration.ofDays(40)))));
+    given(google.lookUp(KEY)).willReturn(Optional.of(AT));
+    willThrow(new ObjectOptimisticLockingFailureException(GeocodedAddress.class, KEY))
+        .given(stored)
+        .saveAndFlush(any());
+
+    assertThat(geocoder.locate(KEY)).contains(AT);
+  }
+
+  @Test
+  void locate_googleFailing_isMapsUnavailable() {
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
+    given(google.lookUp(KEY))
+        .willThrow(new GoogleGeocoding.MapsUnavailableException("Google Maps refused the request"));
+
+    assertThatThrownBy(() -> geocoder.locate(KEY))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(LocationErrorCode.MAPS_UNAVAILABLE));
+    verify(stored, never()).saveAndFlush(any());
+  }
+
+  private Geocoder geocoder(String serverKey) {
+    return new Geocoder(
+        stored,
+        google,
+        new MapsProperties(serverKey, null, Duration.ofDays(30)),
+        Clock.fixed(NOW, ZoneOffset.UTC));
+  }
+}

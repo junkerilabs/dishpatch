@@ -79,6 +79,12 @@ class AuthorizationMatrixIT {
   /** A new item that passes validation, in a category no tenant has. */
   private static final String SAMPLE_ITEM =
       "{\"categoryId\":\"" + UUID.randomUUID() + "\",\"name\":\"Dal\",\"price\":9.5}";
+  /** Managers and owners: everyone who runs a location. */
+  private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
+
+  private static final Set<Caller> OWNERS = EnumSet.of(Caller.OWNER);
+
+  private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
   /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
   private static final List<Endpoint> MATRIX =
@@ -188,7 +194,46 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}",
               MENU_EDITORS),
-          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC));
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/locations/{locationId}/delivery-check", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations", OWNERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}", MANAGERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}", MANAGERS),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}", OWNERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}/hours", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/maps-config", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/special-hours/{date}",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/special-hours/{date}",
+              MANAGERS));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

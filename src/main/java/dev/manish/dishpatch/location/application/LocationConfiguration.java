@@ -1,0 +1,118 @@
+package dev.manish.dishpatch.location.application;
+
+import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
+import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
+import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
+import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.MapsProperties;
+import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
+import java.time.Clock;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/** Wires the location use cases. */
+@Configuration(proxyBeanMethods = false)
+class LocationConfiguration {
+
+  private static final Clock CLOCK = Clock.systemUTC();
+
+  /**
+   * The storefront's cached copies of locations.
+   *
+   * @param locations the location table
+   * @param specialHours the special hours table
+   * @return the cache
+   */
+  @Bean
+  PublicLocationCache publicLocationCache(
+      LocationRepository locations, SpecialHoursRepository specialHours) {
+    return new PublicLocationCache(locations, specialHours, CLOCK);
+  }
+
+  /**
+   * Staff location use cases.
+   *
+   * @param locations the location table
+   * @param specialHours the special hours table
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationManagement locationManagement(
+      LocationRepository locations,
+      SpecialHoursRepository specialHours,
+      ApplicationEventPublisher events) {
+    return new LocationManagement(locations, specialHours, events, CLOCK);
+  }
+
+  /**
+   * The rule method security checks for location-scoped endpoints, named {@code locationAccess}.
+   *
+   * @return the rule
+   */
+  @Bean(LocationAccess.NAME)
+  LocationAccess locationAccess() {
+    return new LocationAccess();
+  }
+
+  /**
+   * Public location reads with their open-now status.
+   *
+   * @param cache the cached copies
+   * @return the use cases
+   */
+  @Bean
+  PublicLocations publicLocations(PublicLocationCache cache) {
+    return new PublicLocations(cache, CLOCK);
+  }
+
+  /**
+   * Finds where addresses are, with stored answers.
+   *
+   * @param stored the stored answers
+   * @param google looks addresses up
+   * @param properties the Google Maps settings
+   * @return the geocoder
+   */
+  @Bean
+  Geocoder geocoder(
+      GeocodedAddressRepository stored, GoogleGeocoding google, MapsProperties properties) {
+    return new Geocoder(stored, google, properties, CLOCK);
+  }
+
+  /**
+   * Puts locations on the map and gives the staff map its key.
+   *
+   * @param locations the staff location use cases
+   * @param geocoder finds where addresses are
+   * @param properties the Google Maps settings
+   * @return the use cases
+   */
+  @Bean
+  LocationGeocoding locationGeocoding(
+      LocationManagement locations, Geocoder geocoder, MapsProperties properties) {
+    return new LocationGeocoding(locations, geocoder, properties);
+  }
+
+  /**
+   * Delivery zones and delivery checks.
+   *
+   * @param zones the zone table
+   * @param matches finds the zones that cover a point
+   * @param locations the location table
+   * @param geocoder finds where addresses are
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  DeliveryZones deliveryZones(
+      DeliveryZoneRepository zones,
+      DeliveryZoneMatches matches,
+      LocationRepository locations,
+      Geocoder geocoder,
+      ApplicationEventPublisher events) {
+    return new DeliveryZones(zones, matches, locations, geocoder, events);
+  }
+}

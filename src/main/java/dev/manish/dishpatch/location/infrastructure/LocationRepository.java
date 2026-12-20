@@ -3,6 +3,8 @@ package dev.manish.dishpatch.location.infrastructure;
 import dev.manish.dishpatch.location.domain.Location;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.repository.Repository;
 
@@ -43,6 +45,15 @@ public interface LocationRepository extends Repository<Location, UUID> {
    */
   @EntityGraph(attributePaths = "hours")
   Optional<Location> findBySlug(String slug);
+
+  /**
+   * Reads a page of the tenant's locations. Their weekly hours load in one batch when first read
+   * (the collection's batch size), not one query per location.
+   *
+   * @param pageable the page and sort
+   * @return the page
+   */
+  Page<Location> findAllBy(Pageable pageable);
 
   /**
    * Archives a location. Hibernate's soft delete sets {@code archived_at} instead of removing the

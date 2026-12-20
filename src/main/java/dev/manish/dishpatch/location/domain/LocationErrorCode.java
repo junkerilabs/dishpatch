@@ -1,0 +1,56 @@
+package dev.manish.dishpatch.location.domain;
+
+import dev.manish.dishpatch.shared.error.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+/** The location module's problem codes (CONTRIBUTING, Errors). */
+public enum LocationErrorCode implements ErrorCode {
+
+  /** Another location of the restaurant, archived or not, already uses the slug. */
+  LOCATION_SLUG_TAKEN(HttpStatus.CONFLICT, "Location URL name already used"),
+
+  /** The time zone is not a known IANA zone id. */
+  INVALID_TIME_ZONE(HttpStatus.BAD_REQUEST, "Unknown time zone"),
+
+  /** An early closure must end after now and within a week. */
+  INVALID_CLOSURE(HttpStatus.UNPROCESSABLE_CONTENT, "Closure must end within the next week"),
+
+  /** The currency is not a known ISO 4217 code with a fixed number of decimal places. */
+  INVALID_CURRENCY(HttpStatus.BAD_REQUEST, "Unknown currency"),
+
+  /** Another zone of the location already has the name. */
+  DELIVERY_ZONE_NAME_TAKEN(HttpStatus.CONFLICT, "Delivery zone name already used"),
+
+  /** The location already has as many zones as it may. */
+  DELIVERY_ZONE_LIMIT_REACHED(HttpStatus.CONFLICT, "Too many delivery zones"),
+
+  /** A zone's shape is incomplete or its edges cross. */
+  INVALID_DELIVERY_ZONE(HttpStatus.BAD_REQUEST, "Invalid delivery zone"),
+
+  /** Google found no place for the address. */
+  ADDRESS_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "Address not found on the map"),
+
+  /** No Google Maps server key is configured, so addresses cannot be looked up. */
+  MAPS_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "Maps not set up"),
+
+  /** Google Maps could not be reached or refused the request. */
+  MAPS_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Maps service unavailable");
+
+  private final HttpStatus status;
+  private final String title;
+
+  LocationErrorCode(HttpStatus status, String title) {
+    this.status = status;
+    this.title = title;
+  }
+
+  @Override
+  public HttpStatus status() {
+    return status;
+  }
+
+  @Override
+  public String title() {
+    return title;
+  }
+}
