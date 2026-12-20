@@ -20,11 +20,13 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -61,7 +63,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(PostgresContainerConfiguration.class)
 class EmailChangeIT {
 
-  private static final String PASSWORD = "correct horse battery";
   private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
   private static final String CONFIRM_SUBJECT = "Confirm your new email address";
 
@@ -80,11 +81,13 @@ class EmailChangeIT {
   // The Have I Been Pwned service is not called from tests.
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
+  private final String oldEmail = TestData.email();
+  private final String newEmail = TestData.email();
+  private final String password = TestData.password();
+
   private JdbcClient jdbc;
   private String slug;
   private UUID tenantId;
-  private String oldEmail;
-  private String newEmail;
   private User ana;
 
   @DynamicPropertySource
@@ -101,8 +104,6 @@ class EmailChangeIT {
     jdbc = JdbcClient.create(dataSource);
     slug = "t-" + UUID.randomUUID();
     tenantId = UUID.randomUUID();
-    oldEmail = "ana-" + UUID.randomUUID() + "@example.com";
-    newEmail = "ana.lima-" + UUID.randomUUID() + "@example.com";
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, slug, slug)
         .update();
@@ -113,7 +114,7 @@ class EmailChangeIT {
   void requestThenConfirm_switchesTheEmail_endsSessions_andTellsTheOldAddress() throws Exception {
     MvcResult signedIn = login(oldEmail).andExpect(status().isOk()).andReturn();
 
-    requestChange(accessToken(signedIn), "Ana.Lima" + newEmail.substring(8), PASSWORD)
+    requestChange(accessToken(signedIn), newEmail.toUpperCase(Locale.ROOT), password)
         .andExpect(status().isAccepted())
         .andExpect(matchesContract());
     MimeMessage confirmation = awaitMail(CONFIRM_SUBJECT, newEmail);
@@ -190,7 +191,7 @@ class EmailChangeIT {
 
   @Test
   void request_withTheWrongPassword_isRefusedAndStoresNothing() throws Exception {
-    requestChange(accessToken(login(oldEmail).andReturn()), newEmail, "wrong password")
+    requestChange(accessToken(login(oldEmail).andReturn()), newEmail, TestData.password())
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("CURRENT_PASSWORD_INCORRECT"))
         .andExpect(matchesContract());
@@ -200,7 +201,8 @@ class EmailChangeIT {
 
   @Test
   void request_forTheCurrentAddress_isRefused() throws Exception {
-    requestChange(accessToken(login(oldEmail).andReturn()), oldEmail.toUpperCase(), PASSWORD)
+    requestChange(
+            accessToken(login(oldEmail).andReturn()), oldEmail.toUpperCase(Locale.ROOT), password)
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("EMAIL_UNCHANGED"));
   }
@@ -209,7 +211,7 @@ class EmailChangeIT {
   void request_forAnAddressWithAnAccount_answersTheSameAndSendsNothing() throws Exception {
     saveUser(newEmail);
 
-    requestChange(accessToken(login(oldEmail).andReturn()), newEmail, PASSWORD)
+    requestChange(accessToken(login(oldEmail).andReturn()), newEmail, password)
         .andExpect(status().isAccepted());
 
     assertThat(pendingChanges()).isZero();
@@ -224,12 +226,12 @@ class EmailChangeIT {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     json.writeValueAsString(
-                        Map.of("newEmail", newEmail, "currentPassword", PASSWORD))))
+                        Map.of("newEmail", newEmail, "currentPassword", password))))
         .andExpect(status().isUnauthorized());
   }
 
   private String requestAndAwaitToken() throws Exception {
-    requestChange(accessToken(login(oldEmail).andReturn()), newEmail, PASSWORD)
+    requestChange(accessToken(login(oldEmail).andReturn()), newEmail, password)
         .andExpect(status().isAccepted());
     return token(text(awaitMail(CONFIRM_SUBJECT, newEmail)));
   }
@@ -261,7 +263,7 @@ class EmailChangeIT {
             .with(csrf())
             .header("X-Tenant", slug)
             .contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("email", address, "password", PASSWORD))));
+            .content(json.writeValueAsString(Map.of("email", address, "password", password))));
   }
 
   private ResultActions refresh(Cookie cookie) throws Exception {
@@ -285,7 +287,7 @@ class EmailChangeIT {
 
   private User saveUser(String address) {
     return asTenant(() ->
-        users.save(new User(address, passwordEncoder.encode(PASSWORD), "Ana", Role.CUSTOMER)));
+        users.save(new User(address, passwordEncoder.encode(password), "Ana", Role.CUSTOMER)));
   }
 
   /** Runs repository work for the test's tenant, which the repositories require to be bound. */

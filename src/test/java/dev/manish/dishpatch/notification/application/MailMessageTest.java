@@ -3,6 +3,7 @@ package dev.manish.dishpatch.notification.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
+import dev.manish.dishpatch.support.TestData;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,7 @@ class MailMessageTest {
   void variables_areCopiedAndCannotChange() {
     Map<String, Object> variables = new HashMap<>(Map.of("name", "Ada"));
 
-    MailMessage message = new MailMessage("ada@pasta.test", "Welcome", "welcome", variables);
+    MailMessage message = new MailMessage(TestData.email(), "Welcome", "welcome", variables);
     variables.put("name", "Bob");
 
     assertThat(message.variables()).containsEntry("name", "Ada");
@@ -23,7 +24,7 @@ class MailMessageTest {
 
   @Test
   void variables_missing_stayMissingForValidationToRefuse() {
-    MailMessage message = new MailMessage("ada@pasta.test", "Welcome", "welcome", null);
+    MailMessage message = new MailMessage(TestData.email(), "Welcome", "welcome", null);
 
     assertThat(message.variables()).isNull();
   }

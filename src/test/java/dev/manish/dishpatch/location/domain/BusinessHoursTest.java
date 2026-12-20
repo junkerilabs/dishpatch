@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -32,7 +33,7 @@ class BusinessHoursTest {
 
   @Test
   void takesOrdersAt_noHoursAtAll_isClosed() {
-    BusinessHours hours = hours(List.of(), Map.of(), null, true);
+    BusinessHours hours = hours(List.of(), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(hours.takesOrdersAt(at("2024-01-08T10:00:00-05:00"))).isFalse();
     assertThat(hours.nextOpening(at("2024-01-08T10:00:00-05:00"))).isEmpty();
@@ -41,7 +42,8 @@ class BusinessHoursTest {
 
   @Test
   void takesOrdersAt_secondsPastTheLastOrderMinute_stillCountAsThatMinute() {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(hours.takesOrdersAt(at("2024-01-08T16:30:59-05:00"))).isTrue();
   }
@@ -54,7 +56,7 @@ class BusinessHoursTest {
                 window(DayOfWeek.MONDAY, "11:00", "14:00"),
                 window(DayOfWeek.MONDAY, "17:00", "22:00")),
             Map.of(),
-            null,
+            BusinessHours.NOT_CLOSED,
             true);
 
     assertThat(hours.takesOrdersAt(at("2024-01-08T15:00:00-05:00"))).isFalse();
@@ -70,7 +72,7 @@ class BusinessHoursTest {
                 window(DayOfWeek.MONDAY, "11:00", "00:00"),
                 window(DayOfWeek.TUESDAY, "00:00", "02:00")),
             Map.of(),
-            null,
+            BusinessHours.NOT_CLOSED,
             true);
 
     assertThat(hours.takesOrdersAt(at("2024-01-08T23:45:00-05:00"))).isTrue();
@@ -82,7 +84,7 @@ class BusinessHoursTest {
   void takesOrdersAt_allDayEveryDay_isOpenAtMidnight() {
     List<OpeningWindow> week =
         List.of(DayOfWeek.values()).stream().map(day -> window(day, "00:00", "00:00")).toList();
-    BusinessHours hours = hours(week, Map.of(), null, true);
+    BusinessHours hours = hours(week, Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(hours.takesOrdersAt(at("2024-01-08T00:00:00-05:00"))).isTrue();
     assertThat(hours.takesOrdersAt(at("2024-01-08T23:59:00-05:00"))).isTrue();
@@ -94,7 +96,7 @@ class BusinessHoursTest {
         hours(
             List.of(MONDAY_NINE_TO_FIVE),
             Map.of(LocalDate.of(2024, 1, 8), Optional.empty()),
-            null,
+            BusinessHours.NOT_CLOSED,
             true);
 
     assertThat(hours.takesOrdersAt(at("2024-01-08T10:00:00-05:00"))).isFalse();
@@ -109,7 +111,7 @@ class BusinessHoursTest {
             List.of(MONDAY_NINE_TO_FIVE),
             Map.of(
                 LocalDate.of(2024, 1, 9), Optional.of(window(DayOfWeek.TUESDAY, "12:00", "15:00"))),
-            null,
+            BusinessHours.NOT_CLOSED,
             true);
 
     assertThat(hours.takesOrdersAt(at("2024-01-09T13:00:00-05:00"))).isTrue();
@@ -121,7 +123,7 @@ class BusinessHoursTest {
         hours(
             List.of(window(DayOfWeek.FRIDAY, "18:00", "02:00")),
             Map.of(LocalDate.of(2026, 12, 26), Optional.empty()),
-            null,
+            BusinessHours.NOT_CLOSED,
             true);
 
     assertThat(hours.takesOrdersAt(at("2026-12-26T01:00:00-05:00"))).isTrue();
@@ -153,7 +155,8 @@ class BusinessHoursTest {
 
   @Test
   void takesOrdersAt_orderingPaused_isClosedWithNoNextOpening() {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, false);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, false);
 
     assertThat(hours.takesOrdersAt(at("2024-01-08T10:00:00-05:00"))).isFalse();
     assertThat(hours.nextOpening(at("2024-01-08T10:00:00-05:00"))).isEmpty();
@@ -165,14 +168,16 @@ class BusinessHoursTest {
 
   @Test
   void nextOpening_whileTakingOrders_isEmpty() {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(hours.nextOpening(at("2024-01-08T10:00:00-05:00"))).isEmpty();
   }
 
   @Test
   void nextOpening_afterTheLastOrderTimeButBeforeClosing_isNextWeek() {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(hours.nextOpening(at("2024-01-08T16:45:00-05:00")))
         .contains(at("2024-01-15T09:00:00-05:00"));
@@ -182,7 +187,8 @@ class BusinessHoursTest {
 
   @Test
   void nextClosing_whenClosed_isTheEndOfTheNextOpening() {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(hours.nextClosing(at("2024-01-08T08:00:00-05:00")))
         .contains(at("2024-01-08T17:00:00-05:00"));
@@ -197,14 +203,16 @@ class BusinessHoursTest {
   })
   void nextOpening_onTheNightsTheClocksChange(
       String name, DayOfWeek day, String opens, String closes, String from, String expected) {
-    BusinessHours hours = hours(List.of(window(day, opens, closes)), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(window(day, opens, closes)), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(hours.nextOpening(at(from))).contains(at(expected));
   }
 
   @Test
   void readyTimes_fallOnTheStepAfterThePreparationTimeUpToClosing() {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     List<Instant> times =
         hours.readyTimes(
@@ -220,7 +228,8 @@ class BusinessHoursTest {
 
   @Test
   void readyTimes_beforeOpening_startOnceTheKitchenHasHadThePreparationTime() {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     List<Instant> times =
         hours.readyTimes(
@@ -236,7 +245,7 @@ class BusinessHoursTest {
         hours(
             List.of(MONDAY_NINE_TO_FIVE, window(DayOfWeek.TUESDAY, "09:00", "17:00")),
             Map.of(),
-            null,
+            BusinessHours.NOT_CLOSED,
             true);
 
     List<Instant> times =
@@ -262,7 +271,11 @@ class BusinessHoursTest {
   @Test
   void readyTimes_onTheNightClocksGoBack_listTheRepeatedHourTwice() {
     BusinessHours hours =
-        hours(List.of(window(DayOfWeek.SATURDAY, "18:00", "03:00")), Map.of(), null, true);
+        hours(
+            List.of(window(DayOfWeek.SATURDAY, "18:00", "03:00")),
+            Map.of(),
+            BusinessHours.NOT_CLOSED,
+            true);
 
     List<Instant> times =
         hours.readyTimes(
@@ -279,7 +292,8 @@ class BusinessHoursTest {
   @ParameterizedTest
   @CsvSource({"0,1", "1,0"})
   void readyTimes_noStepOrNoLimit_isEmpty(long stepMinutes, int limit) {
-    BusinessHours hours = hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), null, true);
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
 
     assertThat(
             hours.readyTimes(
@@ -310,6 +324,58 @@ class BusinessHoursTest {
     assertThat(hours.takesOrdersAt(at("2024-01-08T16:31:00-05:00"))).isFalse();
     assertThat(hours.nextOpening(at("2024-01-08T18:00:00-05:00")))
         .contains(at("2024-01-22T09:00:00-05:00"));
+  }
+
+  @Test
+  void nextOpening_skipsAnOpeningShorterThanTheLastOrderBuffer() {
+    BusinessHours hours =
+        hours(
+            List.of(MONDAY_NINE_TO_FIVE),
+            Map.of(
+                LocalDate.of(2024, 1, 8), Optional.of(window(DayOfWeek.MONDAY, "12:00", "12:20"))),
+            BusinessHours.NOT_CLOSED,
+            true);
+
+    assertThat(hours.takesOrdersAt(at("2024-01-08T12:00:00-05:00"))).isFalse();
+    assertThat(hours.nextOpening(at("2024-01-08T11:00:00-05:00")))
+        .contains(at("2024-01-15T09:00:00-05:00"));
+  }
+
+  @Test
+  void readyTimes_stepThatIsNotWholeMinutes_offersNothing() {
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
+
+    assertThat(
+            hours.readyTimes(
+                at("2024-01-08T10:00:00-05:00"), Duration.ofMinutes(20), Duration.ofSeconds(90), 4))
+        .isEmpty();
+  }
+
+  @Test
+  void readyTimes_onTheNightTheClocksGoBack_stayOnTheLocalStep() {
+    BusinessHours hours =
+        hours(
+            List.of(window(DayOfWeek.SUNDAY, "00:00", "04:00")),
+            Map.of(),
+            BusinessHours.NOT_CLOSED,
+            true);
+
+    List<Instant> times =
+        hours.readyTimes(
+            at("2027-11-07T01:30:00-04:00"), Duration.ofMinutes(20), Duration.ofMinutes(45), 4);
+
+    assertThat(times)
+        .extracting(time -> time.atZone(NEW_YORK).toLocalTime().toSecondOfDay() / 60 % 45)
+        .containsOnly(0);
+    assertThat(times).isSorted().doesNotHaveDuplicates();
+    assertThat(times.getFirst()).isAfterOrEqualTo(at("2027-11-07T01:50:00-04:00"));
+  }
+
+  @Test
+  void constructor_withoutClosureValue_isRefused() {
+    assertThatThrownBy(() -> new BusinessHours(NEW_YORK, List.of(), Map.of(), BUFFER, null, true))
+        .isInstanceOf(NullPointerException.class);
   }
 
   private static BusinessHours hours(

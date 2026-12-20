@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -70,10 +71,11 @@ class TenancyE2eIT extends ApiE2eTest {
     Tenant second = newTenant();
     String email = newEmail();
     ApiSession atFirst = signedUp(first, email, PASSWORD);
-    ApiSession atSecond = signedUp(second, email, "another long passphrase");
+    String otherPassword = TestData.password();
+    ApiSession atSecond = signedUp(second, email, otherPassword);
 
     browser(first)
-        .post(AUTH + "/login", Map.of("email", email, "password", "another long passphrase"))
+        .post(AUTH + "/login", Map.of("email", email, "password", otherPassword))
         .expectStatus()
         .isUnauthorized();
     String firstId = profileId(atFirst);

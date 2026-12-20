@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.shared.web.GlobalExceptionHandler;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.annotation.security.DenyAll;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
@@ -280,7 +281,7 @@ class SecurityConfigurationTest {
   @Test
   void post_cookieRequestWithoutCsrfToken_isForbidden() throws Exception {
     mockMvc
-        .perform(post("/anything").cookie(new Cookie("refresh_token", "anything")))
+        .perform(post("/anything").cookie(new Cookie("refresh_token", TestData.secret("", 43))))
         .andExpect(status().isForbidden());
   }
 
