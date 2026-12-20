@@ -21,3 +21,4 @@ coupon-discount-19,spend x get y worth more than the subtotal stops at the subto
 coupon-discount-20,"a free item takes off one item's base price, not its modifiers",keep,FREE_ITEM,,,,,,true,4.00,11.00,4.00,test coupon.service.test.ts 'frees one of the item at its base price; modifiers are still charged'
 coupon-discount-21,a free item that is not in the cart takes off nothing,keep,FREE_ITEM,,,,,,false,4.00,11.00,0.00,test coupon.service.test.ts 'frees one of the item at its base price; modifiers are still charged'
 coupon-discount-22,a free item capped by the maximum discount,keep,FREE_ITEM,,,,,3.00,true,4.00,11.00,3.00,legacy code services/coupon.service.ts calculateDiscount
+coupon-discount-23,15 percent off 23.99 rounds down to the cent (BR-011),keep,PERCENTAGE,15,,,,,,,23.99,3.59,test coupon.service.test.ts 'rounds percentage discounts down to the cent'
