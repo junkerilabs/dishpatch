@@ -38,11 +38,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          SONARCLOUD_APP_ID: "12526" # SonarCloud's GitHub App, which posts "SonarCloud Code Analysis"
         run: |
           set -euo pipefail
           if [ "$EVENT" = merge_group ]; then
-            # Queue branches are named gh-readonly-queue/main/pr-<number>-<base sha>. Each queue
-            # entry gets its own run, so the last pull request in the name is the one to check.
+            # The merge_group payload has no pull request number; GitHub names each queue branch
+            # gh-readonly-queue/<base>/pr-<number>-<sha>. Each queue entry gets its own run, so the
+            # pull request in the name is the one to check.
             pr="$(sed -nE 's#^refs/heads/gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<< "$QUEUE_REF")"
             if [ -z "$pr" ]; then echo "::error::Unexpected merge queue ref: $QUEUE_REF"; exit 1; fi
             sha="$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)"
@@ -62,8 +64,7 @@ jobs:
             }
             deepsource="$(status_of 'DeepSource: Java' 'deepsource-io[bot]')"
             codepeel="$(status_of 'codepeel/premerge' 'codepeel[bot]')"
-            # 12526 is SonarCloud's GitHub App.
-            sonar="$(gh api "repos/$REPO/commits/$sha/check-runs?check_name=SonarCloud%20Code%20Analysis&app_id=12526&filter=latest" \
+            sonar="$(gh api "repos/$REPO/commits/$sha/check-runs?check_name=SonarCloud%20Code%20Analysis&app_id=$SONARCLOUD_APP_ID&filter=latest" \
               --jq '.check_runs[0] | if . == null then "missing" elif .status != "completed" then "pending" else .conclusion end')"
             echo "SonarCloud: $sonar, DeepSource: $deepsource, CodePeel: $codepeel"
 
