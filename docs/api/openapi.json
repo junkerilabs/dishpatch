@@ -4608,6 +4608,238 @@
         "tags" : [ "platform-tenant-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/domains" : {
+      "get" : {
+        "operationId" : "listTenantDomains",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TenantDomainResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a tenant's domains",
+        "tags" : [ "platform-tenant-domain-controller" ]
+      },
+      "post" : {
+        "operationId" : "addTenantDomain",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewDomainRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TenantDomainResponse"
+                }
+              }
+            },
+            "description" : "Added, not yet verified"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A tenant already has the domain, or this one has the most it may"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add a domain to a tenant",
+        "tags" : [ "platform-tenant-domain-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/domains/{domainId}" : {
+      "delete" : {
+        "operationId" : "removeTenantDomain",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "domainId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Removed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Remove a tenant's domain",
+        "tags" : [ "platform-tenant-domain-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/domains/{domainId}/verification" : {
+      "post" : {
+        "operationId" : "verifyTenantDomain",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "domainId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TenantDomainResponse"
+                }
+              }
+            },
+            "description" : "Verified"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No TXT record holds the verification token"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Verify a tenant's domain by DNS",
+        "tags" : [ "platform-tenant-domain-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing" : {
       "get" : {
         "operationId" : "getLocationBilling",
@@ -6357,6 +6589,18 @@
           }
         }
       },
+      "NewDomainRequest" : {
+        "type" : "object",
+        "properties" : {
+          "domain" : {
+            "type" : "string",
+            "example" : "order.pastapalace.com",
+            "maxLength" : 253,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "domain" ]
+      },
       "NewPlanRequest" : {
         "type" : "object",
         "properties" : {
@@ -6916,6 +7160,32 @@
           }
         }
       },
+      "TenantDomainResponse" : {
+        "type" : "object",
+        "properties" : {
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "verificationRecord" : {
+            "$ref" : "#/components/schemas/VerificationRecord"
+          },
+          "verified" : {
+            "type" : "boolean"
+          },
+          "verifiedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
       "TenantResponse" : {
         "type" : "object",
         "properties" : {
@@ -7156,6 +7426,20 @@
             "format" : "int64"
           },
           "uploadUrl" : {
+            "type" : "string"
+          }
+        }
+      },
+      "VerificationRecord" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "value" : {
             "type" : "string"
           }
         }

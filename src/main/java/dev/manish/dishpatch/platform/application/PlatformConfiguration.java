@@ -1,8 +1,11 @@
 package dev.manish.dishpatch.platform.application;
 
+import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
 import dev.manish.dishpatch.platform.infrastructure.PlanRepository;
+import dev.manish.dishpatch.platform.infrastructure.TenantDomainRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.web.PublicClientKeys;
+import java.time.Clock;
 import java.util.List;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -68,5 +71,33 @@ class PlatformConfiguration {
       Storefronts storefronts,
       ApplicationEventPublisher events) {
     return new TenantProfiles(tenants, lifecycle, storefronts, events);
+  }
+
+  /**
+   * Reads TXT records with the system's DNS resolvers.
+   *
+   * @return the lookup
+   */
+  @Bean
+  DnsTxtRecords dnsTxtRecords() {
+    return new DnsTxtRecords(null);
+  }
+
+  /**
+   * Operators' tenant domains.
+   *
+   * @param lifecycle loads tenants
+   * @param domains the domain table
+   * @param dns reads TXT records
+   * @param events where audit events are published
+   * @return the use cases
+   */
+  @Bean
+  TenantDomains tenantDomains(
+      TenantLifecycle lifecycle,
+      TenantDomainRepository domains,
+      DnsTxtRecords dns,
+      ApplicationEventPublisher events) {
+    return new TenantDomains(lifecycle, domains, dns, events, Clock.systemUTC());
   }
 }

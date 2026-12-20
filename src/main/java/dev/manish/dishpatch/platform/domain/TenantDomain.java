@@ -8,14 +8,22 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.net.IDN;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * A host name a tenant's customer storefront is served on. A request to that host names the tenant
  * without the {@code X-Tenant} header.
  *
- * <p>The row is found by its domain before any tenant is known, so it is not filtered by tenant.
+ * <p>The row is found by its domain before any tenant is known, so it is not filtered by tenant. A
+ * domain routes requests only once the tenant has proved control of it with a DNS TXT record
+ * holding its verification token (KAN-158).
  */
 @Entity
 @GlobalEntity("read to resolve a request by its host before any tenant is bound")
@@ -26,8 +34,28 @@ public class TenantDomain extends AuditedEntity {
   @JoinColumn(name = "tenant_id", nullable = false, updatable = false)
   private Tenant tenant;
 
+  /** The most domains one tenant may have. */
+  public static final int MAX_PER_TENANT = 20;
+
+  /** The DNS name, under the domain, that holds the verification record. */
+  public static final String RECORD_PREFIX = "_dishpatch-verification.";
+
+  /** What the verification record's text starts with, before the token. */
+  public static final String RECORD_VALUE_PREFIX = "dishpatch-verification=";
+
+  private static final Pattern HOST_NAME =
+      Pattern.compile("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$");
+  private static final Pattern WHITESPACE_AND_QUOTES = Pattern.compile("[\\s\"]");
+  private static final int MAX_LENGTH = 253;
+  private static final SecureRandom RANDOM = new SecureRandom();
+
   @Column(nullable = false, updatable = false)
   private String domain;
+
+  @Column(nullable = false, updatable = false)
+  private String verificationToken;
+
+  private Instant verifiedAt;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected TenantDomain() {}
@@ -41,6 +69,83 @@ public class TenantDomain extends AuditedEntity {
   public TenantDomain(Tenant tenant, String domain) {
     this.tenant = Objects.requireNonNull(tenant, "tenant");
     this.domain = normalize(domain);
+    byte[] token = new byte[16];
+    RANDOM.nextBytes(token);
+    this.verificationToken = HexFormat.of().formatHex(token);
+  }
+
+  /**
+   * The ASCII form a domain an operator typed is stored in. International names are converted to
+   * their {@code xn--} form, so {@code café.example} and {@code xn--caf-dma.example} are the same
+   * host.
+   *
+   * @param domain a host name as an operator typed it
+   * @return the host name in lower-case ASCII, without a trailing dot, or empty when it is not a
+   *     valid host name of at least two labels
+   */
+  public static Optional<String> canonical(String domain) {
+    String trimmed = Objects.requireNonNull(domain, "domain").strip();
+    if (trimmed.endsWith(".")) {
+      trimmed = trimmed.substring(0, trimmed.length() - 1);
+    }
+    try {
+      String ascii = IDN.toASCII(trimmed, IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.ROOT);
+      return ascii.length() <= MAX_LENGTH && HOST_NAME.matcher(ascii).matches()
+          ? Optional.of(ascii)
+          : Optional.empty();
+    } catch (IllegalArgumentException e) {
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * Records that the tenant proved control of the domain, so it routes requests from now on.
+   *
+   * @param at when the record was found
+   */
+  public void markVerified(Instant at) {
+    if (verifiedAt == null) {
+      verifiedAt = Objects.requireNonNull(at, "at");
+    }
+  }
+
+  /**
+   * Whether a DNS TXT record's text proves control of this domain. DNS providers may split a record
+   * into several strings, which come back separated by spaces and sometimes quoted; the expected
+   * text has neither, so both are ignored.
+   *
+   * @param text one TXT record's text
+   * @return whether it holds this domain's verification token
+   */
+  public boolean isProvedBy(String text) {
+    return WHITESPACE_AND_QUOTES.matcher(text).replaceAll("").equals(getRecordValue());
+  }
+
+  /**
+   * The DNS name the verification record goes under.
+   *
+   * @return the record's name
+   */
+  public String getRecordName() {
+    return RECORD_PREFIX + domain;
+  }
+
+  /**
+   * The text the verification record must hold.
+   *
+   * @return the record's text
+   */
+  public String getRecordValue() {
+    return RECORD_VALUE_PREFIX + verificationToken;
+  }
+
+  /**
+   * When the tenant proved control of the domain.
+   *
+   * @return the moment, or empty while the domain is unverified and routes nothing
+   */
+  public Optional<Instant> getVerifiedAt() {
+    return Optional.ofNullable(verifiedAt);
   }
 
   /**

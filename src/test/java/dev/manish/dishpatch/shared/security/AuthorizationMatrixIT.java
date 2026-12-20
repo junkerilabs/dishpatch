@@ -144,6 +144,16 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/members/{userId}/role",
               OPERATORS),
           new Endpoint(HttpMethod.PUT, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/domains", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/domains", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/domains/{domainId}/verification",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/domains/{domainId}",
+              OPERATORS),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS),
           new Endpoint(
