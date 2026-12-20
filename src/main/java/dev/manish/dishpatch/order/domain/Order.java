@@ -411,12 +411,16 @@ public class Order extends TenantOwnedEntity {
    * @param amount what went back
    * @param units the units per line for an item refund; empty otherwise
    * @param paidBackInFull whether the customer now has everything back
-   * @throws IllegalStateException if the order is not paid, or the refund is more than is left
+   * @throws IllegalStateException if the order is not a paid online order, or the refund is more
+   *     than is left
    * @throws IllegalArgumentException if a line is not on this order or has too few units left
    */
   public void recordRefund(Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
-    if (paymentStatus != PaymentStatus.PAID && paymentStatus != PaymentStatus.PARTIALLY_REFUNDED) {
-      throw new IllegalStateException("Only a paid order can be refunded, not " + paymentStatus);
+    if (paymentMethod != PaymentMethod.ONLINE
+        || (paymentStatus != PaymentStatus.PAID
+            && paymentStatus != PaymentStatus.PARTIALLY_REFUNDED)) {
+      throw new IllegalStateException(
+          "Only a paid online order can be refunded, not a " + paymentMethod + " " + paymentStatus);
     }
     Money refunded = getRefundedAmount().plus(amount);
     if (refunded.isGreaterThan(getTotal())
