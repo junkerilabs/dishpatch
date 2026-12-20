@@ -1746,7 +1746,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"
@@ -1840,8 +1840,7 @@
         "type" : "object",
         "properties" : {
           "amountOff" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "categoryIds" : {
             "type" : "array",
@@ -1908,21 +1907,16 @@
             "minimum" : 1
           },
           "maximumDiscount" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "minimumOrder" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "minimumSpend" : {
-            "type" : "number",
-            "minimum" : 0
+            "type" : "string"
           },
           "percentOff" : {
-            "type" : "number",
-            "maximum" : 100,
-            "minimum" : 0
+            "type" : "string"
           },
           "type" : {
             "type" : "string",
@@ -1943,7 +1937,7 @@
         "type" : "object",
         "properties" : {
           "amountOff" : {
-            "type" : "number"
+            "type" : "string"
           },
           "archivedAt" : {
             "type" : "string",
@@ -2003,16 +1997,16 @@
             "format" : "int32"
           },
           "maximumDiscount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "minimumOrder" : {
-            "type" : "number"
+            "type" : "string"
           },
           "minimumSpend" : {
-            "type" : "number"
+            "type" : "string"
           },
           "percentOff" : {
-            "type" : "number"
+            "type" : "string"
           },
           "type" : {
             "type" : "string",
