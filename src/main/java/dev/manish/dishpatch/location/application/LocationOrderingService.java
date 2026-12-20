@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.domain.BusinessHours;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -81,10 +82,14 @@ public class LocationOrderingService implements LocationOrdering {
             .orElseThrow(() ->
                 new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + locationId));
     OrderingRules rules = location.getOrderingRules();
+    LocationSettings.PaymentMethods payments = location.getSettings().paymentMethods();
     return new Charges(
         rules.taxRate(),
         new Money(rules.serviceFee(), location.getCurrency()),
-        location.getOrderPrefix());
+        location.getOrderPrefix(),
+        payments.online(),
+        payments.cashOnPickup(),
+        payments.cashOnDelivery());
   }
 
   @Override
