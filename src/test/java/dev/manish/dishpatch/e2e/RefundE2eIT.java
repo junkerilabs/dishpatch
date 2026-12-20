@@ -237,6 +237,17 @@ class RefundE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void otherRestaurants_cannotSeeOrRefundTheOrder() {
+    UUID order = paidOrder(newTenant());
+    ApiSession stranger = signedIn(newTenant(), Role.OWNER);
+
+    stranger.post(path(order) + "/quote", Map.of("kind", "FULL")).expectStatus().isNotFound();
+    refund(stranger, order, "key-1", FULL).expectStatus().isNotFound();
+    stranger.get(path(order)).expectStatus().isNotFound();
+    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+  }
+
+  @Test
   void managersElsewhere_seeNoOrder_andStaffAreRefused() {
     Tenant tenant = newTenant();
     UUID order = paidOrder(tenant);
