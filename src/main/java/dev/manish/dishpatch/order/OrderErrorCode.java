@@ -19,7 +19,19 @@ public enum OrderErrorCode implements ErrorCode {
   ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
 
   /** A page cursor that this API did not hand out, or that was changed (KAN-97). */
-  ORDER_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor");
+  ORDER_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor"),
+
+  /**
+   * A payment method the location does not take, or one that does not fit the fulfillment, such as
+   * cash on delivery for pickup (KAN-193).
+   */
+  PAYMENT_METHOD_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Payment method not accepted"),
+
+  /** A delivery order without a street address to deliver to (KAN-193). */
+  DELIVERY_ADDRESS_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery address is missing"),
+
+  /** A guest's order without the guest's name, email and phone, or a customer's with them. */
+  GUEST_DETAILS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Guest details are not valid");
 
   private final HttpStatus status;
   private final String title;

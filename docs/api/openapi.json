@@ -2642,6 +2642,95 @@
         "tags" : [ "public-menu-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/orders" : {
+      "post" : {
+        "operationId" : "placeOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PlaceOrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "Placed",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "style" : "simple"
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Place an order as a customer or a guest",
+        "tags" : [ "checkout-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/staff" : {
       "get" : {
         "operationId" : "staff",
@@ -6901,6 +6990,28 @@
           }
         }
       },
+      "GuestDetailsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "phone" : {
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "\\+[1-9][0-9]{6,14}"
+          }
+        },
+        "required" : [ "email", "name", "phone" ]
+      },
       "GuestOrderLookupRequest" : {
         "type" : "object",
         "properties" : {
@@ -7377,6 +7488,69 @@
           }
         }
       },
+      "OrderAddressRequest" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "countryCode" : {
+            "type" : "string",
+            "example" : "US",
+            "minLength" : 1,
+            "pattern" : "[A-Z]{2}"
+          },
+          "line1" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "line2" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "postalCode" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
+          "region" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "OrderDeliveryRequest" : {
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "$ref" : "#/components/schemas/OrderAddressRequest"
+          },
+          "instructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double",
+            "maximum" : 90,
+            "minimum" : -90
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double",
+            "maximum" : 180,
+            "minimum" : -180
+          }
+        },
+        "required" : [ "address" ]
+      },
       "OrderGuest" : {
         "type" : "object",
         "properties" : {
@@ -7455,6 +7629,36 @@
             "type" : "number"
           }
         }
+      },
+      "OrderLineRequest" : {
+        "type" : "object",
+        "properties" : {
+          "choiceIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            },
+            "maxItems" : 100,
+            "minItems" : 0
+          },
+          "itemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 50,
+            "minimum" : 1
+          },
+          "specialInstructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "itemId" ]
       },
       "OrderPageResponse" : {
         "type" : "object",
@@ -7754,6 +7958,47 @@
             "enum" : [ "REQUIRES_PAYMENT_METHOD", "REQUIRES_CONFIRMATION", "REQUIRES_ACTION", "PROCESSING", "REQUIRES_CAPTURE", "CANCELED", "SUCCEEDED" ]
           }
         }
+      },
+      "PlaceOrderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "couponCode" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
+          },
+          "delivery" : {
+            "$ref" : "#/components/schemas/OrderDeliveryRequest"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "guest" : {
+            "$ref" : "#/components/schemas/GuestDetailsRequest"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderLineRequest"
+            },
+            "maxItems" : 50,
+            "minItems" : 1
+          },
+          "paymentMethod" : {
+            "type" : "string",
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+          },
+          "specialInstructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "tip" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "fulfillment", "lines", "paymentMethod" ]
       },
       "PointRequest" : {
         "type" : "object",

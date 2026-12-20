@@ -85,6 +85,12 @@ class AuthorizationMatrixIT {
   private static final String SAMPLE_ITEM =
       "{\"categoryId\":\"" + UUID.randomUUID() + "\",\"name\":\"Dal\",\"price\":9.5}";
 
+  /** An order that passes validation, for an item no tenant has. */
+  private static final String SAMPLE_ORDER =
+      "{\"fulfillment\":\"PICKUP\",\"paymentMethod\":\"ONLINE\",\"lines\":[{\"itemId\":\""
+          + UUID.randomUUID()
+          + "\",\"quantity\":1}]}";
+
   /** A pickup cart that passes validation, for an item no tenant has. */
   private static final String SAMPLE_CART =
       "{\"fulfillment\":\"PICKUP\",\"lines\":[{\"itemId\":\""
@@ -261,6 +267,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, "/api/v1/locations/{locationId}/delivery-check", PUBLIC),
           new Endpoint(
               HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/orders",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
+              SAMPLE_ORDER),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/locations", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations", OWNERS),
