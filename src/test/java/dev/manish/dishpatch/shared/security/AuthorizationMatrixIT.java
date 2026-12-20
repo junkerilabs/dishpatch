@@ -113,17 +113,10 @@ class AuthorizationMatrixIT {
 
   /** A customer address that passes validation. */
   private static final String ADDRESS =
-      json(
-          "line1",
-          "1 Main St",
-          "city",
-          "New York",
-          "region",
-          "NY",
-          "postalCode",
-          "10001",
-          "countryCode",
-          "US");
+      """
+      {"line1": "1 Main St", "city": "New York", "region": "NY", "postalCode": "10001",
+       "countryCode": "US", "isDefault": false}
+      """;
 
   /** A new location that passes validation; the slug is filled in. */
   private static final String NEW_LOCATION =
