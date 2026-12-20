@@ -14,6 +14,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,11 +55,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 })
 abstract class ApiE2eTest {
 
-  /** A password made fresh for each run, so no account password is written into the tests. */
-  static final String PASSWORD = UUID.randomUUID().toString();
+  /** The password of every account the tests save or sign up. */
+  static final String PASSWORD = TestData.password();
 
-  /** Another fresh password that no account has, for refused sign-ins. */
-  static final String WRONG_PASSWORD = UUID.randomUUID().toString();
+  /** Another password that no account has, for refused sign-ins. */
+  static final String WRONG_PASSWORD = TestData.password();
 
   /** The one browser origin allowed to call the API cross-origin. */
   static final String ALLOWED_ORIGIN = "https://shop.e2e.test";
@@ -110,7 +111,7 @@ abstract class ApiE2eTest {
 
   /** An email address no other test uses. */
   static String newEmail() {
-    return "e2e-" + UUID.randomUUID() + "@example.com";
+    return TestData.email();
   }
 
   /**

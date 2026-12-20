@@ -9,11 +9,13 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.support.TestData;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Locale;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,11 +39,12 @@ class PasswordResetsTest {
 
   @Test
   void requestReset_disabledAccount_sendsNothing() {
-    User disabled = new User("ada@pasta.test", "hash", "Ada", Role.CUSTOMER);
+    String email = TestData.email();
+    User disabled = new User(email, "hash", "Ada", Role.CUSTOMER);
     disabled.disable();
-    when(users.findByEmail("ada@pasta.test")).thenReturn(Optional.of(disabled));
+    when(users.findByEmail(email)).thenReturn(Optional.of(disabled));
 
-    resets.requestReset(" Ada@Pasta.Test ");
+    resets.requestReset(" " + email.toUpperCase(Locale.ROOT) + " ");
 
     verifyNoInteractions(tokens, emails);
   }

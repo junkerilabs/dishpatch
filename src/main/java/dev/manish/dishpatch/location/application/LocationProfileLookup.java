@@ -4,6 +4,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +26,8 @@ public class LocationProfileLookup implements LocationProfiles {
   @Override
   @Transactional(readOnly = true)
   public Optional<LocationProfile> find(UUID id) {
-    return locations.findById(id).map(LocationProfileLookup::profile);
+    // Location is a soft-deleted entity, so Hibernate leaves archived rows out of findById.
+    return locations.findById(Objects.requireNonNull(id, "id")).map(LocationProfileLookup::profile);
   }
 
   /**
@@ -41,7 +43,7 @@ public class LocationProfileLookup implements LocationProfiles {
         location.getName(),
         new Address(
             address.line1(),
-            address.line2(),
+            Objects.requireNonNullElse(address.line2(), ""),
             address.city(),
             address.region(),
             address.postalCode(),

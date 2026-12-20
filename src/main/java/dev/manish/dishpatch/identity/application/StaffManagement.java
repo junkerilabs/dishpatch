@@ -182,14 +182,14 @@ public class StaffManagement {
 
   private static void requireStaffRoleWithin(Role role, Role callerRole) {
     if (!role.isStaff() || !callerRole.covers(role)) {
-      throw notAllowed("A " + callerRole + " cannot give the role " + role);
+      throw notAllowed("A %s cannot give the role %s".formatted(callerRole, role));
     }
   }
 
   private static void requireWithin(User user, Role callerRole) {
     Optional<Role> target = user.getStaffRole();
     if (target.isPresent() && !callerRole.covers(target.get())) {
-      throw notAllowed("A " + callerRole + " cannot change a " + target.get());
+      throw notAllowed("A %s cannot change a %s".formatted(callerRole, target.get()));
     }
   }
 
@@ -203,7 +203,8 @@ public class StaffManagement {
   private User load(UUID id) {
     return users
         .findWithRolesById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No user " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No user %s".formatted(id)));
   }
 
   private static DomainException notAllowed(String detail) {

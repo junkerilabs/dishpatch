@@ -65,7 +65,7 @@ class PublicLocationIT {
 
   @BeforeEach
   void setUp() {
-    tenant = tenants.save(new Tenant("pub-" + UUID.randomUUID(), "Public locations"));
+    tenant = tenants.save(new Tenant("pub-%s".formatted(UUID.randomUUID()), "Public locations"));
     caches.getCacheNames().forEach(name -> caches.getCache(name).clear());
   }
 
@@ -169,10 +169,12 @@ class PublicLocationIT {
   @Test
   void get_secondRead_isServedFromTheCache() throws Exception {
     UUID id = save("main", "Main", true);
-    long first = queriesFor("/api/v1/locations/" + id);
+    long first = queriesFor("/api/v1/locations/%s".formatted(id));
 
     // What is left is resolving the tenant from the X-Tenant header, which every request does.
-    assertThat(queriesFor("/api/v1/locations/" + id)).isLessThan(first).isLessThanOrEqualTo(1);
+    assertThat(queriesFor("/api/v1/locations/%s".formatted(id)))
+        .isLessThan(first)
+        .isLessThanOrEqualTo(1);
   }
 
   @Test
