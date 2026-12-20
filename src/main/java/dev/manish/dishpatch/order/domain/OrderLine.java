@@ -59,7 +59,7 @@ public class OrderLine extends TenantOwnedEntity {
   private BigDecimal taxShare;
 
   @Column(nullable = false)
-  private int refundedQuantity;
+  private int refundedQuantity; // skipcq: JAVA-E1065 read from the column by Hibernate
 
   private String specialInstructions;
 
