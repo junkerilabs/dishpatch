@@ -187,7 +187,8 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}",
-              MENU_EDITORS));
+              MENU_EDITORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

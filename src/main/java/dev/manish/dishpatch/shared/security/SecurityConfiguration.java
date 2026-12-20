@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -106,6 +107,9 @@ public class SecurityConfiguration {
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
+  /** A location's public menu, read without signing in (KAN-86). */
+  private static final String PUBLIC_MENU_PATH = "/api/v1/locations/*/menu";
+
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, and the
    * refresh and logout endpoints, which a browser calls with the refresh cookie instead of an
@@ -182,6 +186,9 @@ public class SecurityConfiguration {
                 .requestMatchers(API_DOCS_PATHS)
                 .permitAll()
                 .requestMatchers(PUBLIC_API_PATHS)
+                .permitAll()
+                // A location's menu is what the storefront shows before anyone signs in (KAN-86).
+                .requestMatchers(HttpMethod.GET, PUBLIC_MENU_PATH)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
