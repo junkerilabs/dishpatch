@@ -186,6 +186,21 @@ class LocationOrderingIT {
 
     assertThat(charges.taxRate()).isEqualByComparingTo("0.08875");
     assertThat(charges.serviceFee()).isEqualTo(Money.of("1.50", "USD"));
+    assertThat(charges.orderPrefix()).isEqualTo("M-");
+    assertThat(charges.acceptsOnline()).isTrue();
+    assertThat(charges.acceptsCashOnPickup()).isFalse();
+    assertThat(charges.acceptsCashOnDelivery()).isFalse();
+    JdbcClient.create(dataSource)
+        .sql(
+            "update locations set settings = jsonb_set(settings, '{paymentMethods}',"
+                + " '{\"online\": false, \"cashOnDelivery\": true, \"cashOnPickup\": true}')"
+                + " where id = ?")
+        .params(id)
+        .update();
+    Charges cash = TwoTenants.as(tenants.owner(), () -> ordering.charges(id));
+    assertThat(cash.acceptsOnline()).isFalse();
+    assertThat(cash.acceptsCashOnPickup()).isTrue();
+    assertThat(cash.acceptsCashOnDelivery()).isTrue();
     assertThatThrownBy(() -> TwoTenants.as(tenants.other(), () -> ordering.charges(id)))
         .isInstanceOfSatisfying(
             DomainException.class,

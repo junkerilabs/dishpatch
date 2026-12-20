@@ -4,8 +4,11 @@ import dev.manish.dishpatch.location.LocationOrdering;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.domain.BusinessHours;
 import dev.manish.dishpatch.location.domain.Coordinates;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -13,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Answers the ordering modules from the same cached location data and delivery-zone checks the
@@ -21,16 +25,20 @@ import java.util.UUID;
 public class LocationOrderingService implements LocationOrdering {
 
   private final PublicLocationCache locations;
+  private final LocationRepository locationRows;
   private final DeliveryZones zones;
 
   /**
    * Creates the service.
    *
    * @param locations the cached public location data, with hours and closures
+   * @param locationRows the location table, for what the storefront does not show
    * @param zones the delivery-zone checks
    */
-  public LocationOrderingService(PublicLocationCache locations, DeliveryZones zones) {
+  public LocationOrderingService(
+      PublicLocationCache locations, LocationRepository locationRows, DeliveryZones zones) {
     this.locations = locations;
+    this.locationRows = locationRows;
     this.zones = zones;
   }
 
@@ -65,10 +73,23 @@ public class LocationOrderingService implements LocationOrdering {
   }
 
   @Override
+  @Transactional(readOnly = true)
   public Charges charges(UUID locationId) {
-    PublicLocation location = locations.get(locationId);
-    OrderingRules rules = location.rules();
-    return new Charges(rules.taxRate(), new Money(rules.serviceFee(), location.currency()));
+    // The order prefix is not public, so this reads the location itself, not the storefront cache.
+    Location location =
+        locationRows
+            .findById(locationId)
+            .orElseThrow(() ->
+                new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + locationId));
+    OrderingRules rules = location.getOrderingRules();
+    LocationSettings.PaymentMethods payments = location.getSettings().paymentMethods();
+    return new Charges(
+        rules.taxRate(),
+        new Money(rules.serviceFee(), location.getCurrency()),
+        location.getOrderPrefix(),
+        payments.online(),
+        payments.cashOnPickup(),
+        payments.cashOnDelivery());
   }
 
   @Override
