@@ -1,7 +1,7 @@
 name: Aiven integration
 
 # Runs the Flyway migrations and the database and API integration tests against a shared hosted
-# PostgreSQL 18 server (Aiven or Neon), the same major version the pull request build's throwaway
+# PostgreSQL 18 server (Aiven or one of two Neon projects), the same major version the pull request build's throwaway
 # container runs (PostgresContainerConfiguration.POSTGRES_MAJOR). Every run gets its own empty
 # database and its own application login on that server, created here and dropped at the end, so
 # runs never see each other's data and the migrations always start from empty. Spring Boot validates the applied
@@ -9,9 +9,9 @@ name: Aiven integration
 # migration is left pending.
 #
 # It runs on pull requests, so it can be made a required check, and after every merge to main.
-# DATABASE_URL (Aiven) and NEON_URL (Neon) hold each server's admin connection string in the
-# postgres:// form, with the login, host, port, database and sslmode=require. A server whose secret
-# is missing is left out, which is how Dependabot pull requests, which read Dependabot secrets only,
+# Each server's admin connection URI, copied from the provider's console, is in a secret:
+# DATABASE_URL (Aiven), NEON_URL (Neon) and SUPABASE_URL (a second Neon project; the secret kept its
+# first name). A server whose secret is missing is left out, which is how Dependabot pull requests, which read Dependabot secrets only,
 # fall back to whichever servers are stored there (docs/operations/branch-protection.md).
 on:
   push:
@@ -51,13 +51,15 @@ jobs:
         env:
           HAS_AIVEN: ${{ secrets.DATABASE_URL != '' }}
           HAS_NEON: ${{ secrets.NEON_URL != '' }}
+          HAS_NEON_2: ${{ secrets.SUPABASE_URL != '' }}
           NUMBER: ${{ github.event.pull_request.number || github.run_number }}
         run: |
           servers=()
           if [ "$HAS_AIVEN" = true ]; then servers+=(aiven); fi
           if [ "$HAS_NEON" = true ]; then servers+=(neon); fi
+          if [ "$HAS_NEON_2" = true ]; then servers+=(neon-2); fi
           if [ "${#servers[@]}" -eq 0 ]; then
-            echo "::error::Neither DATABASE_URL nor NEON_URL is set. Dependabot pull requests need them as Dependabot secrets too."
+            echo "::error::None of DATABASE_URL, NEON_URL or SUPABASE_URL is set. Dependabot pull requests need them as Dependabot secrets too."
             exit 1
           fi
           database="${servers[NUMBER % ${#servers[@]}]}"
@@ -95,13 +97,15 @@ jobs:
       - name: Read the database secret
         env:
           TEST_DATABASE_URL: >-
-            ${{ needs.pick.outputs.database == 'neon' && secrets.NEON_URL || secrets.DATABASE_URL }}
+            ${{ needs.pick.outputs.database == 'neon' && secrets.NEON_URL
+            || needs.pick.outputs.database == 'neon-2' && secrets.SUPABASE_URL
+            || secrets.DATABASE_URL }}
         run: |
           python3 -I - <<'PY'
           import os, urllib.parse
           url = urllib.parse.urlsplit(os.environ["TEST_DATABASE_URL"].strip())
           if url.scheme not in ("postgres", "postgresql") or not (url.username and url.password and url.hostname):
-              print("::error::The database secret must be a connection string in the postgres:// form with the login and host.")
+              print("::error::The database secret must be the connection URI from the provider's console, with the login and host.")
               raise SystemExit(1)
           host = url.hostname
           # Flyway's lock and the tests need a session of their own, which Neon's pooler (PgBouncer in

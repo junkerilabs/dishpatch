@@ -67,8 +67,8 @@ pull request and after every merge (see `integration-database.md`). It is requir
 Dependabot pull requests too. Dependabot workflows read only the Dependabot secrets, so `SONAR_TOKEN` and
 `DEEPSOURCE_DSN` are stored under both **Settings > Secrets and variables > Actions** and
 **Settings > Secrets and variables > Dependabot**. See `sonarcloud-token.md` for rotation.
-`DATABASE_URL` and `NEON_URL`, the servers `Aiven integration tests` runs on, are stored in both
-places too; a server whose secret is missing there is left out of Dependabot's runs.
+`DATABASE_URL`, `NEON_URL` and `SUPABASE_URL`, the servers `Aiven integration tests` runs on, can be
+stored in both places too; a server whose secret is missing there is left out of Dependabot's runs.
 
 ## Changing the check names
 

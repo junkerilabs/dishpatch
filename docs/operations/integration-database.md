@@ -18,11 +18,11 @@ integration tests`, because the main ruleset requires it by that name.
 | --- | --- | --- |
 | Aiven (free plan) | `DATABASE_URL` | PostgreSQL 18.7, PostGIS 3.6.4, 20 connections (3 kept for admins) |
 | Neon | `NEON_URL` | PostgreSQL 18.7, PostGIS 3.6.4, direct connection |
-| Supabase | `SUPABASE_URL` | Not used: its direct address is IPv6 only, and GitHub's runners have no IPv6 |
+| Neon, second project | `SUPABASE_URL` | PostgreSQL 18.7, PostGIS 3.6.4, direct connection (the secret kept the name it had when it held a Supabase database) |
 
 Each secret's login must be able to create databases and roles. Runs connect directly, never
 through a transaction pooler, because Flyway's lock and the tests need a session of their own: when
-`NEON_URL` holds Neon's pooled connection string, the workflow drops `-pooler` from the host, which
+a Neon secret holds Neon's pooled connection string, the workflow drops `-pooler` from the host, which
 Neon documents as the difference between its pooled and direct strings.
 
 On Neon, PostGIS's own `spatial_ref_sys` table belongs to Neon's admin role, so the migrations
@@ -34,8 +34,8 @@ create and checks separately that the application login can read `spatial_ref_sy
 
 1. A small first job picks the server from the pull request number (or the run number for merges
    and manual runs), so runs spread evenly; a server whose secret is missing is left out. The
-   secret holds the admin connection string (the `postgres://` form, with the login, host, port,
-   database and `sslmode=require`). The workflow turns it into the JDBC settings the application
+   secret (`DATABASE_URL`, `NEON_URL` or `SUPABASE_URL`) holds that server's admin connection URI,
+   copied from the provider's console. The workflow turns it into the JDBC settings the application
    reads and masks the password and host.
 2. It creates a database named after the run from `template0` and a login for the application
    with `deploy/postgres/create-runtime-login.sh`, the script the Compose files use.
