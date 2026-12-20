@@ -34,7 +34,8 @@ spring:
         read-timeout: ${GOOGLE_MAPS_READ_TIMEOUT:5s}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
-    username: ${DATABASE_USERNAME:dishpatch}
+    # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
+    username: ${DATABASE_USERNAME:dishpatch_app}
     password: ${DATABASE_PASSWORD:}
     hikari:
       pool-name: dishpatch
@@ -62,6 +63,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Migrations run as the schema owner, over the application's database URL. Migration V24
+    # grants the application's login its table rights.
+    user: ${DATABASE_MIGRATION_USERNAME:dishpatch}
+    password: ${DATABASE_MIGRATION_PASSWORD:}
   data:
     web:
       # Every list is paged (ADR 0012). Spring Data binds ?page, ?size and ?sort into Pageable and
@@ -292,6 +297,32 @@ server:
     max-swallow-size: 2MB
 
 management:
+  metrics:
+    # On every meter, so one hosted service can hold several environments apart.
+    tags:
+      application: dishpatch
+      environment: ${DEPLOY_ENVIRONMENT:local}
+    distribution:
+      # Latency budgets and alerts need p95 and p99 across instances, which takes a histogram.
+      percentiles-histogram:
+        http.server.requests: true
+    web:
+      # Requests are tagged by route template, never by the raw path. These caps stop a burst of
+      # unmatched paths from creating new series; past them, new values are dropped.
+      server:
+        max-uri-tags: 100
+      client:
+        max-uri-tags: 50
+  otlp:
+    metrics:
+      export:
+        # Pushed to the hosted service, so the app exposes no metrics endpoint. Off by default;
+        # docs/operations/metrics.md covers turning it on.
+        enabled: ${OTLP_METRICS_ENABLED:false}
+        url: ${OTLP_METRICS_URL:http://localhost:4318/v1/metrics}
+        step: ${OTLP_METRICS_STEP:60s}
+        # One series per histogram instead of one per bucket, to stay inside free tiers.
+        histogram-flavor: base2_exponential_bucket_histogram
   health:
     mail:
       # An SMTP outage must not mark the application down: email is sent by retried tasks.
@@ -353,8 +384,8 @@ spring:
 
 ---
 # Staging and production (the container image turns this profile on). The database settings have
-# no development defaults here: DeploymentDatabaseSettings stops the application when one is
-# missing or the password is shorter than 16 characters. The API documentation is never served.
+# no development defaults here: DeploymentDatabaseSettings and DeploymentMigrationSettings stop the
+# application when one is missing or a password is shorter than 16 characters. The API documentation is never served.
 spring:
   config:
     activate:
@@ -363,6 +394,9 @@ spring:
     url: ${DATABASE_URL:}
     username: ${DATABASE_USERNAME:}
     password: ${DATABASE_PASSWORD:}
+  flyway:
+    user: ${DATABASE_MIGRATION_USERNAME:}
+    password: ${DATABASE_MIGRATION_PASSWORD:}
   mail:
     # No development defaults: an unset MAIL_HOST stops the application (MailConfiguration), and
     # an unset MAIL_FROM_ADDRESS fails validation. STARTTLS is required unless switched off.

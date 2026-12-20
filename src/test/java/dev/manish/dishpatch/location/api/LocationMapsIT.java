@@ -17,6 +17,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -61,7 +62,8 @@ import tools.jackson.databind.json.JsonMapper;
 class LocationMapsIT {
 
   private static final String ADMIN = "/api/v1/admin/locations";
-  private static final String SERVER_KEY = "test-server-key-not-secret";
+  private static final String SERVER_KEY = TestData.secret("AIza", 35);
+  private static final String BROWSER_KEY = TestData.secret("AIza", 35);
   private static final String FOUND =
       """
       {"status": "OK", "results": [{"geometry": {"location": {"lat": 40.7506, "lng": -73.9972}}}]}
@@ -98,15 +100,15 @@ class LocationMapsIT {
   static void googleSettings(DynamicPropertyRegistry registry) {
     registry.add(
         "spring.http.serviceclient.google-maps.base-url",
-        () -> "http://localhost:" + google.getAddress().getPort());
+        () -> "http://localhost:%d".formatted(google.getAddress().getPort()));
     registry.add("spring.http.serviceclient.google-maps.read-timeout", () -> "300ms");
     registry.add("dishpatch.location.maps.server-key", () -> SERVER_KEY);
-    registry.add("dishpatch.location.maps.browser-key", () -> "test-browser-key");
+    registry.add("dishpatch.location.maps.browser-key", () -> BROWSER_KEY);
   }
 
   @BeforeEach
   void setUp() {
-    tenant = tenants.save(new Tenant("maps-" + UUID.randomUUID(), "Maps"));
+    tenant = tenants.save(new Tenant("maps-%s".formatted(UUID.randomUUID()), "Maps"));
     REPLIES.clear();
     QUERIES.clear();
   }
@@ -115,15 +117,15 @@ class LocationMapsIT {
   void mapsConfig_givesStaffTheBrowserKeyOnly() throws Exception {
     String id = create();
 
-    as("MANAGER", get(ADMIN + "/" + id + "/maps-config"))
+    as("MANAGER", get("%s/%s/maps-config".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$.browserKey").value("test-browser-key"));
+        .andExpect(jsonPath("$.browserKey").value(BROWSER_KEY));
   }
 
   @Test
   void mapsConfig_unknownLocation_isNotFound() throws Exception {
-    as("MANAGER", get(ADMIN + "/" + UUID.randomUUID() + "/maps-config"))
+    as("MANAGER", get("%s/%s/maps-config".formatted(ADMIN, UUID.randomUUID())))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
   }
@@ -133,21 +135,22 @@ class LocationMapsIT {
     String id = create();
     REPLIES.add(Reply.ok(FOUND));
 
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode"))
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(jsonPath("$.latitude").value("40.7506"))
         .andExpect(jsonPath("$.longitude").value("-73.9972"));
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode")).andExpect(status().isOk());
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
 
     assertThat(QUERIES).hasSize(1);
     assertThat(QUERIES.getFirst())
         .contains("address=1%20main%20st%2C%20new%20york%2C%20ny%2010001%2C%20us")
-        .contains("key=" + SERVER_KEY);
+        .contains("key=%s".formatted(SERVER_KEY));
     assertThat(auditActions(id))
         .containsExactly("LOCATION_CREATED", "LOCATION_GEOCODED", "LOCATION_GEOCODED");
-    as("MANAGER", get(ADMIN + "/" + id)).andExpect(jsonPath("$.latitude").value("40.7506"));
+    as("MANAGER", get("%s/%s".formatted(ADMIN, id)))
+        .andExpect(jsonPath("$.latitude").value("40.7506"));
   }
 
   @Test
@@ -155,11 +158,12 @@ class LocationMapsIT {
     String id = create();
     REPLIES.add(Reply.ok("{\"status\": \"ZERO_RESULTS\", \"results\": []}"));
 
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode"))
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isUnprocessableContent())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("ADDRESS_NOT_FOUND"));
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode")).andExpect(status().isUnprocessableContent());
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
+        .andExpect(status().isUnprocessableContent());
 
     assertThat(QUERIES).hasSize(1);
   }
@@ -171,7 +175,7 @@ class LocationMapsIT {
     REPLIES.add(Reply.ok(FOUND));
     String id = create();
 
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode"))
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.latitude").value("40.7506"));
 
@@ -185,7 +189,7 @@ class LocationMapsIT {
       REPLIES.add(new Reply(200, FOUND, Duration.ofSeconds(1)));
     }
 
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode"))
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isBadGateway())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("MAPS_UNAVAILABLE"))
@@ -199,12 +203,13 @@ class LocationMapsIT {
     String id = create();
     REPLIES.add(
         Reply.ok(
-            "{\"status\": \"REQUEST_DENIED\", \"error_message\": \"The key "
-                + SERVER_KEY
-                + " is invalid.\"}"));
+            """
+            {"status": "REQUEST_DENIED", "error_message": "The key %s is invalid."}
+            """
+                .formatted(SERVER_KEY)));
 
     MvcResult result =
-        as("MANAGER", post(ADMIN + "/" + id + "/geocode"))
+        as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
             .andExpect(status().isBadGateway())
             .andExpect(jsonPath("$.code").value("MAPS_UNAVAILABLE"))
             .andReturn();
@@ -217,7 +222,7 @@ class LocationMapsIT {
   void cleanup_removesAnswersOlderThanTheLifetimeOnly() throws Exception {
     String id = create();
     REPLIES.add(Reply.ok(FOUND));
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode")).andExpect(status().isOk());
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
 
     expiredGeocodes.removeOlderThanLifetime(Instant.now());
     assertThat(storedAnswers()).isEqualTo(1);
@@ -231,13 +236,13 @@ class LocationMapsIT {
     String id = create();
     REPLIES.add(Reply.ok(FOUND));
     REPLIES.add(Reply.ok(FOUND));
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode")).andExpect(status().isOk());
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
     JdbcClient.create(dataSource)
         .sql("update geocoded_addresses set geocoded_at = ? where tenant_id = ?")
         .params(OffsetDateTime.now(ZoneOffset.UTC).minusDays(31), tenant.getId())
         .update();
 
-    as("MANAGER", post(ADMIN + "/" + id + "/geocode")).andExpect(status().isOk());
+    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
 
     assertThat(QUERIES).hasSize(2);
   }
@@ -297,7 +302,7 @@ class LocationMapsIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -305,8 +310,10 @@ class LocationMapsIT {
   private List<String> auditActions(String locationId) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where target_type = 'location' and target_id = :id"
-                + " order by created_at, id")
+            """
+            select action from audit_events where target_type = 'location' and target_id = :id
+            order by created_at, id
+            """)
         .param("id", locationId)
         .query(String.class)
         .list();
