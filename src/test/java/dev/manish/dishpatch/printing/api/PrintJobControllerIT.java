@@ -123,6 +123,34 @@ class PrintJobControllerIT {
   }
 
   @Test
+  void anotherTenant_seesNoneOfThisTenantsPrintJobs_andCannotReprint() throws Exception {
+    UUID orderId = TestOrders.place(beans, tenantId, locationId, "DT-7004");
+    saveJob(orderId, "KITCHEN_TICKET", "AUTOMATIC", null, "PRINTED", "2026-12-20T01:00:00Z");
+    UUID otherTenant = UUID.randomUUID();
+    String otherSlug = "print-jobs-" + otherTenant;
+    jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
+        .params(otherTenant, otherSlug, otherSlug)
+        .update();
+    String token =
+        tokens
+            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), otherTenant, List.of("OWNER"))
+            .value();
+
+    mvc.perform(
+            get(jobs(orderId))
+                .header("X-Tenant", otherSlug)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.page.totalElements").value(0));
+    mvc.perform(
+            reprint(orderId)
+                .content(KITCHEN_TICKET)
+                .header("X-Tenant", otherSlug)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
   void testPrint_onPrinterAtTheLocation_isAccepted() throws Exception {
     UUID printerId = savePrinter();
 
