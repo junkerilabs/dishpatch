@@ -20,7 +20,7 @@ final class MenuRules {
   static String name(String name, int max) {
     String trimmed = Objects.requireNonNull(name, "name").strip();
     if (trimmed.isEmpty() || trimmed.length() > max) {
-      throw new IllegalArgumentException("A name must have 1 to " + max + " characters");
+      throw new IllegalArgumentException("A name must have 1 to %d characters".formatted(max));
     }
     return trimmed;
   }
@@ -36,7 +36,7 @@ final class MenuRules {
   static String optionalText(String text, int max) {
     String trimmed = Objects.requireNonNull(text, "text").strip();
     if (trimmed.length() > max) {
-      throw new IllegalArgumentException("Text can have at most " + max + " characters");
+      throw new IllegalArgumentException("Text can have at most %d characters".formatted(max));
     }
     return trimmed.isEmpty() ? null : trimmed;
   }

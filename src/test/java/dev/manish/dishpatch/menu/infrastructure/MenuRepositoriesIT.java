@@ -76,7 +76,9 @@ class MenuRepositoriesIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
@@ -243,7 +245,7 @@ class MenuRepositoriesIT {
   }
 
   private int count(String table) {
-    return jdbc.sql("select count(*) from " + table + " where tenant_id = :id")
+    return jdbc.sql("select count(*) from %s where tenant_id = :id".formatted(table))
         .param("id", tenants.owner().getId())
         .query(Integer.class)
         .single();
