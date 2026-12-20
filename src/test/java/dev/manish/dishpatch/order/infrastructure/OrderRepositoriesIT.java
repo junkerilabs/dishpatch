@@ -9,23 +9,20 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
-import dev.manish.dishpatch.menu.domain.MenuCategory;
-import dev.manish.dishpatch.menu.domain.MenuItem;
-import dev.manish.dishpatch.menu.domain.ModifierGroup;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
-import dev.manish.dishpatch.order.domain.OrderStatus;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
-import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
@@ -94,15 +91,10 @@ class OrderRepositoriesIT {
         TwoTenants.create(tenantRepository, "ord-" + UUID.randomUUID().toString().substring(0, 8));
     inOwner(() -> {
       locationId = locations.save(location()).getId();
-      UUID category = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
-      ModifierGroup extras = ModifierGroup.brandWide("Extras");
-      extras.addChoice("Cheese", BigDecimal.ONE);
-      ModifierGroup savedExtras = groups.saveAndFlush(extras);
-      cheeseId = savedExtras.getChoices().get(0).getId();
-      burgerId =
-          items.save(MenuItem.brandWide(category, "Burger", "", new BigDecimal("9.50"), 0)).getId();
-      colaId =
-          items.save(MenuItem.brandWide(category, "Cola", "", new BigDecimal("2.50"), 1)).getId();
+      OrderMenu menu = OrderMenu.save(categories, items, groups);
+      burgerId = menu.burgerId();
+      colaId = menu.colaId();
+      cheeseId = menu.cheeseId();
       return null;
     });
   }
@@ -111,7 +103,9 @@ class OrderRepositoriesIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
@@ -223,16 +217,20 @@ class OrderRepositoriesIT {
   void sequenceTable_countsPerLocation() {
     UUID tenant = tenants.owner().getId();
     jdbc.sql(
-            "insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)"
-                + " values (:id, :t, :l, current_date)")
+            """
+            insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)
+            values (:id, :t, :l, current_date)\
+            """)
         .param("id", UUID.randomUUID())
         .param("t", tenant)
         .param("l", locationId)
         .update();
     long next =
         jdbc.sql(
-                "update order_number_sequences set last_number = last_number + 1"
-                    + " where tenant_id = :t and location_id = :l returning last_number")
+                """
+                update order_number_sequences set last_number = last_number + 1
+                where tenant_id = :t and location_id = :l returning last_number\
+                """)
             .param("t", tenant)
             .param("l", locationId)
             .query(Long.class)

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location;
 
 import java.time.ZoneId;
 import java.util.Currency;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,7 +37,7 @@ public interface LocationProfiles {
    * A street address.
    *
    * @param line1 street and number
-   * @param line2 suite or unit, or {@code null}
+   * @param line2 suite or unit, or empty when there is none
    * @param city the city or town
    * @param region the state or region
    * @param postalCode the ZIP or postal code
@@ -48,5 +49,16 @@ public interface LocationProfiles {
       String city,
       String region,
       String postalCode,
-      String countryCode) {}
+      String countryCode) {
+
+    /** Rejects missing parts; an absent second line is an empty string. */
+    public Address {
+      Objects.requireNonNull(line1, "line1");
+      Objects.requireNonNull(line2, "line2");
+      Objects.requireNonNull(city, "city");
+      Objects.requireNonNull(region, "region");
+      Objects.requireNonNull(postalCode, "postalCode");
+      Objects.requireNonNull(countryCode, "countryCode");
+    }
+  }
 }

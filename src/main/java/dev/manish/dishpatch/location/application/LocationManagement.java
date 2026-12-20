@@ -216,7 +216,8 @@ public class LocationManagement {
   private Location load(UUID id) {
     return locations
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id)));
   }
 
   private Location save(Location location) {
@@ -227,7 +228,7 @@ public class LocationManagement {
       if (String.valueOf(e.getMessage()).contains(SLUG_CONSTRAINT)) {
         throw new DomainException(
             LocationErrorCode.LOCATION_SLUG_TAKEN,
-            "Slug " + location.getSlug() + " is already used");
+            "Slug %s is already used".formatted(location.getSlug()));
       }
       throw e;
     }
@@ -242,7 +243,8 @@ public class LocationManagement {
     try {
       return ZoneId.of(id);
     } catch (DateTimeException e) {
-      throw new DomainException(LocationErrorCode.INVALID_TIME_ZONE, "Unknown time zone " + id);
+      throw new DomainException(
+          LocationErrorCode.INVALID_TIME_ZONE, "Unknown time zone %s".formatted(id));
     }
   }
 
@@ -254,7 +256,8 @@ public class LocationManagement {
       }
       return currency;
     } catch (IllegalArgumentException e) {
-      throw new DomainException(LocationErrorCode.INVALID_CURRENCY, "Unknown currency " + code);
+      throw new DomainException(
+          LocationErrorCode.INVALID_CURRENCY, "Unknown currency %s".formatted(code));
     }
   }
 }

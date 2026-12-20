@@ -109,7 +109,7 @@ public class LocationManagementController {
   public ResponseEntity<AdminLocationResponse> create(
       @Valid @RequestBody CreateLocationRequest request) {
     AdminLocation created = locations.create(request.toNewLocation());
-    return ResponseEntity.created(URI.create("/api/v1/admin/locations/" + created.id()))
+    return ResponseEntity.created(URI.create("/api/v1/admin/locations/%s".formatted(created.id())))
         .eTag(IfMatch.etag(created.version()).formattedTag())
         .body(AdminLocationResponse.of(created));
   }
