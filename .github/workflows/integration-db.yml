@@ -144,6 +144,9 @@ jobs:
       # One small pool at a time also keeps the run within the free plan's connection limit.
       # Over the network the first start migrates from empty in about 10 seconds, so the app the
       # OpenAPI export starts gets two minutes (240 checks, 500 ms apart) instead of the default 30s.
+      # That app stays up while the integration tests run and uses the same database, so its
+      # scheduler polls once at startup and then not again for a day; otherwise it claims the tests'
+      # queued mail and fails to send it to a mail server that isn't there.
       - name: Migrate and run the integration tests
         env:
           DISHPATCH_TEST_EXTERNAL_DATABASE: "true"
@@ -152,6 +155,7 @@ jobs:
           ./mvnw -B -ntp verify
           -Dspring.test.context.cache.maxSize=1
           -Dspring-boot.start.maxAttempts=240
+          -Dspring-boot.run.jvmArguments=-Ddb-scheduler.polling-interval=1d
 
       # Masking covers logs, not artifact files: take the host out of the reports before upload.
       - name: Remove the database host from the test reports
