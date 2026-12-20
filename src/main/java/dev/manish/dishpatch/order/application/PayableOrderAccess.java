@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.order.domain.Order;
@@ -10,7 +11,9 @@ import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Currency;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -51,6 +54,19 @@ class PayableOrderAccess implements PayableOrders {
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaid(UUID orderId) {
     statuses.recordPaymentReceived(orderId);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void recordRefund(
+      UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
+    Order order =
+        orders
+            .findById(orderId)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    order.recordRefund(amount, units, paidBackInFull);
+    orders.saveAndFlush(order);
   }
 
   private static RefundableOrder refundableFrom(Order order) {
