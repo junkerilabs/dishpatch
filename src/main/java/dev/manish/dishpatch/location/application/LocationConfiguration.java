@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
 import dev.manish.dishpatch.location.infrastructure.AnnouncementRepository;
+import dev.manish.dishpatch.location.infrastructure.ArchivedLocations;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
@@ -41,6 +42,7 @@ class LocationConfiguration {
    *
    * @param locations the location table
    * @param specialHours the special hours table
+   * @param archived the archived locations
    * @param events publishes audit events
    * @return the use cases
    */
@@ -48,8 +50,9 @@ class LocationConfiguration {
   LocationManagement locationManagement(
       LocationRepository locations,
       SpecialHoursRepository specialHours,
+      ArchivedLocations archived,
       ApplicationEventPublisher events) {
-    return new LocationManagement(locations, specialHours, events, CLOCK);
+    return new LocationManagement(locations, specialHours, archived, events, CLOCK);
   }
 
   /**
