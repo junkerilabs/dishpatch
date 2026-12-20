@@ -16,7 +16,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.stereotype.Service;
 
 /**
@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
  * more for printing; callers run it on a background task, never on a request thread.
  */
 @Service
-@ConditionalOnBean(MqttPrinterConnection.class)
+@ConditionalOnBooleanProperty("dishpatch.printing.enabled")
 public class PrintJobs {
 
   private static final Logger log = LoggerFactory.getLogger(PrintJobs.class);

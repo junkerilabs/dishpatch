@@ -9,6 +9,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 class PrintJobsWiringTest {
@@ -16,6 +17,7 @@ class PrintJobsWiringTest {
   @Test
   void context_withBrokerConnection_createsTheServiceWithTheSystemClock() {
     try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+      TestPropertyValues.of("dishpatch.printing.enabled=true").applyTo(context);
       context.registerBean(MqttPrinterConnection.class, () -> mock(MqttPrinterConnection.class));
       context.registerBean(
           PrintingSettings.class,

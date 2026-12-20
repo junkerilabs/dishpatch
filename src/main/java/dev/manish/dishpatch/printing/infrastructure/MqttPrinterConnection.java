@@ -51,8 +51,8 @@ public final class MqttPrinterConnection implements SmartLifecycle {
             .serverHost(settings.host())
             .serverPort(settings.port())
             .automaticReconnectWithDefaultConfig()
-            // Subscribe on a thread of its own: the listener runs on the client's I/O thread.
-            .addConnectedListener(context -> Thread.ofVirtual().start(this::subscribe))
+            // Handled on a thread of its own: the listener runs on the client's I/O thread.
+            .addConnectedListener(context -> Thread.ofVirtual().start(this::onConnected))
             .addDisconnectedListener(this::onDisconnected);
     if (settings.tls()) {
       builder = builder.sslWithDefaultConfig();
@@ -139,7 +139,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
    * The first connect. It returns once connected, however many automatic retries that takes, and
    * fails only when the connection is stopped before it succeeds.
    */
-  private void connect() {
+  void connect() {
     try {
       client.toBlocking().connectWith().cleanSession(true).send();
     } catch (ConnectionFailedException | Mqtt3ConnAckException e) {
@@ -158,7 +158,19 @@ public final class MqttPrinterConnection implements SmartLifecycle {
     }
   }
 
-  /** Subscribes to the reply topic; runs on every connect, the first and each reconnect. */
+  /**
+   * Runs on every connect, the first and each reconnect. A connect that succeeds after a stop, for
+   * example when the broker comes back during shutdown, is closed again instead of subscribing.
+   */
+  void onConnected() {
+    if (running) {
+      subscribe();
+    } else {
+      stop();
+    }
+  }
+
+  /** Subscribes to the reply topic. */
   void subscribe() {
     try {
       client
