@@ -186,7 +186,12 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT,
               "/api/v1/menu/categories/order",
               MENU_EDITORS,
-              "{\"categoryIds\":[]}"));
+              "{\"categoryIds\":[]}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/webhooks/stripe/{locationId}",
+              PUBLIC,
+              json("id", "evt_test", "type", "payment_intent.succeeded")));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

@@ -12,6 +12,7 @@ import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -33,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 class StripeWebhookE2eIT extends ApiE2eTest {
 
-  private static final String SECRET = "whsec_not_real";
+  private static final String SECRET = TestData.secret("whsec_", 32);
 
   @Autowired private LocationRepository locations;
   @Autowired private LocationIntegrationRepository integrations;
@@ -45,11 +46,12 @@ class StripeWebhookE2eIT extends ApiE2eTest {
   void signedEvents_areStoredOnce_andTamperedOnesAreRefused() {
     Tenant tenant = newTenant();
     UUID location = saveLocationWithStripe(tenant);
-    String eventId = "evt_" + UUID.randomUUID().toString().replace("-", "");
+    String eventId = "evt_%s".formatted(TestData.hex(24));
     String event =
-        "{\"id\":\""
-            + eventId
-            + "\",\"object\":\"event\",\"type\":\"charge.updated\",\"data\":{\"object\":{}}}";
+        """
+        {"id":"%s","object":"event","type":"charge.updated","data":{"object":{}}}\
+        """
+            .formatted(eventId);
     ApiSession stripe = browser(tenant);
 
     deliver(stripe, location, event, signed(event)).expectStatus().isOk();
@@ -75,7 +77,7 @@ class StripeWebhookE2eIT extends ApiE2eTest {
       ApiSession session, UUID location, String event, String signature) {
     return session.send(
         HttpMethod.POST,
-        "/webhooks/stripe/" + location,
+        "/webhooks/stripe/%s".formatted(location),
         event.getBytes(StandardCharsets.UTF_8),
         headers -> headers.set("Stripe-Signature", signature));
   }
@@ -83,10 +85,9 @@ class StripeWebhookE2eIT extends ApiE2eTest {
   private static String signed(String payload) {
     try {
       long timestamp = Instant.now().getEpochSecond();
-      return "t="
-          + timestamp
-          + ",v1="
-          + Webhook.Util.computeHmacSha256(SECRET, timestamp + "." + payload);
+      String signature =
+          Webhook.Util.computeHmacSha256(SECRET, "%d.%s".formatted(timestamp, payload));
+      return "t=%d,v1=%s".formatted(timestamp, signature);
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
@@ -111,9 +112,10 @@ class StripeWebhookE2eIT extends ApiE2eTest {
                       .getId();
               LocationIntegration stripe =
                   new LocationIntegration(location, IntegrationProvider.STRIPE);
-              stripe.replaceSettings(Map.of("publishableKey", "pk_test_aaaaaaaaaaaa"));
+              stripe.replaceSettings(Map.of("publishableKey", TestData.secret("pk_test_", 24)));
               stripe.putSecret(
-                  "secretKey", encrypt(tenant, location, "secretKey", "sk_not_publishable"));
+                  "secretKey",
+                  encrypt(tenant, location, "secretKey", TestData.secret("sk_test_", 24)));
               stripe.putSecret("webhookSecret", encrypt(tenant, location, "webhookSecret", SECRET));
               stripe.enable();
               integrations.saveAndFlush(stripe);
