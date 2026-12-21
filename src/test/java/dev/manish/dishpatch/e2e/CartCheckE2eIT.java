@@ -66,18 +66,18 @@ class CartCheckE2eIT extends ApiE2eTest {
                 "maxChoices",
                 1,
                 "choices",
-                List.of(Map.of("name", "Mild"), Map.of("name", "Hot", "priceDelta", 0.5))));
+                List.of(Map.of("name", "Mild"), Map.of("name", "Hot", "priceDelta", "0.50"))));
     spice = group.get("id").asString();
     hot = group.get("choices").get(1).get("id").asString();
     String mains =
         created(owner, "/api/v1/menu/categories", Map.of("name", "Mains")).get("id").asString();
-    curry = item(owner, mains, "Curry", 9.5);
-    lassi = item(owner, mains, "Lassi", 4);
-    samosa = item(owner, mains, "Samosa", 3);
+    curry = item(owner, mains, "Curry", "9.50");
+    lassi = item(owner, mains, "Lassi", "4.00");
+    samosa = item(owner, mains, "Samosa", "3.00");
     owner
         .send(
             HttpMethod.PUT,
-            ITEMS + "/" + curry + "/modifier-groups",
+            "%s/%s/modifier-groups".formatted(ITEMS, curry),
             Map.of("groupIds", List.of(spice)),
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
@@ -85,14 +85,14 @@ class CartCheckE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            ITEMS + "/" + samosa + "/availability",
+            "%s/%s/availability".formatted(ITEMS, samosa),
             Map.of("availability", "SOLD_OUT"),
             headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
         .expectStatus()
         .isOk();
     owner
         .post(
-            "/api/v1/admin/locations/" + location + "/delivery-zones",
+            "/api/v1/admin/locations/%s/delivery-zones".formatted(location),
             Map.of(
                 "name", "Downtown",
                 "kind", "AREA",
@@ -202,7 +202,7 @@ class CartCheckE2eIT extends ApiE2eTest {
   }
 
   private static String path(UUID locationId) {
-    return "/api/v1/locations/" + locationId + "/cart-check";
+    return "/api/v1/locations/%s/cart-check".formatted(locationId);
   }
 
   private static Map<String, Object> line(String itemId, int quantity, List<String> choiceIds) {
@@ -224,7 +224,7 @@ class CartCheckE2eIT extends ApiE2eTest {
         List.of(line));
   }
 
-  private static String item(ApiSession owner, String category, String name, double price) {
+  private static String item(ApiSession owner, String category, String name, String price) {
     return created(owner, ITEMS, Map.of("categoryId", category, "name", name, "price", price))
         .get("id")
         .asString();

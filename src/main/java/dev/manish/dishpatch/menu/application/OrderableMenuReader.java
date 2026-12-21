@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.menu.application;
 
 import dev.manish.dishpatch.menu.OrderableMenu;
-import dev.manish.dishpatch.menu.domain.Availability;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -24,9 +23,25 @@ class OrderableMenuReader implements OrderableMenu {
 
   @Override
   public Map<UUID, Item> items(UUID locationId) {
+    PublicMenu menu = menus.read(locationId).menu();
+    Map<UUID, Group> groups = new LinkedHashMap<>();
+    for (PublicMenu.PublicModifierGroup group : menu.modifierGroups()) {
+      groups.put(
+          group.id(),
+          new Group(
+              group.id(),
+              group.name(),
+              group.minChoices(),
+              group.maxChoices(),
+              group.choices().stream()
+                  .map(choice ->
+                      new Choice(
+                          choice.id(), choice.name(), choice.priceDelta(), choice.available()))
+                  .toList()));
+    }
     Map<UUID, Item> items = new LinkedHashMap<>();
-    for (PublicMenus.Category category : menus.menu(locationId).categories()) {
-      for (PublicMenus.Item item : category.items()) {
+    for (PublicMenu.PublicCategory category : menu.categories()) {
+      for (PublicMenu.PublicItem item : category.items()) {
         items.put(
             item.id(),
             new Item(
@@ -34,23 +49,8 @@ class OrderableMenuReader implements OrderableMenu {
                 category.id(),
                 item.name(),
                 item.price(),
-                item.availability() == Availability.AVAILABLE,
-                item.modifierGroups().stream()
-                    .map(group ->
-                        new Group(
-                            group.id(),
-                            group.name(),
-                            group.minChoices(),
-                            group.maxChoices().orElse(null),
-                            group.choices().stream()
-                                .map(choice ->
-                                    new Choice(
-                                        choice.id(),
-                                        choice.name(),
-                                        choice.priceDelta(),
-                                        choice.available()))
-                                .toList()))
-                    .toList()));
+                item.available(),
+                item.modifierGroupIds().stream().map(groups::get).toList()));
       }
     }
     return Map.copyOf(items);

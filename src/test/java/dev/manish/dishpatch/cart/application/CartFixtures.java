@@ -21,8 +21,10 @@ final class CartFixtures {
       List.of(
           "menu_revisions",
           "menu_item_modifier_groups",
+          "menu_modifier_choice_locations",
           "menu_modifier_choices",
           "menu_modifier_groups",
+          "menu_item_location_overrides",
           "menu_items",
           "menu_categories",
           "delivery_zones",

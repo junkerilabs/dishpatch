@@ -65,7 +65,7 @@ class CartValidatorTest {
       new Item(UUID.randomUUID(), MAINS, "Samosa", new BigDecimal("3.00"), false, List.of());
   private static final Cart.Delivery POINT = new Cart.Delivery(null, 30.27, -97.74);
   private static final LocationProfiles.Address ADDRESS =
-      new LocationProfiles.Address("1 Congress Ave", null, "Austin", "TX", "78701", "US");
+      new LocationProfiles.Address("1 Congress Ave", "", "Austin", "TX", "78701", "US");
 
   private final LocationOrdering locations = mock();
   private final OrderableMenu menu = mock();

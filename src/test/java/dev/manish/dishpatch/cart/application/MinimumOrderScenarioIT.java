@@ -65,9 +65,11 @@ class MinimumOrderScenarioIT {
     JdbcClient jdbc = JdbcClient.create(dataSource);
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : CartFixtures.TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    // The tenants stay: the audit log the location changes wrote is append-only.
   }
 
   @ParameterizedTest(name = "{0}")
@@ -75,7 +77,8 @@ class MinimumOrderScenarioIT {
   void minimumOrder(ArgumentsAccessor row) {
     ScenarioColumns columns = ScenarioColumns.of(ROWS);
     tenants =
-        TwoTenants.create(tenantRepository, "min-" + UUID.randomUUID().toString().substring(0, 8));
+        TwoTenants.create(
+            tenantRepository, "min-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
     BigDecimal subtotal = new BigDecimal(columns.get(row, "subtotal"));
     Fulfillment fulfillment =
         Fulfillment.valueOf(columns.get(row, "fulfillment").toUpperCase(Locale.ROOT));
