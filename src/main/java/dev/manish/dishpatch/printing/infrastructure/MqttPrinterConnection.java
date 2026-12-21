@@ -19,31 +19,49 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
 /**
  * The application's connection to the printers' MQTT broker (MQTT 3.1.1, HiveMQ client). It
- * publishes job frames at QoS 2, as the printers require, and hands each printer reply to whoever
- * waits for that ticket id. The client reconnects on its own and subscribes again on every connect.
+ * publishes job frames at QoS 2, as the printers require, hands each printer reply to whoever waits
+ * for that ticket id, and passes every printer message, heartbeats included, to a listener that
+ * keeps the printers' status. The client reconnects on its own and subscribes again on every
+ * connect.
  */
 public final class MqttPrinterConnection implements SmartLifecycle {
 
   private static final Logger log = LoggerFactory.getLogger(MqttPrinterConnection.class);
 
   private final PrintingSettings settings;
+  private final Consumer<PrinterMessage> listener;
   private final Mqtt3AsyncClient client;
   private final ConcurrentHashMap<String, BlockingQueue<PrinterMessage>> waiting =
       new ConcurrentHashMap<>();
+  // One thread, so the listener sees each printer's messages in the order they arrived and a
+  // heartbeat never overwrites a later sign-off. Printers send about one message every 30 seconds,
+  // so the queue stays short even while the listener waits on the database.
+  private final ExecutorService messages =
+      Executors.newSingleThreadExecutor(Thread.ofVirtual().name("printer-message").factory());
   private volatile boolean running;
 
-  /** Builds the client; it connects when the application starts. */
-  public MqttPrinterConnection(PrintingSettings settings) {
+  /**
+   * Builds the client; it connects when the application starts.
+   *
+   * @param settings the broker and topics
+   * @param listener gets every printer message, one at a time in arrival order, off the client's
+   *     thread, so it may block
+   */
+  public MqttPrinterConnection(PrintingSettings settings, Consumer<PrinterMessage> listener) {
     this.settings = settings;
+    this.listener = listener;
     Mqtt3ClientBuilder builder =
         MqttClient.builder()
             .useMqttVersion3()
@@ -64,7 +82,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
             .password(settings.password().getBytes(StandardCharsets.UTF_8))
             .applySimpleAuth()
             .buildAsync();
-    client.publishes(MqttGlobalPublishFilter.SUBSCRIBED, this::onReply);
+    client.publishes(MqttGlobalPublishFilter.SUBSCRIBED, this::onMessage);
   }
 
   /**
@@ -170,35 +188,53 @@ public final class MqttPrinterConnection implements SmartLifecycle {
     }
   }
 
-  /** Subscribes to the reply topic. */
+  /** Subscribes to the reply and heartbeat topics. */
   void subscribe() {
     try {
       client
           .toBlocking()
           .subscribeWith()
+          .addSubscription()
           .topicFilter(settings.replyTopic())
           .qos(MqttQos.AT_LEAST_ONCE)
+          .applySubscription()
+          .addSubscription()
+          .topicFilter(settings.heartbeatTopic())
+          .qos(MqttQos.AT_MOST_ONCE)
+          .applySubscription()
           .send();
     } catch (Mqtt3SubAckException | MqttClientStateException e) {
       log.warn("Subscribing to printer replies failed: {}", e.getMessage());
     }
   }
 
-  /** Hands a reply to the job waiting for its ticket id; other traffic is ignored. */
-  private void onReply(Mqtt3Publish publish) {
+  /**
+   * Hands a printer message to the listener and, when it is about a job, to whoever waits for that
+   * ticket id; other traffic is ignored.
+   */
+  private void onMessage(Mqtt3Publish publish) {
     String payload =
         publish
             .getPayload()
             .map(bytes -> StandardCharsets.UTF_8.decode(bytes).toString())
             .orElse("");
     PrinterMessage.parse(payload)
-        .filter(message -> !message.ticketId().isEmpty())
         .ifPresent(message -> {
+          messages.execute(() -> notifyListener(message));
           BlockingQueue<PrinterMessage> queue = waiting.get(message.ticketId());
           if (queue != null) {
             queue.add(message);
           }
         });
+  }
+
+  /** Runs the listener; a failure is logged, never thrown into the client. */
+  private void notifyListener(PrinterMessage message) {
+    try {
+      listener.accept(message);
+    } catch (RuntimeException e) {
+      log.warn("Recording a message from printer {} failed", message.printerId(), e);
+    }
   }
 
   /** The replies to one ticket id, in the order they arrive. */

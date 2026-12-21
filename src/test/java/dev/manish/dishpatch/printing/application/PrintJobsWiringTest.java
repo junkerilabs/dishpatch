@@ -23,7 +23,17 @@ class PrintJobsWiringTest {
           PrintingSettings.class,
           () ->
               new PrintingSettings(
-                  false, "", 1883, false, "", "", "PrintSuccess", Duration.ofSeconds(1), 1));
+                  false,
+                  "",
+                  1883,
+                  false,
+                  "",
+                  "",
+                  "PrintSuccess",
+                  "heartbeat",
+                  Duration.ofSeconds(1),
+                  1,
+                  Duration.ofSeconds(90)));
       context.registerBean(MeterRegistry.class, SimpleMeterRegistry::new);
       context.register(PrintJobs.class);
       context.refresh();
