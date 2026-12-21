@@ -49,7 +49,7 @@ services:
       MQTT_PRINTER_ACCOUNTS: ${MQTT_PRINTER_ACCOUNTS:-}
     entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
     # Published on this machine only by default. For a test with real printers on the local
-    # network, MQTT_BIND_ADDRESS=0.0.0.0 publishes it on every interface (docs/operations/environments.md).
+    # network, MQTT_BIND_ADDRESS=0.0.0.0 publishes it on every interface (docs/operations/printer-test.md).
     ports:
       - "${MQTT_BIND_ADDRESS:-127.0.0.1}:${MQTT_PORT:-1883}:1883"
     volumes:

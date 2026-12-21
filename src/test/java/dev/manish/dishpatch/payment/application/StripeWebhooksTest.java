@@ -61,7 +61,7 @@ class StripeWebhooksTest {
                     location,
                     IntegrationProvider.STRIPE,
                     Map.of(),
-                    Map.of(StripeWebhooks.WEBHOOK_SECRET_PROPERTY, SECRET))));
+                    Map.of(StripeWebhooks.WEBHOOK_SECRET_FIELD, SECRET))));
   }
 
   @Test

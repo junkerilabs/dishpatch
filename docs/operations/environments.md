@@ -203,50 +203,12 @@ connection checks the same certificate the printers see. Monitoring and alerts (
 runbook for restarts, adding a printer and rotating credentials (KAN-203) come with those
 stories.
 
-### Testing with real printers on a Windows PC
+### Testing with real printers
 
 Until the staging host runs the broker, real printers are tested against the local development
-broker on the owner's Windows PC (owner's decision, Dec 20), with Docker Desktop. That broker is
-plain MQTT on 1883 with the same accounts and topic rules, and it is reachable only on the local
-network. It never faces the internet and holds no production data.
-
-1. In PowerShell, get the code with LF line endings. `.gitattributes` keeps them, but a checkout
-   made before it existed keeps its CRLF files until it is reset:
-
-   ```powershell
-   git pull
-   git rm -rq --cached .
-   git reset --hard
-   ```
-
-2. `Copy-Item .env.example .env`, replace every `change-me` value, and set:
-   - `MQTT_BIND_ADDRESS=0.0.0.0`, so printers on the network can reach the broker;
-   - `MQTT_PRINTER_ACCOUNTS` to one `printer-id:password` pair per printer, separated by spaces.
-     The printer id is the CPU id on the printer's self-test page;
-   - `PRINTING_ENABLED=true`.
-3. Start the services and the application:
-
-   ```powershell
-   docker compose up -d --wait
-   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
-   ```
-
-4. Allow the broker through Windows Defender Firewall on private networks only. Docker Desktop
-   asks on first use; otherwise, in an administrator PowerShell:
-
-   ```powershell
-   New-NetFirewallRule -DisplayName "Dishpatch printer broker" -Direction Inbound `
-     -Protocol TCP -LocalPort 1883 -Profile Private -Action Allow
-   ```
-
-5. Find the PC's address on the network with `ipconfig` (the IPv4 address of the active adapter).
-   On each printer, set the MQTT server to that address, port 1883, with its printer id and
-   password from step 2.
-6. Send a test print from the application to a printer registered with the same printer id.
-   `docker compose logs -f mosquitto` shows each printer signing in.
-
-When the test is done, set `MQTT_BIND_ADDRESS=127.0.0.1` again and run `docker compose up -d`, or
-`docker compose down` to stop everything.
+broker, opened to the local network for the length of the test.
+[Testing with real printers](printer-test.md) has the steps and the script that adds each printer
+and prints a test page on it.
 
 ## Backups
 
