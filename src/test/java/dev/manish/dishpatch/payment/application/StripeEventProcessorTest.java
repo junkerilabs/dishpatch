@@ -2,6 +2,8 @@ package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -27,13 +29,14 @@ class StripeEventProcessorTest {
 
   @Test
   void process_ignoresEventsWithNoHandler_once() {
-    IntegrationEvent event = received();
+    IntegrationEvent event = spy(received());
     UUID id = UUID.randomUUID();
     when(events.findById(id)).thenReturn(Optional.of(event));
 
     processor.process(id);
     processor.process(id);
 
+    verify(event, times(1)).markIgnored(NOW);
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
   }
 
