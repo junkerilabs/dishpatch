@@ -1,0 +1,72 @@
+package dev.manish.dishpatch.identity.infrastructure;
+
+import dev.manish.dishpatch.identity.domain.OperatorTotpEnrolment;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+
+/** Operators' authenticator apps (KAN-199). */
+public interface OperatorTotpEnrolmentRepository extends Repository<OperatorTotpEnrolment, UUID> {
+
+  /**
+   * Saves an enrolment.
+   *
+   * @param enrolment the enrolment
+   * @return the saved enrolment
+   */
+  OperatorTotpEnrolment save(OperatorTotpEnrolment enrolment);
+
+  /**
+   * Every enrolment, for re-encryption after a key rotation. Operators are few.
+   *
+   * @return the enrolments
+   */
+  @BoundedResult("one row per platform operator, a handful of people")
+  List<OperatorTotpEnrolment> findAll();
+
+  /**
+   * Finds an operator's enrolment, confirmed or not.
+   *
+   * @param operatorId the operator
+   * @return the enrolment, or empty
+   */
+  Optional<OperatorTotpEnrolment> findByOperatorId(UUID operatorId);
+
+  /**
+   * Whether an operator has a confirmed authenticator.
+   *
+   * @param operatorId the operator
+   * @return true once confirmed
+   */
+  boolean existsByOperatorIdAndConfirmedAtIsNotNull(UUID operatorId);
+
+  /**
+   * Records that a code for a step was accepted, if no code for that step or a later one was.
+   *
+   * @param operatorId the operator
+   * @param step the code's 30-second step
+   * @return 1 when the code is accepted now, 0 when it, or a newer one, was used already
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update OperatorTotpEnrolment e set e.lastUsedStep = :step
+      where e.operatorId = :operatorId
+      and (e.lastUsedStep is null or e.lastUsedStep < :step)\
+      """)
+  int useStep(UUID operatorId, long step);
+
+  /**
+   * Removes an operator's authenticator, for a reset.
+   *
+   * @param operatorId the operator
+   * @return how many were removed
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("delete from OperatorTotpEnrolment e where e.operatorId = :operatorId")
+  int deleteByOperatorId(UUID operatorId);
+}

@@ -1,7 +1,10 @@
 package dev.manish.dishpatch.identity.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -11,6 +14,7 @@ import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.support.AuthenticatorApp;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
@@ -34,10 +38,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Platform operators sign in, refresh and sign out through the whole filter chain (KAN-155). */
+/**
+ * Platform operators sign in with a password and an authenticator code, refresh and sign out
+ * through the whole filter chain (KAN-155, KAN-199).
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
@@ -45,6 +53,7 @@ class OperatorSignInIT {
 
   private static final String OPERATOR_PASSWORD = TestData.password();
   private static final String AUTH = OperatorSignInController.AUTH_PATH;
+  private static final String SUCCEEDED = "OPERATOR_SIGN_IN_SUCCEEDED";
 
   @Autowired private MockMvc mvc;
   @Autowired private OperatorRepository operators;
@@ -56,6 +65,7 @@ class OperatorSignInIT {
 
   private JdbcClient jdbc;
   private Operator operator;
+  private Cookie lastSession;
 
   @BeforeEach
   void createOperator() {
@@ -71,11 +81,36 @@ class OperatorSignInIT {
   }
 
   @Test
-  void login_givesAnOperatorTokenForPlatformRoutesOnly() throws Exception {
+  void login_givesTokenForTheSecondStepOnly() throws Exception {
     MvcResult result =
         login(operator.getEmail().toUpperCase(), OPERATOR_PASSWORD)
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.tokenType").value("Bearer"))
+            .andExpect(jsonPath("$.nextStep").value("SET_UP_AUTHENTICATOR"))
+            .andReturn();
+
+    String passwordStep = accessToken(result);
+    Map<?, ?> claims = claims(passwordStep);
+    assertThat(claims.get("aud")).isEqualTo("operator");
+    assertThat(claims.get("roles")).isEqualTo(List.of());
+    assertThat(claims.get("amr")).isEqualTo(List.of("pwd"));
+    assertThat(result.getResponse().getHeader("Set-Cookie")).isNull();
+    mvc.perform(get("/api/v1/platform/plans").header("Authorization", bearer(passwordStep)))
+        .andExpect(status().isForbidden());
+    assertThat(actions()).contains("OPERATOR_PASSWORD_ACCEPTED").doesNotContain(SUCCEEDED);
+  }
+
+  @Test
+  void firstSignIn_setsUpTheAuthenticatorAndGivesAnOperatorToken() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp app = enrol(passwordStep);
+
+    MvcResult result =
+        secondStep("/enrolment/confirm", passwordStep, app.nextCode())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.recoveryCodes.length()").value(10))
+            .andExpect(
+                jsonPath("$.recoveryCodes[0]").value(matchesPattern("[2-9A-Z]{5}-[2-9A-Z]{5}")))
             .andReturn();
 
     String accessToken = accessToken(result);
@@ -83,6 +118,7 @@ class OperatorSignInIT {
     assertThat(claims.get("aud")).isEqualTo("operator");
     assertThat(claims.get("sub")).isEqualTo(operator.getId().toString());
     assertThat(claims.get("roles")).isEqualTo(List.of("OPERATOR"));
+    assertThat(claims.get("amr")).isEqualTo(List.of("pwd", "otp"));
     assertThat(claims.containsKey("tenant")).isFalse();
     assertThat(((Number) claims.get("exp")).longValue() - ((Number) claims.get("iat")).longValue())
         .isEqualTo(300);
@@ -98,8 +134,184 @@ class OperatorSignInIT {
                 .header("X-Tenant", "any")
                 .header("Authorization", bearer(accessToken)))
         .andExpect(status().isUnauthorized());
-    assertThat(actions()).contains("OPERATOR_SIGN_IN_SUCCEEDED");
+    assertThat(actions()).contains("OPERATOR_TOTP_ENROLLED", SUCCEEDED);
     assertThat(operators.findById(operator.getId()).orElseThrow().getLastSignInAt()).isPresent();
+  }
+
+  @Test
+  void enrolment_keepsTheSecretEncryptedAndTheRecoveryCodesHashed() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    String secret =
+        (String)
+            json.readValue(
+                    secondStep("/enrolment", passwordStep, null)
+                        .andExpect(jsonPath("$.otpauthUri").value(startsWith("otpauth://totp/")))
+                        .andExpect(jsonPath("$.qrCode").value(startsWith("data:image/png;base64,")))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(),
+                    Map.class)
+                .get("secret");
+    List<String> codes =
+        recoveryCodes(
+            secondStep(
+                "/enrolment/confirm", passwordStep, new AuthenticatorApp(secret).nextCode()));
+
+    String stored =
+        jdbc.sql("select secret_ciphertext from operator_totp_enrolments where operator_id = ?")
+            .param(operator.getId())
+            .query(String.class)
+            .single();
+    assertThat(stored).isNotEqualTo(secret).doesNotContain(secret);
+    List<String> hashes =
+        jdbc.sql("select code_hash from operator_recovery_codes where operator_id = ?")
+            .param(operator.getId())
+            .query(String.class)
+            .list();
+    assertThat(hashes).hasSize(10).allMatch(hash -> hash.startsWith("{bcrypt}"));
+    assertThat(hashes).noneMatch(hash -> codes.stream().anyMatch(hash::contains));
+  }
+
+  @Test
+  void laterSignIn_needsTheCode_andEachCodeWorksOnce() throws Exception {
+    AuthenticatorApp app = signInFirstTime();
+
+    String passwordStep =
+        accessToken(
+            login(operator.getEmail(), OPERATOR_PASSWORD)
+                .andExpect(jsonPath("$.nextStep").value("ENTER_CODE"))
+                .andReturn());
+    String code = app.nextCode();
+    secondStep("/verify", passwordStep, code).andExpect(status().isOk());
+
+    secondStep("/verify", passwordStep, code)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
+    secondStep("/enrolment", passwordStep, null)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("SECOND_FACTOR_ALREADY_SET_UP"));
+    secondStep("/enrolment/confirm", passwordStep, app.nextCode()).andExpect(status().isConflict());
+  }
+
+  @Test
+  void secondStep_beforeSetUp_isRefused() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+
+    secondStep("/verify", passwordStep, "123456")
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("SECOND_FACTOR_NOT_SET_UP"));
+    secondStep("/recovery", passwordStep, "ABCDE-FGHJK").andExpect(status().isConflict());
+    secondStep("/enrolment/confirm", passwordStep, "123456")
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
+    secondStep("/verify", passwordStep, "12345").andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void wrongCodes_lockTheAccountAfterThree() throws Exception {
+    AuthenticatorApp app = signInFirstTime();
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+
+    for (int attempt = 0; attempt < 3; attempt++) {
+      secondStep("/verify", passwordStep, "000000")
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
+    }
+
+    secondStep("/verify", passwordStep, app.nextCode())
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    login(operator.getEmail(), OPERATOR_PASSWORD).andExpect(status().isUnauthorized());
+    assertThat(actions())
+        .contains("OPERATOR_SECOND_STEP_FAILED", "OPERATOR_LOCKED", "OPERATOR_SECOND_STEP_REFUSED");
+  }
+
+  @Test
+  void rightPassword_doesNotClearTheCountOfWrongCodes() throws Exception {
+    signInFirstTime();
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+      String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+      secondStep("/verify", passwordStep, "000000").andExpect(status().isUnprocessableContent());
+    }
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/verify", passwordStep, "000000").andExpect(status().isUnprocessableContent());
+
+    assertThat(operators.findById(operator.getId()).orElseThrow().getLockedUntil()).isPresent();
+  }
+
+  @Test
+  void recoveryCode_finishesSignInOnce() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp app = enrol(passwordStep);
+    List<String> codes =
+        recoveryCodes(secondStep("/enrolment/confirm", passwordStep, app.nextCode()));
+
+    String next = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    String typed = codes.get(3).toLowerCase().replace("-", "");
+    secondStep("/recovery", next, typed)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.recoveryCodesLeft").value(9))
+        .andExpect(jsonPath("$.accessToken").isString());
+
+    secondStep("/recovery", next, codes.get(3))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
+    assertThat(actions()).contains("OPERATOR_RECOVERY_CODE_USED", "OPERATOR_RECOVERY_CODE_FAILED");
+  }
+
+  @Test
+  void reset_byAnotherOperator_endsSessionsAndRequiresSetUpAgain() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    Cookie session =
+        refreshCookie(
+            secondStep("/enrolment/confirm", passwordStep, enrol(passwordStep).nextCode()));
+    UUID colleague = UUID.randomUUID();
+    String colleagueToken = tokens.issueForOperator(colleague, List.of("OPERATOR")).value();
+
+    mvc.perform(
+            delete("/api/v1/platform/operators/{id}/totp", operator.getId())
+                .with(csrf())
+                .header("Authorization", bearer(colleagueToken)))
+        .andExpect(status().isNoContent());
+
+    refresh(session).andExpect(status().isUnauthorized());
+    login(operator.getEmail(), OPERATOR_PASSWORD)
+        .andExpect(jsonPath("$.nextStep").value("SET_UP_AUTHENTICATOR"));
+    assertThat(
+            jdbc.sql("select count(*) from operator_recovery_codes where operator_id = ?")
+                .param(operator.getId())
+                .query(Integer.class)
+                .single())
+        .isZero();
+    assertThat(
+            jdbc.sql(
+                    """
+                    select actor_id from platform_audit_events
+                    where action = ? and target_id = ? and outcome = 'SUCCESS'\
+                    """)
+                .params("OPERATOR_TOTP_RESET", operator.getId().toString())
+                .query(UUID.class)
+                .single())
+        .isEqualTo(colleague);
+  }
+
+  @Test
+  void reset_ofOwnAuthenticator_isRefused() throws Exception {
+    String own = tokens.issueForOperator(operator.getId(), List.of("OPERATOR")).value();
+
+    mvc.perform(
+            delete("/api/v1/platform/operators/{id}/totp", operator.getId())
+                .with(csrf())
+                .header("Authorization", bearer(own)))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("OWN_SECOND_FACTOR_RESET"));
+    mvc.perform(
+            delete("/api/v1/platform/operators/{id}/totp", UUID.randomUUID())
+                .with(csrf())
+                .header("Authorization", bearer(own)))
+        .andExpect(status().isNotFound());
+    assertThat(actions()).contains("OPERATOR_TOTP_RESET");
   }
 
   @Test
@@ -148,7 +360,8 @@ class OperatorSignInIT {
 
   @Test
   void disabledOperator_cannotSignInOrRefresh() throws Exception {
-    Cookie cookie = refreshCookie(login(operator.getEmail(), OPERATOR_PASSWORD));
+    signInFirstTime();
+    Cookie cookie = lastSession;
     transactions.executeWithoutResult(
         status -> operators.findById(operator.getId()).orElseThrow().disable());
 
@@ -161,12 +374,15 @@ class OperatorSignInIT {
 
   @Test
   void refresh_rotatesAndLogoutEndsTheSession() throws Exception {
-    Cookie first = refreshCookie(login(operator.getEmail(), OPERATOR_PASSWORD));
+    signInFirstTime();
+    Cookie first = lastSession;
 
     ResultActions refreshed = refresh(first).andExpect(status().isOk());
     Cookie second = refreshCookie(refreshed);
     assertThat(second.getValue()).isNotEqualTo(first.getValue());
-    assertThat(claims(accessToken(refreshed.andReturn())).get("aud")).isEqualTo("operator");
+    Map<?, ?> refreshedClaims = claims(accessToken(refreshed.andReturn()));
+    assertThat(refreshedClaims.get("aud")).isEqualTo("operator");
+    assertThat(refreshedClaims.get("amr")).isEqualTo(List.of("pwd", "otp"));
 
     mvc.perform(post("%s/logout".formatted(AUTH)).cookie(second).with(csrf()))
         .andExpect(status().isNoContent());
@@ -191,7 +407,8 @@ class OperatorSignInIT {
 
   @Test
   void refresh_whileLocked_endsTheSession() throws Exception {
-    Cookie cookie = refreshCookie(login(operator.getEmail(), OPERATOR_PASSWORD));
+    signInFirstTime();
+    Cookie cookie = lastSession;
     jdbc.sql("update platform_operators set locked_until = ? where id = ?")
         .param(OffsetDateTime.now(ZoneOffset.UTC).plusHours(1))
         .param(operator.getId())
@@ -206,6 +423,47 @@ class OperatorSignInIT {
             .with(csrf())
             .contentType(MediaType.APPLICATION_JSON)
             .content(json.writeValueAsString(Map.of("email", email, "password", password))));
+  }
+
+  /** Signs in for the first time, setting up the authenticator, and keeps the session cookie. */
+  private AuthenticatorApp signInFirstTime() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp app = enrol(passwordStep);
+    lastSession =
+        refreshCookie(
+            secondStep("/enrolment/confirm", passwordStep, app.nextCode())
+                .andExpect(status().isOk()));
+    return app;
+  }
+
+  private AuthenticatorApp enrol(String passwordStep) throws Exception {
+    String body =
+        secondStep("/enrolment", passwordStep, null)
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return new AuthenticatorApp((String) json.readValue(body, Map.class).get("secret"));
+  }
+
+  private ResultActions secondStep(String path, String token, String code) throws Exception {
+    MockHttpServletRequestBuilder request =
+        post(OperatorSecondStepController.SECOND_STEP_PATH + path)
+            .with(csrf())
+            .header("Authorization", bearer(token));
+    if (code != null) {
+      request
+          .contentType(MediaType.APPLICATION_JSON)
+          .content(json.writeValueAsString(Map.of("code", code)));
+    }
+    return mvc.perform(request);
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<String> recoveryCodes(ResultActions confirmed) throws Exception {
+    return (List<String>)
+        json.readValue(confirmed.andReturn().getResponse().getContentAsString(), Map.class)
+            .get("recoveryCodes");
   }
 
   private ResultActions refresh(Cookie cookie) throws Exception {
