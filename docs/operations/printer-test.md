@@ -67,9 +67,13 @@ When macOS asks whether Docker may accept incoming network connections, allow it
    docker compose logs -f mosquitto
    ```
 
-   Each CPU id appears as a new client. Heartbeats arrive about every 30 seconds; to watch them, run
-   `docker compose exec mosquitto mosquitto_sub -h localhost -u WORKER -P PASSWORD -t heartbeat -v`
-   with `MQTT_WORKER_USERNAME` and `MQTT_WORKER_PASSWORD` from `.env`.
+   Each CPU id appears as a new client. Heartbeats arrive about every 30 seconds. To watch them with
+   the worker login the broker container already has, so no password goes into shell history:
+
+   ```bash
+   docker compose exec mosquitto sh -c \
+     'mosquitto_sub -h localhost -u "$MQTT_WORKER_USERNAME" -P "$MQTT_WORKER_PASSWORD" -t heartbeat -v'
+   ```
 
 ## 4. Print a test page on each printer
 
@@ -85,7 +89,7 @@ it can be repeated. For each printer it shows:
 - **The status line.** A connected printer shows `"online":true`, any problems such as
   `OUT_OF_PAPER` or `COVER_OPEN`, and its connection (`ETHERNET`, `WIFI` or `CELLULAR`).
   `"online":false` means no heartbeat has arrived yet; check step 3.
-- **The test page request.** `HTTP 202` means the job was accepted.
+- **The test page request.** `HTTP 202` means the job was accepted. Any other code stops the script.
 
 Each printer should print a test page. The script then waits for every job to end (up to 120
 seconds; set `WAIT_SECONDS` to change it) and prints one row per printer:

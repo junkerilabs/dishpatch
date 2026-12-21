@@ -103,10 +103,13 @@ SQL
     -d "$(printf '{"cpuId":"%s","name":"Printer %s","role":"RECEIPT"}' "$cpu" "$cpu")" | created_id)"
   [ -n "$printer_id" ] || { echo "could not add printer $cpu" >&2; exit 1; }
   echo "$cpu status: $(api GET "$LOCATION/printers/$printer_id")"
-  echo "$cpu test page: HTTP $(api POST "$LOCATION/printers/$printer_id/test-print" -o /dev/null -w '%{http_code}')"
+  status="$(api POST "$LOCATION/printers/$printer_id/test-print" -o /dev/null -w '%{http_code}')"
+  echo "$cpu test page: HTTP $status"
+  [ "$status" = 202 ] || { echo "could not send a test page to $cpu" >&2; exit 1; }
 done
 
-# Each job ends once its printer confirms it or every send attempt has timed out.
+# A job's row is written only when it ends: once its printer confirms it or every send attempt
+# has timed out.
 echo "Waiting up to $WAIT_SECONDS seconds for the printers to answer..."
 for ((waited = 0; waited < WAIT_SECONDS; waited += 5)); do
   done_count="$(sql -v location="$LOCATION_ID" <<'SQL'
@@ -117,7 +120,7 @@ SQL
   sleep 5
 done
 
-echo "printer | outcome | sent at"
+echo "printer | outcome | ended at"
 sql -v location="$LOCATION_ID" <<'SQL'
 select printer_name, outcome, created_at from print_jobs
 where location_id = :'location' and reason = 'TEST' order by created_at;
