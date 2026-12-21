@@ -7,6 +7,7 @@ import dev.manish.dishpatch.support.TestData;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
@@ -100,6 +101,30 @@ class LocationTest {
   }
 
   @Test
+  void relocate_toAnotherAddress_clearsThePointUntilGeocoded() {
+    Location location = location("main");
+    location.locateAt(40.7, -74.0);
+    PostalAddress moved = new PostalAddress("9 Elm St", null, "Boston", "MA", "02108", "US");
+
+    location.relocate("Elm", address(), "+16175550123", ZoneId.of("America/New_York"));
+    assertThat(location.getPoint()).isPresent();
+
+    location.relocate("Elm", moved, "+16175550123", ZoneId.of("America/New_York"));
+    assertThat(location.getPoint()).isEmpty();
+    assertThat(location.getName()).isEqualTo("Elm");
+    assertThat(location.getAddress()).isEqualTo(moved);
+  }
+
+  @Test
+  void acceptOrders_false_pausesOrdering() {
+    Location location = location("main");
+
+    location.acceptOrders(false);
+
+    assertThat(location.isAcceptingOrders()).isFalse();
+  }
+
+  @Test
   void changeLegalText_replacesBothTexts() {
     Location location = location("main");
 
@@ -119,6 +144,24 @@ class LocationTest {
 
     location.reopen();
     assertThat(location.getClosedUntil()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "an ordinary evening,2024-01-08T20:00:00-05:00,2024-01-09T00:00:00-05:00",
+    "just before midnight,2024-01-08T23:59:00-05:00,2024-01-09T00:00:00-05:00",
+    "just after midnight,2024-01-09T00:01:00-05:00,2024-01-10T00:00:00-05:00",
+    "the day clocks go forward,2027-03-14T01:30:00-05:00,2027-03-15T00:00:00-04:00",
+    "the day clocks go back,2027-11-07T01:30:00-05:00,2027-11-08T00:00:00-05:00",
+  })
+  void closeForTheRestOfTheDay_endsAtTheLocationsNextMidnight(
+      String name, String now, String expected) {
+    Location location = location("main");
+
+    Instant until = location.closeForTheRestOfTheDay(OffsetDateTime.parse(now).toInstant());
+
+    assertThat(until).isEqualTo(OffsetDateTime.parse(expected).toInstant());
+    assertThat(location.getClosedUntil()).contains(until);
   }
 
   private static Location location(String slug) {

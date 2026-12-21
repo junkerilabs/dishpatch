@@ -44,6 +44,9 @@ public interface SpecialHoursRepository extends Repository<SpecialHours, UUID> {
   List<SpecialHours> findByLocationIdInAndDateBetweenOrderByDate(
       Collection<UUID> locationIds, LocalDate from, LocalDate to);
 
+  /** Writes pending removals now, before a new row for the same date is inserted. */
+  void flush();
+
   /**
    * Removes special hours, so the weekly hours apply on that date again.
    *
