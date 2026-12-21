@@ -1,0 +1,82 @@
+package dev.manish.dishpatch.coupon.infrastructure;
+
+import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+
+/**
+ * Counts and moves the uses of a coupon that orders hold. The counter changes with one conditional
+ * statement each, so concurrent checkouts can never take more uses than a coupon allows (KAN-103).
+ */
+@Component
+public class CouponUses {
+
+  private final TenantJdbc jdbc;
+
+  /**
+   * Creates the counter.
+   *
+   * @param jdbc runs the count in the current tenant
+   */
+  public CouponUses(TenantJdbc jdbc) {
+    this.jdbc = jdbc;
+  }
+
+  /**
+   * The uses a customer holds on a coupon: reserved by an unpaid order or kept by a paid one.
+   *
+   * @param couponId the coupon
+   * @param customerId the customer
+   * @return the count
+   */
+  public int byCustomer(UUID couponId, UUID customerId) {
+    return jdbc.sql(
+            """
+            select count(*) from coupon_redemptions
+             where tenant_id = :tenantId
+               and coupon_id = :couponId
+               and customer_id = :customerId
+               and status in ('RESERVED', 'USED')
+            """)
+        .param("couponId", couponId)
+        .param("customerId", customerId)
+        .query(Integer.class)
+        .single();
+  }
+
+  /**
+   * Takes one use of a coupon if one is left. The statement locks the coupon's row until the
+   * transaction ends, so concurrent checkouts of the same coupon wait for each other.
+   *
+   * @param couponId the coupon
+   * @return true when a use was taken; false when the coupon is archived, used up or not there
+   */
+  public boolean take(UUID couponId) {
+    return jdbc.sql(
+                """
+                update coupons set uses_count = uses_count + 1
+                 where tenant_id = :tenantId
+                   and id = :couponId
+                   and archived_at is null
+                   and (max_uses is null or uses_count < max_uses)
+                """)
+            .param("couponId", couponId)
+            .update()
+        == 1;
+  }
+
+  /**
+   * Gives one use of a coupon back.
+   *
+   * @param couponId the coupon
+   */
+  public void giveBack(UUID couponId) {
+    jdbc.sql(
+            """
+            update coupons set uses_count = uses_count - 1
+             where tenant_id = :tenantId and id = :couponId and uses_count > 0
+            """)
+        .param("couponId", couponId)
+        .update();
+  }
+}

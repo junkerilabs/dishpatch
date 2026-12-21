@@ -16,6 +16,7 @@ import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -47,6 +48,15 @@ class LocationBillingIT {
        "phone": "+15125550123", "timeZone": "America/Chicago",
        "currency": "USD", "orderPrefix": "M-"}
       """;
+  private static final String PLAN =
+      """
+      {"code": "%s",
+       "terms": {"name": "%s", "price": "29", "currency": "USD", "trialDays": %d}}
+      """;
+  private static final String TRIAL_ENDING =
+      """
+      {"planId": "%s", "status": "TRIALING", "trialEndsAt": "%s"}
+      """;
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantRepository tenants;
@@ -61,7 +71,7 @@ class LocationBillingIT {
 
   @BeforeEach
   void setUp() throws Exception {
-    tenant = tenants.save(new Tenant("bill-" + UUID.randomUUID(), "Billing"));
+    tenant = tenants.save(new Tenant("bill-%s".formatted(UUID.randomUUID()), "Billing"));
     location = createLocation();
     trialPlan = createPlan("Trial plan", 14);
     paidPlan = createPlan("Paid plan", 0);
@@ -93,8 +103,10 @@ class LocationBillingIT {
     assertThat(
             JdbcClient.create(dataSource)
                 .sql(
-                    "select actor_type from audit_events where target_id = ?"
-                        + " and action = 'LOCATION_BILLING_CHANGED'")
+                    """
+                    select actor_type from audit_events where target_id = ?
+                    and action = 'LOCATION_BILLING_CHANGED'
+                    """)
                 .param(location)
                 .query(String.class)
                 .list())
@@ -164,46 +176,40 @@ class LocationBillingIT {
 
   @Test
   void trial_withChosenEndOrOnPlanWithoutTrialDays_keepsWhatTheOperatorSent() throws Exception {
-    String chosenEnd =
-        Instant.now()
-            .plus(Duration.ofDays(3))
-            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
-            .toString()
-            .replace("Z", ".000Z");
+    Instant chosenEnd = Instant.now().plus(Duration.ofDays(3)).truncatedTo(ChronoUnit.SECONDS);
 
-    asOperator(
-            put(billing())
-                .content(
-                    "{\"planId\": \""
-                        + trialPlan
-                        + "\", \"status\": \"TRIALING\", \"trialEndsAt\": \""
-                        + chosenEnd
-                        + "\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.trialEndsAt").value(chosenEnd));
+    String body =
+        asOperator(
+                put(billing())
+                    .content(
+                        """
+                        {"planId": "%s", "status": "TRIALING", "trialEndsAt": "%s"}\
+                        """
+                            .formatted(trialPlan, chosenEnd)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(trialEndsAt(body)).isEqualTo(chosenEnd);
     asOperator(put(billing()).content(change(paidPlan, "TRIALING", null, null)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.trialEndsAt").doesNotExist());
   }
 
   @Test
+  void trial_savedAgainWithoutAnEnd_keepsTheEndItHad() throws Exception {
+    Instant firstEnd = trialEndsAt(trialChange());
+
+    Instant secondEnd = trialEndsAt(trialChange());
+
+    assertThat(secondEnd).isEqualTo(firstEnd);
+  }
+
+  @Test
   void unknownLocationOrTenant_isNotFound() throws Exception {
-    asOperator(
-            get(
-                "/api/v1/platform/tenants/"
-                    + tenant.getId()
-                    + "/locations/"
-                    + UUID.randomUUID()
-                    + "/billing"))
+    asOperator(get(billing(tenant.getId(), UUID.randomUUID().toString())))
         .andExpect(status().isNotFound());
-    asOperator(
-            get(
-                "/api/v1/platform/tenants/"
-                    + UUID.randomUUID()
-                    + "/locations/"
-                    + location
-                    + "/billing"))
-        .andExpect(status().isNotFound());
+    asOperator(get(billing(UUID.randomUUID(), location))).andExpect(status().isNotFound());
   }
 
   @Test
@@ -217,14 +223,7 @@ class LocationBillingIT {
   @Test
   void manager_seesEachLocationsPlanAndWarning() throws Exception {
     String expired = Instant.now().minus(Duration.ofDays(1)).toString();
-    asOperator(
-            put(billing())
-                .content(
-                    "{\"planId\": \""
-                        + trialPlan
-                        + "\", \"status\": \"TRIALING\", \"trialEndsAt\": \""
-                        + expired
-                        + "\"}"))
+    asOperator(put(billing()).content(TRIAL_ENDING.formatted(trialPlan, expired)))
         .andExpect(status().isOk());
 
     asStaff("MANAGER", get("/api/v1/admin/billing"))
@@ -245,7 +244,23 @@ class LocationBillingIT {
   }
 
   private String billing() {
-    return "/api/v1/platform/tenants/" + tenant.getId() + "/locations/" + location + "/billing";
+    return billing(tenant.getId(), location);
+  }
+
+  private static String billing(UUID tenantId, String locationId) {
+    return "/api/v1/platform/tenants/%s/locations/%s/billing".formatted(tenantId, locationId);
+  }
+
+  private String trialChange() throws Exception {
+    return asOperator(put(billing()).content(change(trialPlan, "TRIALING", null, null)))
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
+  }
+
+  private Instant trialEndsAt(String body) {
+    return Instant.parse(json.readTree(body).get("trialEndsAt").asString());
   }
 
   private static String change(String plan, String status, String paidThrough, String note) {
@@ -265,18 +280,9 @@ class LocationBillingIT {
   }
 
   private String createPlan(String name, int trialDays) throws Exception {
-    String code = "plan-" + UUID.randomUUID().toString().substring(0, 8);
+    String code = "plan-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
     String body =
-        asOperator(
-                post("/api/v1/platform/plans")
-                    .content(
-                        "{\"code\": \""
-                            + code
-                            + "\", \"terms\": {\"name\": \""
-                            + name
-                            + "\", \"price\": \"29\", \"currency\": \"USD\", \"trialDays\": "
-                            + trialDays
-                            + "}}"))
+        asOperator(post("/api/v1/platform/plans").content(PLAN.formatted(code, name, trialDays)))
             .andExpect(status().isCreated())
             .andReturn()
             .getResponse()
@@ -298,7 +304,7 @@ class LocationBillingIT {
     String token = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
     return mvc.perform(
         request
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON));
   }
 
@@ -311,7 +317,7 @@ class LocationBillingIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -319,8 +325,10 @@ class LocationBillingIT {
   private List<String> auditActions() {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where target_type = 'location'"
-                + " and target_id = :id and action like 'LOCATION_BILLING%'")
+            """
+            select action from audit_events where target_type = 'location'
+             and target_id = :id and action like 'LOCATION_BILLING%'
+            """)
         .param("id", location)
         .query(String.class)
         .list();

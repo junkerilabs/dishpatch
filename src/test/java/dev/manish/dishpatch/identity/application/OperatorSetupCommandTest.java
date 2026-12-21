@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.support.TestData;
 import java.io.Console;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -26,14 +27,17 @@ class OperatorSetupCommandTest {
 
   @Test
   void run_readsThePasswordFileCreatesTheOperatorAndStops(@TempDir Path dir) throws Exception {
-    Path secret = Files.writeString(dir.resolve("password"), "a long passphrase\n");
-    given(setup.create("ops@example.com", "Ops", "a long passphrase", true))
-        .willReturn(new Operator("ops@example.com", "{noop}x", "Ops"));
+    String email = TestData.email();
+    String name = TestData.fullName();
+    String password = TestData.password();
+    Path secret = Files.writeString(dir.resolve("password"), "%s%n".formatted(password));
+    given(setup.create(email, name, password, true))
+        .willReturn(new Operator(email, "{noop}x", name));
 
-    command(new OperatorSetupProperties("ops@example.com", "Ops", secret, true), null)
+    command(new OperatorSetupProperties(email, name, secret, true), null)
         .run(new DefaultApplicationArguments());
 
-    verify(setup).create("ops@example.com", "Ops", "a long passphrase", true);
+    verify(setup).create(email, name, password, true);
     verify(context).close();
   }
 
@@ -53,17 +57,18 @@ class OperatorSetupCommandTest {
 
   @Test
   void password_typedTwice_mustMatch() {
+    String typed = TestData.password();
     Console console = mock();
     given(console.readPassword(anyString(), any(Object[].class)))
         .willReturn(
-            "first one".toCharArray(),
-            "first one".toCharArray(),
-            "first one".toCharArray(),
-            "other".toCharArray());
+            typed.toCharArray(),
+            typed.toCharArray(),
+            typed.toCharArray(),
+            TestData.password().toCharArray());
 
     OperatorSetupCommand command = command(properties(null), console);
 
-    assertThat(command.password()).isEqualTo("first one");
+    assertThat(command.password()).isEqualTo(typed);
     assertThatIllegalStateException()
         .isThrownBy(command::password)
         .withMessage("The passwords do not match");
@@ -81,6 +86,6 @@ class OperatorSetupCommandTest {
   }
 
   private static OperatorSetupProperties properties(Path file) {
-    return new OperatorSetupProperties("ops@example.com", "Ops", file, false);
+    return new OperatorSetupProperties(TestData.email(), TestData.fullName(), file, false);
   }
 }

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -65,7 +66,7 @@ class PublicLocationIT {
 
   @BeforeEach
   void setUp() {
-    tenant = tenants.save(new Tenant("pub-" + UUID.randomUUID(), "Public locations"));
+    tenant = tenants.save(new Tenant("pub-%s".formatted(UUID.randomUUID()), "Public locations"));
     caches.getCacheNames().forEach(name -> caches.getCache(name).clear());
   }
 
@@ -77,6 +78,7 @@ class PublicLocationIT {
     MvcResult result =
         mvc.perform(get("/api/v1/locations").header("X-Tenant", tenant.getSlug()))
             .andExpect(status().isOk())
+            .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
             .andExpect(matchesContract())
             .andExpect(jsonPath("$.content[0].id").value(downtown.toString()))
             .andExpect(jsonPath("$.content[0].openNow").value(false))
@@ -133,6 +135,7 @@ class PublicLocationIT {
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=60, public"))
+        .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
         .andExpect(header().exists(HttpHeaders.ETAG))
         .andExpect(jsonPath("$.timeZone").value("America/New_York"))
         .andExpect(jsonPath("$.currency").value("USD"))
@@ -169,10 +172,12 @@ class PublicLocationIT {
   @Test
   void get_secondRead_isServedFromTheCache() throws Exception {
     UUID id = save("main", "Main", true);
-    long first = queriesFor("/api/v1/locations/" + id);
+    long first = queriesFor("/api/v1/locations/%s".formatted(id));
 
     // What is left is resolving the tenant from the X-Tenant header, which every request does.
-    assertThat(queriesFor("/api/v1/locations/" + id)).isLessThan(first).isLessThanOrEqualTo(1);
+    assertThat(queriesFor("/api/v1/locations/%s".formatted(id)))
+        .isLessThan(first)
+        .isLessThanOrEqualTo(1);
   }
 
   @Test

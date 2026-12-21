@@ -18,6 +18,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.List;
 import java.util.UUID;
@@ -61,7 +62,7 @@ class AddressIT {
 
   @BeforeEach
   void setUp() {
-    tenant = tenants.save(new Tenant("addr-" + UUID.randomUUID(), "Addresses"));
+    tenant = tenants.save(new Tenant("addr-%s".formatted(UUID.randomUUID()), "Addresses"));
     ana = customer(tenant, "ana");
     ben = customer(tenant, "ben");
   }
@@ -100,23 +101,24 @@ class AddressIT {
 
     as(
             ana,
-            put(ADDRESSES + "/" + work)
+            put("%s/%s".formatted(ADDRESSES, work))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(address("Office", true)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.label").value("Office"))
         .andExpect(jsonPath("$.isDefault").value(true));
-    as(ana, get(ADDRESSES + "/" + home)).andExpect(jsonPath("$.isDefault").value(false));
+    as(ana, get("%s/%s".formatted(ADDRESSES, home)))
+        .andExpect(jsonPath("$.isDefault").value(false));
 
     as(
             ana,
-            put(ADDRESSES + "/" + work)
+            put("%s/%s".formatted(ADDRESSES, work))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(address("Old", false)))
         .andExpect(status().isPreconditionFailed())
         .andExpect(matchesContract());
-    as(ana, put(ADDRESSES + "/" + work).content(address("Old", false)))
+    as(ana, put("%s/%s".formatted(ADDRESSES, work)).content(address("Old", false)))
         .andExpect(status().isPreconditionRequired());
   }
 
@@ -132,7 +134,7 @@ class AddressIT {
 
     as(
             ana,
-            put(ADDRESSES + "/" + home)
+            put("%s/%s".formatted(ADDRESSES, home))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(address("Home", true)))
         .andExpect(status().isOk())
@@ -146,39 +148,41 @@ class AddressIT {
   void delete_removesTheAddress() throws Exception {
     String home = create(ana, "Home", false);
 
-    as(ana, delete(ADDRESSES + "/" + home))
+    as(ana, delete("%s/%s".formatted(ADDRESSES, home)))
         .andExpect(status().isNoContent())
         .andExpect(matchesContract());
-    as(ana, get(ADDRESSES + "/" + home)).andExpect(status().isNotFound());
+    as(ana, get("%s/%s".formatted(ADDRESSES, home))).andExpect(status().isNotFound());
   }
 
   @Test
   void anotherCustomersAddress_isNotFound() throws Exception {
     String home = create(ana, "Home", false);
 
-    as(ben, get(ADDRESSES + "/" + home))
+    as(ben, get("%s/%s".formatted(ADDRESSES, home)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
     as(
             ben,
-            put(ADDRESSES + "/" + home)
+            put("%s/%s".formatted(ADDRESSES, home))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(address("X", false)))
         .andExpect(status().isNotFound());
-    as(ben, delete(ADDRESSES + "/" + home)).andExpect(status().isNotFound());
+    as(ben, delete("%s/%s".formatted(ADDRESSES, home))).andExpect(status().isNotFound());
     as(ben, get(ADDRESSES)).andExpect(jsonPath("$.content").isEmpty());
   }
 
   @Test
   void addressOfAnotherRestaurantsCustomer_isNotFound() throws Exception {
     String home = create(ana, "Home", false);
-    Tenant other = tenants.save(new Tenant("addr-" + UUID.randomUUID(), "Other"));
+    Tenant other = tenants.save(new Tenant("addr-%s".formatted(UUID.randomUUID()), "Other"));
     UUID stranger = customer(other, "ana");
 
     mvc.perform(
-            get(ADDRESSES + "/" + home)
+            get("%s/%s".formatted(ADDRESSES, home))
                 .header("X-Tenant", other.getSlug())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(other, stranger, "CUSTOMER")))
+                .header(
+                    HttpHeaders.AUTHORIZATION,
+                    "Bearer %s".formatted(token(other, stranger, "CUSTOMER"))))
         .andExpect(status().isNotFound());
   }
 
@@ -191,11 +195,20 @@ class AddressIT {
   }
 
   @Test
+  void create_forAnAccountThatIsGone_asksToSignInAgain() throws Exception {
+    as(UUID.randomUUID(), post(ADDRESSES).content(address("Home", false)))
+        .andExpect(status().isUnauthorized())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+  }
+
+  @Test
   void staff_areRefused() throws Exception {
     mvc.perform(
             get(ADDRESSES)
                 .header("X-Tenant", tenant.getSlug())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(tenant, ana, "STAFF")))
+                .header(
+                    HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token(tenant, ana, "STAFF"))))
         .andExpect(status().isForbidden());
   }
 
@@ -213,7 +226,9 @@ class AddressIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(tenant, customer, "CUSTOMER"))
+            .header(
+                HttpHeaders.AUTHORIZATION,
+                "Bearer %s".formatted(token(tenant, customer, "CUSTOMER")))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -228,7 +243,7 @@ class AddressIT {
         owner,
         () ->
             transactions.execute(status ->
-                users.save(new User(name + "@example.com", HASH, name, Role.CUSTOMER)).getId()));
+                users.save(new User(TestData.email(), HASH, name, Role.CUSTOMER)).getId()));
   }
 
   private static final String ADDRESS =

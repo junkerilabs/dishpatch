@@ -85,7 +85,8 @@ public class PlatformMemberController {
         () ->
             new PagedModel<>(
                 staff
-                    .list(new UserSearch(role, status, q, invited), SORTABLE.apply(pageable))
+                    .listForPlatform(
+                        new UserSearch(role, status, q, invited), SORTABLE.apply(pageable))
                     .map(AdminUserResponse::of)));
   }
 
@@ -118,7 +119,8 @@ public class PlatformMemberController {
                 AdminUserResponse.of(
                     staff.inviteForPlatform(request.email(), request.name(), request.role())));
     return ResponseEntity.created(
-            URI.create(PATH.replace("{tenantId}", tenantId.toString()) + "/" + invited.id()))
+            URI.create(
+                "%s/%s".formatted(PATH.replace("{tenantId}", tenantId.toString()), invited.id())))
         .body(invited);
   }
 

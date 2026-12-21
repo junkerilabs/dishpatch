@@ -82,7 +82,7 @@ public class PlatformLocationController {
         tenantId,
         () ->
             new PagedModel<>(
-                locations.list(SORTABLE.apply(pageable)).map(AdminLocationResponse::of)));
+                locations.listAll(SORTABLE.apply(pageable)).map(AdminLocationResponse::of)));
   }
 
   /**

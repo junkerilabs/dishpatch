@@ -1,0 +1,164 @@
+# 18. Loyalty points in an append-only ledger with a cached balance, worked out by one pure rules engine
+
+- **Status:** Accepted
+- **Date:** 2026-12-21
+- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131
+
+## Context
+
+Points are money to a member: they buy rewards and pay part of an order. The legacy backend kept a
+cached balance on `users` and a ledger table beside it, but its duplicate check was a free-text key
+unique across all tenants, the tier rules lived in code only, and several rules were worked out in
+more than one service ([legacy review](../legacy-review.md)). The new module must never lose or
+double a point when an order hook is retried or two checkouts run at once, must be able to prove
+every balance from its history, and must give the same answer for a checkout quote and the saved
+order. Orders and payments call loyalty, never the other way round (ADR 0002).
+
+## Options considered
+
+| Option | For | Against |
+| --- | --- | --- |
+| Ledger rows plus a cached balance moved by one conditional statement | Balance read is one column; never negative under concurrency; provable from the rows | Two places hold the balance, so a check must compare them |
+| Balance summed from the ledger on every read | One source of truth | A sum per read and per redemption; "never negative" needs a lock or a serializable transaction anyway |
+| Balance on the member, changed through JPA with optimistic locking | Familiar | Retries on every concurrent change; a stale entity saved later can undo a posting |
+
+## Decision
+
+Every point is a row in `loyalty_ledger_entries`, and the member's balance is a cached sum of their
+rows, changed in the same transaction as each row. One pure rules engine works out what an order
+earns. The rules:
+
+### Ledger
+
+1. **Rows never change.** Each earn, campaign bonus, signup or birthday bonus, redemption,
+   reversal, expiry and manual adjustment is one row. A database trigger refuses `UPDATE`,
+   `DELETE` and `TRUNCATE` for every user; a mistake is put right with a new row. Everything a row
+   points at, and the member it belongs to, is `ON DELETE RESTRICT` (ADR 0011).
+2. **Each type has a sign.** Earns, bonuses and restored redemptions are positive; redemptions,
+   reversed earns and expiry are negative; adjustments go either way. Zero is never stored. A
+   `CHECK` holds this in the database and `LedgerEntry.Type` in code.
+3. **One posting per cause.** A row's cause is `(source_type, source_id)`: the order, the refund,
+   the adjustment, the job run or the member. `source_key` tells apart rows of one type from one
+   source, such as each campaign's bonus on an order. The unique key `(tenant_id, source_type,
+   source_id, entry_type, source_key)` makes a retried or concurrent posting land once; posting
+   the same key again returns the first row and leaves the balance alone.
+4. **The balance moves with one conditional statement.** `LoyaltyLedger.post` locks the member's
+   row, returns the existing row if the key was posted before, then runs `UPDATE loyalty_members
+   SET balance = balance + :points ... WHERE ... AND balance + :points >= 0 RETURNING balance` and
+   adds the row with that `balance_after`. No row comes back when the balance is too small, and the
+   posting fails with `LOYALTY_INSUFFICIENT_POINTS`. The lock makes postings for one member run one
+   at a time, so a repeated posting finds the first row; the condition, not the lock, is what keeps
+   a balance from going below zero. Callers join their own transaction, so points and the order
+   commit or roll back together.
+5. **The balance is provable.** The member entity maps the balance, lifetime points and last
+   activity read-only, so saving a member loaded earlier can never undo a posting. A check
+   (`LoyaltyLedger.balanceMismatches`) lists members whose balance differs from the sum of their
+   rows; the nightly job (KAN-132) runs it and reports any.
+6. **What else a row moves.** Lifetime points: earns, bonuses and adjustments raise them, reversed
+   earns and negative adjustments lower them, never below zero. Activity, which restarts the expiry
+   clock: earns, bonuses, adjustments and redemptions. Qualifying points, which decide the tier:
+   earns, campaign and birthday bonuses and reversed earns, within the tier window.
+7. **Catalog rows are archived, not deleted.** Tiers, rewards and campaigns have an `archived_at`
+   and a `version`, so the ledger, members and orders keep pointing at them. Types and states are
+   `text` with a `CHECK`.
+
+### Rules engine
+
+`EarnRules` is the only place an order's points are worked out. It is pure: the caller passes an
+`OrderSnapshot`, the `ProgramTerms`, the member's tier in force and the campaigns, and gets an
+`EarnBreakdown` of rows saying which rule gave what. Each rule is a small class, run in order:
+
+1. `BaseEarn`: `floor(paid x pointsPerDollar)`, then `floor(that x tier multiplier)`. The paid
+   amount is the subtotal after the coupon less the loyalty discount, never below zero; tax, tip
+   and fees never earn.
+2. `MultiplierCampaignBonus`: the best multiplier campaign that applies adds
+   `floor(points x m) - points`, on top of the tier multiplier.
+3. `ItemCampaignBonus`: each item campaign that applies adds its bonus per unit of its items.
+4. `FirstOrderCampaignBonus`: the biggest first-order bonus, on the member's first order only.
+
+A campaign applies when it is active at the order's time, runs on that ISO day of the week in the
+location's time zone and at the order's location, and the member meets its minimum tier. Ties go
+to the campaign with the smaller id, so the result never depends on load order. Birthday campaigns
+never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramTerms`) and tiers
+(`Tier`) are pure helpers of the same kind.
+
+### Rounding
+
+- **Points are whole and rounded down** at every step (`RoundingMode.FLOOR` on non-negative
+  values), so a member never gets a fraction of a point and the breakdown rows add up to the total.
+- **Money from points or a reward is rounded down** to the currency's smallest unit
+  (`RoundingMode.DOWN`), so points and rewards never take off more than they state. A reward's
+  percent is worked out at full precision, capped by its maximum, then rounded; every reward
+  discount is capped at the subtotal after the coupon.
+- **Pay with points** uses whole blocks: `min(floor(subtotalAfterCoupon x maxPercent / 100 /
+  blockValue), floor(balance / blockPoints)) x blockPoints`, and nothing when that is under the
+  minimum. The value of `n` points is `n x blockValue / blockPoints`, rounded down.
+- **Months** for expiry and the tier window are calendar months counted in UTC.
+
+### Administration
+
+- **Who.** Owners and managers read the settings, numbers and catalog; only owners change them,
+  because one program covers every location (legacy: admin writes, admin or manager reads).
+- **Settings.** One row per tenant, written the first time an owner saves; until then the defaults
+  read at version 0, and a saved row reads at its version plus one, so a client that read the
+  defaults cannot overwrite the first save. The program can be limited to some locations
+  (`loyalty_settings_locations`, V408); none means every location.
+- **Numbers.** Aggregate SQL over the ledger for a period of local days in a time zone the caller
+  names, `to` inclusive. Issued: earns, every bonus and positive adjustments. Redeemed: net of
+  redemptions given back. Active members: those who earned, were given or spent points in the
+  period (not those who only lost points). Outstanding points and their value at the block value
+  are as of now.
+- **Tier refresh.** Creating, changing or archiving a tier, or turning tiers on or changing the
+  tier window, schedules a db-scheduler task that works out every member's tier again in batches
+  of 500, each batch in its own transaction with its members locked, so two runs at once never
+  record a change twice. One `loyalty_tier_changes` row per change of the tier in force:
+  `TIER_REMOVED` when the old tier was archived or switched off, otherwise `QUALIFIED` or
+  `DOWNGRADED` by threshold. Tiers are put in a new order by moving their thresholds; each change
+  must leave the thresholds unique, so two tiers swap in two steps.
+- **Rewards and campaigns.** Deleting one archives it, so the ledger rows and orders that name it
+  keep pointing at it; restoring brings it back paused, so staff check it before members see it.
+  Only the values a type uses are kept (a free item's item, an amount off, a percent off and its
+  cap; a multiplier, or bonus points and, for item bonuses, items), and the others are cleared, as
+  legacy did. A list's status is worked out in the query in the same order as `Reward.status`
+  (archived, expired, sold out, paused, scheduled, active) and `Campaign.status` (archived, ended,
+  paused, scheduled, active), so a status filter pages correctly. A reward's redemptions count only
+  those not given back. Name searches match `%`, `_` and `\` literally. Items belong to the menu
+  module, which loyalty may not call, so the foreign key to `menu_items` is the check that an item
+  exists.
+- **Campaign overlap.** Campaigns may overlap freely; nothing refuses two at once. When several
+  apply to an order the rules engine decides: only the best multiplier applies, every item bonus
+  adds up, and only the biggest first-order bonus applies; birthday campaigns are paid by the
+  nightly job, once per campaign per year. Start and end are instants, which the UI works out from
+  the restaurant's local dates (tenants have no time zone of their own); days of the week are
+  matched in the time zone of the order's location.
+
+### Legacy mistakes fixed
+
+| Legacy behaviour | Here | Where |
+| --- | --- | --- |
+| Duplicate check was a free-text key unique across every tenant | Typed source columns, unique per tenant | V400, this change |
+| Tier name and threshold unique in code only, open to races | Unique indexes among tiers that are not archived | V400, this change |
+| A tier override pointing at a deactivated tier showed the member no tier | Falls back to the tier the member's points reach | `Tier.inForce`, this change |
+| A birthday bonus, signup bonus or adjustment did not count as activity, so it expired the next night | Every bonus and adjustment restarts the expiry clock | `LedgerEntry.Type`, this change |
+| Deleting a tier nulled members' references and wrote two audit rows | Tiers are archived, never deleted; one audit row per change | V400, `TierRefresh` (KAN-130) |
+| The tier refresh after a tier change was fire-and-forget | A db-scheduler task, retried and kept on failure | `RetierTask` (KAN-130) |
+| Stats counted UTC days and dropped the `to` day | Local days in the caller's time zone, `to` inclusive | `LoyaltyStats` (KAN-126) |
+| Active members counted members who only lost points | Only earning, bonuses, adjustments and spending count | `LoyaltyStatsQueries` (KAN-126) |
+| A balance could be changed by a stale save of the user row | Balance columns are read-only to JPA; one conditional statement moves them | `LoyaltyMember`, `MemberBalances`, this change |
+| Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; the count comes with KAN-122 and KAN-123 |
+| First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock | Lock here; the order hook comes with KAN-123 |
+| The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | KAN-124 |
+| Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |
+| A reward that had been used was archived but one never used was deleted | Always archived; restore brings it back paused | `LoyaltyRewards`, `LoyaltyCampaigns` |
+
+## Consequences
+
+- A retried order or payment hook cannot award or spend points twice, and two redemptions against
+  one balance cannot overspend it; `LoyaltyLedgerIT` races both on two threads.
+- The table-driven tests per rule and for the rules together (`EarnRulesTest`, `CampaignTest`,
+  `RewardTest`, `ProgramTermsTest`, `TierTest`) pin the rounding; JaCoCo holds `loyalty.domain`
+  to 90% line coverage.
+- Ledger rows, and so the members and tenants they belong to, cannot be deleted. Test tenants that
+  post points stay in the test database.
+- Changing a rounding rule is a change to one rule class, this record and its test rows. Removing
+  the append-only trigger, or the conditional update, would need a new ADR.

@@ -32,7 +32,8 @@ class PlatformNetworkIT {
   void platformRoutes_fromOutsideTheNetworks_areRefusedEvenWithAnOperatorToken() throws Exception {
     String operator = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
 
-    mvc.perform(get("/api/v1/platform/plans").header("Authorization", "Bearer " + operator))
+    mvc.perform(
+            get("/api/v1/platform/plans").header("Authorization", "Bearer %s".formatted(operator)))
         .andExpect(status().isForbidden());
     mvc.perform(post("/api/v1/platform/auth/logout").with(csrf()))
         .andExpect(status().isUnauthorized());
@@ -44,7 +45,7 @@ class PlatformNetworkIT {
 
     mvc.perform(
             get("/api/v1/platform/plans")
-                .header("Authorization", "Bearer " + operator)
+                .header("Authorization", "Bearer %s".formatted(operator))
                 .with(request -> {
                   request.setRemoteAddr("10.9.9.42");
                   return request;
@@ -62,7 +63,7 @@ class PlatformNetworkIT {
 
   @Test
   void tenantRoutes_areNotLimitedByTheNetworks() throws Exception {
-    String slug = "t-" + UUID.randomUUID();
+    String slug = "t-%s".formatted(UUID.randomUUID());
     JdbcClient.create(dataSource)
         .sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(UUID.randomUUID(), slug, slug)

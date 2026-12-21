@@ -2,6 +2,7 @@ package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -13,9 +14,9 @@ import org.springframework.context.annotation.Configuration;
 
 class AccessTokenPropertiesTest {
 
-  private static final String CUSTOMER = "customer-key-for-this-test-only-000000";
-  private static final String STAFF = "staff-key-for-this-test-only-000000000";
-  private static final String OPERATOR = "operator-key-for-this-test-only-000000";
+  private static final String CUSTOMER = TestData.secret("", 40);
+  private static final String STAFF = TestData.secret("", 40);
+  private static final String OPERATOR = TestData.secret("", 40);
 
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
@@ -40,7 +41,7 @@ class AccessTokenPropertiesTest {
 
   @Test
   void bind_commaSeparatedKeys_keepsTheOrder() {
-    String newer = "newer-customer-key-for-this-test-0000000";
+    String newer = TestData.secret("", 40);
     runner
         .withPropertyValues(
             "dishpatch.security.access-tokens.customer-keys=" + newer + "," + CUSTOMER)

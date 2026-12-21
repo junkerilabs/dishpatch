@@ -52,7 +52,7 @@ public class TenantLifecycle {
             SLUG_CONSTRAINT,
             () ->
                 new DomainException(
-                    TenantErrorCode.TENANT_SLUG_TAKEN, "Slug " + slug + " is already used"));
+                    TenantErrorCode.TENANT_SLUG_TAKEN, "Slug %s is already used".formatted(slug)));
     audit("TENANT_CREATED", saved);
     return saved;
   }
@@ -103,7 +103,8 @@ public class TenantLifecycle {
   Tenant load(UUID id) {
     return tenants
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant %s".formatted(id)));
   }
 
   private Tenant change(UUID id, IfMatch precondition, Consumer<Tenant> change, String action) {

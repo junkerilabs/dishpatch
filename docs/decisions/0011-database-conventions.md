@@ -20,7 +20,8 @@ below apply to every migration, and a test checks the ones that can be checked m
 
 ### Engine and access
 
-- PostgreSQL 17 with PostGIS (blueprint D2, D3), one database per environment.
+- PostgreSQL 18 with PostGIS (blueprint D2, D3; moved from 17 on Dec 19, 2026, to match the
+  Aiven integration database), one database per environment.
 - JPA with Hibernate for aggregates loaded and changed as a whole; `JdbcClient` with plain SQL for
   reports, exports, outbox claims and bulk updates.
 - Hibernate never changes the schema: `ddl-auto=validate` in every environment, so an entity that

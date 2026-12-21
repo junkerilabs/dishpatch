@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.api;
 import static dev.manish.dishpatch.support.Mailbox.text;
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -15,19 +16,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
+import dev.manish.dishpatch.identity.application.StaffManagement;
+import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -50,6 +62,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Owners and managers manage the restaurant's users (KAN-70). */
@@ -59,8 +72,9 @@ import tools.jackson.databind.json.JsonMapper;
 class UserManagementIT {
 
   private static final String USERS = "/api/v1/admin/users";
-  private static final String PASSWORD = "correct horse battery";
-  private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+  private static final String INVITATIONS = "/api/v1/admin/users/invitations";
+  private static final String ACCOUNT_PASSWORD = TestData.password();
+  private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @RegisterExtension
   static final GreenMailExtension SMTP =
@@ -75,6 +89,8 @@ class UserManagementIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private StaffManagement staffManagement;
+  @Autowired private TransactionTemplate transaction;
 
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
@@ -83,6 +99,9 @@ class UserManagementIT {
   private User manager;
   private User staff;
   private User customer;
+  private String managerEmail;
+  private String staffEmail;
+  private String customerEmail;
 
   @DynamicPropertySource
   static void smtp(DynamicPropertyRegistry registry) {
@@ -94,11 +113,15 @@ class UserManagementIT {
   void setUp() {
     given(compromisedPasswords.check(anyString()))
         .willReturn(new CompromisedPasswordDecision(false));
-    tenant = tenants.save(new Tenant("users-" + UUID.randomUUID(), "Users"));
-    owner = save("olga@example.com", "Olga Owner", Role.OWNER);
-    manager = save("max@example.com", "Max Manager", Role.MANAGER);
-    staff = save("sam@example.com", "Sam Staff", Role.STAFF);
-    customer = save("cara_50%@example.com", "Cara Customer", Role.CUSTOMER);
+    tenant = tenants.save(new Tenant("users-%s".formatted(UUID.randomUUID()), "Users"));
+    managerEmail = TestData.email();
+    staffEmail = TestData.email();
+    // The _ and % in the local part are LIKE wildcards, so searching for them checks the escaping.
+    customerEmail = "cara_50%%.%s".formatted(TestData.email());
+    owner = save(TestData.email(), "Olga Owner", Role.OWNER);
+    manager = save(managerEmail, "Max Manager", Role.MANAGER);
+    staff = save(staffEmail, "Sam Staff", Role.STAFF);
+    customer = save(customerEmail, "Cara Customer", Role.CUSTOMER);
   }
 
   @Test
@@ -110,8 +133,8 @@ class UserManagementIT {
         .andExpect(jsonPath("$.content[0].name").value("Cara Customer"));
     as(manager, get(USERS).param("role", "MANAGER"))
         .andExpect(jsonPath("$.page.totalElements").value(1))
-        .andExpect(jsonPath("$.content[0].email").value("max@example.com"));
-    as(manager, get(USERS).param("q", "SAM"))
+        .andExpect(jsonPath("$.content[0].email").value(managerEmail));
+    as(manager, get(USERS).param("q", "SAM STAFF"))
         .andExpect(jsonPath("$.content[0].roles[0]").value("STAFF"));
     as(manager, get(USERS).param("q", "_50%"))
         .andExpect(jsonPath("$.page.totalElements").value(1))
@@ -119,7 +142,7 @@ class UserManagementIT {
     as(manager, get(USERS).param("q", "%")).andExpect(jsonPath("$.page.totalElements").value(1));
     as(manager, get(USERS).param("status", "DISABLED"))
         .andExpect(jsonPath("$.page.totalElements").value(0));
-    as(manager, get(USERS + "/" + staff.getId()))
+    as(manager, get(userPath(staff.getId())))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.status").value("ACTIVE"));
@@ -127,11 +150,12 @@ class UserManagementIT {
 
   @Test
   void invite_emailsLinkThatSetsThePasswordAndVerifiesTheEmail() throws Exception {
-    String email = "nina-" + UUID.randomUUID() + "@example.com";
+    String email = TestData.email();
+    String chosenPassword = TestData.password();
 
     String id =
         id(
-            as(owner, post(USERS + "/invitations").content(invite(email, "Nina", "MANAGER")))
+            as(owner, post(INVITATIONS).content(invite(email, "Nina", "MANAGER")))
                 .andExpect(status().isCreated())
                 .andExpect(matchesContract())
                 .andExpect(jsonPath("$.roles[0]").value("MANAGER"))
@@ -139,20 +163,22 @@ class UserManagementIT {
 
     String mail = text(new Mailbox(SMTP).await("You're invited to join the team", email));
     assertThat(mail).contains("http://localhost:5173/accept-invite?token=").contains("manager");
-    reset(Mailbox.find(TOKEN, mail), "nina's own passphrase").andExpect(status().isNoContent());
-    login(email, "nina's own passphrase").andExpect(status().isOk());
-    as(owner, get(USERS + "/" + id)).andExpect(jsonPath("$.emailVerified").value(true));
+    reset(Mailbox.find(TOKEN_PARAM, mail), chosenPassword).andExpect(status().isNoContent());
+    login(email, chosenPassword).andExpect(status().isOk());
+    as(owner, get(userPath(id))).andExpect(jsonPath("$.emailVerified").value(true));
     assertThat(auditActions(id)).contains("USER_INVITED");
   }
 
   @Test
   void invite_takenEmailOrRoleAboveTheCaller_isRefused() throws Exception {
-    as(manager, post(USERS + "/invitations").content(invite("SAM@example.com", "Sam", "STAFF")))
+    as(
+            manager,
+            post(INVITATIONS).content(invite(staffEmail.toUpperCase(Locale.ROOT), "Sam", "STAFF")))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("USER_ALREADY_EXISTS"));
     for (String role : List.of("OWNER", "CUSTOMER")) {
-      as(manager, post(USERS + "/invitations").content(invite("new@example.com", "New", role)))
+      as(manager, post(INVITATIONS).content(invite(TestData.email(), "New", role)))
           .andExpect(status().isForbidden())
           .andExpect(matchesContract())
           .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
@@ -161,50 +187,50 @@ class UserManagementIT {
 
   @Test
   void changeRole_replacesTheStaffRoleAndEndsSessions() throws Exception {
-    login("sam@example.com", PASSWORD).andExpect(status().isOk());
+    login(staffEmail, ACCOUNT_PASSWORD).andExpect(status().isOk());
 
-    as(owner, put(USERS + "/" + staff.getId() + "/role").content("{\"role\": \"MANAGER\"}"))
+    as(owner, put(rolePath(staff.getId())).content("{\"role\": \"MANAGER\"}"))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.roles.length()").value(1))
         .andExpect(jsonPath("$.roles[0]").value("MANAGER"));
 
-    assertThat(auditActions(staff.getId() + ":MANAGER")).containsExactly("ROLE_GRANTED");
-    assertThat(auditActions(staff.getId() + ":STAFF")).containsExactly("ROLE_REVOKED");
+    assertThat(auditActions("%s:MANAGER".formatted(staff.getId()))).containsExactly("ROLE_GRANTED");
+    assertThat(auditActions("%s:STAFF".formatted(staff.getId()))).containsExactly("ROLE_REVOKED");
     assertThat(liveSessions(staff.getId())).isZero();
   }
 
   @Test
   void changeRole_aboveTheCallerOrOnThemselves_isRefused() throws Exception {
-    as(manager, put(USERS + "/" + staff.getId() + "/role").content("{\"role\": \"OWNER\"}"))
+    as(manager, put(rolePath(staff.getId())).content("{\"role\": \"OWNER\"}"))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
-    as(manager, put(USERS + "/" + owner.getId() + "/role").content("{\"role\": \"STAFF\"}"))
+    as(manager, put(rolePath(owner.getId())).content("{\"role\": \"STAFF\"}"))
         .andExpect(status().isForbidden());
-    as(owner, put(USERS + "/" + owner.getId() + "/role").content("{\"role\": \"STAFF\"}"))
+    as(owner, put(rolePath(owner.getId())).content("{\"role\": \"STAFF\"}"))
         .andExpect(status().isForbidden());
   }
 
   @Test
   void changeRole_ofAnotherOwner_isAllowedWhileOneStays() throws Exception {
-    User second = save("otto@example.com", "Otto Owner", Role.OWNER);
+    User second = save(TestData.email(), "Otto Owner", Role.OWNER);
 
-    as(owner, put(USERS + "/" + second.getId() + "/role").content("{\"role\": \"MANAGER\"}"))
+    as(owner, put(rolePath(second.getId())).content("{\"role\": \"MANAGER\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.roles[0]").value("MANAGER"));
   }
 
   @Test
   void status_disableStopsSignInAndEnableRestoresIt() throws Exception {
-    as(manager, put(USERS + "/" + customer.getId() + "/status").content(disabled()))
+    as(manager, put(statusPath(customer.getId())).content(disabled()))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.status").value("DISABLED"));
-    login("cara_50%@example.com", PASSWORD).andExpect(status().isUnauthorized());
+    login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isUnauthorized());
 
-    as(manager, put(USERS + "/" + customer.getId() + "/status").content("{\"status\": \"ACTIVE\"}"))
+    as(manager, put(statusPath(customer.getId())).content("{\"status\": \"ACTIVE\"}"))
         .andExpect(status().isOk());
-    login("cara_50%@example.com", PASSWORD).andExpect(status().isOk());
+    login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isOk());
     assertThat(auditActions(customer.getId().toString()))
         .filteredOn(action -> action.startsWith("USER_"))
         .containsExactly("USER_DISABLED", "USER_ENABLED");
@@ -212,31 +238,141 @@ class UserManagementIT {
 
   @Test
   void status_onOwnerByManagerOrOnThemselves_isRefused() throws Exception {
-    as(manager, put(USERS + "/" + owner.getId() + "/status").content(disabled()))
+    as(manager, put(statusPath(owner.getId())).content(disabled()))
         .andExpect(status().isForbidden());
-    as(manager, put(USERS + "/" + manager.getId() + "/status").content(disabled()))
+    as(manager, put(statusPath(manager.getId())).content(disabled()))
         .andExpect(status().isForbidden());
   }
 
   @Test
   void caller_demotedSinceTheTokenWasIssued_isRefusedAtOnce() throws Exception {
     String token = tokenOf(manager);
-    as(owner, put(USERS + "/" + manager.getId() + "/status").content(disabled()))
-        .andExpect(status().isOk());
+    as(owner, put(statusPath(manager.getId())).content(disabled())).andExpect(status().isOk());
 
-    mvc.perform(authorized(put(USERS + "/" + staff.getId() + "/status").content(disabled()), token))
+    mvc.perform(authorized(put(statusPath(staff.getId())).content(disabled()), token))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
   }
 
   @Test
+  void caller_demotedToStaffSinceTheTokenWasIssued_isRefusedOnInviteAndList() throws Exception {
+    String token = tokenOf(manager);
+    as(owner, put(rolePath(manager.getId())).content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isOk());
+
+    mvc.perform(
+            authorized(post(INVITATIONS).content(invite(TestData.email(), "New", "STAFF")), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+    mvc.perform(authorized(get(USERS), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+  }
+
+  @Test
+  void caller_disabledSinceTheTokenWasIssued_isRefusedOnListAndGet() throws Exception {
+    String token = tokenOf(manager);
+    as(owner, put(statusPath(manager.getId())).content(disabled())).andExpect(status().isOk());
+
+    mvc.perform(authorized(get(USERS), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+    mvc.perform(authorized(get(userPath(staff.getId())), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+  }
+
+  @Test
+  void disabledOwner_canBeDemoted_whileOneActiveOwnerStays() throws Exception {
+    User second = save(TestData.email(), "Otto Owner", Role.OWNER);
+    as(owner, put(statusPath(second.getId())).content(disabled())).andExpect(status().isOk());
+
+    as(owner, put(rolePath(second.getId())).content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.roles[0]").value("STAFF"));
+  }
+
+  @Test
+  void owners_demotingEachOtherAtOnce_keepOneActiveOwner() throws Exception {
+    User second = save(TestData.email(), "Otto Owner", Role.OWNER);
+    CountDownLatch passed = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      // The first demotion holds its transaction open after passing the last-owner guard.
+      final Future<User> first =
+          pool.submit(() ->
+              asTenant(() ->
+                  transaction.execute(status -> {
+                    User demoted =
+                        staffManagement.changeRole(owner.getId(), second.getId(), Role.MANAGER);
+                    passed.countDown();
+                    awaitQuietly(release);
+                    return demoted;
+                  })));
+      assertThat(passed.await(30, TimeUnit.SECONDS)).isTrue();
+      // The second one, the other way round, must wait on the owners' lock, then count again.
+      final Future<User> reverse =
+          pool.submit(() ->
+              asTenant(
+                  () -> staffManagement.changeRole(second.getId(), owner.getId(), Role.MANAGER)));
+      awaitLockWaiter();
+      release.countDown();
+
+      assertThat(first.get(30, TimeUnit.SECONDS).getStaffRole()).contains(Role.MANAGER);
+      assertThatThrownBy(() -> reverse.get(30, TimeUnit.SECONDS))
+          .isInstanceOf(ExecutionException.class)
+          .cause()
+          .isInstanceOf(DomainException.class)
+          .extracting(e -> ((DomainException) e).code())
+          .isEqualTo(IdentityErrorCode.LAST_OWNER);
+      assertThat(
+              asTenant(() -> users.findWithRolesById(owner.getId())).orElseThrow().getStaffRole())
+          .contains(Role.OWNER);
+    } finally {
+      release.countDown();
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
   void unknownUser_isNotFound() throws Exception {
     UUID unknown = UUID.randomUUID();
-    as(manager, get(USERS + "/" + unknown))
+    as(manager, get(userPath(unknown)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
-    as(manager, put(USERS + "/" + unknown + "/role").content("{\"role\": \"STAFF\"}"))
+    as(manager, put(rolePath(unknown)).content("{\"role\": \"STAFF\"}"))
         .andExpect(status().isNotFound());
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) {
+    try {
+      latch.await(30, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  /** Waits until another session waits on a row lock in the users table. */
+  private void awaitLockWaiter() throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+    while (System.nanoTime() < deadline) {
+      long waiting =
+          JdbcClient.create(dataSource)
+              .sql(
+                  """
+                  select count(*) from pg_stat_activity
+                  where wait_event_type = 'Lock' and pid <> pg_backend_pid()
+                    and lower(query) like '%users%'
+                  """)
+              .query(Long.class)
+              .single();
+      if (waiting > 0) {
+        return;
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("The second owner change never waited on the owners' lock");
   }
 
   private ResultActions as(User caller, MockHttpServletRequestBuilder request) throws Exception {
@@ -247,7 +383,7 @@ class UserManagementIT {
       MockHttpServletRequestBuilder request, String token) {
     return request
         .header("X-Tenant", tenant.getSlug())
-        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
         .contentType(MediaType.APPLICATION_JSON)
         .with(csrf());
   }
@@ -284,8 +420,8 @@ class UserManagementIT {
   }
 
   private User save(String email, String name, Role role) {
-    return asTenant(
-        () -> users.saveAndFlush(new User(email, passwordEncoder.encode(PASSWORD), name, role)));
+    return asTenant(() ->
+        users.saveAndFlush(new User(email, passwordEncoder.encode(ACCOUNT_PASSWORD), name, role)));
   }
 
   @SuppressWarnings("try")
@@ -313,6 +449,18 @@ class UserManagementIT {
 
   private String invite(String email, String name, String role) {
     return json.writeValueAsString(Map.of("email", email, "name", name, "role", role));
+  }
+
+  private static String userPath(Object id) {
+    return "%s/%s".formatted(USERS, id);
+  }
+
+  private static String rolePath(Object id) {
+    return "%s/%s/role".formatted(USERS, id);
+  }
+
+  private static String statusPath(Object id) {
+    return "%s/%s/status".formatted(USERS, id);
   }
 
   private static String disabled() {

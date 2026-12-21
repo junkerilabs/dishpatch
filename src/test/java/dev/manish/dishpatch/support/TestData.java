@@ -47,6 +47,18 @@ public final class TestData {
   }
 
   /**
+   * A short title, such as a tier, reward or campaign name, different from every other one this
+   * class has given in the run.
+   *
+   * @return a few words and a number, at most 40 characters
+   */
+  public static String title() {
+    String words = locked(() -> FAKER.commerce().productName());
+    String suffix = " %d".formatted(COUNTER.incrementAndGet());
+    return words.substring(0, Math.min(words.length(), 40 - suffix.length())).strip() + suffix;
+  }
+
+  /**
    * A password long enough for the sign-up rules and too random to be on a common-password list.
    *
    * @return twenty letters and digits
@@ -62,6 +74,16 @@ public final class TestData {
    */
   public static String ipv4() {
     return locked(() -> FAKER.internet().ipV4Address());
+  }
+
+  /**
+   * A public IPv4 address, never loopback, private or link-local, for a client that must not look
+   * like a local proxy.
+   *
+   * @return the address in dotted form
+   */
+  public static String publicIpv4() {
+    return locked(() -> FAKER.internet().publicIpV4Address());
   }
 
   /**

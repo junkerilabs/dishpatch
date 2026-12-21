@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvFileSource;
@@ -51,11 +52,11 @@ class SignUpRoleScenariosTest {
   }
 
   private String outcomeOf(String role) {
+    String fields =
+        "\"email\":\"%s\",\"password\":\"%s\",\"name\":\"Ana\""
+            .formatted(TestData.email(), TestData.password());
     String body =
-        role == null
-            ? "{\"email\":\"ana@example.com\",\"password\":\"long enough\",\"name\":\"Ana\"}"
-            : "{\"email\":\"ana@example.com\",\"password\":\"long enough\",\"name\":\"Ana\","
-                + "\"role\":\"%s\"}".formatted(role);
+        role == null ? "{%s}".formatted(fields) : "{%s,\"role\":\"%s\"}".formatted(fields, role);
     try {
       json.readValue(body, SignInController.RegisterRequest.class);
       return "ACCEPTED_AS_CUSTOMER";

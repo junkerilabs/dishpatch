@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -21,10 +22,10 @@ class PlatformAccessPropertiesTest {
 
   @Test
   void rule_withoutNetworks_allowsEveryAddress_andWithThemOnlyThoseRanges() {
-    assertThat(allowed(List.of(), "203.0.113.5")).isTrue();
+    assertThat(allowed(List.of(), TestData.ipv4())).isTrue();
     assertThat(allowed(List.of("10.0.0.0/8", "2001:db8::/32"), "10.1.2.3")).isTrue();
     assertThat(allowed(List.of("10.0.0.0/8", "2001:db8::/32"), "2001:db8::1")).isTrue();
-    assertThat(allowed(List.of("10.0.0.0/8"), "203.0.113.5")).isFalse();
+    assertThat(allowed(List.of("10.0.0.0/8"), TestData.publicIpv4())).isFalse();
   }
 
   private static boolean allowed(List<String> networks, String address) {

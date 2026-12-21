@@ -1,8 +1,11 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -19,6 +22,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -333,6 +338,82 @@ public class Order extends TenantOwnedEntity {
    */
   public long getVersion() {
     return version;
+  }
+
+  /**
+   * Moves the order to another status for staff or the system, following {@link OrderTransitions}.
+   * The caller writes the status history entry and publishes the change.
+   *
+   * @param to the status asked for
+   * @return the status before
+   * @throws DomainException with {@link OrderErrorCode#ORDER_STATUS_NOT_ALLOWED} if the move is not
+   *     allowed from the current status, or {@link OrderErrorCode#ORDER_NOT_PAID} if an online
+   *     order whose payment has not arrived would move anywhere but cancelled (BR-023)
+   */
+  public OrderStatus moveTo(OrderStatus to) {
+    Objects.requireNonNull(to, "to");
+    if (!OrderTransitions.allowed(fulfillment, status, to)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_STATUS_NOT_ALLOWED,
+          "An order that is %s cannot become %s".formatted(describe(status), describe(to)));
+    }
+    if (to != OrderStatus.CANCELLED && awaitsOnlinePayment()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_PAID,
+          "This online order can only wait for its payment or be cancelled");
+    }
+    OrderStatus from = status;
+    status = to;
+    return from;
+  }
+
+  /**
+   * Cancels the order for its customer, who may do so only before the kitchen starts.
+   *
+   * @return the status before
+   * @throws DomainException with {@link OrderErrorCode#ORDER_CANCEL_TOO_LATE} once the order is
+   *     being prepared or later
+   */
+  public OrderStatus cancelForCustomer() {
+    if (!OrderTransitions.customerMayCancel(status)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_CANCEL_TOO_LATE,
+          "The order is already %s; contact the restaurant to change it"
+              .formatted(describe(status)));
+    }
+    return moveTo(OrderStatus.CANCELLED);
+  }
+
+  /**
+   * Records that the order's payment arrived. A repeat for a paid order changes nothing, since
+   * payment providers may report the same payment twice.
+   *
+   * @return true if the payment status changed
+   * @throws DomainException with {@link OrderErrorCode#ORDER_ALREADY_REFUNDED} if the order was
+   *     already refunded, which a new payment cannot undo
+   */
+  public boolean recordPaymentReceived() {
+    return switch (paymentStatus) {
+      case PAID -> false;
+      case PENDING, FAILED -> {
+        paymentStatus = PaymentStatus.PAID;
+        yield true;
+      }
+      case PARTIALLY_REFUNDED, REFUNDED ->
+          throw new DomainException(
+              OrderErrorCode.ORDER_ALREADY_REFUNDED, "A refunded order cannot take a new payment");
+    };
+  }
+
+  /** Whether this is an online order whose money has not arrived (BR-023). */
+  private boolean awaitsOnlinePayment() {
+    return paymentMethod == PaymentMethod.ONLINE
+        && (paymentStatus == PaymentStatus.PENDING || paymentStatus == PaymentStatus.FAILED);
+  }
+
+  /** A status as words for messages, such as {@code out for delivery}. */
+  private static String describe(OrderStatus status) {
+    return status.name().toLowerCase(Locale.ROOT).replace('_', ' ');
   }
 
   /**

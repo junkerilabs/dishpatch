@@ -90,13 +90,14 @@ public class LocationImages {
   }
 
   private static String purpose(UUID id) {
-    return "locations/" + id;
+    return "locations/%s".formatted(id);
   }
 
   private Location load(UUID id) {
     return locations
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id)));
   }
 
   private void audit(String action, UUID id) {

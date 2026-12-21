@@ -10,7 +10,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class ReceiptWriterTest {
 
-  private static final PrinterProfile PROFILE = PrinterProfile.LEGACY_80MM;
+  private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB;
   private static final LineStyle NORMAL = LineStyle.NORMAL;
 
   private static ReceiptWriter writer() {
