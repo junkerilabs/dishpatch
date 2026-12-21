@@ -27,7 +27,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class StripeClients {
 
   /** The Stripe secret's name in the location's integration settings. */
-  static final String SECRET_KEY = "secretKey";
+  static final String SECRET_KEY_FIELD = "secretKey";
 
   /** The setting that holds the key a browser uses with Stripe.js. */
   static final String PUBLISHABLE_KEY = "publishableKey";
@@ -114,7 +114,7 @@ public class StripeClients {
     }
     StripeClient.StripeClientBuilder builder =
         StripeClient.builder()
-            .setApiKey(credentials.secret(SECRET_KEY))
+            .setApiKey(credentials.secret(SECRET_KEY_FIELD))
             .setConnectTimeout(Math.toIntExact(properties.connectTimeout().toMillis()))
             .setReadTimeout(Math.toIntExact(properties.readTimeout().toMillis()))
             .setMaxNetworkRetries(properties.maxNetworkRetries());
