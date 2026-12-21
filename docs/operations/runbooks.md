@@ -15,6 +15,7 @@ Paths and commands assume the deploy directory on the host (`/opt/dishpatch/depl
 | [Restore from backup](#restore-from-backup) | data is lost or damaged |
 | [Rotate a secret](#rotate-a-secret) | a secret leaked, a person with access left, or a rotation is due |
 | [Printer or broker outage](#printer-or-broker-outage) | kitchen tickets stop printing |
+| [Add a printer](#add-a-printer) | a restaurant gets a new or replacement printer |
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
@@ -113,6 +114,26 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    a print task that still fails is retried and then kept as a failed task. Once printers are back, run the kept tasks again
    ([background jobs](jobs.md#failed-side-effect-tasks)), or ask the restaurant to reprint from the
    order screen.
+
+## Add a printer
+
+A printer signs in to the broker with its own account, named after the CPU id its self-test page
+shows ([environments](environments.md#printer-broker)).
+
+1. **Broker account.** Add `CPUID:password` to `MQTT_PRINTER_ACCOUNTS` in `.env`, with a new random
+   password, then `dc up -d --force-recreate mosquitto` so the broker rebuilds its password file. Printing pauses
+   for the restart and unsent jobs are retried. For a replacement printer, remove the old
+   printer's pair in the same change.
+2. **The printer.** Set its MQTT server to `MQTT_HOST`, port 8883 with TLS, user name its CPU id
+   and the password from step 1. A printer that can't use TLS goes on the plain port only if it
+   is already turned on and the restaurant's address is in the firewall rule
+   ([environments](environments.md#plain-port-for-printers-without-tls)).
+3. **Signed in.** `dc logs --tail 50 mosquitto` shows the CPU id as a new client, and a heartbeat
+   arrives about every 30 seconds.
+4. **The app.** Add the printer to the location by its CPU id (`POST
+   /api/v1/locations/{locationId}/printers`), check that its status shows `"online":true`, and send
+   a test page (`POST .../printers/{printerId}/test-print`). The print job's outcome should be
+   `PRINTED`.
 
 ## Stripe webhook failures and replays
 
