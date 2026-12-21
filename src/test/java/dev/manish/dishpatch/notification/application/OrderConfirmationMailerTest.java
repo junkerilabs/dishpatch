@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
@@ -29,6 +30,8 @@ import org.mockito.ArgumentCaptor;
 
 class OrderConfirmationMailerTest {
 
+  private static final String GUEST_EMAIL = TestData.email();
+  private static final String CUSTOMER_EMAIL = TestData.email();
   private static final Instant PLACED_AT = Instant.parse("2027-03-15T23:30:00Z");
 
   private final OrderLookup orders = mock(OrderLookup.class);
@@ -48,10 +51,7 @@ class OrderConfirmationMailerTest {
   @Test
   void guestOrder_isConfirmedWithItsLink_amountsAndTheLocationsTime() {
     OrderView order =
-        order(
-            Optional.empty(),
-            Optional.of(new OrderView.Guest("Ana", "ana@example.com", "+1")),
-            "2.00");
+        order(Optional.empty(), Optional.of(new OrderView.Guest("Ana", GUEST_EMAIL, "+1")), "2.00");
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
     when(links.issueLink(order.id())).thenReturn("tok-en");
@@ -59,7 +59,7 @@ class OrderConfirmationMailerTest {
     mailer.send(order.id());
 
     MailMessage sent = sent();
-    assertThat(sent.to()).isEqualTo("ana@example.com");
+    assertThat(sent.to()).isEqualTo(GUEST_EMAIL);
     assertThat(sent.subject()).isEqualTo("Your order MS-7 is placed");
     assertThat(sent.template()).isEqualTo("order-confirmation");
     Map<String, Object> variables = sent.variables();
@@ -96,12 +96,12 @@ class OrderConfirmationMailerTest {
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(locations.find(order.locationId())).thenReturn(Optional.empty());
     when(customers.find(customer))
-        .thenReturn(Optional.of(new CustomerContacts.Contact("bo@example.com", "Bo")));
+        .thenReturn(Optional.of(new CustomerContacts.Contact(CUSTOMER_EMAIL, "Bo")));
 
     mailer.send(order.id());
 
     MailMessage sent = sent();
-    assertThat(sent.to()).isEqualTo("bo@example.com");
+    assertThat(sent.to()).isEqualTo(CUSTOMER_EMAIL);
     assertThat(sent.variables())
         .containsEntry("link", "")
         .containsEntry("locationName", "")
@@ -128,24 +128,8 @@ class OrderConfirmationMailerTest {
   @Test
   void cardOrder_isNotConfirmedUntilItsPaymentArrives() {
     OrderView paid =
-        order(
-            Optional.empty(),
-            Optional.of(new OrderView.Guest("Ana", "ana@example.com", "+1")),
-            "0.00");
-    OrderView unpaid =
-        new OrderView(
-            paid.id(),
-            paid.locationId(),
-            paid.orderNumber(),
-            paid.status(),
-            paid.placedAt(),
-            paid.customerId(),
-            paid.guest(),
-            paid.deliveryAddress(),
-            paid.lines(),
-            paid.totals(),
-            OrderView.Payment.AWAITING_CARD_PAYMENT,
-            paid.specialInstructions());
+        order(Optional.empty(), Optional.of(new OrderView.Guest("Ana", GUEST_EMAIL, "+1")), "0.00");
+    OrderView unpaid = withPayment(paid, OrderView.Payment.AWAITING_CARD_PAYMENT);
     when(orders.find(paid.id())).thenReturn(Optional.of(unpaid));
 
     mailer.send(paid.id());
@@ -160,7 +144,38 @@ class OrderConfirmationMailerTest {
     return message.getValue();
   }
 
-  private static OrderView order(
+  /**
+   * The same order with another payment state.
+   *
+   * @param order the order
+   * @param payment its payment state
+   * @return the copy
+   */
+  static OrderView withPayment(OrderView order, OrderView.Payment payment) {
+    return new OrderView(
+        order.id(),
+        order.locationId(),
+        order.orderNumber(),
+        order.status(),
+        order.placedAt(),
+        order.customerId(),
+        order.guest(),
+        order.deliveryAddress(),
+        order.lines(),
+        order.totals(),
+        payment,
+        order.specialInstructions());
+  }
+
+  /**
+   * A paid order of two burgers.
+   *
+   * @param customer the signed-in customer, if any
+   * @param guest the guest, if any
+   * @param discount the discount amount
+   * @return the order
+   */
+  static OrderView order(
       Optional<UUID> customer, Optional<OrderView.Guest> guest, String discount) {
     return new OrderView(
         UUID.randomUUID(),
@@ -196,7 +211,7 @@ class OrderConfirmationMailerTest {
     return new LocationProfile(
         id,
         "Main Street",
-        new LocationProfiles.Address("1 Main St", null, "New York", "NY", "10001", "US"),
+        new LocationProfiles.Address("1 Main St", "", "New York", "NY", "10001", "US"),
         "+12125550123",
         ZoneId.of("America/New_York"),
         Currency.getInstance("USD"));

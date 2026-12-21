@@ -115,7 +115,7 @@ public class OrderConfirmationMailer {
     mailer.send(
         new MailMessage(
             recipient.get().email(),
-            "Your order " + order.orderNumber() + " is placed",
+            "Your order %s is placed".formatted(order.orderNumber()),
             "order-confirmation",
             variables));
   }
@@ -146,7 +146,7 @@ public class OrderConfirmationMailer {
       shown.put(
           "choices",
           line.modifiers().stream()
-              .map(modifier -> modifier.groupName() + ": " + modifier.choiceName())
+              .map(modifier -> "%s: %s".formatted(modifier.groupName(), modifier.choiceName()))
               .toList());
       shown.put("note", line.specialInstructions());
       shown.put("total", money(line.lineTotal(), currency));
