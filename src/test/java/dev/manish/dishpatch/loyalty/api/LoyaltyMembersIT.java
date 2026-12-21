@@ -148,6 +148,37 @@ class LoyaltyMembersIT {
   }
 
   @Test
+  void birthday_keepsMonthAndDay_refusesDaysNotInTheMonth_andIsAuditedWhenItChanges()
+      throws Exception {
+    as(customer, put(ME + "/birthday").content("{\"month\": 2, \"day\": 29}"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.status").value("JOINED"))
+        .andExpect(jsonPath("$.birthMonth").value(2))
+        .andExpect(jsonPath("$.birthDay").value(29));
+    as(customer, put(ME + "/birthday").content("{\"month\": 2, \"day\": 29}"))
+        .andExpect(status().isOk());
+    as(customer, get(ME)).andExpect(jsonPath("$.birthMonth").value(2));
+
+    for (String refused :
+        List.of(
+            "{\"month\": 4, \"day\": 31}",
+            "{\"month\": 13, \"day\": 1}",
+            "{\"month\": 6, \"day\": 0}",
+            "{\"month\": 6}")) {
+      as(customer, put(ME + "/birthday").content(refused))
+          .andExpect(status().isBadRequest())
+          .andExpect(matchesContract());
+    }
+    as(customer, put(ME + "/birthday").content("{\"month\": 7, \"day\": 14}"))
+        .andExpect(jsonPath("$.birthMonth").value(7))
+        .andExpect(jsonPath("$.birthDay").value(14));
+
+    assertThat(auditActions())
+        .containsExactly("LOYALTY_MEMBER_BIRTHDAY_SET", "LOYALTY_MEMBER_BIRTHDAY_SET");
+  }
+
+  @Test
   void customerWhoNeverEarned_canLeaveAndJoin_butAnUnknownAccountCannot() throws Exception {
     as(customer, post(ME + "/leave")).andExpect(jsonPath("$.status").value("LEFT"));
     as(customer, post(ME + "/join")).andExpect(jsonPath("$.status").value("JOINED"));

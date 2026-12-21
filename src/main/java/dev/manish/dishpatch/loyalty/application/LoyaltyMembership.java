@@ -19,6 +19,7 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.MonthDay;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -118,6 +119,25 @@ public class LoyaltyMembership {
     LoyaltyMember member = ledger.memberFor(userId);
     if (member.rejoin() || firstTime) {
       audit("LOYALTY_MEMBER_JOINED", member);
+    }
+    return me(userId);
+  }
+
+  /**
+   * Sets the customer's birthday for birthday campaigns, making them a member if they are not one
+   * yet. A campaign pays its bonus at most once a calendar year, and not on the day the birthday is
+   * set (KAN-132).
+   *
+   * @param userId the signed-in customer
+   * @param birthday the month and day
+   * @return their standing with the birthday
+   * @throws DomainException with {@code LOYALTY_MEMBER_NOT_FOUND} when the tenant has no such user
+   */
+  @Transactional
+  public MemberView setBirthday(UUID userId, MonthDay birthday) {
+    LoyaltyMember member = ledger.memberFor(userId);
+    if (member.setBirthday(birthday, clock.instant())) {
+      audit("LOYALTY_MEMBER_BIRTHDAY_SET", member);
     }
     return me(userId);
   }
@@ -242,6 +262,7 @@ public class LoyaltyMembership {
             : terms
                 .expiresAt(member.getLastActivityAt().orElse(member.getCreatedAt()))
                 .orElse(null);
+    Optional<MonthDay> birthday = member == null ? Optional.empty() : member.getBirthday();
     Tier tier = standing.tier();
     MemberTier memberTier =
         tier == null
@@ -276,7 +297,9 @@ public class LoyaltyMembership {
         memberTier,
         standing.overridden() ? member.getTierOverrideUntil().orElse(null) : null,
         standing.qualifyingPoints(),
-        next);
+        next,
+        birthday.map(MonthDay::getMonthValue).orElse(null),
+        birthday.map(MonthDay::getDayOfMonth).orElse(null));
   }
 
   private static Status status(Standing standing) {
@@ -360,6 +383,8 @@ public class LoyaltyMembership {
    * @param qualifyingPoints the points in the tier window that count toward a tier
    * @param nextTier the next tier their points can reach, or {@code null} at the top or while tiers
    *     are off
+   * @param birthMonth the month of their birthday, 1 to 12, or {@code null} when not given
+   * @param birthDay the day of the month of their birthday, or {@code null} when not given
    */
   public record MemberView(
       boolean programEnabled,
@@ -375,7 +400,9 @@ public class LoyaltyMembership {
       MemberTier tier,
       Instant tierOverrideUntil,
       int qualifyingPoints,
-      NextTier nextTier) {}
+      NextTier nextTier,
+      Integer birthMonth,
+      Integer birthDay) {}
 
   /**
    * A member's tier in force.
