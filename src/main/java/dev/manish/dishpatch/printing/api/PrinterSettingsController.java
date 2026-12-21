@@ -7,6 +7,8 @@ import dev.manish.dishpatch.printing.domain.PrintOptions;
 import dev.manish.dishpatch.printing.domain.ReceiptCharset;
 import dev.manish.dishpatch.printing.domain.ReceiptOptions;
 import dev.manish.dishpatch.printing.domain.ReceiptSection;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +29,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -42,14 +46,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class PrinterSettingsController {
 
   private final PrintSettings settings;
+  private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param settings reads and replaces print settings
+   * @param managedLocations reads the locations a manager works at
    */
-  public PrinterSettingsController(PrintSettings settings) {
+  public PrinterSettingsController(PrintSettings settings, ManagedLocations managedLocations) {
     this.settings = settings;
+    this.managedLocations = managedLocations;
   }
 
   /**
@@ -73,7 +80,9 @@ public class PrinterSettingsController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<PrinterSettingsDocument> getPrinterSettings(@PathVariable UUID locationId) {
+  public ResponseEntity<PrinterSettingsDocument> getPrinterSettings(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(settings.get(locationId));
   }
 
@@ -124,8 +133,15 @@ public class PrinterSettingsController {
   public ResponseEntity<PrinterSettingsDocument> replacePrinterSettings(
       @PathVariable UUID locationId,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
-      @RequestBody PrinterSettingsDocument document) {
+      @RequestBody PrinterSettingsDocument document,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(settings.replace(locationId, IfMatch.require(ifMatch), document.toOptions()));
+  }
+
+  /** Managers act only at their own locations (BR-007). */
+  private void worksAt(Jwt accessToken, UUID locationId) {
+    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
   }
 
   /** The settings with their {@code ETag}. */
