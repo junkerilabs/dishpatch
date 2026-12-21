@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -32,6 +33,7 @@ class CloudinaryImageStoreTest {
   private volatile int status;
   private volatile String body;
   private volatile String lastPath;
+  private volatile Duration delay = Duration.ZERO;
 
   private Cloudinary cloudinary;
   private CloudinaryImageStore store;
@@ -46,7 +48,9 @@ class CloudinaryImageStoreTest {
     cloudinary.config.uploadPrefix = "http://127.0.0.1:%d".formatted(server.getAddress().getPort());
     store =
         new CloudinaryImageStore(
-            cloudinary, Clock.fixed(Instant.ofEpochSecond(1_700_000_000L), ZoneOffset.UTC));
+            cloudinary,
+            Clock.fixed(Instant.ofEpochSecond(1_700_000_000L), ZoneOffset.UTC),
+            Duration.ofSeconds(5));
   }
 
   @AfterEach
@@ -140,6 +144,32 @@ class CloudinaryImageStoreTest {
         .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
   }
 
+  @Test
+  void find_slowServer_isUnavailableAfterTheTimeout() {
+    store = new CloudinaryImageStore(cloudinary, Clock.systemUTC(), Duration.ofSeconds(1));
+    delay = Duration.ofSeconds(5);
+    reply(200, "{\"public_id\": \"a\"}");
+
+    long started = System.nanoTime();
+    assertThatThrownBy(() -> store.find("a"))
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(delay);
+  }
+
+  @Test
+  void delete_slowServer_isUnavailableAfterTheTimeout() {
+    store = new CloudinaryImageStore(cloudinary, Clock.systemUTC(), Duration.ofSeconds(1));
+    delay = Duration.ofSeconds(5);
+    reply(200, "{\"result\": \"ok\"}");
+
+    long started = System.nanoTime();
+    assertThatThrownBy(() -> store.delete("a"))
+        .extracting(e -> ((DomainException) e).code())
+        .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(delay);
+  }
+
   private void reply(int status, String body) {
     this.status = status;
     this.body = body;
@@ -147,6 +177,11 @@ class CloudinaryImageStoreTest {
 
   private void answer(HttpExchange exchange) throws IOException {
     lastPath = exchange.getRequestURI().getPath();
+    try {
+      Thread.sleep(delay);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
     exchange.getRequestBody().readAllBytes();
     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
     exchange.getResponseHeaders().add("Content-Type", "application/json");
