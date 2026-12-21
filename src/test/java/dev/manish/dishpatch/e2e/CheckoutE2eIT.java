@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -67,7 +68,8 @@ class CheckoutE2eIT extends ApiE2eTest {
 
   @Test
   void guest_placesOneOrder_whateverTheRetries() {
-    Map<String, Object> body = guestOrder("ana@example.com");
+    String email = TestData.email();
+    Map<String, Object> body = guestOrder(email);
     ApiSession guest = browser(tenant);
 
     byte[] first =
@@ -82,11 +84,11 @@ class CheckoutE2eIT extends ApiE2eTest {
             .jsonPath("$.status")
             .isEqualTo("PENDING")
             .jsonPath("$.guest.email")
-            .isEqualTo("ana@example.com")
+            .isEqualTo(email)
             .jsonPath("$.lines.length()")
             .isEqualTo(2)
             .jsonPath("$.totals.total")
-            .isEqualTo(26.62)
+            .isEqualTo("26.62")
             .returnResult()
             .getResponseBody();
     String id = JsonMapper.shared().readTree(first).get("id").asString();
@@ -162,16 +164,17 @@ class CheckoutE2eIT extends ApiE2eTest {
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
     ApiSession guest = browser(tenant);
+    String guestEmail = TestData.email();
 
-    place(manager, "staff-1", guestOrder("ana@example.com")).expectStatus().isForbidden();
+    place(manager, "staff-1", guestOrder(guestEmail)).expectStatus().isForbidden();
     guest
-        .post(path(), guestOrder("ana@example.com"))
+        .post(path(), guestOrder(guestEmail))
         .expectStatus()
         .isBadRequest()
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("IDEMPOTENCY_KEY_INVALID");
-    Map<String, Object> anonymous = new HashMap<>(guestOrder("ana@example.com"));
+    Map<String, Object> anonymous = new HashMap<>(guestOrder(guestEmail));
     anonymous.remove("guest");
     place(guest, "anon-1", anonymous)
         .expectStatus()
@@ -179,7 +182,7 @@ class CheckoutE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("GUEST_DETAILS_INVALID");
-    Map<String, Object> cash = new HashMap<>(guestOrder("ana@example.com"));
+    Map<String, Object> cash = new HashMap<>(guestOrder(guestEmail));
     cash.put("paymentMethod", "CASH_ON_PICKUP");
     place(guest, "cash-1", cash)
         .expectStatus()
@@ -187,9 +190,7 @@ class CheckoutE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("PAYMENT_METHOD_NOT_ACCEPTED");
-    place(browser(newTenant()), "other-1", guestOrder("ana@example.com"))
-        .expectStatus()
-        .isNotFound();
+    place(browser(newTenant()), "other-1", guestOrder(guestEmail)).expectStatus().isNotFound();
   }
 
   private ResponseSpec place(ApiSession session, String key, Map<String, Object> body) {
@@ -198,7 +199,7 @@ class CheckoutE2eIT extends ApiE2eTest {
   }
 
   private String path() {
-    return "/api/v1/locations/" + location + "/orders";
+    return "/api/v1/locations/%s/orders".formatted(location);
   }
 
   /** Two burgers and a cola for pickup, paid online, with a tip: 21.50, tax 1.72, fee 1.00. */
@@ -212,7 +213,7 @@ class CheckoutE2eIT extends ApiE2eTest {
                 Map.of(
                     "itemId", menu.burgerId(), "quantity", 2, "specialInstructions", "No onions"),
                 Map.of("itemId", menu.colaId(), "quantity", 1)),
-        "guest", Map.of("name", "Ana", "email", email, "phone", "+12125550123"));
+        "guest", Map.of("name", TestData.fullName(), "email", email, "phone", "+12125550123"));
   }
 
   private static Location openLocation() {

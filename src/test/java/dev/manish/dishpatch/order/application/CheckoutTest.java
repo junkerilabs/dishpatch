@@ -38,6 +38,7 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequests;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
+import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -65,10 +66,11 @@ class CheckoutTest {
   private static final UUID CATEGORY = UUID.randomUUID();
   private static final UUID ORDER = UUID.randomUUID();
   private static final UUID CUSTOMER = UUID.randomUUID();
+  private static final String GUEST_EMAIL = TestData.email();
   private static final OrderCustomer GUEST =
-      new OrderCustomer.Guest("Ana", "ana@example.com", "+12125550123");
+      new OrderCustomer.Guest(TestData.fullName(), GUEST_EMAIL, "+12125550123");
   private static final LocationProfiles.Address ADDRESS =
-      new LocationProfiles.Address("1 Main St", null, "New York", "NY", "10001", "US");
+      new LocationProfiles.Address("1 Main St", "", "New York", "NY", "10001", "US");
 
   private final CartChecks carts = mock();
   private final LocationOrdering locations = mock();
@@ -154,7 +156,7 @@ class CheckoutTest {
             eq(NOW));
     ArgumentCaptor<IdempotentRequest> key = ArgumentCaptor.forClass(IdempotentRequest.class);
     verify(idempotentRequests).run(key.capture(), any(), any(), any());
-    assertThat(key.getValue().caller()).isEqualTo("guest:ana@example.com");
+    assertThat(key.getValue().caller()).isEqualTo("guest:%s".formatted(GUEST_EMAIL));
     assertThat(key.getValue().key()).isEqualTo("k1");
     verify(couponUsage, never()).reserve(any(), any(), any(), any());
   }

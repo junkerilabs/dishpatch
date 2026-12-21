@@ -216,11 +216,10 @@ public class Checkout {
     if (!accepted) {
       throw new DomainException(
           OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED,
-          "This location does not take "
-              + method.name().toLowerCase(Locale.ROOT).replace('_', ' ')
-              + " for "
-              + fulfillment.name().toLowerCase(Locale.ROOT)
-              + " orders");
+          "This location does not take %s for %s orders"
+              .formatted(
+                  method.name().toLowerCase(Locale.ROOT).replace('_', ' '),
+                  fulfillment.name().toLowerCase(Locale.ROOT)));
     }
   }
 
@@ -238,7 +237,7 @@ public class Checkout {
     return Optional.of(
         new DeliveryAddress(
             given.line1(),
-            given.line2(),
+            given.line2().isEmpty() ? null : given.line2(),
             given.city(),
             given.region(),
             given.postalCode(),
@@ -285,7 +284,7 @@ public class Checkout {
   private static String caller(OrderCustomer customer) {
     return switch (customer) {
       case OrderCustomer.SignedIn signedIn -> signedIn.userId().toString();
-      case OrderCustomer.Guest guest -> "guest:" + guest.email();
+      case OrderCustomer.Guest guest -> "guest:%s".formatted(guest.email());
     };
   }
 

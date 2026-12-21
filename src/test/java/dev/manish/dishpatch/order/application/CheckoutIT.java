@@ -22,6 +22,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -99,7 +100,8 @@ class CheckoutIT {
   void createLocationAndMenu() {
     jdbc = JdbcClient.create(dataSource);
     tenants =
-        TwoTenants.create(tenantRepository, "chk-" + UUID.randomUUID().toString().substring(0, 8));
+        TwoTenants.create(
+            tenantRepository, "chk-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
     inOwner(() -> {
       locationId = locations.save(openLocation()).getId();
       menu = OrderMenu.save(categories, items, groups);
@@ -111,17 +113,21 @@ class CheckoutIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    // The tenants stay: the audit log the location changes wrote is append-only.
   }
 
   @Test
   void guestOrder_isWrittenOnce_withSnapshotsHistoryAndCouponUse() {
     String code = coupon(null);
 
-    Placed placed = inOwner(() -> checkout.place(order(code), guest("ana"), "key-1"));
-    Placed again = inOwner(() -> checkout.place(order(code), guest("ana"), "key-1"));
+    OrderCustomer guest = guest();
+    String key = TestData.hex(16);
+    Placed placed = inOwner(() -> checkout.place(order(code), guest, key));
+    Placed again = inOwner(() -> checkout.place(order(code), guest, key));
 
     UUID orderId = placed.detail().order().id();
     assertThat(again.replayed()).isTrue();
@@ -131,8 +137,11 @@ class CheckoutIT {
     // 19.50, 1.56; the service fee is 1.00; the tip is 3.00.
     assertThat(
             jdbc.sql(
-                    "select subtotal, discount, tax, service_fee, tip, total, order_number,"
-                        + " coupon_code from orders where id = ?")
+                    """
+                    select subtotal, discount, tax, service_fee, tip, total, order_number,
+                           coupon_code
+                    from orders where id = ?
+                    """)
                 .param(orderId)
                 .query((rs, row) ->
                     List.of(
@@ -148,15 +157,15 @@ class CheckoutIT {
         .containsExactly("21.50", "2.00", "1.56", "1.00", "3.00", "23.06", "MS-1", code);
     assertThat(
             jdbc.sql(
-                    "select item_name, unit_price, quantity from order_items where order_id = ?"
-                        + " order by item_name")
+                    """
+                    select item_name, unit_price, quantity from order_items where order_id = ?
+                    order by item_name
+                    """)
                 .param(orderId)
                 .query((rs, row) ->
-                    rs.getString(1)
-                        + " "
-                        + rs.getBigDecimal(2).toPlainString()
-                        + " x"
-                        + rs.getInt(3))
+                    "%s %s x%d"
+                        .formatted(
+                            rs.getString(1), rs.getBigDecimal(2).toPlainString(), rs.getInt(3)))
                 .list())
         .containsExactly("Burger 9.50 x2", "Cola 2.50 x1");
     assertThat(count("order_status_history")).isOne();
@@ -181,12 +190,13 @@ class CheckoutIT {
     try {
       List<Future<Boolean>> results = new ArrayList<>();
       for (int i = 0; i < guests; i++) {
-        String name = "guest" + i;
+        OrderCustomer guest = guest();
+        String key = TestData.hex(16);
         results.add(
             pool.submit(() -> {
               start.await();
               try {
-                inOwner(() -> checkout.place(order(code), guest(name), "key-" + name));
+                inOwner(() -> checkout.place(order(code), guest, key));
                 return true;
               } catch (DomainException refused) {
                 return false;
@@ -206,7 +216,8 @@ class CheckoutIT {
       assertThat(count("coupon_redemptions")).isEqualTo(uses);
       assertThat(count("idempotency_keys")).isEqualTo(uses);
       assertThat(
-              jdbc.sql("select uses_count from coupons where code = ?")
+              jdbc.sql("select uses_count from coupons where tenant_id = ? and code = ?")
+                  .param(tenants.owner().getId())
                   .param(code)
                   .query(Integer.class)
                   .single())
@@ -232,23 +243,22 @@ class CheckoutIT {
         null);
   }
 
-  private static OrderCustomer guest(String name) {
-    return new OrderCustomer.Guest(name, name + "@example.com", "+12125550123");
+  private static OrderCustomer guest() {
+    return new OrderCustomer.Guest(TestData.fullName(), TestData.email(), "+12125550123");
   }
 
+  /** The tenant's 2.00 coupon, limited to some uses or to none, and its code. */
   private String coupon(Integer maxUses) {
-    UUID id = OrderFixtures.saveCoupon(jdbc, tenants.owner().getId());
-    String code = "C" + id.toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
-    jdbc.sql("update coupons set code = :code, max_uses = :max where id = :id")
-        .param("code", code)
+    UUID id = OrderFixtures.coupon(jdbc, tenants.owner().getId());
+    jdbc.sql("update coupons set max_uses = :max where id = :id")
         .param("max", maxUses)
         .param("id", id)
         .update();
-    return code;
+    return jdbc.sql("select code from coupons where id = ?").param(id).query(String.class).single();
   }
 
   private long count(String table) {
-    return jdbc.sql("select count(*) from " + table + " where tenant_id = ?")
+    return jdbc.sql("select count(*) from %s where tenant_id = ?".formatted(table))
         .param(tenants.owner().getId())
         .query(Long.class)
         .single();

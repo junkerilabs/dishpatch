@@ -123,7 +123,9 @@ record PlaceOrderRequest(
       @NotBlank @Pattern(regexp = "[A-Z]{2}") @Schema(example = "US") String countryCode) {
 
     LocationProfiles.Address toAddress() {
-      return new LocationProfiles.Address(line1, line2, city, region, postalCode, countryCode);
+      // The location module reads an absent second line as an empty string, never null.
+      return new LocationProfiles.Address(
+          line1, Objects.requireNonNullElse(line2, ""), city, region, postalCode, countryCode);
     }
   }
 
