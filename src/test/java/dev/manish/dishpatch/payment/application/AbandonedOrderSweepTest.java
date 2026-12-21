@@ -104,7 +104,7 @@ class AbandonedOrderSweepTest {
     PayableOrder order = due(location);
     stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     Intent succeeded = intent(PaymentStatus.SUCCEEDED);
-    when(stripe.retrieve(location, intentId(order))).thenReturn(succeeded);
+    when(stripe.retrieve(location, intentId(order))).thenReturn(Optional.of(succeeded));
     when(settlement.settle(succeeded.payment())).thenReturn(Settlement.PAID);
     when(orders.startPreparingPaid(order.id(), AbandonedOrderSweep.RECOVERED)).thenReturn(true);
 
@@ -119,7 +119,7 @@ class AbandonedOrderSweepTest {
     PayableOrder order = due(location);
     stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     Intent succeeded = intent(PaymentStatus.SUCCEEDED);
-    when(stripe.retrieve(location, intentId(order))).thenReturn(succeeded);
+    when(stripe.retrieve(location, intentId(order))).thenReturn(Optional.of(succeeded));
 
     when(settlement.settle(succeeded.payment())).thenReturn(Settlement.FLAGGED);
     assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
@@ -141,9 +141,9 @@ class AbandonedOrderSweepTest {
     stored(processing, PaymentStatus.PROCESSING);
     stored(capturing, PaymentStatus.REQUIRES_CAPTURE);
     when(stripe.retrieve(location, intentId(processing)))
-        .thenReturn(intent(PaymentStatus.PROCESSING));
+        .thenReturn(Optional.of(intent(PaymentStatus.PROCESSING)));
     when(stripe.retrieve(location, intentId(capturing)))
-        .thenReturn(intent(PaymentStatus.REQUIRES_CAPTURE));
+        .thenReturn(Optional.of(intent(PaymentStatus.REQUIRES_CAPTURE)));
 
     assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 2));
 
@@ -155,7 +155,7 @@ class AbandonedOrderSweepTest {
     PayableOrder order = due(location);
     stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     when(stripe.retrieve(location, intentId(order)))
-        .thenReturn(intent(PaymentStatus.REQUIRES_PAYMENT_METHOD));
+        .thenReturn(Optional.of(intent(PaymentStatus.REQUIRES_PAYMENT_METHOD)));
     Intent cancelled = intent(PaymentStatus.CANCELED);
     when(stripe.cancel(location, intentId(order))).thenReturn(cancelled);
     when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
@@ -171,9 +171,10 @@ class AbandonedOrderSweepTest {
     PayableOrder stubborn = due(location);
     stored(gone, PaymentStatus.REQUIRES_ACTION);
     stored(stubborn, PaymentStatus.REQUIRES_ACTION);
-    when(stripe.retrieve(location, intentId(gone))).thenReturn(intent(PaymentStatus.CANCELED));
+    when(stripe.retrieve(location, intentId(gone)))
+        .thenReturn(Optional.of(intent(PaymentStatus.CANCELED)));
     when(stripe.retrieve(location, intentId(stubborn)))
-        .thenReturn(intent(PaymentStatus.REQUIRES_ACTION));
+        .thenReturn(Optional.of(intent(PaymentStatus.REQUIRES_ACTION)));
     when(stripe.cancel(location, intentId(stubborn))).thenReturn(intent(PaymentStatus.PROCESSING));
     when(orders.cancelUnpaid(gone.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
 
@@ -181,6 +182,19 @@ class AbandonedOrderSweepTest {
         .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.CANCELLED, 1, Outcome.LEFT, 1));
 
     verify(orders, never()).cancelUnpaid(stubborn.id(), AbandonedOrderSweep.NEVER_PAID);
+  }
+
+  @Test
+  void paymentsTheStripeAccountNoLongerHas_areLeftForStaff() {
+    PayableOrder order = due(location);
+    stored(order, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(location, intentId(order))).thenReturn(Optional.empty());
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
+
+    verify(stripe, never()).cancel(any(), any());
+    verify(orders, never()).cancelUnpaid(any(), any());
+    verify(orders, never()).startPreparingPaid(any(), any());
   }
 
   @Test

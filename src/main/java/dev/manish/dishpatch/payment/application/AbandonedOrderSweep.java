@@ -148,7 +148,13 @@ public class AbandonedOrderSweep {
   }
 
   private Outcome ask(PayableOrder order, Payment payment) {
-    Intent intent = stripe.retrieve(order.locationId(), payment.getExternalId());
+    Optional<Intent> found = stripe.retrieve(order.locationId(), payment.getExternalId());
+    if (found.isEmpty()) {
+      // The location's Stripe account no longer has the payment, such as after the location moved
+      // to another account, so whether the customer paid is unknown: the order is left for staff.
+      return Outcome.LEFT;
+    }
+    Intent intent = found.get();
     return switch (intent.status()) {
       case SUCCEEDED -> recover(order, intent);
       case PROCESSING, REQUIRES_CAPTURE -> Outcome.LEFT;
