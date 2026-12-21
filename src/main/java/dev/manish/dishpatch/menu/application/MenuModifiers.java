@@ -122,12 +122,19 @@ public class MenuModifiers {
       IfMatch precondition,
       Optional<String> name,
       LimitChanges limits) {
-    ModifierGroup group = editable(staff, groupId, precondition);
-    name.ifPresent(group::rename);
-    if (limits.changesAnything()) {
-      Integer max = limits.removeMax() ? null : limits.max().orElse(max(group));
-      applyLimits(group, new Limits(limits.min().orElse(group.getMinChoices()), max));
+    ModifierGroup group = checked(staff, groupId, precondition);
+    String newName = name.orElse(group.getName());
+    int newMin = limits.min().orElse(group.getMinChoices());
+    Integer newMax = limits.removeMax() ? null : limits.max().orElse(max(group));
+    if (newName.equals(group.getName())
+        && newMin == group.getMinChoices()
+        && Objects.equals(newMax, max(group))) {
+      // Nothing changes, so the menu revision and every client's ETag stay as they are.
+      return group;
     }
+    access.lock(group.getLocationId().orElse(null));
+    group.rename(newName);
+    applyLimits(group, new Limits(newMin, newMax));
     return save(group);
   }
 
@@ -189,12 +196,19 @@ public class MenuModifiers {
   @Transactional
   public ModifierGroup changeChoice(
       StaffMember staff, UUID groupId, UUID choiceId, IfMatch precondition, ChoiceChanges changes) {
-    ModifierGroup group = editable(staff, groupId, precondition);
+    ModifierGroup group = checked(staff, groupId, precondition);
     ModifierChoice choice = choice(group, choiceId);
-    choice.change(
-        changes.name().orElse(choice.getName()),
-        changes.priceDelta().orElse(choice.getPriceDelta()));
-    changes.available().ifPresent(choice::makeAvailable);
+    String newName = changes.name().orElse(choice.getName());
+    BigDecimal newPrice = changes.priceDelta().orElse(choice.getPriceDelta());
+    boolean newAvailable = changes.available().orElse(choice.isAvailable());
+    if (newName.equals(choice.getName())
+        && newPrice.compareTo(choice.getPriceDelta()) == 0
+        && newAvailable == choice.isAvailable()) {
+      return group;
+    }
+    access.lock(group.getLocationId().orElse(null));
+    choice.change(newName, newPrice);
+    choice.makeAvailable(newAvailable);
     return save(group);
   }
 
@@ -251,18 +265,15 @@ public class MenuModifiers {
   @Transactional
   public ModifierChoiceLocation setChoiceAvailabilityAt(
       StaffMember staff, UUID groupId, UUID choiceId, UUID locationId, boolean available) {
-    ModifierGroup group = group(groupId);
-    if (group.getLocationId().isPresent()) {
-      throw new DomainException(
-          MenuErrorCode.MODIFIER_GROUP_NOT_SHARED, "Change a location's own group directly");
+    requireSharedChoiceAt(staff, groupId, choiceId, locationId);
+    Optional<ModifierChoiceLocation> current =
+        choiceLocations.findByChoiceIdAndLocationId(choiceId, locationId);
+    if (current.isPresent() && current.get().isAvailable() == available) {
+      return current.get();
     }
-    choice(group, choiceId);
-    access.requireLocation(staff, locationId);
     access.lock(locationId);
     ModifierChoiceLocation row =
-        choiceLocations
-            .findByChoiceIdAndLocationId(choiceId, locationId)
-            .orElseGet(() -> new ModifierChoiceLocation(choiceId, locationId, available));
+        current.orElseGet(() -> new ModifierChoiceLocation(choiceId, locationId, available));
     row.makeAvailable(available);
     ModifierChoiceLocation saved = choiceLocations.saveAndFlush(row);
     access.changed(locationId);
@@ -276,16 +287,17 @@ public class MenuModifiers {
    * @param groupId the shared group
    * @param choiceId the choice
    * @param locationId the location
+   * @throws DomainException with {@link MenuErrorCode#MODIFIER_GROUP_NOT_SHARED} for a group that
+   *     belongs to one location
    */
   @Transactional
   public void clearChoiceAvailabilityAt(
       StaffMember staff, UUID groupId, UUID choiceId, UUID locationId) {
-    choice(group(groupId), choiceId);
-    staff.requireWorksAt(locationId);
-    access.lock(locationId);
+    requireSharedChoiceAt(staff, groupId, choiceId, locationId);
     choiceLocations
         .findByChoiceIdAndLocationId(choiceId, locationId)
         .ifPresent(row -> {
+          access.lock(locationId);
           choiceLocations.delete(row);
           access.changed(locationId);
         });
@@ -353,10 +365,37 @@ public class MenuModifiers {
     return group.getMaxChoices().isPresent() ? group.getMaxChoices().getAsInt() : null;
   }
 
+  /**
+   * Checks the choice belongs to a shared group and the worker may change the location. The caller
+   * locks the location's menu only when it changes something, since the lock raises its revision.
+   */
+  private void requireSharedChoiceAt(
+      StaffMember staff, UUID groupId, UUID choiceId, UUID locationId) {
+    ModifierGroup group = group(groupId);
+    if (group.getLocationId().isPresent()) {
+      throw new DomainException(
+          MenuErrorCode.MODIFIER_GROUP_NOT_SHARED, "Change a location's own group directly");
+    }
+    choice(group, choiceId);
+    access.requireLocation(staff, locationId);
+  }
+
   private ModifierGroup editable(StaffMember staff, UUID groupId, IfMatch precondition) {
     ModifierGroup group = group(groupId);
     access.requireEditorOf(staff, group.getLocationId().orElse(null));
     access.lock(group.getLocationId().orElse(null));
+    precondition.check(group.getVersion());
+    return group;
+  }
+
+  /**
+   * The group the worker may change, at the version they last read, without locking the menu: for
+   * changes that may turn out to change nothing. The caller locks before it changes anything; the
+   * group's own version still catches a change saved meanwhile.
+   */
+  private ModifierGroup checked(StaffMember staff, UUID groupId, IfMatch precondition) {
+    ModifierGroup group = group(groupId);
+    access.requireEditorOf(staff, group.getLocationId().orElse(null));
     precondition.check(group.getVersion());
     return group;
   }

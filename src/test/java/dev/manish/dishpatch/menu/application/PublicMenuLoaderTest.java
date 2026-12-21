@@ -146,13 +146,29 @@ class PublicMenuLoaderTest {
     assertThat(before.holdsAt(REVISIONS, back.minusMillis(1))).isTrue();
     assertThat(before.holdsAt(REVISIONS, back)).isFalse();
     assertThat(before.holdsAt(new Revisions(4, 3), NOW)).isFalse();
-    assertThat(before.tag()).isEqualTo("4.2.0");
+    assertThat(before.tag()).isEqualTo("4.2.0.0");
 
     PublicItem returned = after.menu().categories().getFirst().items().getFirst();
     assertThat(returned.available()).isTrue();
     assertThat(returned.soldOutUntil()).isNull();
     assertThat(after.tag()).isNotEqualTo(before.tag());
     assertThat(after.holdsAt(REVISIONS, back.plus(Duration.ofDays(365)))).isTrue();
+  }
+
+  @Test
+  void soldOutTimesWithinOneMillisecond_stillChangeTheTag() {
+    Instant first = NOW.plus(Duration.ofHours(1));
+    Instant second = first.plusNanos(300_000);
+    MenuItem dal = item("Dal", "9.00", 0);
+    dal.soldOutUntil(first);
+    MenuItem roti = item("Roti", "2.00", 1);
+    roti.soldOutUntil(second);
+    given(items.findShownAt(LOCATION)).willReturn(List.of(dal, roti));
+
+    Snapshot betweenThem = loader.load(LOCATION, REVISIONS, first);
+    Snapshot afterBoth = loader.load(LOCATION, REVISIONS, second);
+
+    assertThat(afterBoth.tag()).isNotEqualTo(betweenThem.tag());
   }
 
   @Test

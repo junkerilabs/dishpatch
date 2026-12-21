@@ -18,6 +18,7 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.ScenarioColumns;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -59,6 +60,7 @@ class PublicMenuScenarioIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private Clock clock;
 
   private TwoTenants tenants;
 
@@ -84,7 +86,7 @@ class PublicMenuScenarioIT {
     tenants = TwoTenants.create(tenantRepository, "scen-%s".formatted(UUID.randomUUID()));
     UUID locationA = inOwner(() -> locations.save(location("a")).getId());
     UUID locationB = inOwner(() -> locations.save(location("b")).getId());
-    Instant now = Instant.now();
+    Instant now = clock.instant();
     inOwner(() -> {
       UUID category = categories.save(MenuCategory.brandWide("Mains", "", 0)).getId();
       BigDecimal price = new BigDecimal(columns.get(row, "item_price"));

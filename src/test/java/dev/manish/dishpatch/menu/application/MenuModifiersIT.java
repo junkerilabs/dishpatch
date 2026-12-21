@@ -15,6 +15,8 @@ import dev.manish.dishpatch.menu.application.MenuModifiers.Limits;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.ModifierChoice;
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
+import dev.manish.dishpatch.menu.infrastructure.MenuRevisions;
+import dev.manish.dishpatch.menu.infrastructure.MenuRevisions.Revisions;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
@@ -58,6 +60,7 @@ class MenuModifiersIT {
   @Autowired private MenuCategories categories;
   @Autowired private LocationRepository locations;
   @Autowired private TenantRepository tenantRepository;
+  @Autowired private MenuRevisions revisions;
 
   private TwoTenants tenants;
   private StaffMember owner;
@@ -199,6 +202,61 @@ class MenuModifiersIT {
     assertCode(
         () -> modifiers.setChoiceAvailabilityAt(owner, local.getId(), localChoice, main, false),
         MenuErrorCode.MODIFIER_GROUP_NOT_SHARED);
+  }
+
+  @Test
+  void clearingAvailability_checksTheGroupAndTheLocation_likeSettingIt() {
+    UUID airport = saveLocation("airport");
+    StaffMember manager = StaffMember.at(UUID.randomUUID(), Set.of(main));
+    ModifierGroup spice = shared(new Limits(0, null));
+    UUID hot = spice.getChoices().get(1).getId();
+    ModifierGroup local =
+        as(() -> modifiers.create(owner, main, "Sauce", new Limits(0, null), SPICE));
+    UUID localChoice = local.getChoices().get(0).getId();
+
+    assertCode(
+        () -> modifiers.clearChoiceAvailabilityAt(owner, local.getId(), localChoice, main),
+        MenuErrorCode.MODIFIER_GROUP_NOT_SHARED);
+    assertCode(
+        () -> modifiers.clearChoiceAvailabilityAt(manager, spice.getId(), hot, airport),
+        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
+    assertThatThrownBy(() ->
+            as(() -> {
+              modifiers.clearChoiceAvailabilityAt(owner, spice.getId(), hot, UUID.randomUUID());
+              return null;
+            }))
+        .isInstanceOf(DomainException.class);
+  }
+
+  @Test
+  void changesThatChangeNothing_keepTheVersionAndTheMenuRevision() {
+    ModifierGroup group = shared(new Limits(1, 2));
+    UUID hot = group.getChoices().get(1).getId();
+    as(() -> modifiers.setChoiceAvailabilityAt(owner, group.getId(), hot, main, false));
+    final Revisions before = as(() -> revisions.current(main));
+
+    ModifierGroup same =
+        as(() ->
+            modifiers.update(
+                owner,
+                group.getId(),
+                ifMatch(group.getVersion()),
+                Optional.of(group.getName()),
+                new LimitChanges(Optional.of(1), Optional.of(2), false)));
+    ModifierGroup sameChoice =
+        as(() ->
+            modifiers.changeChoice(
+                owner,
+                group.getId(),
+                hot,
+                ifMatch(same.getVersion()),
+                new ChoiceChanges(
+                    Optional.of("Hot"), Optional.of(new BigDecimal("0.50")), Optional.of(true))));
+    as(() -> modifiers.setChoiceAvailabilityAt(owner, group.getId(), hot, main, false));
+
+    assertThat(same.getVersion()).isEqualTo(group.getVersion());
+    assertThat(sameChoice.getVersion()).isEqualTo(group.getVersion());
+    assertThat(as(() -> revisions.current(main))).isEqualTo(before);
   }
 
   @Test

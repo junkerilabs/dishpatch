@@ -211,8 +211,13 @@ class PublicMenuLoader {
      * @return the tag's value, without quotes
      */
     String tag() {
-      return "%d.%d.%d"
-          .formatted(revisions.brand(), revisions.location(), lastPassed.toEpochMilli());
+      // Seconds and nanoseconds, so two sold-out times a few microseconds apart get two tags.
+      return "%d.%d.%d.%d"
+          .formatted(
+              revisions.brand(),
+              revisions.location(),
+              lastPassed.getEpochSecond(),
+              lastPassed.getNano());
     }
   }
 }
