@@ -77,7 +77,7 @@ public class DeliveryZone extends TenantOwnedEntity {
    */
   public DeliveryZone(UUID locationId, Shape shape, Terms terms) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    change(shape, terms);
+    apply(shape, terms);
   }
 
   /**
@@ -86,7 +86,11 @@ public class DeliveryZone extends TenantOwnedEntity {
    * @param shape where it delivers
    * @param terms its name, fee and minimum order
    */
-  public final void change(Shape shape, Terms terms) {
+  public void change(Shape shape, Terms terms) {
+    apply(shape, terms);
+  }
+
+  private void apply(Shape shape, Terms terms) {
     Objects.requireNonNull(shape, "shape");
     Objects.requireNonNull(terms, "terms");
     this.kind = shape.kind();

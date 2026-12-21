@@ -45,6 +45,6 @@ public record PostalAddress(
     if (line2 != null && !line2.isBlank()) {
       line.add(line2);
     }
-    return line.add(city).add(region + " " + postalCode).add(countryCode).toString();
+    return line.add(city).add("%s %s".formatted(region, postalCode)).add(countryCode).toString();
   }
 }

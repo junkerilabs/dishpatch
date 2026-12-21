@@ -58,7 +58,7 @@ public class GoogleGeocoding {
     try {
       answer = client.geocode(address, properties.serverKey());
     } catch (HttpServerErrorException e) {
-      throw new BusyException("Google Maps answered " + e.getStatusCode().value());
+      throw new BusyException("Google Maps answered %d".formatted(e.getStatusCode().value()));
     } catch (ResourceAccessException e) {
       // The message quotes the URL with the key, so it is dropped.
       throw new BusyException("Google Maps could not be reached");
@@ -73,10 +73,11 @@ public class GoogleGeocoding {
               .map(at -> new Coordinates(at.lat(), at.lng()));
       case "ZERO_RESULTS" -> Optional.empty();
       case String status when TRY_AGAIN.contains(status) ->
-          throw new BusyException("Google Maps answered " + status);
+          throw new BusyException("Google Maps answered %s".formatted(status));
       case null, default -> {
         LOG.warn("Google Maps refused a lookup: {} {}", answer.status(), redacted(answer));
-        throw new MapsUnavailableException("Google Maps refused the request: " + answer.status());
+        throw new MapsUnavailableException(
+            "Google Maps refused the request: %s".formatted(answer.status()));
       }
     };
   }

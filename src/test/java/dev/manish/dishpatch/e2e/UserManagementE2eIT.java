@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.Mailbox;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ class UserManagementE2eIT extends ApiE2eTest {
     ApiSession owner = browser(tenant);
     owner.signIn(ownerEmail, PASSWORD);
     String invited = newEmail();
+    String chosenPassword = TestData.password();
 
     final String id =
         owner
@@ -39,22 +41,22 @@ class UserManagementE2eIT extends ApiE2eTest {
     ApiSession nina = browser(tenant);
     nina.post(
             "/api/v1/auth/password/reset",
-            Map.of("token", Mailbox.find(TOKEN, mail), "password", "nina's own passphrase"))
+            Map.of("token", Mailbox.find(TOKEN, mail), "password", chosenPassword))
         .expectStatus()
         .isNoContent();
-    nina.signIn(invited, "nina's own passphrase");
+    nina.signIn(invited, chosenPassword);
     nina.get("/api/v1/admin/locations").expectStatus().isOk();
 
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/admin/users/" + id + "/status",
+            "/api/v1/admin/users/%s/status".formatted(id),
             Map.of("status", "DISABLED"),
             headers -> {})
         .expectStatus()
         .isOk();
     browser(tenant)
-        .post("/api/v1/auth/login", Map.of("email", invited, "password", "nina's own passphrase"))
+        .post("/api/v1/auth/login", Map.of("email", invited, "password", chosenPassword))
         .expectStatus()
         .isUnauthorized();
   }

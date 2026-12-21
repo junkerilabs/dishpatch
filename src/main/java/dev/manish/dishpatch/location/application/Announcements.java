@@ -85,7 +85,7 @@ public class Announcements {
     if (announcements.countByLocationId(locationId) >= Announcement.MAX_PER_LOCATION) {
       throw new DomainException(
           LocationErrorCode.ANNOUNCEMENT_LIMIT_REACHED,
-          "A location may have " + Announcement.MAX_PER_LOCATION + " announcements");
+          "A location may have %d announcements".formatted(Announcement.MAX_PER_LOCATION));
     }
     Announcement saved = announcements.saveAndFlush(new Announcement(locationId, content));
     audit("ANNOUNCEMENT_CREATED", saved.getId());
@@ -126,15 +126,15 @@ public class Announcements {
 
   private void requireLocation(UUID id) {
     if (locations.findById(id).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id);
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id));
     }
   }
 
   private Announcement load(UUID locationId, UUID id) {
     return announcements
         .findByIdAndLocationId(id, locationId)
-        .orElseThrow(
-            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No announcement " + id));
+        .orElseThrow(() ->
+            new DomainException(PlatformErrorCode.NOT_FOUND, "No announcement %s".formatted(id)));
   }
 
   private void audit(String action, UUID id) {

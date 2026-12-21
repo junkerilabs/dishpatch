@@ -18,6 +18,12 @@ import org.springframework.context.annotation.Primary;
  */
 public class FakeImageStore implements ImageStore {
 
+  /** The API key every ticket from this store carries, made up for the run. */
+  public static final String API_KEY = TestData.secret("", 15);
+
+  /** The signature every ticket from this store carries, made up for the run. */
+  public static final String SIGNATURE = TestData.hex(40);
+
   private final Map<String, StoredImage> images = new ConcurrentHashMap<>();
   private final Set<String> deleted = ConcurrentHashMap.newKeySet();
 
@@ -35,7 +41,7 @@ public class FakeImageStore implements ImageStore {
     StoredImage image =
         new StoredImage(
             publicId,
-            "https://res.cloudinary.example/" + publicId + "." + format,
+            "https://res.cloudinary.example/%s.%s".formatted(publicId, format),
             format,
             bytes,
             width,
@@ -57,9 +63,9 @@ public class FakeImageStore implements ImageStore {
   public UploadTicket sign(String folder, List<String> formats) {
     return new UploadTicket(
         "https://api.cloudinary.example/v1_1/test/image/upload",
-        "test-api-key",
+        API_KEY,
         1_700_000_000L,
-        "test-signature",
+        SIGNATURE,
         folder,
         String.join(",", formats));
   }
