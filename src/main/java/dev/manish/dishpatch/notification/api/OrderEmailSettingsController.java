@@ -161,23 +161,17 @@ public class OrderEmailSettingsController {
    * @param orderConfirmed when staff accept the order
    * @param orderReady when it is ready to pick up
    * @param orderOutForDelivery when it leaves for delivery
-   * @param orderCancelled when it is cancelled
    * @param replyTo where customers' replies go; empty or absent for the sender's own address
    */
   public record LocationEmailSettingsRequest(
       @NotNull Boolean orderConfirmed,
       @NotNull Boolean orderReady,
       @NotNull Boolean orderOutForDelivery,
-      @NotNull Boolean orderCancelled,
       @Email @Size(max = 254) String replyTo) {
 
     Choice choice() {
       return new Choice(
-          orderConfirmed,
-          orderReady,
-          orderOutForDelivery,
-          orderCancelled,
-          Optional.ofNullable(replyTo));
+          orderConfirmed, orderReady, orderOutForDelivery, Optional.ofNullable(replyTo));
     }
   }
 
@@ -187,22 +181,16 @@ public class OrderEmailSettingsController {
    * @param orderConfirmed when staff accept the order
    * @param orderReady when it is ready to pick up
    * @param orderOutForDelivery when it leaves for delivery
-   * @param orderCancelled when it is cancelled
    * @param replyTo where customers' replies go; absent for the sender's own address
    */
   public record LocationEmailSettingsResponse(
-      boolean orderConfirmed,
-      boolean orderReady,
-      boolean orderOutForDelivery,
-      boolean orderCancelled,
-      String replyTo) {
+      boolean orderConfirmed, boolean orderReady, boolean orderOutForDelivery, String replyTo) {
 
     static LocationEmailSettingsResponse of(Choice choice) {
       return new LocationEmailSettingsResponse(
           choice.orderConfirmed(),
           choice.orderReady(),
           choice.orderOutForDelivery(),
-          choice.orderCancelled(),
           choice.replyTo().orElse(null));
     }
   }

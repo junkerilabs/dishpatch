@@ -30,9 +30,6 @@ public class LocationEmailSettings extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean orderOutForDelivery = true;
 
-  @Column(nullable = false)
-  private boolean orderCancelled = true;
-
   private String replyTo;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
@@ -58,7 +55,6 @@ public class LocationEmailSettings extends TenantOwnedEntity {
     this.orderConfirmed = choice.orderConfirmed();
     this.orderReady = choice.orderReady();
     this.orderOutForDelivery = choice.orderOutForDelivery();
-    this.orderCancelled = choice.orderCancelled();
     this.replyTo =
         choice.replyTo().map(String::strip).filter(address -> !address.isEmpty()).orElse(null);
   }
@@ -70,11 +66,7 @@ public class LocationEmailSettings extends TenantOwnedEntity {
    */
   public Choice choice() {
     return new Choice(
-        orderConfirmed,
-        orderReady,
-        orderOutForDelivery,
-        orderCancelled,
-        Optional.ofNullable(replyTo));
+        orderConfirmed, orderReady, orderOutForDelivery, Optional.ofNullable(replyTo));
   }
 
   /**
@@ -96,23 +88,23 @@ public class LocationEmailSettings extends TenantOwnedEntity {
   }
 
   /**
-   * Which updates a location sends, and where replies go.
+   * Which updates a location sends, and where replies go. A cancellation is always emailed: the
+   * customer has to learn their order will not come and whether money comes back, so, as with
+   * Square's and Toast's guest notices, a location cannot turn it off.
    *
    * @param orderConfirmed when staff accept the order
    * @param orderReady when it is ready to pick up or hand over
    * @param orderOutForDelivery when it leaves for delivery
-   * @param orderCancelled when it is cancelled
    * @param replyTo the reply-to address, or empty for the sender's own
    */
   public record Choice(
       boolean orderConfirmed,
       boolean orderReady,
       boolean orderOutForDelivery,
-      boolean orderCancelled,
       Optional<String> replyTo) {
 
     /** Every update on, no reply-to address: what a location without settings gets. */
-    public static final Choice DEFAULT = new Choice(true, true, true, true, Optional.empty());
+    public static final Choice DEFAULT = new Choice(true, true, true, Optional.empty());
 
     /**
      * Whether a status change is emailed, and which kind of email it is.
@@ -127,7 +119,7 @@ public class LocationEmailSettings extends TenantOwnedEntity {
                 case CONFIRMED -> orderConfirmed;
                 case READY -> orderReady;
                 case OUT_FOR_DELIVERY -> orderOutForDelivery;
-                case CANCELLED -> orderCancelled;
+                case CANCELLED -> true;
               });
     }
   }

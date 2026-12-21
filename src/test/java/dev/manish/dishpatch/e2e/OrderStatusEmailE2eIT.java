@@ -64,7 +64,6 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
                 "orderConfirmed", false,
                 "orderReady", true,
                 "orderOutForDelivery", true,
-                "orderCancelled", true,
                 "replyTo", replyTo),
             headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
         .expectStatus()

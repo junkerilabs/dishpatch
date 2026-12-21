@@ -48,7 +48,7 @@ class OrderStatusMailerTest {
     OrderView order = guestOrder();
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(settings.forLocation(order.locationId()))
-        .thenReturn(new Choice(true, true, true, true, Optional.of(REPLY_TO)));
+        .thenReturn(new Choice(true, true, true, Optional.of(REPLY_TO)));
     when(links.issueLink(order.id())).thenReturn("tok");
 
     mailer.send(order.id(), OrderStatus.READY_FOR_PICKUP);
@@ -93,7 +93,7 @@ class OrderStatusMailerTest {
     when(orders.find(missing)).thenReturn(Optional.empty());
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(settings.forLocation(order.locationId()))
-        .thenReturn(new Choice(false, true, true, true, Optional.empty()));
+        .thenReturn(new Choice(false, true, true, Optional.empty()));
     when(customers.find(customer)).thenReturn(Optional.empty());
 
     mailer.send(missing, OrderStatus.CONFIRMED);

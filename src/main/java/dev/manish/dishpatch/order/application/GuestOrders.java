@@ -3,6 +3,8 @@ package dev.manish.dishpatch.order.application;
 import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
+import dev.manish.dishpatch.order.domain.GuestOrderLink;
+import dev.manish.dishpatch.order.infrastructure.GuestOrderLinkRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
@@ -25,18 +27,22 @@ public class GuestOrders implements GuestOrderLinks {
   static final Duration LINK_VALIDITY = Duration.ofDays(30);
 
   private final OrderRepository orders;
+  private final GuestOrderLinkRepository links;
   private final OrderQueries queries;
   private final Clock clock;
 
   /**
    * Creates the service.
    *
-   * @param orders reads and updates orders
+   * @param orders reads orders
+   * @param links saves and finds the links to guests' orders
    * @param queries builds the order's detail
    * @param clock decides whether a link has run out
    */
-  GuestOrders(OrderRepository orders, OrderQueries queries, Clock clock) {
+  GuestOrders(
+      OrderRepository orders, GuestOrderLinkRepository links, OrderQueries queries, Clock clock) {
     this.orders = orders;
+    this.links = links;
     this.queries = queries;
     this.clock = clock;
   }
@@ -44,12 +50,15 @@ public class GuestOrders implements GuestOrderLinks {
   @Override
   @Transactional
   public String issueLink(UUID orderId) {
-    String token = OpaqueTokens.generate();
-    if (orders.allowGuestLookup(orderId, OpaqueTokens.hash(token)) == 0) {
+    if (!orders.existsByIdAndCustomerIdIsNull(orderId)) {
       throw orders.findById(orderId).isPresent()
           ? new IllegalStateException("Only a guest's order is opened by a link")
           : OrderQueries.notFound();
     }
+    // A new row, not a change to the order, so earlier links keep working and the order's
+    // version, which staff send in If-Match, stays as it was.
+    String token = OpaqueTokens.generate();
+    links.save(GuestOrderLink.of(orderId, OpaqueTokens.hash(token)));
     return token;
   }
 
@@ -81,8 +90,9 @@ public class GuestOrders implements GuestOrderLinks {
    */
   @Transactional(readOnly = true)
   public Detail byLink(String token) {
-    return orders
-        .findByGuestLookupTokenHash(OpaqueTokens.hash(token))
+    return links
+        .findByTokenHash(OpaqueTokens.hash(token))
+        .flatMap(link -> orders.findById(link.getOrderId()))
         .filter(order -> order.getPlacedAt().plus(LINK_VALIDITY).isAfter(clock.instant()))
         .map(queries::detailOf)
         .orElseThrow(OrderQueries::notFound);

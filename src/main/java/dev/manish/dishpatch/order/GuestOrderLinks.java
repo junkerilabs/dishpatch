@@ -8,8 +8,8 @@ import java.util.UUID;
 public interface GuestOrderLinks {
 
   /**
-   * A new link token for a guest's order. Only its hash is kept, and it replaces the order's
-   * earlier link.
+   * A new link token for a guest's order. Only its hash is kept, and the order's earlier links keep
+   * working until the order's links run out.
    *
    * @param orderId the guest's order, in the bound tenant
    * @return the token to put in the link

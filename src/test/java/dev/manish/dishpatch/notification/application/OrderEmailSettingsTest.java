@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 
 class OrderEmailSettingsTest {
 
-  private static final Choice QUIET = new Choice(false, false, false, true, Optional.empty());
+  private static final Choice QUIET = new Choice(false, false, false, Optional.empty());
 
   private final UUID location = UUID.randomUUID();
   private final LocationEmailSettingsRepository locationSettings =

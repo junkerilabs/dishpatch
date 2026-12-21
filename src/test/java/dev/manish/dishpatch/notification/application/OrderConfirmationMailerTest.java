@@ -61,7 +61,7 @@ class OrderConfirmationMailerTest {
     when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
     when(links.issueLink(order.id())).thenReturn("tok-en");
     when(settings.forLocation(order.locationId()))
-        .thenReturn(new Choice(true, true, true, true, Optional.of(REPLY_TO)));
+        .thenReturn(new Choice(true, true, true, Optional.of(REPLY_TO)));
 
     mailer.send(order.id());
 

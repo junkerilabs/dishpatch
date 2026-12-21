@@ -1,5 +1,5 @@
 -- Order status emails (KAN-106): which status changes each location emails its customers about,
--- and the reply-to address on them; and the signed-in customers who turned the optional order
+-- and the reply-to address on them (a cancellation is always emailed, so it has no column); and the signed-in customers who turned the optional order
 -- updates off. A location or customer with no row gets the defaults: every update on.
 CREATE TABLE location_email_settings (
     id                     uuid        NOT NULL,
@@ -8,7 +8,6 @@ CREATE TABLE location_email_settings (
     order_confirmed        boolean     NOT NULL DEFAULT true,
     order_ready            boolean     NOT NULL DEFAULT true,
     order_out_for_delivery boolean     NOT NULL DEFAULT true,
-    order_cancelled        boolean     NOT NULL DEFAULT true,
     -- Where customers' replies go; empty means the sender's own address.
     reply_to               text,
     created_at             timestamptz NOT NULL DEFAULT now(),

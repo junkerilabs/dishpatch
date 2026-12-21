@@ -84,6 +84,9 @@ class GuestOrderE2eIT extends ApiE2eTest {
         .update();
     long version = version(order);
     String token = TwoTenants.as(tenant, () -> guestOrders.issueLink(order));
+    // A later email's link is a new one, and the first email's link still opens the order.
+    String later = TwoTenants.as(tenant, () -> guestOrders.issueLink(order));
+    assertThat(later).isNotEqualTo(token);
     // Issuing a link leaves the version staff send in If-Match as it was, and no other restaurant
     // can issue one for this order.
     assertThat(version(order)).isEqualTo(version);
@@ -112,6 +115,13 @@ class GuestOrderE2eIT extends ApiE2eTest {
 
     guest
         .get(byLink(token))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.orderNumber")
+        .isEqualTo("MS-7");
+    guest
+        .get(byLink(later))
         .expectStatus()
         .isOk()
         .expectBody()

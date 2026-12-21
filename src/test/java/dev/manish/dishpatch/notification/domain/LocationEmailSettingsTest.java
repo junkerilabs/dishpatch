@@ -18,16 +18,16 @@ class LocationEmailSettingsTest {
     assertThat(settings.choice()).isEqualTo(Choice.DEFAULT);
 
     String replyTo = TestData.email();
-    settings.choose(new Choice(false, true, false, true, Optional.of("  %s ".formatted(replyTo))));
-    assertThat(settings.choice())
-        .isEqualTo(new Choice(false, true, false, true, Optional.of(replyTo)));
-    settings.choose(new Choice(true, true, true, true, Optional.of("  ")));
+    settings.choose(new Choice(false, true, false, Optional.of("  %s ".formatted(replyTo))));
+    assertThat(settings.choice()).isEqualTo(new Choice(false, true, false, Optional.of(replyTo)));
+    settings.choose(new Choice(true, true, true, Optional.of("  ")));
     assertThat(settings.choice().replyTo()).isEmpty();
   }
 
   @Test
   void eachStatus_mapsToItsEmail_onlyWhenTheLocationSendsIt() {
-    final Choice onlyCancellations = new Choice(false, false, false, true, Optional.empty());
+    // A location cannot turn cancellations off: the customer must learn the order will not come.
+    final Choice allUpdatesOff = new Choice(false, false, false, Optional.empty());
 
     assertThat(Choice.DEFAULT.emailFor(OrderStatus.CONFIRMED)).contains(StatusEmail.CONFIRMED);
     assertThat(Choice.DEFAULT.emailFor(OrderStatus.READY_FOR_PICKUP)).contains(StatusEmail.READY);
@@ -44,10 +44,10 @@ class LocationEmailSettingsTest {
         }) {
       assertThat(Choice.DEFAULT.emailFor(quiet)).as(quiet.name()).isEmpty();
     }
-    assertThat(onlyCancellations.emailFor(OrderStatus.CONFIRMED)).isEmpty();
-    assertThat(onlyCancellations.emailFor(OrderStatus.READY_FOR_PICKUP)).isEmpty();
-    assertThat(onlyCancellations.emailFor(OrderStatus.OUT_FOR_DELIVERY)).isEmpty();
-    assertThat(onlyCancellations.emailFor(OrderStatus.CANCELLED)).contains(StatusEmail.CANCELLED);
+    assertThat(allUpdatesOff.emailFor(OrderStatus.CONFIRMED)).isEmpty();
+    assertThat(allUpdatesOff.emailFor(OrderStatus.READY_FOR_PICKUP)).isEmpty();
+    assertThat(allUpdatesOff.emailFor(OrderStatus.OUT_FOR_DELIVERY)).isEmpty();
+    assertThat(allUpdatesOff.emailFor(OrderStatus.CANCELLED)).contains(StatusEmail.CANCELLED);
     assertThat(StatusEmail.CANCELLED.optional()).isFalse();
     assertThat(StatusEmail.READY.optional()).isTrue();
   }

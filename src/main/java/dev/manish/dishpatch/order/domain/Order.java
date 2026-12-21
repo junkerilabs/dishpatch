@@ -55,10 +55,6 @@ public class Order extends TenantOwnedEntity {
 
   private String guestPhone;
 
-  // Written and matched only by the repository's queries (KAN-208); the domain never reads it.
-  @SuppressWarnings("UnusedVariable")
-  private String guestLookupTokenHash;
-
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private Fulfillment fulfillment;
