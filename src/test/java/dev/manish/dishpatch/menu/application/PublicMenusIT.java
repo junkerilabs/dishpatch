@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.github.benmanes.caffeine.cache.Cache;
+import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -20,6 +21,8 @@ import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemSearch;
+import dev.manish.dishpatch.menu.infrastructure.MenuRevisions;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -29,6 +32,7 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
@@ -48,8 +52,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.caffeine.CaffeineCacheManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The storefront's menu against the real schema (KAN-86): the location's prices and availability, a
@@ -74,6 +82,12 @@ class PublicMenusIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private CacheManager caches;
   @Autowired private DataSource dataSource;
+  @Autowired private Locations activeLocations;
+  @Autowired private MenuRevisions revisions;
+  @Autowired private PublicMenuLoader loader;
+  @Autowired private MenuItemSearch itemSearch;
+  @Autowired private Clock clock;
+  @Autowired private PlatformTransactionManager transactionManager;
 
   private final StatementCounter statements = new StatementCounter();
   private TwoTenants tenants;
@@ -234,6 +248,33 @@ class PublicMenusIT {
   }
 
   @Test
+  void aChangeMadeThroughOneInstance_isServedByAnother() {
+    final UUID dal = item(category(null, "Mains"), null, "Dal", "9.50").getId();
+    // A second instance with its own cache hears no events from this one, as on another server.
+    CacheManager otherCaches = new CaffeineCacheManager(PublicMenus.CACHE);
+    PublicMenus otherServer =
+        new PublicMenus(activeLocations, revisions, loader, itemSearch, otherCaches, clock);
+    assertThat(firstItem(otherServer).price()).isEqualByComparingTo("9.50");
+    assertThat(cachedMenus(otherCaches)).isOne();
+
+    as(() ->
+        items.update(
+            owner,
+            dal,
+            anyVersion(),
+            new MenuItems.ItemChanges(
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of(new BigDecimal("12.25")),
+                Optional.empty(),
+                Optional.empty())));
+
+    assertThat(cachedMenus(otherCaches)).isOne();
+    assertThat(firstItem(otherServer).price()).isEqualByComparingTo("12.25");
+    assertThat(firstItem(menus).price()).isEqualByComparingTo("12.25");
+  }
+
+  @Test
   void read_unknownOrArchivedLocation_isNotFound_butAnEmptyMenuIsFound() {
     assertThat(read(main).menu().categories()).isEmpty();
 
@@ -296,7 +337,21 @@ class PublicMenusIT {
   }
 
   private int cachedMenus() {
-    return ((Cache<?, ?>) caches.getCache(PublicMenus.CACHE).getNativeCache()).asMap().size();
+    return cachedMenus(caches);
+  }
+
+  private static int cachedMenus(CacheManager manager) {
+    return ((Cache<?, ?>) manager.getCache(PublicMenus.CACHE).getNativeCache()).asMap().size();
+  }
+
+  /** The first item of the main location's menu, read in a transaction as the service's own are. */
+  private PublicItem firstItem(PublicMenus server) {
+    TransactionTemplate read = new TransactionTemplate(transactionManager);
+    read.setReadOnly(true);
+    read.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    return as(() ->
+        read.execute(
+            status -> server.read(main).menu().categories().getFirst().items().getFirst()));
   }
 
   private TaggedMenu read(UUID locationId) {
