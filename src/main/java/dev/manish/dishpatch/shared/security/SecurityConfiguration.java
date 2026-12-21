@@ -136,6 +136,11 @@ public class SecurityConfiguration {
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
   private static final String ADMIN_PATHS = "/api/v1/admin/**";
 
+  /** A signed-in customer's own data, such as saved addresses; staff accounts have none. */
+  private static final String[] CUSTOMER_PATHS = {
+    "/api/v1/me/addresses", "/api/v1/me/addresses/**"
+  };
+
   /** Administration that creates what only an owner may: a new location. */
   private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
 
@@ -213,6 +218,8 @@ public class SecurityConfiguration {
                 .hasRole("OWNER")
                 .requestMatchers(ADMIN_PATHS)
                 .hasRole("MANAGER")
+                .requestMatchers(CUSTOMER_PATHS)
+                .hasRole("CUSTOMER")
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
                 // (AuthorizationConfiguration),

@@ -99,6 +99,8 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> OWNERS = EnumSet.of(Caller.OWNER);
 
+  private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
+
   /** Owners and managers, who organize the menu. */
   private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -116,6 +118,13 @@ class AuthorizationMatrixIT {
 
   /** A password the policy accepts; the leaked-password check is stubbed below. */
   private static final String PASSWORD = TestData.password();
+
+  /** A customer address that passes validation. */
+  private static final String ADDRESS =
+      """
+      {"line1": "1 Main St", "city": "New York", "region": "NY", "postalCode": "10001",
+       "countryCode": "US", "isDefault": false}
+      """;
 
   /** A new location that passes validation; the slug is filled in. */
   private static final String NEW_LOCATION =
@@ -191,6 +200,11 @@ class AuthorizationMatrixIT {
               TENANT_ACCOUNTS,
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS, ADDRESS),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS, ADDRESS),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
