@@ -75,6 +75,18 @@ public final class FakePrinter implements AutoCloseable {
     return "%d;[%s];9800;%s".formatted(type, printerId, ticket);
   }
 
+  /** Publishes a heartbeat with the given status on the heartbeat topic, as the printer does. */
+  public void heartbeat(String state) {
+    client
+        .publishWith()
+        .topic("heartbeat")
+        .qos(MqttQos.AT_MOST_ONCE)
+        .payload(
+            ("2;[" + printerId + "];" + state + ";-61;35;2026-12-19 12:00:00")
+                .getBytes(StandardCharsets.US_ASCII))
+        .send();
+  }
+
   /** The jobs read so far. */
   public List<Job> jobs() {
     return List.copyOf(jobs);
