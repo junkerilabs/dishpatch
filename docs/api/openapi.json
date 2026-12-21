@@ -6032,7 +6032,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"

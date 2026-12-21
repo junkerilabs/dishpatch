@@ -54,7 +54,8 @@ class UseCursorTest {
   void decode_refusesTimesThatAreNotTimes() {
     String cursor =
         Base64.getUrlEncoder()
-            .encodeToString(("yesterday|" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
+            .encodeToString(
+                "yesterday|%s".formatted(UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
 
     assertThatThrownBy(() -> UseCursor.decode(cursor)).isInstanceOf(DomainException.class);
   }

@@ -116,7 +116,7 @@ public class CouponReportController {
                     use.getDiscount().amount(),
                     use.getDiscount().currency().getCurrencyCode()))
             .toList();
-    return CsvExport.download("coupon-" + couponId + "-uses.csv", EXPORT_HEADER, rows);
+    return CsvExport.download("coupon-%s-uses.csv".formatted(couponId), EXPORT_HEADER, rows);
   }
 
   /**

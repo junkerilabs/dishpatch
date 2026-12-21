@@ -33,7 +33,7 @@ final class UseCursor {
    */
   static String encode(ScrollPosition position) {
     Map<String, Object> keys = ((KeysetScrollPosition) position).getKeys();
-    String plain = keys.get(CREATED_AT) + "|" + keys.get(ID);
+    String plain = "%s|%s".formatted(keys.get(CREATED_AT), keys.get(ID));
     return ENCODER.encodeToString(plain.getBytes(StandardCharsets.UTF_8));
   }
 
