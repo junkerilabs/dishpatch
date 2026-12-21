@@ -28,6 +28,15 @@ public enum PaymentErrorCode implements ErrorCode {
   /** The order's payment has already arrived. */
   ORDER_ALREADY_PAID(HttpStatus.CONFLICT, "Order already paid"),
 
+  /**
+   * Connecting an existing Stripe account did not finish: the owner declined on Stripe's page, the
+   * link expired or was already used, or Stripe refused the code. Nothing changed; start again.
+   */
+  PAYMENT_CONNECT_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Stripe account was not connected"),
+
+  /** The location already has a Stripe account, so another cannot be connected to it. */
+  PAYMENT_ACCOUNT_EXISTS(HttpStatus.CONFLICT, "Location already has a Stripe account"),
+
   /** Stripe could not be reached or refused the call; trying again later may work. */
   PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer");
 

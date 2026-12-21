@@ -306,6 +306,9 @@ dishpatch:
     connect:
       onboarding-return-url: ${STRIPE_ONBOARDING_RETURN_URL:http://localhost:5173/settings/payments}
       onboarding-refresh-url: ${STRIPE_ONBOARDING_REFRESH_URL:http://localhost:5173/settings/payments/refresh}
+      # Where Stripe returns an owner who connected an existing account (KAN-220); register it in
+      # Stripe's Connect settings > Redirects.
+      oauth-redirect-url: ${STRIPE_OAUTH_REDIRECT_URL:http://localhost:5173/settings/payments/connected}
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s

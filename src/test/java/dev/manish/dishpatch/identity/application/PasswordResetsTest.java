@@ -13,6 +13,7 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.support.TestData;
 import java.net.URI;
 import java.time.Clock;
