@@ -151,6 +151,30 @@ public record Reward(
         base.currency());
   }
 
+  /**
+   * Where the reward stands at a time, as staff see it, checked in this order: archived, expired,
+   * sold out, paused, scheduled, then active.
+   *
+   * @param now the time
+   * @param redemptions the reward's redemptions that were not reversed, by every member
+   * @return the status
+   */
+  public Status status(Instant now, long redemptions) {
+    Status status = Status.ACTIVE;
+    if (archived) {
+      status = Status.ARCHIVED;
+    } else if (endsAt != null && !now.isBefore(endsAt)) {
+      status = Status.EXPIRED;
+    } else if (maxRedemptions != null && redemptions >= maxRedemptions) {
+      status = Status.SOLD_OUT;
+    } else if (!active) {
+      status = Status.PAUSED;
+    } else if (startsAt != null && now.isBefore(startsAt)) {
+      status = Status.SCHEDULED;
+    }
+    return status;
+  }
+
   private boolean availableAt(Instant now) {
     return active
         && !archived
@@ -166,6 +190,22 @@ public record Reward(
     AMOUNT_OFF,
     /** A share of the subtotal after the coupon off. */
     PERCENT_OFF
+  }
+
+  /** Where a reward stands, as staff see it. */
+  public enum Status {
+    /** Offered now. */
+    ACTIVE,
+    /** Switched off by staff. */
+    PAUSED,
+    /** Switched on but not offered yet. */
+    SCHEDULED,
+    /** Past its end. */
+    EXPIRED,
+    /** Every redemption is taken. */
+    SOLD_OUT,
+    /** Archived. */
+    ARCHIVED
   }
 
   /**
