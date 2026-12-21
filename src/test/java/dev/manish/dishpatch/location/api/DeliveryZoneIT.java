@@ -20,6 +20,8 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestLocations;
+import dev.manish.dishpatch.support.TestStaff;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -106,7 +108,7 @@ class DeliveryZoneIT {
   @Test
   void create_areaZone_storesItsCornersAndAuditsIt() throws Exception {
     MvcResult result =
-        as("MANAGER", post(zones()).content(area("Midtown", MIDTOWN, "3.50", null)))
+        asManager(post(zones()).content(area("Midtown", MIDTOWN, "3.50", null)))
             .andExpect(status().isCreated())
             .andExpect(matchesContract())
             .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
@@ -127,17 +129,16 @@ class DeliveryZoneIT {
     String id = idOf(create(radius("Nearby", 1000, null)));
     create(area("Midtown", MIDTOWN, null, null));
 
-    as("MANAGER", get(zones()))
+    asManager(get(zones()))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$[0].name").value("Midtown"))
         .andExpect(jsonPath("$[1].name").value("Nearby"))
         .andExpect(jsonPath("$[1].radiusMeters").value(1000));
 
-    as("MANAGER", put(zone(id)).content(radius("Nearby", 1500, "2.00")))
+    asManager(put(zone(id)).content(radius("Nearby", 1500, "2.00")))
         .andExpect(status().isPreconditionRequired());
-    as(
-            "MANAGER",
+    asManager(
             put(zone(id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(radius("Nearby", 1500, "2.00")))
@@ -147,8 +148,8 @@ class DeliveryZoneIT {
         .andExpect(jsonPath("$.radiusMeters").value(1500))
         .andExpect(jsonPath("$.deliveryFee").value("2.00"));
 
-    as("MANAGER", delete(zone(id))).andExpect(status().isNoContent());
-    as("MANAGER", delete(zone(id))).andExpect(status().isNotFound()).andExpect(matchesContract());
+    asManager(delete(zone(id))).andExpect(status().isNoContent());
+    asManager(delete(zone(id))).andExpect(status().isNotFound()).andExpect(matchesContract());
     assertThat(auditActions(id))
         .containsExactly("DELIVERY_ZONE_CREATED", "DELIVERY_ZONE_UPDATED", "DELIVERY_ZONE_DELETED");
   }
@@ -157,7 +158,7 @@ class DeliveryZoneIT {
   void create_takenName_isConflict() throws Exception {
     create(radius("Nearby", 1000, null));
 
-    as("MANAGER", post(zones()).content(radius("Nearby", 2000, null)))
+    asManager(post(zones()).content(radius("Nearby", 2000, null)))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("DELIVERY_ZONE_NAME_TAKEN"));
@@ -169,7 +170,7 @@ class DeliveryZoneIT {
       create(radius("Zone %d".formatted(i), 100 + i, null));
     }
 
-    as("MANAGER", post(zones()).content(radius("One too many", 500, null)))
+    asManager(post(zones()).content(radius("One too many", 500, null)))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("DELIVERY_ZONE_LIMIT_REACHED"));
@@ -196,7 +197,7 @@ class DeliveryZoneIT {
             """
                 .formatted(SQUARE),
             "{\"name\": \"None\", \"kind\": \"AREA\"}")) {
-      as("MANAGER", post(zones()).content(body))
+      asManager(post(zones()).content(body))
           .andExpect(status().isBadRequest())
           .andExpect(matchesContract())
           .andExpect(jsonPath("$.code").value("INVALID_DELIVERY_ZONE"));
@@ -205,7 +206,7 @@ class DeliveryZoneIT {
 
   @Test
   void create_outOfRangeValues_isValidationFailed() throws Exception {
-    as("MANAGER", post(zones()).content(radius("Far", 100_001, "-1")))
+    asManager(post(zones()).content(radius("Far", 100_001, "-1")))
         .andExpect(status().isBadRequest())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -214,14 +215,41 @@ class DeliveryZoneIT {
 
   @Test
   void zones_ofUnknownLocation_areNotFound() throws Exception {
-    as("MANAGER", get("/api/v1/admin/locations/%s/delivery-zones".formatted(UUID.randomUUID())))
+    as("OWNER", get("/api/v1/admin/locations/%s/delivery-zones".formatted(UUID.randomUUID())))
         .andExpect(status().isNotFound());
-    as(
-            "MANAGER",
+    asManager(
             put(zone(UUID.randomUUID().toString()))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(radius("Nearby", 1000, null)))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void managerOfAnotherLocation_isRefusedThisLocationsZones() throws Exception {
+    String id = idOf(create(radius("Nearby", 1000, null)));
+    UUID elsewhere =
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource),
+            tenant.getId(),
+            TestLocations.insert(JdbcClient.create(dataSource), tenant.getId()));
+
+    for (MockHttpServletRequestBuilder request :
+        List.of(
+            get(zones()),
+            post(zones()).content(radius("Far", 3000, null)),
+            put(zone(id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(radius("Wider", 2000, null)),
+            delete(zone(id)))) {
+      as("MANAGER", elsewhere, request)
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    }
+    as("OWNER", get(zones()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].name").value("Nearby"));
   }
 
   @Test
@@ -350,7 +378,7 @@ class DeliveryZoneIT {
   }
 
   private MvcResult create(String body) throws Exception {
-    return as("MANAGER", post(zones()).content(body)).andExpect(status().isCreated()).andReturn();
+    return asManager(post(zones()).content(body)).andExpect(status().isCreated()).andReturn();
   }
 
   private String zones() {
@@ -383,11 +411,24 @@ class DeliveryZoneIT {
     return idOf(result);
   }
 
+  /** A manager who works at the test's location (BR-007). */
+  private ResultActions asManager(MockHttpServletRequestBuilder request) throws Exception {
+    return as(
+        "MANAGER",
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource), tenant.getId(), UUID.fromString(location)),
+        request);
+  }
+
+  /** A caller in no location: owners act at every one, a manager at none (BR-007). */
   private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+    return as(role, UUID.randomUUID(), request);
+  }
+
+  private ResultActions as(String role, UUID userId, MockHttpServletRequestBuilder request)
+      throws Exception {
     String token =
-        tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role))
-            .value();
+        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role)).value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

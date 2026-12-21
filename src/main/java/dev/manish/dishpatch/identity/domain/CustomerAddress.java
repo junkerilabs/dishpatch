@@ -118,15 +118,6 @@ public class CustomerAddress extends TenantOwnedEntity {
   }
 
   /**
-   * The customer the address belongs to.
-   *
-   * @return the user id
-   */
-  public UUID getUserId() {
-    return userId;
-  }
-
-  /**
    * What the customer typed.
    *
    * @return the details

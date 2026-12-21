@@ -19,6 +19,8 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestLocations;
+import dev.manish.dishpatch.support.TestStaff;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -161,8 +163,26 @@ class LocationImageIT {
 
   @Test
   void unknownLocation_isNotFound() throws Exception {
-    as("MANAGER", post("/api/v1/admin/locations/%s/image-uploads".formatted(UUID.randomUUID())))
+    as("OWNER", post("/api/v1/admin/locations/%s/image-uploads".formatted(UUID.randomUUID())))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void managerOfAnotherLocation_isRefusedThisLocationsPhoto() throws Exception {
+    store.upload(image("first"), "png", 1000, 800, 600);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    UUID elsewhere =
+        TestStaff.assignedTo(jdbc, tenant.getId(), TestLocations.insert(jdbc, tenant.getId()));
+
+    for (MockHttpServletRequestBuilder request :
+        List.of(post(admin("image-uploads")), attach(image("first")), delete(admin("image")))) {
+      as("MANAGER", elsewhere, request)
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    }
+    verify(uploads, never()).scheduleDelete(image("first"));
+    as("OWNER", attach(image("first"))).andExpect(status().isOk());
   }
 
   private static org.hamcrest.Matcher<String> endsWith(String suffix) {
@@ -189,11 +209,20 @@ class LocationImageIT {
     return json.readTree(result.getResponse().getContentAsString()).get("id").asString();
   }
 
+  /** Owners act at every location; a manager is assigned to the test's location (BR-007). */
   private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+    UUID userId =
+        "MANAGER".equals(role)
+            ? TestStaff.assignedTo(
+                JdbcClient.create(dataSource), tenant.getId(), UUID.fromString(location))
+            : UUID.randomUUID();
+    return as(role, userId, request);
+  }
+
+  private ResultActions as(String role, UUID userId, MockHttpServletRequestBuilder request)
+      throws Exception {
     String token =
-        tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role))
-            .value();
+        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role)).value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

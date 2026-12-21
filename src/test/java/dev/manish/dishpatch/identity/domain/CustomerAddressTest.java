@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.CustomerAddress.AddressDetails;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.PrecisionModel;
@@ -41,6 +44,35 @@ class CustomerAddressTest {
 
     assertThat(address.getDetails().countryCode()).isEqualTo("US");
     assertThat(address.isDefault()).isFalse();
+  }
+
+  @ParameterizedTest
+  @MethodSource("movedAddresses")
+  void change_anyOtherAddressPart_clearsThePoint(AddressDetails moved) {
+    CustomerAddress address = located(details("Home", "1 Main St"));
+
+    address.change(moved);
+
+    assertThat(address.getPoint()).isEmpty();
+  }
+
+  @Test
+  void change_lowerCaseSameCountry_keepsThePoint() {
+    CustomerAddress address = located(details("Home", "1 Main St"));
+
+    address.change(
+        new AddressDetails("Home", "1 Main St", null, "Austin", "TX", "78701", "us", "Ring"));
+
+    assertThat(address.getPoint()).isPresent();
+  }
+
+  static Stream<AddressDetails> movedAddresses() {
+    return Stream.of(
+        new AddressDetails("Home", "1 Main St", "Unit 2", "Austin", "TX", "78701", "US", "Ring"),
+        new AddressDetails("Home", "1 Main St", null, "Dallas", "TX", "78701", "US", "Ring"),
+        new AddressDetails("Home", "1 Main St", null, "Austin", "CA", "78701", "US", "Ring"),
+        new AddressDetails("Home", "1 Main St", null, "Austin", "TX", "78702", "US", "Ring"),
+        new AddressDetails("Home", "1 Main St", null, "Austin", "TX", "78701", "CA", "Ring"));
   }
 
   private static CustomerAddress located(AddressDetails details) {

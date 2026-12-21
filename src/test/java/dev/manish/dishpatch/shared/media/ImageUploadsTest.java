@@ -72,15 +72,17 @@ class ImageUploadsTest {
     store.upload(logo("big"), "png", 10 * 1024 + 1, 10, 10);
     store.upload(logo("tall"), "png", 10, 10, 501);
     store.upload(logo("empty"), "png", 10, 0, 10);
+    store.upload(logo("flat"), "png", 10, 10, 0);
+    store.upload(logo("wide"), "png", 10, 501, 10);
     store.upload(logo("gif"), "gif", 10, 10, 10);
 
-    for (String name : List.of("big", "tall", "empty", "gif")) {
+    for (String name : List.of("big", "tall", "empty", "flat", "wide", "gif")) {
       assertThatThrownBy(() -> uploads.confirm("logo", logo(name)))
           .isInstanceOf(DomainException.class)
           .extracting(e -> ((DomainException) e).code())
           .isEqualTo(MediaErrorCode.INVALID_IMAGE);
     }
-    assertThat(store.deleted()).hasSize(4);
+    assertThat(store.deleted()).hasSize(6);
   }
 
   @Test
