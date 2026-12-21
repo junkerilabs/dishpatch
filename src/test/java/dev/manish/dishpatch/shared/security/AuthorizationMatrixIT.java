@@ -505,6 +505,12 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT, LOYALTY + "/campaigns/{campaignId}", OWNERS, LOYALTY_CAMPAIGN),
           new Endpoint(HttpMethod.DELETE, LOYALTY + "/campaigns/{campaignId}", OWNERS),
           new Endpoint(HttpMethod.POST, LOYALTY + "/campaigns/{campaignId}/restore", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/program", PUBLIC),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/me", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/me/join", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/me/leave", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/me/transactions", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
           new Endpoint(
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
