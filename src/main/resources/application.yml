@@ -62,7 +62,7 @@ spring:
   cache:
     # In-process Caffeine caches (ADR 0006). Every cache is named here and has a size limit and an
     # expiry, which is how long a change can take to show if an eviction is missed.
-    cache-names: public-locations,public-location-pages,client-config
+    cache-names: public-locations,public-location-pages,client-config,loyalty-programs
     caffeine:
       spec: maximumSize=10000,expireAfterWrite=5m
   flyway:

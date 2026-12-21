@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -95,6 +96,56 @@ public interface LoyaltyRewardRepository extends Repository<LoyaltyReward, UUID>
       """)
   List<Redemptions> redemptions(
       @Param("rewardIds") Collection<UUID> rewardIds, @Param("redeem") LedgerEntry.Type redeem);
+
+  /**
+   * The rewards members may be offered now: switched on, not archived and inside their dates, by
+   * display order, then cost.
+   *
+   * @param now the time
+   * @param limit the most to return
+   * @return the rewards
+   */
+  @Query(
+      """
+      select r from LoyaltyReward r
+       where r.active = true and r.archivedAt is null
+         and (r.startsAt is null or r.startsAt <= :now)
+         and (r.endsAt is null or r.endsAt > :now)
+       order by r.displayOrder, r.pointsCost, r.id
+      """)
+  List<LoyaltyReward> findLive(@Param("now") Instant now, Limit limit);
+
+  /**
+   * Some rewards by id, archived ones included, to name them in a member's history.
+   *
+   * @param ids the rewards, from one page of history
+   * @return the rewards the tenant has
+   */
+  @BoundedResult("the rewards named on one page of a member's history")
+  List<LoyaltyReward> findByIdIn(Collection<UUID> ids);
+
+  /**
+   * How often one member redeemed each of some rewards, not counting redemptions given back.
+   *
+   * @param memberId the member
+   * @param rewardIds the rewards, at most one catalog's worth
+   * @param redeem the ledger type of a redemption
+   * @return one count per reward the member redeemed; the others are left out
+   */
+  @BoundedResult("one row per reward of the catalog asked for")
+  @Query(
+      """
+      select new dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository$Redemptions(
+             e.rewardId, count(e))
+        from LedgerEntry e
+       where e.memberId = :memberId and e.rewardId in :rewardIds and e.entryType = :redeem
+         and not exists (select x.id from LedgerEntry x where x.reversesEntryId = e.id)
+       group by e.rewardId
+      """)
+  List<Redemptions> memberRedemptions(
+      @Param("memberId") UUID memberId,
+      @Param("rewardIds") Collection<UUID> rewardIds,
+      @Param("redeem") LedgerEntry.Type redeem);
 
   /**
    * How often a reward was redeemed.
