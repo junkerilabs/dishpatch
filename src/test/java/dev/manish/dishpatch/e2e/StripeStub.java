@@ -32,6 +32,7 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -128,20 +129,23 @@ class StripeStub {
       MenuItemRepository items,
       ModifierGroupRepository groups,
       TransactionTemplate transactions) {
-    return new Orders(orders, payments, categories, items, groups, transactions);
+    return new Orders(
+        orders, payments, categories, items, groups, transactions, new ConcurrentHashMap<>());
   }
 
-  /** Saves orders sold from the fixture menu, and their card payments. */
+  /** Saves orders sold from the fixture menu, one menu per restaurant, and their card payments. */
   record Orders(
       OrderRepository orders,
       PaymentRepository payments,
       MenuCategoryRepository categories,
       MenuItemRepository items,
       ModifierGroupRepository groups,
-      TransactionTemplate transactions) {
+      TransactionTemplate transactions,
+      Map<UUID, OrderMenu> menus) {
 
     /**
-     * Saves the fixture menu and an order of its cola.
+     * Saves an order of the fixture menu's cola, saving the menu the first time a restaurant needs
+     * it.
      *
      * @param tenant the restaurant
      * @param order the order, given the cola's id
@@ -152,7 +156,9 @@ class StripeStub {
           tenant,
           () ->
               transactions.execute(status -> {
-                OrderMenu menu = OrderMenu.save(categories, items, groups);
+                OrderMenu menu =
+                    menus.computeIfAbsent(
+                        tenant.getId(), id -> OrderMenu.save(categories, items, groups));
                 return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
               }));
     }

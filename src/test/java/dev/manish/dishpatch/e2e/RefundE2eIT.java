@@ -50,15 +50,7 @@ class RefundE2eIT extends ApiE2eTest {
   void owner_refundsOnce_andRetriesGetTheFirstAnswer() {
     Tenant tenant = newTenant();
     UUID order = paidOrder(tenant);
-    stripeApi.stubFor(
-        post(urlPathEqualTo("/v1/refunds"))
-            .willReturn(
-                aResponse()
-                    .withHeader("Content-Type", "application/json")
-                    .withBody(
-                        """
-                        {"id":"re_e2e","object":"refund","amount":250,"status":"pending"}\
-                        """)));
+    stubRefund("pending");
     ApiSession owner = signedIn(tenant, Role.OWNER);
 
     owner
@@ -150,7 +142,7 @@ class RefundE2eIT extends ApiE2eTest {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
     UUID order = paidOrder(tenant, location);
-    stubRefund("pending");
+    String stripeRefund = stubRefund("pending");
     ApiSession owner = signedIn(tenant, Role.OWNER);
     String refundId =
         JsonMapper.shared()
@@ -170,10 +162,10 @@ class RefundE2eIT extends ApiE2eTest {
     String failed =
         """
         {"id":"evt_%s","object":"event","type":"refund.failed","data":{"object":\
-        {"id":"re_e2e","object":"refund","status":"failed",\
+        {"id":"%s","object":"refund","status":"failed",\
         "failure_reason":"expired_or_canceled_card","metadata":{"refundId":"%s"}}}}\
         """
-            .formatted(TestData.hex(24), refundId);
+            .formatted(TestData.hex(24), stripeRefund, refundId);
     StripeStub.deliver(browser(tenant), location, failed, StripeStub.signed(failed))
         .expectStatus()
         .isOk();
@@ -195,7 +187,10 @@ class RefundE2eIT extends ApiE2eTest {
     assertThat(paymentStatus(order)).isEqualTo("PAID");
   }
 
-  private void stubRefund(String status) {
+  /** Stripe answers a refund request with a new refund in this status; returns its id. */
+  private String stubRefund(String status) {
+    // Stripe refund ids are unique, and the refunds table holds each one once.
+    String id = "re_%s".formatted(TestData.hex(24));
     stripeApi.stubFor(
         post(urlPathEqualTo("/v1/refunds"))
             .willReturn(
@@ -203,9 +198,10 @@ class RefundE2eIT extends ApiE2eTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                        {"id":"re_e2e","object":"refund","amount":250,"status":"%s"}\
+                        {"id":"%s","object":"refund","amount":250,"status":"%s"}\
                         """
-                            .formatted(status))));
+                            .formatted(id, status))));
+    return id;
   }
 
   private String paymentStatus(UUID order) {
