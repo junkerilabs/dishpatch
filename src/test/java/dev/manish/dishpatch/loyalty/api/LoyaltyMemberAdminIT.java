@@ -217,6 +217,9 @@ class LoyaltyMemberAdminIT {
   @Test
   void transactions_showStaffNotes_filterByTypeAndInclusiveDates_andPageByCursor()
       throws Exception {
+    // The rows are dated by the clock, so the range spans the days before and after they are
+    // written, and a run that crosses midnight still finds all three.
+    LocalDate firstDay = LocalDate.now(ZoneOffset.UTC);
     UUID user = member(500);
     owner(post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(-40, "Late order")))
         .andExpect(status().isOk());
@@ -255,13 +258,13 @@ class LoyaltyMemberAdminIT {
     staff(
             "MANAGER",
             get("%s/%s/transactions".formatted(MEMBERS, user))
-                .param("from", today.toString())
+                .param("from", firstDay.toString())
                 .param("to", today.toString()))
         .andExpect(jsonPath("$.transactions", hasSize(3)));
     staff(
             "MANAGER",
             get("%s/%s/transactions".formatted(MEMBERS, user))
-                .param("to", today.minusDays(1).toString()))
+                .param("to", firstDay.minusDays(1).toString()))
         .andExpect(jsonPath("$.transactions").isEmpty());
     staff(
             "MANAGER",
