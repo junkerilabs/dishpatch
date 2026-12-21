@@ -21,6 +21,9 @@ public enum OrderErrorCode implements ErrorCode {
   /** A payment was reported for an order whose money was already paid back. */
   ORDER_ALREADY_REFUNDED(HttpStatus.CONFLICT, "Order already refunded"),
 
+  /** A page cursor that this API did not hand out, or that was changed (KAN-97). */
+  ORDER_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor"),
+
   /**
    * A payment method the location does not take, or one that does not fit the fulfillment, such as
    * cash on delivery for pickup (KAN-193).

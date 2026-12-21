@@ -17,7 +17,16 @@ public enum PaymentErrorCode implements ErrorCode {
    * A webhook whose signature does not match the location's webhook secret, whose timestamp is
    * outside the tolerance (a replay), or that has no signature or body at all.
    */
-  WEBHOOK_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST, "Webhook signature is not valid");
+  WEBHOOK_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST, "Webhook signature is not valid"),
+
+  /** The order is paid in cash, or was cancelled, so there is nothing to pay by card. */
+  PAYMENT_NOT_NEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card payment"),
+
+  /** The order's payment has already arrived. */
+  ORDER_ALREADY_PAID(HttpStatus.CONFLICT, "Order already paid"),
+
+  /** Stripe could not be reached or refused the call; trying again later may work. */
+  PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer");
 
   private final HttpStatus status;
   private final String title;

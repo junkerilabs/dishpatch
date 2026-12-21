@@ -301,6 +301,14 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders",
+              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}",
+              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
               MANAGERS,
@@ -469,6 +477,10 @@ class AuthorizationMatrixIT {
                "receipt": {"headerText": "", "footerText": "", "fullCustomerName": false,
                            "largeItems": false, "hiddenSections": []}}
               """),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment",
+              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
