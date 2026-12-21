@@ -4,9 +4,14 @@
 
 -- Points a member owes: what a take-back (BR-015) could not take because the member had already
 -- spent the points. The balance never goes below zero; later earnings pay these back first.
+-- bonus_points_owed is the part that came from a signup bonus: paying it back leaves the qualifying
+-- points alone, as the bonus never counted toward a tier.
 ALTER TABLE loyalty_members
     ADD COLUMN points_owed integer NOT NULL DEFAULT 0,
-    ADD CONSTRAINT ck_loyalty_members_points_owed CHECK (points_owed >= 0);
+    ADD COLUMN bonus_points_owed integer NOT NULL DEFAULT 0,
+    ADD CONSTRAINT ck_loyalty_members_points_owed CHECK (points_owed >= 0),
+    ADD CONSTRAINT ck_loyalty_members_bonus_points_owed
+        CHECK (bonus_points_owed >= 0 AND bonus_points_owed <= points_owed);
 
 -- SIGNUP_BONUS_REVERSAL: a signup bonus taken back with its order. OWED_RECOVERY: points owed paid
 -- back from an order's earnings. Both are always negative.

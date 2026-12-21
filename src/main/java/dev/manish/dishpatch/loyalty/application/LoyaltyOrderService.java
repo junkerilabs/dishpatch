@@ -23,7 +23,9 @@ import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberBalances;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -122,6 +124,11 @@ public class LoyaltyOrderService implements LoyaltyOrders {
                     LoyaltyErrorCode.LOYALTY_MEMBER_NOT_FOUND,
                     "No user %s to make a member of.".formatted(request.customerId())));
     balances.lock(memberId);
+    // Under the member lock, so a repeat waits for the first call and returns what it recorded.
+    Optional<LoyaltyOrder> placed = orders.findByOrderId(request.orderId());
+    if (placed.isPresent()) {
+      return placedAgain(placed.get());
+    }
     if (request.rewardId() != null) {
       rewards.findLockedById(request.rewardId());
     }
@@ -227,9 +234,10 @@ public class LoyaltyOrderService implements LoyaltyOrders {
     }
     int taken = 0;
     int owed = 0;
+    int bonusOwed = 0;
     if (order.getStatus() == Status.EARNED) {
       int balance = points(memberId).balance();
-      for (LedgerEntry earned : entries.findUnreversed(orderId, EARNED)) {
+      for (LedgerEntry earned : bonusFirst(entries.findUnreversed(orderId, EARNED))) {
         int take = Math.min(balance, earned.getPoints());
         if (take > 0) {
           LedgerEntry.Type type =
@@ -243,9 +251,12 @@ public class LoyaltyOrderService implements LoyaltyOrders {
           taken += take;
         }
         owed += earned.getPoints() - take;
+        if (earned.getType() == LedgerEntry.Type.SIGNUP_BONUS) {
+          bonusOwed += earned.getPoints() - take;
+        }
       }
       if (owed > 0) {
-        balances.addOwed(memberId, owed);
+        balances.addOwed(memberId, owed, bonusOwed);
       }
     }
     order.reversed(owed);
@@ -312,16 +323,50 @@ public class LoyaltyOrderService implements LoyaltyOrders {
 
   /** Pays back points the member owes from what the order just earned (BR-015). */
   private int recoverOwed(UUID memberId, UUID orderId, int earned) {
-    int recovered = Math.min(points(memberId).owed(), earned);
-    if (recovered > 0) {
+    MemberBalances.Points owed = points(memberId);
+    // Points owed from earns count toward the tier and are paid back first; the signup bonus
+    // share leaves the qualifying points alone, as the bonus never counted toward a tier.
+    int qualifying = Math.min(owed.owed() - owed.bonusOwed(), earned);
+    int bonus = Math.min(owed.bonusOwed(), earned - qualifying);
+    if (qualifying > 0) {
       ledger.post(
           LedgerPosting.of(
-                  memberId, LedgerEntry.Type.OWED_RECOVERY, -recovered, Source.ORDER, orderId)
+                  memberId, LedgerEntry.Type.OWED_RECOVERY, -qualifying, Source.ORDER, orderId)
               .withOrder(orderId)
               .withReason(OWED_PAID, null));
-      balances.addOwed(memberId, -recovered);
     }
-    return recovered;
+    if (bonus > 0) {
+      ledger.post(
+          LedgerPosting.of(
+                  memberId, LedgerEntry.Type.SIGNUP_BONUS_REVERSAL, -bonus, Source.ORDER, orderId)
+              .withOrder(orderId)
+              .withReason(OWED_PAID, null));
+    }
+    if (qualifying + bonus > 0) {
+      balances.addOwed(memberId, -(qualifying + bonus), -bonus);
+    }
+    return qualifying + bonus;
+  }
+
+  /**
+   * The order's earned rows with its signup bonus first, so a balance too small for all of them
+   * leaves owed the rows that count toward a tier, and the order of rows posted together is fixed.
+   */
+  private static List<LedgerEntry> bonusFirst(List<LedgerEntry> earned) {
+    return earned.stream()
+        .sorted(
+            Comparator.comparing(
+                (LedgerEntry entry) -> entry.getType() != LedgerEntry.Type.SIGNUP_BONUS))
+        .toList();
+  }
+
+  /** What an order placed before recorded, for a repeated call. */
+  private static Placed placedAgain(LoyaltyOrder order) {
+    return new Placed(
+        order.getLoyaltyDiscount(),
+        order.getPointsRedeemed(),
+        order.getRewardId().orElse(null),
+        LoyaltyQuoteService.earn(order.getEarnBreakdown()));
   }
 
   private MemberBalances.Points points(UUID memberId) {

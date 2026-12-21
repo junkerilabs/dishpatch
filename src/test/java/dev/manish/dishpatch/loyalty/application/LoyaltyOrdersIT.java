@@ -339,6 +339,65 @@ class LoyaltyOrdersIT {
   }
 
   @Test
+  void owedSignupBonus_isPaidBackWithoutLoweringQualifyingPoints() {
+    UUID member = user();
+    Order first = place(member, "100.00", null, 0);
+    as(() -> loyaltyOrders.earn(first.id()));
+    final Order second = place(member, "100.00", null, 100);
+    // Staff take 10 more, so the balance of 15 cannot cover the whole 25 point signup bonus.
+    as(() ->
+        ledger.post(
+            LedgerPosting.of(
+                ledger.memberFor(member).getId(),
+                LedgerEntry.Type.ADJUSTMENT,
+                -10,
+                LedgerEntry.Source.ADJUSTMENT,
+                UUID.randomUUID())));
+
+    Reversed refunded = as(() -> loyaltyOrders.refund(first.id(), UUID.randomUUID(), true));
+
+    // The bonus is taken back first, so what is owed is mostly earned points.
+    assertThat(refunded).isEqualTo(new Reversed(15, 110, 0));
+    assertThat(rows(first.id())).containsEntry("SIGNUP_BONUS_REVERSAL", -15);
+    assertThat(rows(first.id())).doesNotContainKey("EARN_REVERSAL");
+    assertThat(as(() -> loyaltyOrders.earn(second.id()))).isEqualTo(new Earned(95, 95));
+    Order third = place(member, "20.00", null, 0);
+
+    // The last 5 earned points owed are paid back first, then the 10 bonus points owed.
+    assertThat(as(() -> loyaltyOrders.earn(third.id()))).isEqualTo(new Earned(20, 15));
+    assertThat(rows(third.id()))
+        .containsEntry("EARN", 20)
+        .containsEntry("OWED_RECOVERY", -5)
+        .containsEntry("SIGNUP_BONUS_REVERSAL", -10);
+    assertThat(balance(member)).isEqualTo(5);
+    assertThat(as(() -> membership.me(member).pointsOwed())).isZero();
+    // Only the refunded order's 100 earned points leave the qualifying points, not its bonus.
+    assertThat(qualifyingPoints(member)).isEqualTo(95 + 20);
+    assertThat(as(() -> ledger.balanceMismatches(10))).isEmpty();
+  }
+
+  @Test
+  void placement_repeated_returnsWhatTheFirstCallRecorded_andSpendsOnce() {
+    UUID member = user();
+    give(member, 300);
+    UUID orderId = UUID.randomUUID();
+    OrderLoyalty request = request(orderId, member, "100.00", null, 100);
+    Placed first =
+        as(() ->
+            transactions.execute(status -> {
+              insertOrder(orderId, member, "100.00");
+              return loyaltyOrders.place(request);
+            }));
+
+    Placed again = as(() -> transactions.execute(status -> loyaltyOrders.place(request)));
+
+    assertThat(again).isEqualTo(first);
+    assertThat(balance(member)).isEqualTo(200);
+    assertThat(rows(orderId)).containsOnly(Map.entry("REDEEM", -100));
+    assertThat(loyaltyOrderCount()).isEqualTo(1);
+  }
+
+  @Test
   void refundBeforeEarning_meansTheOrderNeverEarns() {
     UUID member = user();
     Order order = place(member, "100.00", null, 0);
@@ -553,6 +612,21 @@ class LoyaltyOrdersIT {
             """)
         .param("order", orderId)
         .query(Long.class)
+        .single();
+  }
+
+  /** A member's points that count toward a tier, from every ledger row that counts. */
+  private int qualifyingPoints(UUID user) {
+    return jdbc.sql(
+            """
+            select coalesce(sum(e.points), 0) from loyalty_ledger_entries e
+              join loyalty_members m on m.id = e.member_id
+             where m.user_id = :user
+               and e.entry_type in ('EARN', 'CAMPAIGN_BONUS', 'BIRTHDAY_BONUS', 'EARN_REVERSAL',
+                                    'OWED_RECOVERY')
+            """)
+        .param("user", user)
+        .query(Integer.class)
         .single();
   }
 

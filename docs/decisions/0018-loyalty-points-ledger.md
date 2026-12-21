@@ -283,11 +283,17 @@ order table needs no loyalty columns.
   once.
 - **Points owed.** A take-back never takes the balance below zero: each reversal row records what
   was actually taken, and the rest is added to `loyalty_members.points_owed` (and recorded on the
-  order's `points_owed`). The next orders that earn post their rows in full and then one
-  `OWED_RECOVERY` row for `min(owed, earned)`, lowering the points owed. The member list, a
-  member's page and `/me` show `pointsOwed`. Known shortcut: while points are owed, qualifying
-  points still include the earned points that could not be taken back, until earnings pay them
-  back.
+  order's `points_owed`). The signup bonus is taken back first, so what cannot be covered is
+  earned points where possible; any part of the bonus still uncovered is kept apart in
+  `loyalty_members.bonus_points_owed`. The next orders that earn post their rows in full and then
+  pay back what is owed: earned points first, as `OWED_RECOVERY`, which counts toward the tier
+  like the reversed earn it completes, then the bonus part, as a `SIGNUP_BONUS_REVERSAL` with no
+  row to point at, which leaves the qualifying points alone as the bonus never counted. The member
+  list, a member's page and `/me` show `pointsOwed`. Known shortcut: while points are owed,
+  qualifying points still include the earned points that could not be taken back, until earnings
+  pay them back.
+- **Placing an order twice.** A second `place` for the same order returns what the first recorded
+  and spends nothing more; the member lock makes a repeat wait for the first call.
 - **Signup bonus.** Paid once per member, with their first order that earns points (key: the
   member), and taken back with that order. A bonus taken back is not paid again.
 

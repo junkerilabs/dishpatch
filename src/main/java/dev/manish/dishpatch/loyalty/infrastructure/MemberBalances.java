@@ -52,16 +52,20 @@ public class MemberBalances {
 
   private static final String POINTS =
       """
-      SELECT balance, points_owed FROM loyalty_members WHERE tenant_id = :tenantId AND id = :memberId
+      SELECT balance, points_owed, bonus_points_owed FROM loyalty_members WHERE tenant_id = :tenantId AND id = :memberId
       """;
 
   // Owed points rise when a take-back finds too small a balance, and fall when earnings pay them
-  // back; the condition keeps them from going below zero.
+  // back; the condition keeps them from going below zero and the bonus share within the total.
   private static final String ADD_OWED =
       """
       UPDATE loyalty_members
-         SET points_owed = points_owed + :points
-       WHERE tenant_id = :tenantId AND id = :memberId AND points_owed + :points >= 0
+         SET points_owed = points_owed + :points,
+             bonus_points_owed = bonus_points_owed + :bonusPoints
+       WHERE tenant_id = :tenantId AND id = :memberId
+         AND points_owed + :points >= 0
+         AND bonus_points_owed + :bonusPoints >= 0
+         AND bonus_points_owed + :bonusPoints <= points_owed + :points
       """;
 
   private static final String MISMATCHES =
@@ -145,7 +149,9 @@ public class MemberBalances {
   public Optional<Points> points(UUID memberId) {
     return jdbc.sql(POINTS)
         .param("memberId", memberId)
-        .query((row, number) -> new Points(row.getInt("balance"), row.getInt("points_owed")))
+        .query((row, number) ->
+            new Points(
+                row.getInt("balance"), row.getInt("points_owed"), row.getInt("bonus_points_owed")))
         .optional();
   }
 
@@ -155,11 +161,17 @@ public class MemberBalances {
    *
    * @param memberId the member
    * @param points the signed change
+   * @param bonusPoints the signed change to the part that came from a signup bonus, within points
    * @throws IllegalStateException if the member owes fewer points than are paid back, or there is
    *     no such member
    */
-  public void addOwed(UUID memberId, int points) {
-    int changed = jdbc.sql(ADD_OWED).param("memberId", memberId).param("points", points).update();
+  public void addOwed(UUID memberId, int points, int bonusPoints) {
+    int changed =
+        jdbc.sql(ADD_OWED)
+            .param("memberId", memberId)
+            .param("points", points)
+            .param("bonusPoints", bonusPoints)
+            .update();
     if (changed != 1) {
       throw new IllegalStateException(
           "Cannot change member %s's points owed by %d".formatted(memberId, points));
@@ -198,6 +210,7 @@ public class MemberBalances {
    *
    * @param balance the points they can spend
    * @param owed the points they owe from take-backs their balance could not cover
+   * @param bonusOwed the part of {@code owed} that came from a signup bonus
    */
-  public record Points(int balance, int owed) {}
+  public record Points(int balance, int owed, int bonusOwed) {}
 }
