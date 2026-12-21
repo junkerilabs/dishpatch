@@ -40,7 +40,13 @@ public enum LocationErrorCode implements ErrorCode {
   MAPS_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "Maps not set up"),
 
   /** Google Maps could not be reached or refused the request. */
-  MAPS_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Maps service unavailable");
+  MAPS_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Maps service unavailable"),
+
+  /**
+   * The customer paying every fee (option 3) stays off until a lawyer reviews the wording
+   * (KAN-228).
+   */
+  FEE_PAYER_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This fee payer is not available");
 
   private final HttpStatus status;
   private final String title;
