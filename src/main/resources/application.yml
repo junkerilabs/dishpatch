@@ -59,10 +59,10 @@ spring:
     enabled: true
     locations: classpath:db/migration
     # Migrations run as the schema owner, over the application's database URL. Migration V24
-    # grants the application's login its table rights. The URL is named here because Flyway cannot
-    # derive a connection from the timed data source; the prod profile and the tests supply it
-    # through their connection details instead.
-    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
+    # grants the application's login its table rights. The URL is the application's own, named
+    # here because Flyway cannot derive a connection from the timed data source; the prod profile
+    # and the tests supply it through their connection details instead.
+    url: ${spring.datasource.url}
     user: ${DATABASE_MIGRATION_USERNAME:dishpatch}
     password: ${DATABASE_MIGRATION_PASSWORD:}
   data:
