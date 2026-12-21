@@ -1,32 +1,29 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
-import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import dev.manish.dishpatch.identity.domain.Operator;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Platform operators' sign-in lockout (KAN-155), kept in single statements like tenant users'
- * lockout so two parallel attempts cannot lose a count. The backoff is the same; the limits come
- * from the operators' stricter settings. Operators belong to no tenant, so the statements run with
- * no tenant bound, as operator sign-in does.
+ * Platform operators' sign-in lockout (KAN-155). Each change loads the operator with a write lock
+ * first, so two parallel attempts cannot lose a count; the backoff itself lives in {@link
+ * Operator}. Callers run these inside a transaction.
  */
 @Component
 public class OperatorLockouts {
 
-  private final TenantJdbc jdbc;
+  private final OperatorRepository operators;
 
   /**
    * Creates the lockout writer.
    *
-   * @param jdbc runs the updates, outside any tenant
+   * @param operators the operator table
    */
-  OperatorLockouts(TenantJdbc jdbc) {
-    this.jdbc = jdbc;
+  OperatorLockouts(OperatorRepository operators) {
+    this.operators = operators;
   }
 
   /**
@@ -42,22 +39,9 @@ public class OperatorLockouts {
    */
   public Optional<Integer> recordFailure(
       String email, Instant now, int threshold, Duration firstLock, Duration maxLock) {
-    return jdbc.acrossTenants(
-            """
-            UPDATE platform_operators
-            SET failed_login_count = failed_login_count + 1,
-                locked_until = %s
-            WHERE email = :email
-            RETURNING failed_login_count
-            """
-                .formatted(SignInLockouts.NEXT_LOCKED_UNTIL))
-        .param("email", email)
-        .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
-        .param("threshold", threshold)
-        .param("firstLockSeconds", firstLock.toSeconds())
-        .param("maxLockSeconds", maxLock.toSeconds())
-        .query(Integer.class)
-        .optional();
+    return operators
+        .findLockedByEmail(email)
+        .map(operator -> operator.recordWrongPassword(now, threshold, firstLock, maxLock));
   }
 
   /**
@@ -67,12 +51,9 @@ public class OperatorLockouts {
    * @return the rows changed: 1 when there was something to clear, otherwise 0
    */
   public int clear(UUID operatorId) {
-    return jdbc.acrossTenants(
-            """
-            UPDATE platform_operators SET failed_login_count = 0, locked_until = NULL
-            WHERE id = :id AND (failed_login_count > 0 OR locked_until IS NOT NULL)
-            """)
-        .param("id", operatorId)
-        .update();
+    return operators
+        .findLockedById(operatorId)
+        .map(operator -> operator.clearWrongPasswords() ? 1 : 0)
+        .orElse(0);
   }
 }

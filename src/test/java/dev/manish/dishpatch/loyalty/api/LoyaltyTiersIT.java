@@ -261,6 +261,35 @@ class LoyaltyTiersIT {
   }
 
   @Test
+  void archivingTheOnlyTier_movesItsMembersToNoTier_andRecordsEachOnce() throws Exception {
+    UUID first = memberWith(tenants.owner(), 150);
+    UUID second = memberWith(tenants.owner(), 300);
+    String silver = create(tenants.owner(), TestData.title(), 100);
+    as(
+            "OWNER",
+            tenants.owner(),
+            put("/api/v1/loyalty/settings").header(HttpHeaders.IF_MATCH, "\"0\"").content(TIERS_ON))
+        .andExpect(status().isOk());
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> silver.equals(tierOf(first)) && silver.equals(tierOf(second)));
+
+    as(
+            "OWNER",
+            tenants.owner(),
+            delete("%s/%s".formatted(TIERS, silver)).header(HttpHeaders.IF_MATCH, "\"0\""))
+        .andExpect(status().isNoContent());
+
+    // One batch moves both members to no tier: the tier ids it writes are null.
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> tierOf(first) == null && tierOf(second) == null);
+    assertThat(TwoTenants.as(tenants.owner(), refresh::refreshAll)).isZero();
+    assertThat(changes(first)).containsExactly("QUALIFIED %s".formatted(silver), "TIER_REMOVED -");
+    assertThat(changes(second)).containsExactly("QUALIFIED %s".formatted(silver), "TIER_REMOVED -");
+  }
+
+  @Test
   void refreshAll_worksThroughMoreMembersThanOneBatch() throws Exception {
     as(
             "OWNER",
