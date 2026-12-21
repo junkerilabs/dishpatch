@@ -40,6 +40,10 @@ import org.springframework.stereotype.Component;
  *     .param("status", "OPEN")
  *     .query(Long.class)
  *     .single();
+ *
+ * tenantJdbc.batchUpdate(
+ *     "update orders set status = :status where tenant_id = :tenantId and id = :id",
+ *     List.of(Map.of("id", first, "status", "READY"), Map.of("id", second, "status", "READY")));
  * }</pre>
  */
 @Component
