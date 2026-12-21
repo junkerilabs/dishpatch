@@ -55,7 +55,7 @@ public class Announcement extends TenantOwnedEntity {
    */
   public Announcement(UUID locationId, Content content) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    change(content);
+    apply(content);
   }
 
   /**
@@ -63,7 +63,11 @@ public class Announcement extends TenantOwnedEntity {
    *
    * @param content the new content
    */
-  public final void change(Content content) {
+  public void change(Content content) {
+    apply(content);
+  }
+
+  private void apply(Content content) {
     Objects.requireNonNull(content, "content");
     this.title = content.title();
     this.body = content.body();
