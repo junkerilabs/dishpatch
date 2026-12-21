@@ -113,8 +113,11 @@ check answers those for each printer model, on the local stack, with throwaway c
    computer for the application. Then start the broker with its TLS listener, published on the
    network: `docker compose -f docker-compose.yml -f docker-compose.printer-tls.yaml up -d --wait`.
 3. **The printer.** In the setup tool, turn TLS on, set the port to 8883 and keep the address from
-   section 3. Note whether the tool has any place to load a CA certificate, a client certificate or a
-   key, and take a screenshot of its TLS settings.
+   section 3. If the tool has a place for a CA certificate, load the test CA,
+   `target/printer-tls/ca/ca.pem`, so the printer trusts the `good` certificate. Note any place to
+   load a client certificate or key, and take a screenshot of its TLS settings. If the tool has no
+   CA field and the printer refuses `good` in step 4, note that: it means the printer checks
+   certificates against its own list of public CAs, which this local test can't satisfy.
 4. **Signs in over TLS?** `docker compose logs -f mosquitto` shows `New connection from ... on port
    8883` and then the CPU id as a new client. Then run section 4 (`scripts/printer-test.sh`): a
    `PRINTED` test page, the status line (`"online":true`, paper and cover problems) and a clean cut

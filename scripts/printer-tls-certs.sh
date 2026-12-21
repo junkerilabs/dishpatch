@@ -24,7 +24,7 @@ sign() {
   local ca=$1 name=$2 start=$3 end=$4 san=$5
   mkdir -p "$DIR/$name"
   openssl req -new -newkey rsa:2048 -nodes -subj "/CN=dishpatch printer TLS check" \
-    -keyout "$DIR/$name/privkey.pem" -out "$DIR/$name/request.csr" 2>/dev/null
+    -keyout "$DIR/$name/privkey.pem" -out "$DIR/$name/request.csr"
   printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\n' "$san" > "$DIR/$name/ext.cnf"
   # "openssl ca" is the one signing command that takes exact start and end dates on both
   # OpenSSL and LibreSSL, which the expired certificate needs.
@@ -34,15 +34,17 @@ sign() {
   [ -f "$DIR/$ca/serial" ] || echo 01 > "$DIR/$ca/serial"
   openssl ca -batch -notext -config "$DIR/$ca/ca.cnf" -cert "$DIR/$ca/ca.pem" \
     -keyfile "$DIR/$ca/ca.key" -in "$DIR/$name/request.csr" -out "$DIR/$name/fullchain.pem" \
-    -startdate "$start" -enddate "$end" -extfile "$DIR/$name/ext.cnf" 2>/dev/null
+    -startdate "$start" -enddate "$end" -extfile "$DIR/$name/ext.cnf"
   rm -f "$DIR/$name/request.csr"
+  # The broker runs as its own user in the container and must read the key. The keys stay out of
+  # other local users' reach because $DIR itself is owner-only (see make).
   chmod 644 "$DIR/$name/privkey.pem"
 }
 
 make_ca() {
   mkdir -p "$DIR/$1"
   openssl req -x509 -new -newkey rsa:2048 -nodes -days 30 -subj "/CN=$2" \
-    -keyout "$DIR/$1/ca.key" -out "$DIR/$1/ca.pem" 2>/dev/null
+    -keyout "$DIR/$1/ca.key" -out "$DIR/$1/ca.pem"
 }
 
 case "${1:-}" in
@@ -51,6 +53,8 @@ case "${1:-}" in
     [ -n "$address" ] || usage
     if [[ "$address" =~ ^[0-9.]+$ ]]; then san="IP:$address"; else san="DNS:$address"; fi
     rm -rf "$DIR"
+    mkdir -p "$DIR"
+    chmod 700 "$DIR"
     make_ca ca "dishpatch printer TLS test CA"
     make_ca other-ca "a CA the printer has never seen"
     today="$(date -u +%y%m%d)000000Z"
