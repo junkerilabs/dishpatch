@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
@@ -15,7 +16,9 @@ import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -57,7 +60,7 @@ class GuestOrderE2eIT extends ApiE2eTest {
             menu ->
                 OrderFixtures.guestPickup(
                     location, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-7", coupon));
-    UUID staff = UUID.randomUUID();
+    final UUID staff = saveUser(tenant, newEmail(), Role.STAFF).getId();
     TwoTenants.as(
         tenant,
         () ->
@@ -81,7 +84,7 @@ class GuestOrderE2eIT extends ApiE2eTest {
     ApiSession guest = browser(tenant);
 
     var found =
-        lookUp(guest, "MS-7", "ANA@example.com")
+        lookUp(guest, "MS-7", OrderFixtures.GUEST_EMAIL.toUpperCase(Locale.ROOT))
             .expectStatus()
             .isOk()
             .expectHeader()
@@ -90,7 +93,7 @@ class GuestOrderE2eIT extends ApiE2eTest {
             .returnResult();
     JsonNode body = JsonMapper.shared().readTree(found.getResponseBody());
     assertThat(body.get("id").asString()).isEqualTo(order.toString());
-    assertThat(body.get("guest").get("email").asString()).isEqualTo("ana@example.com");
+    assertThat(body.get("guest").get("email").asString()).isEqualTo(OrderFixtures.GUEST_EMAIL);
     JsonNode confirmed = body.get("history").get(1);
     assertThat(confirmed.get("to").asString()).isEqualTo("CONFIRMED");
     assertThat(confirmed.get("reason").asString()).isEqualTo("Kitchen has it");
@@ -99,35 +102,39 @@ class GuestOrderE2eIT extends ApiE2eTest {
         .doesNotContain(staff.toString());
 
     guest
-        .get(PATH + "/" + token)
+        .get(byLink(token))
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.orderNumber")
         .isEqualTo("MS-7");
-    lookUp(guest, "MS-7", "someone@example.com")
+    lookUp(guest, "MS-7", TestData.email())
         .expectStatus()
         .isNotFound()
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("ORDER_NOT_FOUND");
-    guest.get(PATH + "/" + token + "x").expectStatus().isNotFound();
+    guest.get(byLink("%sx".formatted(token))).expectStatus().isNotFound();
 
     ApiSession elsewhere = browser(newTenant());
-    lookUp(elsewhere, "MS-7", "ana@example.com").expectStatus().isNotFound();
-    elsewhere.get(PATH + "/" + token).expectStatus().isNotFound();
+    lookUp(elsewhere, "MS-7", OrderFixtures.GUEST_EMAIL).expectStatus().isNotFound();
+    elsewhere.get(byLink(token)).expectStatus().isNotFound();
   }
 
   @Test
   void signedInCustomersOrders_cannotBeFoundAsGuestOrders() {
     Tenant tenant = newTenant();
     final UUID location = stripeAccounts.saveLocation(tenant);
-    UUID customer = UUID.randomUUID();
+    final UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     save(
         tenant,
         menu -> OrderFixtures.customerPickupPaidOnline(location, customer, menu.colaId(), "MS-8"));
 
-    lookUp(browser(tenant), "MS-8", "ana@example.com").expectStatus().isNotFound();
+    lookUp(browser(tenant), "MS-8", OrderFixtures.GUEST_EMAIL).expectStatus().isNotFound();
+  }
+
+  private static String byLink(String token) {
+    return "%s/%s".formatted(PATH, token);
   }
 
   private ResponseSpec lookUp(ApiSession session, String orderNumber, String email) {

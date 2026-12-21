@@ -39,7 +39,7 @@ class GuestOrderLookupLimitsTest {
         })
         .anySatisfy(policy -> {
           assertThat(policy.method()).isEqualTo(HttpMethod.GET);
-          assertThat(policy.path()).isEqualTo(GuestOrderController.PATH + "/*");
+          assertThat(policy.path()).isEqualTo("%s/*".formatted(GuestOrderController.PATH));
         });
   }
 

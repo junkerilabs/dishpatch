@@ -15,10 +15,12 @@ import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -56,14 +58,15 @@ class GuestOrdersTest {
   @Test
   void byNumber_matchesTheEmailInAnyCase_andMissesReadAsNotFound() {
     Order order = guestOrder();
-    when(orders.findFirstByOrderNumberAndGuestEmailOrderByPlacedAtDesc("MS-1", "ana@example.com"))
+    String email = OrderFixtures.GUEST_EMAIL;
+    when(orders.findFirstByOrderNumberAndGuestEmailOrderByPlacedAtDesc("MS-1", email))
         .thenReturn(Optional.of(order));
     GuestOrders guests = at(OrderFixtures.PLACED_AT);
 
-    Detail found = guests.byNumber(" MS-1 ", " Ana@Example.COM ");
+    Detail found = guests.byNumber(" MS-1 ", " %s ".formatted(email.toUpperCase(Locale.ROOT)));
 
     assertThat(found.order().id()).isEqualTo(order.getId());
-    assertThatThrownBy(() -> guests.byNumber("MS-1", "someone@example.com"))
+    assertThatThrownBy(() -> guests.byNumber("MS-1", TestData.email()))
         .isInstanceOf(DomainException.class)
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(OrderErrorCode.ORDER_NOT_FOUND);
