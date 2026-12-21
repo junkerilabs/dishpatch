@@ -20,12 +20,14 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -71,11 +73,35 @@ class StripeWebhooksTest {
 
   @Test
   void receive_answersRedeliveriesWithoutStoringThemAgain() {
-    doThrow(new DataIntegrityViolationException("duplicate"))
+    doThrow(violation(StripeWebhooks.EVENT_ID_CONSTRAINT))
         .when(inbox)
         .store(any(), any(), any(), any());
 
     assertThat(webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET))).isFalse();
+  }
+
+  @Test
+  void receive_passesOnOtherIntegrityFailures_soStripeRetries() {
+    DataIntegrityViolationException other =
+        violation("fk_integration_events_tenant_id_location_id");
+    doThrow(other).when(inbox).store(any(), any(), any(), any());
+
+    assertThatThrownBy(() -> webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET)))
+        .isSameAs(other);
+  }
+
+  @Test
+  void receive_refusesLocationsWithNoWebhookSecret_asNotConfigured() {
+    when(integrations.credentials(location, IntegrationProvider.STRIPE))
+        .thenReturn(
+            Optional.of(
+                new IntegrationCredentials(
+                    location, IntegrationProvider.STRIPE, Map.of(), Map.of())));
+
+    assertRefused(
+        () -> webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET)),
+        PaymentErrorCode.PAYMENTS_NOT_CONFIGURED);
+    verifyNoInteractions(inbox);
   }
 
   @Test
@@ -139,6 +165,12 @@ class StripeWebhooksTest {
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  private static DataIntegrityViolationException violation(String constraint) {
+    return new DataIntegrityViolationException(
+        "could not execute statement",
+        new ConstraintViolationException("violated", new SQLException("violated"), constraint));
   }
 
   private static byte[] bytes(String text) {
