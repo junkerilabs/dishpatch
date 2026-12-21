@@ -163,6 +163,7 @@ public class LoyaltyMemberAdmin {
         userId,
         identity.name(),
         identity.email(),
+        identity.accountActive(),
         view,
         override,
         directory.rewardsRedeemed(member.getId()),
@@ -370,6 +371,7 @@ public class LoyaltyMemberAdmin {
    * @param userId the user who is the member
    * @param name their name
    * @param email their email
+   * @param accountActive whether their account can sign in; false once it is disabled
    * @param standing their points, tier and progress as they see them
    * @param tierOverride the tier staff set, or {@code null}
    * @param rewardsRedeemed the rewards they redeemed, not counting those given back
@@ -380,6 +382,7 @@ public class LoyaltyMemberAdmin {
       UUID userId,
       String name,
       String email,
+      boolean accountActive,
       MemberView standing,
       TierOverride tierOverride,
       long rewardsRedeemed,

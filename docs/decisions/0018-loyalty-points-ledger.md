@@ -141,9 +141,12 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   matched literally. The tier the list shows and filters on is the tier in force as of the last
   tier refresh (an override in force, otherwise the stored tier), worked out in the list's SQL;
   a member's page works it out from their points at the time of the read, as self-service does.
-  A member's name and email live in the identity module's `users` table, which publishes no
-  lookup for other modules, so loyalty's infrastructure reads it in plain SQL bound to the
-  tenant (`MemberDirectory`, `LedgerReports`) and never writes it.
+  A member's name, email and whether their account is active come from the identity module's
+  published view, `identity_user_directory` (ADR 0002), read in plain SQL bound to the tenant
+  (`MemberDirectory`, `LedgerReports`, `MemberBalances`), never from the `users` table. A
+  disabled account stays in the list with `accountActive` false, since its points are still
+  owed; a member's user can't be deleted (the foreign key restricts it), and a renamed or
+  anonymized user shows as the view does.
 - **Manual adjustments** (`POST /members/{userId}/adjustments`). One `ADJUSTMENT` ledger row
   posted through `LoyaltyLedger.post`, never an edit of the balance, with a required reason the
   member sees (1 to 255 characters), an optional note only staff see and the staff member as

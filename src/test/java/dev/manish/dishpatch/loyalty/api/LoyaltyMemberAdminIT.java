@@ -2,6 +2,7 @@ package dev.manish.dishpatch.loyalty.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -40,6 +41,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -472,6 +474,56 @@ class LoyaltyMemberAdminIT {
             "OWNER",
             post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(5, "Hi")))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void list_keepsDisabledAccountsMarked_showsChangedDetails_andUsersWithPointsStay()
+      throws Exception {
+    String token = TestData.hex(8);
+    UUID active = memberNamed("%s Avery".formatted(token), 10);
+    UUID disabled = memberNamed("%s Dana".formatted(token), 20);
+    UUID erased = memberNamed("%s Erin".formatted(token), 30);
+    jdbc.sql("update users set status = 'DISABLED' where id = :id").param("id", disabled).update();
+    // What an anonymization does to the user: the view and the list follow it.
+    jdbc.sql("update users set name = :name, email = :email where id = :id")
+        .param("id", erased)
+        .param("name", "%s Former customer".formatted(token))
+        .param("email", "erased-%s@example.invalid".formatted(token))
+        .update();
+
+    staff("MANAGER", get(MEMBERS).param("search", token).param("sort", "name,asc"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.members", hasSize(3)))
+        .andExpect(jsonPath("$.members[0].userId").value(active.toString()))
+        .andExpect(jsonPath("$.members[0].accountActive").value(true))
+        .andExpect(jsonPath("$.members[1].userId").value(disabled.toString()))
+        .andExpect(jsonPath("$.members[1].accountActive").value(false))
+        .andExpect(jsonPath("$.members[1].balance").value(20))
+        .andExpect(jsonPath("$.members[2].userId").value(erased.toString()))
+        .andExpect(jsonPath("$.members[2].name").value("%s Former customer".formatted(token)));
+    staff("MANAGER", get("%s/%s".formatted(MEMBERS, disabled)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.accountActive").value(false));
+
+    // A member's user can't be deleted, so the list never loses a balance it still owes.
+    assertThatThrownBy(
+            () -> jdbc.sql("delete from users where id = :id").param("id", active).update())
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void search_neverFindsAnotherRestaurantsMembers() throws Exception {
+    String token = TestData.hex(8);
+    memberNamed("%s Sam".formatted(token), 40);
+    Tenant other = tenants.other();
+    UUID otherOwner = user(other, "%s Other owner".formatted(token));
+
+    staffIn(other, otherOwner, "OWNER", get(MEMBERS).param("search", token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.members").isEmpty());
+    staff("OWNER", get(MEMBERS).param("search", token))
+        .andExpect(jsonPath("$.members", hasSize(1)));
   }
 
   private MockHttpServletRequestBuilder override(

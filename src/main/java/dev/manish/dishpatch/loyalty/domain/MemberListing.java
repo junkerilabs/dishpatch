@@ -11,6 +11,7 @@ import java.util.UUID;
  * @param userId the user who is the member
  * @param name their name
  * @param email their email
+ * @param accountActive whether their account can sign in; false once it is disabled
  * @param joinedAt when they became a member
  * @param balance the points they can spend
  * @param lifetimePoints the points earned all time
@@ -26,6 +27,7 @@ public record MemberListing(
     UUID userId,
     String name,
     String email,
+    boolean accountActive,
     Instant joinedAt,
     int balance,
     int lifetimePoints,

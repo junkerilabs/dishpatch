@@ -19,8 +19,9 @@ import org.springframework.stereotype.Component;
 /**
  * Reads members for staff (KAN-127): the member list with each member's name and email, one
  * member's identity, their tier changes and how many rewards they redeemed. Plain SQL for the
- * current tenant, because a member's name and email live in the identity module's {@code users}
- * table, which publishes no lookup for other modules; these queries only read it.
+ * current tenant. A member's name, email and whether their account is active come from the identity
+ * module's published view, {@code identity_user_directory} (ADR 0002), so search and sort stay in
+ * one query; a disabled account stays in the list, marked, since its points are still owed.
  *
  * <p>The tier shown and filtered on is the tier in force as of the last tier refresh: a staff
  * override while it lasts and its tier can be reached, otherwise the tier the member's points
@@ -32,9 +33,9 @@ public class MemberDirectory {
 
   private static final String BY_USER =
       """
-      SELECT m.id AS member_id, m.user_id, u.name, u.email
+      SELECT m.id AS member_id, m.user_id, u.name, u.email, u.active
         FROM loyalty_members m
-        JOIN users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id
+        JOIN identity_user_directory u ON u.tenant_id = m.tenant_id AND u.user_id = m.user_id
        WHERE m.tenant_id = :tenantId AND m.user_id = :userId
       """;
 
@@ -45,7 +46,7 @@ public class MemberDirectory {
         FROM loyalty_tier_changes c
         LEFT JOIN loyalty_tiers f ON f.tenant_id = c.tenant_id AND f.id = c.from_tier_id
         LEFT JOIN loyalty_tiers t ON t.tenant_id = c.tenant_id AND t.id = c.to_tier_id
-        LEFT JOIN users u ON u.tenant_id = c.tenant_id AND u.id = c.created_by
+        LEFT JOIN identity_user_directory u ON u.tenant_id = c.tenant_id AND u.user_id = c.created_by
        WHERE c.tenant_id = :tenantId AND c.member_id = :memberId
        ORDER BY c.created_at DESC, c.id DESC
        FETCH FIRST :limit ROWS ONLY
@@ -110,7 +111,8 @@ public class MemberDirectory {
                 row.getObject("member_id", UUID.class),
                 row.getObject("user_id", UUID.class),
                 row.getString("name"),
-                row.getString("email")))
+                row.getString("email"),
+                row.getBoolean("active")))
         .optional();
   }
 
@@ -182,7 +184,8 @@ public class MemberDirectory {
     return jdbc.sql(
             """
             SELECT x.* FROM (
-              SELECT m.id AS member_id, m.user_id, u.name, u.email, m.created_at, m.balance,
+              SELECT m.id AS member_id, m.user_id, u.name, u.email, u.active, m.created_at,
+                     m.balance,
                      m.lifetime_points, m.last_activity_at, m.left_at,
                      CASE WHEN :tiersEnabled THEN COALESCE(ot.id, rt.id) END AS tier_id,
                      CASE WHEN :tiersEnabled THEN COALESCE(ot.name, rt.name) END AS tier_name,
@@ -190,7 +193,7 @@ public class MemberDirectory {
                      lower(u.name) AS sort_name,
                      COALESCE(m.last_activity_at, :epoch) AS sort_activity
                 FROM loyalty_members m
-                JOIN users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id
+                JOIN identity_user_directory u ON u.tenant_id = m.tenant_id AND u.user_id = m.user_id
                 LEFT JOIN loyalty_tiers rt
                   ON rt.tenant_id = m.tenant_id AND rt.id = m.tier_id
                  AND rt.active AND rt.archived_at IS NULL
@@ -219,6 +222,7 @@ public class MemberDirectory {
         row.getObject("user_id", UUID.class),
         row.getString("name"),
         row.getString("email"),
+        row.getBoolean("active"),
         instant(row.getObject("created_at", OffsetDateTime.class)),
         row.getInt("balance"),
         row.getInt("lifetime_points"),
@@ -274,6 +278,8 @@ public class MemberDirectory {
    * @param userId the user who is the member
    * @param name their name
    * @param email their email
+   * @param accountActive whether their account can sign in; false once it is disabled
    */
-  public record MemberIdentity(UUID memberId, UUID userId, String name, String email) {}
+  public record MemberIdentity(
+      UUID memberId, UUID userId, String name, String email, boolean accountActive) {}
 }

@@ -69,6 +69,7 @@ class MemberSortTest {
         UUID.randomUUID(),
         "Ana~Smith",
         "ana@example.com",
+        true,
         JOINED,
         120,
         900,

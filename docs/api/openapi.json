@@ -10768,6 +10768,9 @@
       "MemberDetail" : {
         "type" : "object",
         "properties" : {
+          "accountActive" : {
+            "type" : "boolean"
+          },
           "email" : {
             "type" : "string"
           },
@@ -10817,6 +10820,9 @@
       "MemberResponse" : {
         "type" : "object",
         "properties" : {
+          "accountActive" : {
+            "type" : "boolean"
+          },
           "balance" : {
             "type" : "integer",
             "format" : "int32"

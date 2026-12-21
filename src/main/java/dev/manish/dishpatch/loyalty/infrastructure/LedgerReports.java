@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
  * Reads the points ledger for staff (KAN-127, KAN-128): every row with the member's name and email,
  * the campaign or reward it names and who made it, newest first, read by keyset on the row's time
  * and id. Plain SQL for the current tenant, because the names live in other tables, the member's in
- * the identity module's {@code users} table, which these queries only read.
+ * the identity module's published view, {@code identity_user_directory} (ADR 0002).
  */
 @Component
 public class LedgerReports {
@@ -80,10 +80,10 @@ public class LedgerReports {
                    m.user_id, u.name AS member_name, u.email AS member_email
               FROM loyalty_ledger_entries e
               JOIN loyalty_members m ON m.tenant_id = e.tenant_id AND m.id = e.member_id
-              JOIN users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id
+              JOIN identity_user_directory u ON u.tenant_id = m.tenant_id AND u.user_id = m.user_id
               LEFT JOIN loyalty_campaigns c ON c.tenant_id = e.tenant_id AND c.id = e.campaign_id
               LEFT JOIN loyalty_rewards r ON r.tenant_id = e.tenant_id AND r.id = e.reward_id
-              LEFT JOIN users cu ON cu.tenant_id = e.tenant_id AND cu.id = e.created_by
+              LEFT JOIN identity_user_directory cu ON cu.tenant_id = e.tenant_id AND cu.user_id = e.created_by
              WHERE e.tenant_id = :tenantId%s
              ORDER BY e.created_at DESC, e.id DESC
              FETCH FIRST :limit ROWS ONLY

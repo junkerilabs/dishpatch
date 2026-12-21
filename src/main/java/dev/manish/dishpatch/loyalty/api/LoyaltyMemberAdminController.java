@@ -462,6 +462,7 @@ public class LoyaltyMemberAdminController {
    * @param userId the user who is the member; the id in the member's paths
    * @param name their name
    * @param email their email
+   * @param accountActive whether their account can sign in; false once it is disabled
    * @param joinedAt when they became a member
    * @param leftAt when they opted out; absent while in the program
    * @param balance the points they can spend
@@ -476,6 +477,7 @@ public class LoyaltyMemberAdminController {
       UUID userId,
       String name,
       String email,
+      boolean accountActive,
       Instant joinedAt,
       Instant leftAt,
       int balance,
@@ -492,6 +494,7 @@ public class LoyaltyMemberAdminController {
           member.userId(),
           member.name(),
           member.email(),
+          member.accountActive(),
           member.joinedAt(),
           member.leftAt(),
           member.balance(),
