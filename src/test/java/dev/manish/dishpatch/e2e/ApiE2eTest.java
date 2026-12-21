@@ -52,7 +52,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({
   PostgresContainerConfiguration.class,
   ApiE2eTest.Settings.class,
-  FakeImageStore.Config.class
+  FakeImageStore.Config.class,
+  StripeStub.class
 })
 abstract class ApiE2eTest {
 

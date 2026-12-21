@@ -1,0 +1,215 @@
+package dev.manish.dishpatch.payment.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.PayableOrder;
+import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.PaymentVerification;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
+
+class PaymentSettlementTest {
+
+  private static final Money TOTAL = Money.of("2.50", "USD");
+
+  private final UUID tenantId = UUID.randomUUID();
+  private final UUID orderId = UUID.randomUUID();
+  private final UUID locationId = UUID.randomUUID();
+  private final PaymentRepository payments = mock(PaymentRepository.class);
+  private final PayableOrders orders = mock(PayableOrders.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private static final Instant NOW = Instant.parse("2026-12-21T10:30:00Z");
+
+  private final PaymentSettlement settlement =
+      new PaymentSettlement(payments, orders, events, Clock.fixed(NOW, ZoneOffset.UTC));
+  private Payment payment;
+  private TenantContext.Scope tenant;
+
+  @BeforeEach
+  void storePayment() {
+    tenant = TenantContext.open(tenantId);
+    payment =
+        Payment.stripe(
+            orderId, locationId, 1, "pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD, TOTAL);
+    ReflectionTestUtils.setField(payment, "id", UUID.randomUUID());
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    order(true);
+  }
+
+  @AfterEach
+  void unbindTenant() {
+    tenant.close();
+  }
+
+  @Test
+  void matchingSuccess_marksTheOrderPaidAndAuditsIt() {
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.PAID);
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    verify(orders).markPaid(orderId);
+    assertThat(audited().action()).isEqualTo("PAYMENT_RECEIVED");
+  }
+
+  @Test
+  void mismatchedSuccess_flagsThePaymentAndLeavesTheOrderUnpaid() {
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId)))
+        .isEqualTo(Settlement.FLAGGED);
+
+    assertThat(payment.getFlagReason()).isPresent();
+    assertThat(payment.getFlaggedAt()).contains(NOW);
+    verify(orders, never()).markPaid(any());
+    AuditEvent event = audited();
+    assertThat(event.action()).isEqualTo("PAYMENT_FLAGGED");
+    assertThat(event.outcome()).isEqualTo(AuditEvent.Outcome.FAILURE);
+    assertThat(event.targetId()).isEqualTo(payment.getId().toString());
+  }
+
+  @Test
+  void repeatedMismatch_isFlaggedOnce() {
+    settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId));
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId)))
+        .isEqualTo(Settlement.FLAGGED);
+
+    verify(events).publishEvent(any(AuditEvent.class));
+  }
+
+  @Test
+  void successForPaidOrders_changesNothingMore() {
+    order(false);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.UNCHANGED);
+
+    verify(orders, never()).markPaid(any());
+  }
+
+  @Test
+  void successForAttemptEndedHereAsCancelled_paysTheOrder_andIsFlagged() {
+    payment.update(PaymentStatus.CANCELED);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.PAID);
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    assertThat(payment.getFlagReason()).contains(Payment.SUCCEEDED_AFTER_CANCEL);
+    verify(orders).markPaid(orderId);
+    verify(events, times(2)).publishEvent(any(AuditEvent.class));
+  }
+
+  @Test
+  void successForCancelledOrders_isFlaggedForRefund_andTheOrderStaysCancelled() {
+    order(OrderStatus.CANCELLED, false);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.FLAGGED);
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(payment.getFlagReason()).contains(PaymentSettlement.CANCELLED_BEFORE_PAYMENT);
+    assertThat(payment.getFlaggedAt()).contains(NOW);
+    verify(orders, never()).markPaid(any());
+    assertThat(audited().action()).isEqualTo("PAYMENT_FLAGGED");
+  }
+
+  @Test
+  void disputeOfAnAlreadyFlaggedPayment_isStillShownToStaff() {
+    settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId));
+
+    assertThat(settlement.dispute("pi_1", "fraudulent")).isEqualTo(Settlement.FLAGGED);
+
+    assertThat(payment.getFlagReason())
+        .hasValueSatisfying(reason ->
+            assertThat(reason)
+                .startsWith("The customer disputed this payment with their bank")
+                .contains("(reason: fraudulent)")
+                .contains("does not match its order"));
+    verify(payments, times(2)).saveAndFlush(payment);
+  }
+
+  @Test
+  void otherStatuses_onlyMoveThePayment_andLateOnesAreIgnored() {
+    assertThat(settlement.settle(report(PaymentStatus.PROCESSING, 250, orderId)))
+        .isEqualTo(Settlement.UPDATED);
+    assertThat(settlement.settle(report(PaymentStatus.PROCESSING, 250, orderId)))
+        .isEqualTo(Settlement.UNCHANGED);
+    settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId));
+
+    assertThat(settlement.settle(report(PaymentStatus.REQUIRES_ACTION, 250, orderId)))
+        .isEqualTo(Settlement.UNCHANGED);
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+  }
+
+  @Test
+  void unknownPayments_areLeftAlone() {
+    assertThat(
+            settlement.settle(
+                new ReportedPayment(
+                    "pi_other", PaymentStatus.SUCCEEDED, 250, TOTAL.currency(), Map.of())))
+        .isEqualTo(Settlement.UNKNOWN);
+
+    verify(payments, never()).saveAndFlush(any());
+  }
+
+  private void order(boolean awaitingPayment) {
+    order(OrderStatus.PENDING, awaitingPayment);
+  }
+
+  private void order(OrderStatus status, boolean awaitingPayment) {
+    when(orders.find(orderId))
+        .thenReturn(
+            Optional.of(
+                new PayableOrder(
+                    orderId,
+                    locationId,
+                    "MS-1",
+                    Optional.empty(),
+                    status,
+                    true,
+                    awaitingPayment,
+                    TOTAL)));
+  }
+
+  private ReportedPayment report(PaymentStatus status, long amount, UUID order) {
+    return new ReportedPayment(
+        "pi_1",
+        status,
+        amount,
+        TOTAL.currency(),
+        Map.of(
+            PaymentVerification.TENANT_ID, tenantId.toString(),
+            PaymentVerification.ORDER_ID, order.toString(),
+            PaymentVerification.LOCATION_ID, locationId.toString()));
+  }
+
+  private AuditEvent audited() {
+    ArgumentCaptor<AuditEvent> event = ArgumentCaptor.forClass(AuditEvent.class);
+    verify(events).publishEvent(event.capture());
+    return event.getValue();
+  }
+}
