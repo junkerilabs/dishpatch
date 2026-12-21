@@ -99,6 +99,27 @@ class StripePlatformPropertiesTest {
   }
 
   @Test
+  void startsWithTwoLiveKeys_andSaysSo() {
+    runner
+        .withPropertyValues(
+            PREFIX + "secret-key=sk_live_stub", PREFIX + "publishable-key=pk_live_stub")
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          StripePlatformProperties properties = context.getBean(StripePlatformProperties.class);
+          assertThat(properties.live()).isTrue();
+          assertThat(properties.toString()).contains("live=true").doesNotContain("sk_live_stub");
+        });
+  }
+
+  @Test
+  void refusesToStart_withMalformedConnectWebhookSecret() {
+    runner
+        .withPropertyValues(PREFIX + "connect-webhook-secret=whsec_")
+        .run(context ->
+            assertThat(failureText(context.getStartupFailure())).contains("connectWebhookSecret"));
+  }
+
+  @Test
   void refusesToStart_whenOneKeyIsLiveAndOneIsTest() {
     runner
         .withPropertyValues(PREFIX + "publishable-key=pk_live_stub")
