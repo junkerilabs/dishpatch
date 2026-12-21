@@ -104,6 +104,13 @@ class AuthorizationMatrixIT {
   /** Owners and managers, who organize the menu. */
   private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
+  /** A new item that passes validation, in a category no tenant has. */
+  private static final String SAMPLE_ITEM =
+      """
+      {"categoryId":"%s","name":"Dal","price":"9.50"}\
+      """
+          .formatted(UUID.randomUUID());
+
   /** Staff, managers and owners of a location. */
   private static final Set<Caller> STAFF_AND_ABOVE =
       EnumSet.of(Caller.STAFF, Caller.MANAGER, Caller.OWNER);
@@ -114,6 +121,9 @@ class AuthorizationMatrixIT {
   private static final String REVIEWS = "/api/v1/locations/{locationId}/reviews";
 
   private static final String PRINTERS = "/api/v1/locations/{locationId}/printers";
+
+  private static final String PRINT_JOBS =
+      "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
 
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
@@ -352,6 +362,39 @@ class AuthorizationMatrixIT {
               "/api/v1/menu/categories/order",
               MENU_EDITORS,
               "{\"categoryIds\":[]}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/menu/items",
+              MENU_EDITORS,
+              "?categoryId=%s".formatted(UUID.randomUUID())),
+          new Endpoint(HttpMethod.POST, "/api/v1/menu/items", MENU_EDITORS, SAMPLE_ITEM),
+          new Endpoint(
+              HttpMethod.PATCH, "/api/v1/menu/items/{itemId}", MENU_EDITORS, json("name", "Dal")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/availability",
+              MENU_EDITORS,
+              json("availability", "AVAILABLE")),
+          new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/archive", MENU_EDITORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/restore", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/order",
+              MENU_EDITORS,
+              """
+              {"categoryId":"%s","itemIds":[]}\
+              """
+                  .formatted(UUID.randomUUID())),
+          new Endpoint(HttpMethod.GET, "/api/v1/menu/items/{itemId}/locations", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/locations/{locationId}",
+              MENU_EDITORS,
+              json("availability", "AVAILABLE")),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/menu/items/{itemId}/locations/{locationId}",
+              MENU_EDITORS),
           new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
           new Endpoint(
               HttpMethod.POST,
@@ -378,6 +421,10 @@ class AuthorizationMatrixIT {
               "{\"cpuId\": \"60A44C3B0F12\", \"name\": \"Kitchen\", \"role\": \"KITCHEN\"}"),
           new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINT_JOBS, STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST, PRINT_JOBS, STAFF_AND_ABOVE, json("document", "KITCHEN_TICKET")),
           new Endpoint(HttpMethod.GET, PRINTER_SETTINGS, MANAGERS_AND_OWNERS),
           new Endpoint(
               HttpMethod.PUT,
@@ -509,7 +556,7 @@ class AuthorizationMatrixIT {
         });
     Set<String> withSample = new TreeSet<>();
     MATRIX.stream()
-        .filter(endpoint -> endpoint.body() != null)
+        .filter(endpoint -> endpoint.body() != null && endpoint.method() != HttpMethod.GET)
         .forEach(endpoint -> withSample.add(endpoint.toString()));
 
     assertThat(withSample)
@@ -554,7 +601,8 @@ class AuthorizationMatrixIT {
     // Path variables get random ids: the security rules decide before any lookup.
     String path = endpoint.path().replaceAll("\\{[^}]+}", UUID.randomUUID().toString());
     MockHttpServletRequestBuilder request =
-        request(endpoint.method(), concrete(endpoint.path())).header("X-Tenant", slug);
+        request(endpoint.method(), concrete(endpoint.path()) + query(endpoint))
+            .header("X-Tenant", slug);
     if (endpoint.method() != HttpMethod.GET) {
       boolean patch = endpoint.method() == HttpMethod.PATCH;
       request
@@ -580,6 +628,15 @@ class AuthorizationMatrixIT {
               tokens.issueForTenant(
                   TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(caller.name())));
     };
+  }
+
+  /** The query string a GET endpoint needs to pass validation, or none. */
+  private static String query(Endpoint endpoint) {
+    return endpoint.method() == HttpMethod.GET
+            && endpoint.body() != null
+            && endpoint.body().startsWith("?")
+        ? endpoint.body()
+        : "";
   }
 
   private static String code(MockHttpServletResponse response) throws Exception {
@@ -612,7 +669,8 @@ class AuthorizationMatrixIT {
    * @param path the path pattern as the handler mapping lists it
    * @param allowed the callers the security rules let through
    * @param body a request body that passes validation, as JSON text (a text block suits nested
-   *     bodies; {@link #json} builds flat ones), or {@code null} when the endpoint reads none
+   *     bodies; {@link #json} builds flat ones); for a GET, a query string starting with {@code ?}
+   *     that the endpoint needs; or {@code null} when the endpoint reads neither
    */
   record Endpoint(HttpMethod method, String path, Set<Caller> allowed, String body) {
 
