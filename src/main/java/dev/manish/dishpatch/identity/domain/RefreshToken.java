@@ -16,7 +16,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "refresh_tokens")
-public class RefreshToken extends TenantOwnedEntity {
+public class RefreshToken extends TenantOwnedEntity implements RotatingToken {
 
   @Column(nullable = false, updatable = false)
   private UUID userId;
@@ -61,11 +61,17 @@ public class RefreshToken extends TenantOwnedEntity {
     return userId;
   }
 
+  @Override
+  public UUID getSubjectId() {
+    return userId;
+  }
+
   /**
    * The session the token belongs to.
    *
    * @return the family id shared by every token rotated from the first
    */
+  @Override
   public UUID getFamilyId() {
     return familyId;
   }
@@ -84,6 +90,7 @@ public class RefreshToken extends TenantOwnedEntity {
    *
    * @return the expiry time
    */
+  @Override
   public Instant getExpiresAt() {
     return expiresAt;
   }
@@ -93,6 +100,7 @@ public class RefreshToken extends TenantOwnedEntity {
    *
    * @return the time, or empty while the token is unused
    */
+  @Override
   public Optional<Instant> getUsedAt() {
     return Optional.ofNullable(usedAt);
   }
@@ -102,6 +110,7 @@ public class RefreshToken extends TenantOwnedEntity {
    *
    * @return the time, or empty while the session is live
    */
+  @Override
   public Optional<Instant> getRevokedAt() {
     return Optional.ofNullable(revokedAt);
   }
@@ -111,6 +120,7 @@ public class RefreshToken extends TenantOwnedEntity {
    *
    * @param when the time of the exchange
    */
+  @Override
   public void markUsed(Instant when) {
     usedAt = Objects.requireNonNull(when, "when");
   }

@@ -87,8 +87,7 @@ public interface LoyaltyRewardRepository extends Repository<LoyaltyReward, UUID>
   @BoundedResult("one row per reward of the page asked for")
   @Query(
       """
-      select new dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository$Redemptions(
-             e.rewardId, count(e))
+      select e.rewardId, count(e)
         from LedgerEntry e
        where e.rewardId in :rewardIds and e.entryType = :redeem
          and not exists (select x.id from LedgerEntry x where x.reversesEntryId = e.id)
@@ -135,8 +134,7 @@ public interface LoyaltyRewardRepository extends Repository<LoyaltyReward, UUID>
   @BoundedResult("one row per reward of the catalog asked for")
   @Query(
       """
-      select new dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository$Redemptions(
-             e.rewardId, count(e))
+      select e.rewardId, count(e)
         from LedgerEntry e
        where e.memberId = :memberId and e.rewardId in :rewardIds and e.entryType = :redeem
          and not exists (select x.id from LedgerEntry x where x.reversesEntryId = e.id)

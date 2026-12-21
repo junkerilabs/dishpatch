@@ -71,6 +71,7 @@ class AccessTokenTest {
 
     assertThat(jwt.hasClaim(AccessTokenIssuer.TENANT_CLAIM)).isFalse();
     assertThat(jwt.getAudience()).containsExactly("operator");
+    assertThat(token.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(5)));
   }
 
   @Test
@@ -287,7 +288,12 @@ class AccessTokenTest {
 
   private static AccessTokenProperties properties(List<String> customerKeys) {
     return new AccessTokenProperties(
-        ISSUER, Duration.ofMinutes(15), customerKeys, List.of(STAFF_KEY), List.of(OPERATOR_KEY));
+        ISSUER,
+        Duration.ofMinutes(15),
+        customerKeys,
+        List.of(STAFF_KEY),
+        List.of(OPERATOR_KEY),
+        Duration.ofMinutes(5));
   }
 
   private static Clock at(Instant instant) {

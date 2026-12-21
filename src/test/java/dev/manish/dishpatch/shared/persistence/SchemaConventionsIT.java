@@ -51,7 +51,10 @@ class SchemaConventionsIT {
    * tenant_id} is then optional but still a foreign key with a leading index.
    */
   private static final String GLOBAL_TABLES =
-      "('tenants', 'plans', 'platform_fee_tiers', 'processing_rates')";
+      """
+      ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
+      'platform_audit_events', 'platform_fee_tiers', 'processing_rates')\
+      """;
 
   /**
    * Foreign keys between two tenant-owned tables that do not carry {@code tenant_id} across, as

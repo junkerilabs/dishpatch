@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import static dev.manish.dishpatch.support.OpenApiContract.conformsToContract;
 
+import dev.manish.dishpatch.identity.api.OperatorSignInController;
 import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.api.TenantFilter;
 import java.util.List;
@@ -42,6 +43,7 @@ final class ApiSession {
   private String csrfToken;
   private String accessToken;
   private String refreshToken;
+  private String operatorRefreshToken;
 
   ApiSession(RestTestClient client, String tenant) {
     this.client = client;
@@ -69,7 +71,12 @@ final class ApiSession {
    */
   ResponseSpec send(HttpMethod method, String uri, Object body, Consumer<HttpHeaders> headers) {
     if (!SAFE_METHODS.contains(method) && csrfToken == null) {
-      get(SignInController.AUTH_PATH + "/csrf").expectStatus().isNoContent();
+      // An operator token is accepted only on platform routes, so an operator fetches it there.
+      String csrfPath =
+          uri.startsWith("/api/v1/platform/")
+              ? OperatorSignInController.AUTH_PATH
+              : SignInController.AUTH_PATH;
+      get("%s/csrf".formatted(csrfPath)).expectStatus().isNoContent();
     }
     RestTestClient.RequestBodySpec request =
         client.method(method).uri(uri).header(TenantFilter.HEADER, tenant);
@@ -78,6 +85,9 @@ final class ApiSession {
     }
     if (refreshToken != null && uri.startsWith(SignInController.AUTH_PATH)) {
       request.cookie(SignInController.REFRESH_COOKIE, refreshToken);
+    }
+    if (operatorRefreshToken != null && uri.startsWith(OperatorSignInController.AUTH_PATH)) {
+      request.cookie(OperatorSignInController.REFRESH_COOKIE_KEY, operatorRefreshToken);
     }
     if (accessToken != null) {
       request.headers(h -> h.setBearerAuth(accessToken));
@@ -103,6 +113,27 @@ final class ApiSession {
         .expectStatus()
         .isOk();
     return accessToken();
+  }
+
+  /**
+   * Signs a platform operator in and keeps the access token and the operator refresh cookie.
+   *
+   * @param email the operator's email
+   * @param password their password
+   * @return the access token
+   */
+  String signInAsOperator(String email, String password) {
+    post(
+            "%s/login".formatted(OperatorSignInController.AUTH_PATH),
+            Map.of("email", email, "password", password))
+        .expectStatus()
+        .isOk();
+    return accessToken();
+  }
+
+  /** The operator refresh cookie the server set last, or null after it was cleared. */
+  String operatorRefreshToken() {
+    return operatorRefreshToken;
   }
 
   /** The access token from the latest sign-in, refresh or password change. */
@@ -135,6 +166,9 @@ final class ApiSession {
     }
     if (cookies.containsKey(SignInController.REFRESH_COOKIE)) {
       refreshToken = valueOf(cookies.getFirst(SignInController.REFRESH_COOKIE));
+    }
+    if (cookies.containsKey(OperatorSignInController.REFRESH_COOKIE_KEY)) {
+      operatorRefreshToken = valueOf(cookies.getFirst(OperatorSignInController.REFRESH_COOKIE_KEY));
     }
     // Sign-in, refresh and password change answer with a new access token, which the UI keeps.
     byte[] body = result.getResponseBodyContent();
