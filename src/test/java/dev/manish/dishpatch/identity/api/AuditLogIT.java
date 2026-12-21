@@ -123,6 +123,8 @@ class AuditLogIT {
       login(email, wrongPassword, null).andExpect(status().isUnauthorized());
     }
     login(email, password, null).andExpect(status().isUnauthorized());
+    // A wrong password during the lock is checked like any other and recorded as a failure, but it
+    // starts no new lock (KAN-239).
     login(email, wrongPassword, null).andExpect(status().isUnauthorized());
 
     assertThat(actions())
@@ -134,7 +136,7 @@ class AuditLogIT {
             "SIGN_IN_FAILED",
             "ACCOUNT_LOCKED",
             "SIGN_IN_WHILE_LOCKED",
-            "SIGN_IN_WHILE_LOCKED");
+            "SIGN_IN_FAILED");
   }
 
   @Test

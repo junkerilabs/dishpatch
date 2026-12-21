@@ -194,6 +194,23 @@ class SignInIT {
   }
 
   @Test
+  void login_wrongPasswordAfterTheLockRunsOut_locksAgainForTwiceAsLong() throws Exception {
+    User user = saveUser(email, Role.CUSTOMER);
+    for (int i = 0; i < 5; i++) {
+      login(email, wrongPassword).andExpect(status().isUnauthorized());
+    }
+    jdbc.sql("update users set locked_until = now() - interval '1 second' where id = ?")
+        .param(user.getId())
+        .update();
+
+    // The count kept through the lock, so the next wrong password locks again, for twice as long.
+    login(email, wrongPassword).andExpect(status().isUnauthorized());
+
+    assertThat(failedCount(user)).isEqualTo(6);
+    assertThat(lockedUntil(user)).isAfter(Instant.now().plusSeconds(110));
+  }
+
+  @Test
   @SuppressWarnings("try")
   void login_wrongPasswords_leaveTheSameEmailInAnotherTenantAlone() throws Exception {
     final User user = saveUser(email, Role.CUSTOMER);
