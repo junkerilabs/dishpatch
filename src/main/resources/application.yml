@@ -27,6 +27,11 @@ spring:
         base-url: https://challenges.cloudflare.com
         connect-timeout: ${TURNSTILE_CONNECT_TIMEOUT:2s}
         read-timeout: ${TURNSTILE_READ_TIMEOUT:5s}
+      # Google's Geocoding API (GoogleGeocodingClient), tried up to three times (ADR 0014).
+      google-maps:
+        base-url: https://maps.googleapis.com
+        connect-timeout: ${GOOGLE_MAPS_CONNECT_TIMEOUT:2s}
+        read-timeout: ${GOOGLE_MAPS_READ_TIMEOUT:5s}
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/dishpatch}
     # The application's own login: it reads and writes rows and changes nothing else (KAN-209).
@@ -114,6 +119,15 @@ spring:
       max-request-size: 8MB
 
 dishpatch:
+  location:
+    maps:
+      # Google Maps keys. The server key geocodes addresses and never leaves the server; without
+      # it address lookups answer 503. The browser key loads the staff map; restrict it by
+      # referrer in the Google Cloud console.
+      server-key: ${GOOGLE_MAPS_SERVER_KEY:}
+      browser-key: ${GOOGLE_MAPS_BROWSER_KEY:}
+      # How long a stored lookup is reused and kept; Google's terms allow at most 30 days.
+      stored-answer-lifetime: 30d
   database:
     # Statements that run at least this long are logged with their duration, without parameters.
     slow-query-threshold: ${DATABASE_SLOW_QUERY_THRESHOLD:500ms}
@@ -170,6 +184,12 @@ dishpatch:
     # the limit, the answer is 429 with Retry-After. The story that adds order creation adds its
     # policy here.
     policies:
+      # An address check can cost a Google lookup, so visitors get a few per minute.
+      - name: delivery-check
+        method: POST
+        path: /api/v1/locations/*/delivery-check
+        capacity: ${RATE_LIMIT_DELIVERY_CHECK:30}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
