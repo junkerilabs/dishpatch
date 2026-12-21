@@ -1,5 +1,6 @@
-# Runs the application on a self-managed Docker host: staging now, and production later on
-# whichever host is chosen. See docs/operations/environments.md for setup and operation.
+# Runs the application on a self-managed Docker host: staging with its own database container, and
+# production with a managed PostgreSQL cluster (KAN-196). See docs/operations/environments.md for
+# setup and operation.
 #
 # Every value comes from deploy/.env on the host, which Git ignores and only its owner can read.
 # Start with: docker compose -f deploy/compose.yaml up -d
@@ -22,10 +23,15 @@ services:
     # tasks up to SHUTDOWN_TIMEOUT again, so this stays above twice that before Docker kills it.
     stop_grace_period: 75s
     depends_on:
+      # Only where the local-db profile runs the database container; production's managed cluster
+      # is outside Compose.
       postgres:
         condition: service_healthy
+        required: false
     environment:
-      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      # The database container by default. Production sets the managed cluster's URL, which
+      # checks the cluster's certificate against its CA (DATABASE_CA_DIR, mounted below).
+      DATABASE_URL: ${DATABASE_URL:-jdbc:postgresql://postgres:5432/${POSTGRES_DB}}
       # The application's own login, which only reads and writes rows, and the schema owner,
       # which runs the migrations on startup (KAN-209).
       DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in deploy/.env}
@@ -102,6 +108,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      # The managed cluster's CA certificate (ca-certificate.crt), which DATABASE_URL names.
+      - ${DATABASE_CA_DIR:-./postgres/ca}:/etc/dishpatch/database-ca:ro
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     # The image has no shell or HTTP client, so a small JVM calls the readiness endpoint
@@ -126,8 +135,11 @@ services:
     logging: *logging
 
   postgres:
-    # Same image as local development and the tests: PostgreSQL 18 with PostGIS.
-    image: postgis/postgis:18-3.7
+    # Same image as local development and the tests: PostgreSQL 18 with PostGIS. It runs only where
+    # COMPOSE_PROFILES includes "local-db" in deploy/.env, which staging sets. Production uses a
+    # managed PostgreSQL cluster instead (KAN-196).
+    profiles: [local-db]
+    image: &postgis-image postgis/postgis:18-3.7
     restart: unless-stopped
     # pg_stat_statements only collects statistics when the server preloads it.
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
@@ -151,6 +163,29 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+    logging: *logging
+
+  database-setup:
+    # Creates the application's login on the managed cluster, or resets its password, with the
+    # same script the database container runs on its first start. Run it by hand:
+    #   docker compose -f compose.yaml run --rm database-setup
+    profiles: [database-setup]
+    image: *postgis-image
+    entrypoint: ["sh", "/scripts/create-runtime-login.sh"]
+    environment:
+      PGHOST: ${DATABASE_HOST:-}
+      PGPORT: ${DATABASE_PORT:-25060}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/dishpatch/database-ca/ca-certificate.crt
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-}
+      POSTGRES_USER: ${POSTGRES_USER:-}
+      APP_DB_USERNAME: ${DATABASE_USERNAME:-}
+      APP_DB_PASSWORD: ${DATABASE_PASSWORD:-}
+    volumes:
+      - ./postgres/create-runtime-login.sh:/scripts/create-runtime-login.sh:ro
+      - ${DATABASE_CA_DIR:-./postgres/ca}:/etc/dishpatch/database-ca:ro
+    security_opt: [no-new-privileges:true]
     logging: *logging
 
   mosquitto:
