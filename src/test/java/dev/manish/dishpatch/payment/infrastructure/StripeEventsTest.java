@@ -65,11 +65,11 @@ class StripeEventsTest {
             events.read(
                 "refund.failed",
                 payload(
-                    "{\"id\":\"re_1\",\"object\":\"refund\",\"status\":\"failed\","
-                        + "\"failure_reason\":\"lost_or_stolen_card\","
-                        + "\"metadata\":{\"refundId\":\""
-                        + refundId
-                        + "\"}}")))
+                    """
+                    {"id":"re_1","object":"refund","status":"failed",\
+                    "failure_reason":"lost_or_stolen_card","metadata":{"refundId":"%s"}}\
+                    """
+                        .formatted(refundId))))
         .isEqualTo(
             new StripeEvents.Data.RefundUpdate(
                 new ReportedRefund(
