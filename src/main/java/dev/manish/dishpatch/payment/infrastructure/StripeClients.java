@@ -23,7 +23,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * with Caffeine and dropped when the location's settings change.
  */
 @Component
-@EnableConfigurationProperties(StripeProperties.class)
+@EnableConfigurationProperties({StripeProperties.class, StripePlatformProperties.class})
 public class StripeClients {
 
   /** The Stripe secret's name in the location's integration settings. */
