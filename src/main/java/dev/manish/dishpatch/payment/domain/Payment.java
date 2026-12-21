@@ -104,14 +104,18 @@ public class Payment extends TenantOwnedEntity {
 
   /**
    * Notes the provider's latest status. A succeeded or cancelled payment is finished, so a late
-   * report of an earlier status, delivered out of order, changes nothing.
+   * report of an earlier status, delivered out of order, changes nothing. The one exception is a
+   * success for an attempt ended here as cancelled: the money was collected, so the success wins.
    *
    * @param latest the status the provider reports
    * @return true if the status changed
    */
   public boolean update(PaymentStatus latest) {
     Objects.requireNonNull(latest, "latest");
-    if (status == latest || status == PaymentStatus.SUCCEEDED || status == PaymentStatus.CANCELED) {
+    if (status == latest || status == PaymentStatus.SUCCEEDED) {
+      return false;
+    }
+    if (status == PaymentStatus.CANCELED && latest != PaymentStatus.SUCCEEDED) {
       return false;
     }
     status = latest;

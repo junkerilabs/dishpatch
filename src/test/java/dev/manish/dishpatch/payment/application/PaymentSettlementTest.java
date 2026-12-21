@@ -111,6 +111,17 @@ class PaymentSettlementTest {
   }
 
   @Test
+  void successForAttemptEndedHereAsCancelled_isRecordedAndPaysTheOrder() {
+    payment.update(PaymentStatus.CANCELED);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.PAID);
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    verify(orders).markPaid(orderId);
+  }
+
+  @Test
   void successForCancelledOrders_isFlaggedForRefund_andTheOrderStaysCancelled() {
     order(OrderStatus.CANCELLED, false);
 

@@ -59,6 +59,16 @@ class PaymentTest {
   }
 
   @Test
+  void successForAttemptEndedHereAsCancelled_wins() {
+    Payment payment = payment(PaymentStatus.CANCELED);
+
+    assertThat(payment.update(PaymentStatus.SUCCEEDED)).isTrue();
+    assertThat(payment.update(PaymentStatus.CANCELED)).isFalse();
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+  }
+
+  @Test
   void flag_saysWhyAndWhen() {
     Payment payment = payment(PaymentStatus.SUCCEEDED);
     Instant at = Instant.parse("2026-12-19T20:00:00Z");
