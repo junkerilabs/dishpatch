@@ -30,6 +30,11 @@ public class PaymentSettlement {
 
   private static final Logger LOG = LoggerFactory.getLogger(PaymentSettlement.class);
   private static final String TARGET = "payment";
+  static final String SUCCEEDED_AFTER_CANCEL =
+      """
+      Stripe reports this attempt succeeded after it was ended here as cancelled; \
+      the money was collected and the order is paid.\
+      """;
   static final String CANCELLED_BEFORE_PAYMENT =
       "The order was cancelled before this payment arrived; refund the customer.";
 
@@ -59,9 +64,10 @@ public class PaymentSettlement {
 
   /**
    * Applies a provider's report to the stored payment and, once it succeeded and matches, to its
-   * order. A success for an order cancelled first is flagged for a refund instead. Reports may come
-   * late, twice or out of order: each one is checked against the current stored state, so a repeat
-   * or an older status changes nothing.
+   * order. A success for an order cancelled first is flagged for a refund instead, and a success
+   * for an attempt ended here as cancelled pays the order but is flagged, since a cancelled payment
+   * stays cancelled. Reports may come late, twice or out of order: each one is checked against the
+   * current stored state, so a repeat or an older status changes nothing.
    *
    * @param reported the provider's report
    * @return what the report did
@@ -95,6 +101,10 @@ public class PaymentSettlement {
       }
       payments.saveAndFlush(payment);
       return Settlement.FLAGGED;
+    }
+    if (payment.getStatus() == PaymentStatus.CANCELED
+        && payment.flag(SUCCEEDED_AFTER_CANCEL, clock.instant())) {
+      audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
     }
     payments.saveAndFlush(payment);
     if (!order.awaitingPayment()) {

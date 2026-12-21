@@ -54,18 +54,9 @@ class PaymentTest {
     assertThat(succeeded.update(PaymentStatus.PROCESSING)).isFalse();
     assertThat(succeeded.update(PaymentStatus.SUCCEEDED)).isFalse();
     assertThat(cancelled.update(PaymentStatus.REQUIRES_PAYMENT_METHOD)).isFalse();
+    assertThat(cancelled.update(PaymentStatus.SUCCEEDED)).isFalse();
     assertThat(succeeded.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
     assertThat(cancelled.getStatus()).isEqualTo(PaymentStatus.CANCELED);
-  }
-
-  @Test
-  void successForAttemptEndedHereAsCancelled_wins() {
-    Payment payment = payment(PaymentStatus.CANCELED);
-
-    assertThat(payment.update(PaymentStatus.SUCCEEDED)).isTrue();
-    assertThat(payment.update(PaymentStatus.CANCELED)).isFalse();
-
-    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
   }
 
   @Test

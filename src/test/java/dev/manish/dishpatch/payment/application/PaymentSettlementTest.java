@@ -111,14 +111,16 @@ class PaymentSettlementTest {
   }
 
   @Test
-  void successForAttemptEndedHereAsCancelled_isRecordedAndPaysTheOrder() {
+  void successForAttemptEndedHereAsCancelled_paysTheOrder_andIsFlagged() {
     payment.update(PaymentStatus.CANCELED);
 
     assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
         .isEqualTo(Settlement.PAID);
 
-    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    assertThat(payment.getFlagReason()).contains(PaymentSettlement.SUCCEEDED_AFTER_CANCEL);
     verify(orders).markPaid(orderId);
+    verify(events, times(2)).publishEvent(any(AuditEvent.class));
   }
 
   @Test
