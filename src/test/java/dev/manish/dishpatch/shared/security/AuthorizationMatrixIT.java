@@ -142,6 +142,39 @@ class AuthorizationMatrixIT {
 
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
+  private static final String LOYALTY = "/api/v1/loyalty";
+
+  /** Loyalty settings that pass validation. */
+  private static final String LOYALTY_SETTINGS =
+      """
+      {"enabled": true, "pointsPerDollar": "1.00", "pointsDiscountEnabled": true,
+       "redeemPoints": 100, "redeemValue": "5.00", "minRedeemPoints": 100,
+       "maxRedeemPercent": 50, "signupBonus": 0, "tiersEnabled": false,
+       "tierWindowMonths": 12, "expiryEnabled": false, "expiryMonths": 12, "locationIds": []}
+      """;
+
+  /** A reward that passes validation, with a minimum tier no tenant has, so nothing is saved. */
+  private static final String LOYALTY_REWARD =
+      """
+      {"name": "Free momo", "type": "AMOUNT_OFF", "pointsCost": 100, "amountOff": "5.00",
+       "minTierId": "%s", "locationIds": [], "active": true, "displayOrder": 0}
+      """
+          .formatted(UUID.randomUUID());
+
+  /** A campaign that passes validation, with a minimum tier no tenant has, so nothing is saved. */
+  private static final String LOYALTY_CAMPAIGN =
+      """
+      {"name": "Double points", "type": "MULTIPLIER", "multiplier": "2.00", "menuItemIds": [],
+       "locationIds": [], "daysOfWeek": ["SATURDAY"], "minTierId": "%s", "active": true}
+      """
+          .formatted(UUID.randomUUID());
+
+  /** A loyalty tier that passes validation. */
+  private static final String LOYALTY_TIER =
+      """
+      {"name": "Gold", "minPoints": 500, "earnMultiplier": "1.50", "active": true}
+      """;
+
   /** Routes that accept operator tokens only, taken from the token filter's own pattern. */
   private static final String PLATFORM_PREFIX =
       AccessTokenConfiguration.PLATFORM_PATHS.replace("**", "");
@@ -509,6 +542,28 @@ class AuthorizationMatrixIT {
                "receipt": {"headerText": "", "footerText": "", "fullCustomerName": false,
                            "largeItems": false, "hiddenSections": []}}
               """),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/settings", MANAGERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/settings", OWNERS, LOYALTY_SETTINGS),
+          new Endpoint(
+              HttpMethod.GET, LOYALTY + "/stats", MANAGERS, "?from=2026-12-01&to=2026-12-02"),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/tiers", MANAGERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/tiers", OWNERS, LOYALTY_TIER),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/tiers/{tierId}", MANAGERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/tiers/{tierId}", OWNERS, LOYALTY_TIER),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/tiers/{tierId}", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/rewards", MANAGERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/rewards", OWNERS, LOYALTY_REWARD),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/rewards/{rewardId}", MANAGERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/rewards/{rewardId}", OWNERS, LOYALTY_REWARD),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/rewards/{rewardId}", OWNERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/rewards/{rewardId}/restore", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/campaigns", MANAGERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/campaigns", OWNERS, LOYALTY_CAMPAIGN),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/campaigns/{campaignId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT, LOYALTY + "/campaigns/{campaignId}", OWNERS, LOYALTY_CAMPAIGN),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/campaigns/{campaignId}", OWNERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/campaigns/{campaignId}/restore", OWNERS),
           new Endpoint(
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",

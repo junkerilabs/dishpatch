@@ -31,6 +31,19 @@ public final class TestStaff {
         .param("tenantId", tenantId)
         .param("email", TestData.email())
         .update();
+    assign(jdbc, tenantId, userId, locationId);
+    return userId;
+  }
+
+  /**
+   * Assigns an existing staff member or manager to a location, as an owner does through the API.
+   *
+   * @param jdbc the database
+   * @param tenantId the tenant
+   * @param userId the user
+   * @param locationId the location they work at from now on
+   */
+  public static void assign(JdbcClient jdbc, UUID tenantId, UUID userId, UUID locationId) {
     jdbc.sql(
             """
             insert into user_locations (id, tenant_id, user_id, location_id)
@@ -41,6 +54,5 @@ public final class TestStaff {
         .param("userId", userId)
         .param("locationId", locationId)
         .update();
-    return userId;
   }
 }

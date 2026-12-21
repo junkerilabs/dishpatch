@@ -57,18 +57,20 @@ class PasswordResetsTest {
 
   @Test
   void reset_verifiedAddress_keepsItsVerificationTime() {
+    String code = TestData.hex(32);
     Instant verifiedAt = Instant.parse("2026-06-01T00:00:00Z");
-    User user = new User("ana@example.com", "{noop}old", "Ana", Role.CUSTOMER);
+    User user = new User(TestData.email(), "{noop}old", TestData.fullName(), Role.CUSTOMER);
     user.markEmailVerified(verifiedAt);
     PasswordResetToken token =
         new PasswordResetToken(
-            UUID.randomUUID(), OpaqueTokens.hash("t"), Instant.parse("2027-01-02T00:00:00Z"));
-    given(tokens.findLockedByTokenHash(OpaqueTokens.hash("t"))).willReturn(Optional.of(token));
+            UUID.randomUUID(), OpaqueTokens.hash(code), Instant.parse("2027-01-02T00:00:00Z"));
+    given(tokens.findLockedByTokenHash(OpaqueTokens.hash(code))).willReturn(Optional.of(token));
     given(users.findByIdAndStatus(token.getUserId(), UserStatus.ACTIVE))
         .willReturn(Optional.of(user));
-    given(encoder.encode("a new passphrase")).willReturn("{noop}new");
+    String newPassword = TestData.password();
+    given(encoder.encode(newPassword)).willReturn("{noop}new");
 
-    resets.reset("t", "a new passphrase");
+    resets.reset(code, newPassword);
 
     assertThat(user.getEmailVerifiedAt()).contains(verifiedAt);
   }

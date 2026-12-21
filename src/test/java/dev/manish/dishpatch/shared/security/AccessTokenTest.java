@@ -59,7 +59,7 @@ class AccessTokenTest {
     assertThat(token.expiresAt()).isEqualTo(jwt.getExpiresAt());
     assertThat(jwt.getHeaders())
         .containsEntry("alg", "HS256")
-        .containsEntry("typ", AccessTokenIssuer.TOKEN_TYPE)
+        .containsEntry("typ", AccessTokenIssuer.JWT_TYPE)
         .containsKey("kid");
   }
 
@@ -130,10 +130,7 @@ class AccessTokenTest {
   void decode_otherHmacAlgorithmWithTheRightKey_isRejected() throws Exception {
     String token =
         sign(
-            JWSAlgorithm.HS512,
-            CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
-            UnaryOperator.identity());
+            JWSAlgorithm.HS512, CUSTOMER_KEY, AccessTokenIssuer.JWT_TYPE, UnaryOperator.identity());
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
   }
@@ -144,7 +141,7 @@ class AccessTokenTest {
     SignedJWT jwt =
         new SignedJWT(
             new JWSHeader.Builder(JWSAlgorithm.RS256)
-                .type(new JOSEObjectType(AccessTokenIssuer.TOKEN_TYPE))
+                .type(new JOSEObjectType(AccessTokenIssuer.JWT_TYPE))
                 .build(),
             validClaims(TokenAudience.CUSTOMER).build());
     jwt.sign(new RSASSASigner(rsa));
@@ -157,10 +154,7 @@ class AccessTokenTest {
     // Proves the helper builds tokens the verifier accepts, so the rejections below are real.
     String token =
         sign(
-            JWSAlgorithm.HS256,
-            CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
-            UnaryOperator.identity());
+            JWSAlgorithm.HS256, CUSTOMER_KEY, AccessTokenIssuer.JWT_TYPE, UnaryOperator.identity());
 
     assertThatCode(() -> decode(TokenAudience.CUSTOMER, token, NOW)).doesNotThrowAnyException();
   }
@@ -178,7 +172,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.claim(AccessTokenIssuer.TENANT_CLAIM, null));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
@@ -190,7 +184,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.claim(AccessTokenIssuer.TENANT_CLAIM, "acme"));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
@@ -202,7 +196,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.subject("admin"));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
@@ -214,7 +208,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.expirationTime(null));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);

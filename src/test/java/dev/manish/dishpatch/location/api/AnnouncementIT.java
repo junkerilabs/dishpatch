@@ -20,6 +20,8 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestLocations;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -72,7 +74,7 @@ class AnnouncementIT {
   void create_storesTheTextAsGivenAndAuditsIt() throws Exception {
     String body = "Closed <b>Monday</b>\nBack Tuesday & open late";
     MvcResult result =
-        as("MANAGER", post(admin()).content(announcement("Holiday", body, 5, null, null)))
+        asManager(post(admin()).content(announcement("Holiday", body, 5, null, null)))
             .andExpect(status().isCreated())
             .andExpect(matchesContract())
             .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
@@ -105,7 +107,7 @@ class AnnouncementIT {
         .andExpect(jsonPath("$.length()").value(2))
         .andExpect(jsonPath("$[0].title").value("High"))
         .andExpect(jsonPath("$[1].title").value("Low"));
-    as("MANAGER", get(admin()))
+    asManager(get(admin()))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.length()").value(5));
@@ -127,13 +129,11 @@ class AnnouncementIT {
   void updateAndDelete_needIfMatchAndAreAudited() throws Exception {
     String id = idOf(create(announcement("Holiday", null, 0, null, null)));
 
-    as(
-            "MANAGER",
+    asManager(
             put("%s/%s".formatted(admin(), id))
                 .content(announcement("Changed", null, 0, null, null)))
         .andExpect(status().isPreconditionRequired());
-    as(
-            "MANAGER",
+    asManager(
             put("%s/%s".formatted(admin(), id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("Changed", "New text", 3, null, null)))
@@ -141,12 +141,12 @@ class AnnouncementIT {
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(jsonPath("$.title").value("Changed"));
-    as("MANAGER", delete("%s/%s".formatted(admin(), id)))
+    asManager(delete("%s/%s".formatted(admin(), id)))
         .andExpect(status().isPreconditionRequired())
         .andExpect(matchesContract());
-    as("MANAGER", delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"1\""))
+    asManager(delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isNoContent());
-    as("MANAGER", delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"1\""))
+    asManager(delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
 
@@ -157,27 +157,25 @@ class AnnouncementIT {
   @Test
   void updateAndDelete_withStaleVersion_arePreconditionFailedAndChangeNothing() throws Exception {
     String id = idOf(create(announcement("Holiday", null, 0, null, null)));
-    as(
-            "MANAGER",
+    asManager(
             put("%s/%s".formatted(admin(), id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("Changed", null, 0, null, null)))
         .andExpect(status().isOk());
 
-    as(
-            "MANAGER",
+    asManager(
             put("%s/%s".formatted(admin(), id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("Stale", null, 0, null, null)))
         .andExpect(status().isPreconditionFailed())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("PRECONDITION_FAILED"));
-    as("MANAGER", delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"0\""))
+    asManager(delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isPreconditionFailed())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("PRECONDITION_FAILED"));
 
-    as("MANAGER", get(admin()))
+    asManager(get(admin()))
         .andExpect(jsonPath("$.length()").value(1))
         .andExpect(jsonPath("$[0].title").value("Changed"));
     assertThat(auditActions(id)).containsExactly("ANNOUNCEMENT_CREATED", "ANNOUNCEMENT_UPDATED");
@@ -191,7 +189,7 @@ class AnnouncementIT {
             "{\"priority\": 1}",
             "{\"title\": \"  \", \"body\": \" \"}",
             announcement("Backwards", null, 0, now, now.minusSeconds(1)))) {
-      as("MANAGER", post(admin()).content(body))
+      asManager(post(admin()).content(body))
           .andExpect(status().isBadRequest())
           .andExpect(matchesContract())
           .andExpect(jsonPath("$.code").value("INVALID_ANNOUNCEMENT"));
@@ -200,8 +198,7 @@ class AnnouncementIT {
 
   @Test
   void create_badImageOrPriority_isValidationFailed() throws Exception {
-    as(
-            "MANAGER",
+    asManager(
             post(admin())
                 .content(
                     """
@@ -219,7 +216,7 @@ class AnnouncementIT {
       create(announcement("News %d".formatted(i), null, 0, null, null));
     }
 
-    as("MANAGER", post(admin()).content(announcement("One more", null, 0, null, null)))
+    asManager(post(admin()).content(announcement("One more", null, 0, null, null)))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("ANNOUNCEMENT_LIMIT_REACHED"));
@@ -258,7 +255,7 @@ class AnnouncementIT {
       }
 
       assertThat(added).isOne();
-      as("MANAGER", get(admin()))
+      asManager(get(admin()))
           .andExpect(jsonPath("$.length()").value(Announcement.MAX_PER_LOCATION));
     } finally {
       pool.shutdownNow();
@@ -273,14 +270,41 @@ class AnnouncementIT {
                 .header("X-Tenant", tenant.getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
-    as("MANAGER", get("/api/v1/admin/locations/%s/announcements".formatted(unknown)))
+    as("OWNER", get("/api/v1/admin/locations/%s/announcements".formatted(unknown)))
         .andExpect(status().isNotFound());
-    as(
-            "MANAGER",
+    asManager(
             put("%s/%s".formatted(admin(), unknown))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("A", null, 0, null, null)))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void managerOfAnotherLocation_isRefusedThisLocationsAnnouncements() throws Exception {
+    String id = idOf(create(announcement("Holiday", null, 0, null, null)));
+    UUID elsewhere =
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource),
+            tenant.getId(),
+            TestLocations.insert(JdbcClient.create(dataSource), tenant.getId()));
+
+    for (MockHttpServletRequestBuilder request :
+        List.of(
+            get(admin()),
+            post(admin()).content(announcement("Other", null, 0, null, null)),
+            put("%s/%s".formatted(admin(), id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(announcement("Changed", null, 0, null, null)),
+            delete("%s/%s".formatted(admin(), id)))) {
+      as("MANAGER", elsewhere, request)
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    }
+    as("OWNER", get(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].title").value("Holiday"));
   }
 
   private ResultActions publicList() throws Exception {
@@ -289,7 +313,7 @@ class AnnouncementIT {
   }
 
   private MvcResult create(String body) throws Exception {
-    return as("MANAGER", post(admin()).content(body)).andExpect(status().isCreated()).andReturn();
+    return asManager(post(admin()).content(body)).andExpect(status().isCreated()).andReturn();
   }
 
   private String admin() {
@@ -318,11 +342,24 @@ class AnnouncementIT {
     return idOf(result);
   }
 
+  /** A manager who works at the test's location (BR-007). */
+  private ResultActions asManager(MockHttpServletRequestBuilder request) throws Exception {
+    return as(
+        "MANAGER",
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource), tenant.getId(), UUID.fromString(location)),
+        request);
+  }
+
+  /** A caller in no location: owners act at every one, a manager at none (BR-007). */
   private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+    return as(role, UUID.randomUUID(), request);
+  }
+
+  private ResultActions as(String role, UUID userId, MockHttpServletRequestBuilder request)
+      throws Exception {
     String token =
-        tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role))
-            .value();
+        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role)).value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

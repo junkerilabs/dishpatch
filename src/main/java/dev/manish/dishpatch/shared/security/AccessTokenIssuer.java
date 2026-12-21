@@ -28,7 +28,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 public final class AccessTokenIssuer {
 
   /** The token type in the JOSE header, as RFC 9068 recommends for JWT access tokens. */
-  public static final String TOKEN_TYPE = "at+jwt";
+  public static final String JWT_TYPE = "at+jwt";
 
   /** The claim that holds the tenant id of a customer or staff token. */
   public static final String TENANT_CLAIM = "tenant";
@@ -111,7 +111,7 @@ public final class AccessTokenIssuer {
     if (tenantId != null) {
       claims.claim(TENANT_CLAIM, tenantId.toString());
     }
-    JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(TOKEN_TYPE).build();
+    JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =
         encoders
             .get(audience)

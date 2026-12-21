@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-21
-- **Story:** KAN-120, KAN-121
+- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131
 
 ## Context
 
@@ -95,6 +95,43 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   minimum. The value of `n` points is `n x blockValue / blockPoints`, rounded down.
 - **Months** for expiry and the tier window are calendar months counted in UTC.
 
+### Administration
+
+- **Who.** Owners and managers read the settings, numbers and catalog; only owners change them,
+  because one program covers every location (legacy: admin writes, admin or manager reads).
+- **Settings.** One row per tenant, written the first time an owner saves; until then the defaults
+  read at version 0, and a saved row reads at its version plus one, so a client that read the
+  defaults cannot overwrite the first save. The program can be limited to some locations
+  (`loyalty_settings_locations`, V408); none means every location.
+- **Numbers.** Aggregate SQL over the ledger for a period of local days in a time zone the caller
+  names, `to` inclusive. Issued: earns, every bonus and positive adjustments. Redeemed: net of
+  redemptions given back. Active members: those who earned, were given or spent points in the
+  period (not those who only lost points). Outstanding points and their value at the block value
+  are as of now.
+- **Tier refresh.** Creating, changing or archiving a tier, or turning tiers on or changing the
+  tier window, schedules a db-scheduler task that works out every member's tier again in batches
+  of 500, each batch in its own transaction with its members locked, so two runs at once never
+  record a change twice. One `loyalty_tier_changes` row per change of the tier in force:
+  `TIER_REMOVED` when the old tier was archived or switched off, otherwise `QUALIFIED` or
+  `DOWNGRADED` by threshold. Tiers are put in a new order by moving their thresholds; each change
+  must leave the thresholds unique, so two tiers swap in two steps.
+- **Rewards and campaigns.** Deleting one archives it, so the ledger rows and orders that name it
+  keep pointing at it; restoring brings it back paused, so staff check it before members see it.
+  Only the values a type uses are kept (a free item's item, an amount off, a percent off and its
+  cap; a multiplier, or bonus points and, for item bonuses, items), and the others are cleared, as
+  legacy did. A list's status is worked out in the query in the same order as `Reward.status`
+  (archived, expired, sold out, paused, scheduled, active) and `Campaign.status` (archived, ended,
+  paused, scheduled, active), so a status filter pages correctly. A reward's redemptions count only
+  those not given back. Name searches match `%`, `_` and `\` literally. Items belong to the menu
+  module, which loyalty may not call, so the foreign key to `menu_items` is the check that an item
+  exists.
+- **Campaign overlap.** Campaigns may overlap freely; nothing refuses two at once. When several
+  apply to an order the rules engine decides: only the best multiplier applies, every item bonus
+  adds up, and only the biggest first-order bonus applies; birthday campaigns are paid by the
+  nightly job, once per campaign per year. Start and end are instants, which the UI works out from
+  the restaurant's local dates (tenants have no time zone of their own); days of the week are
+  matched in the time zone of the order's location.
+
 ### Legacy mistakes fixed
 
 | Legacy behaviour | Here | Where |
@@ -103,12 +140,16 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 | Tier name and threshold unique in code only, open to races | Unique indexes among tiers that are not archived | V400, this change |
 | A tier override pointing at a deactivated tier showed the member no tier | Falls back to the tier the member's points reach | `Tier.inForce`, this change |
 | A birthday bonus, signup bonus or adjustment did not count as activity, so it expired the next night | Every bonus and adjustment restarts the expiry clock | `LedgerEntry.Type`, this change |
-| Deleting a tier nulled members' references and wrote two audit rows | Tiers are archived, never deleted | V400, this change |
+| Deleting a tier nulled members' references and wrote two audit rows | Tiers are archived, never deleted; one audit row per change | V400, `TierRefresh` (KAN-130) |
+| The tier refresh after a tier change was fire-and-forget | A db-scheduler task, retried and kept on failure | `RetierTask` (KAN-130) |
+| Stats counted UTC days and dropped the `to` day | Local days in the caller's time zone, `to` inclusive | `LoyaltyStats` (KAN-126) |
+| Active members counted members who only lost points | Only earning, bonuses, adjustments and spending count | `LoyaltyStatsQueries` (KAN-126) |
 | A balance could be changed by a stale save of the user row | Balance columns are read-only to JPA; one conditional statement moves them | `LoyaltyMember`, `MemberBalances`, this change |
 | Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; the count comes with KAN-122 and KAN-123 |
 | First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock | Lock here; the order hook comes with KAN-123 |
 | The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | KAN-124 |
-| Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped; `to` is an inclusive date | KAN-127 |
+| Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |
+| A reward that had been used was archived but one never used was deleted | Always archived; restore brings it back paused | `LoyaltyRewards`, `LoyaltyCampaigns` |
 
 ## Consequences
 

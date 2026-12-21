@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location.infrastructure;
 
 import dev.manish.dishpatch.location.domain.Location;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -74,6 +75,15 @@ public interface LocationRepository extends Repository<Location, UUID> {
    * @return the page
    */
   Page<Location> findAllBy(Pageable pageable);
+
+  /**
+   * Reads a page of the given locations of the tenant, as {@link #findAllBy} does.
+   *
+   * @param ids the locations
+   * @param pageable the page and sort
+   * @return the page
+   */
+  Page<Location> findAllByIdIn(Collection<UUID> ids, Pageable pageable);
 
   /**
    * Archives a location. Hibernate's soft delete sets {@code archived_at} instead of removing the

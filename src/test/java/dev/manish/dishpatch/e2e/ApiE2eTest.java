@@ -16,15 +16,14 @@ import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
-import java.net.http.HttpClient;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.test.http.server.LocalTestWebServer;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -66,13 +65,7 @@ abstract class ApiE2eTest {
   /** The one browser origin allowed to call the API cross-origin. */
   static final String ALLOWED_ORIGIN = "https://shop.e2e.test";
 
-  // Built here with the JDK client, as a browser keeps no cookie jar the tests do not control.
-  // Spring would otherwise pick Apache HttpClient, which Cloudinary's SDK brings, and that client
-  // stores cookies itself, so one session's CSRF cookie would leak into another.
-  RestTestClient client;
-
-  private HttpClient http;
-  @LocalServerPort private int port;
+  @Autowired RestTestClient client;
   @Autowired GreenMail smtp;
   @Autowired private TenantRepository tenants;
   @Autowired private UserRepository users;
@@ -81,20 +74,6 @@ abstract class ApiE2eTest {
 
   // The Have I Been Pwned service is not called from tests; it is a boundary we do not own.
   @MockitoBean CompromisedPasswordChecker compromisedPasswords;
-
-  @BeforeEach
-  void connect() {
-    http = HttpClient.newHttpClient();
-    client =
-        RestTestClient.bindToServer(new JdkClientHttpRequestFactory(http))
-            .baseUrl("http://localhost:%d".formatted(port))
-            .build();
-  }
-
-  @AfterEach
-  void disconnect() {
-    http.close();
-  }
 
   @BeforeEach
   void passwordsAreNotCompromised() {
@@ -141,6 +120,18 @@ abstract class ApiE2eTest {
    */
   @TestConfiguration(proxyBeanMethods = false)
   static class Settings {
+
+    /**
+     * The tests' HTTP client, on the JDK client. A browser keeps no cookie jar the tests do not
+     * control, and Spring would otherwise pick Apache HttpClient, which Cloudinary's SDK brings and
+     * which stores cookies itself, so one session's CSRF cookie would leak into another.
+     */
+    @Bean
+    RestTestClient restTestClient(ApplicationContext context) {
+      return RestTestClient.bindToServer(new JdkClientHttpRequestFactory())
+          .uriBuilderFactory(LocalTestWebServer.obtain(context).uriBuilderFactory())
+          .build();
+    }
 
     @Bean(initMethod = "start", destroyMethod = "stop")
     GreenMail greenMail() {
