@@ -278,7 +278,11 @@ class AuthorizationMatrixIT {
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
-          new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/login", OPERATOR_SIGN_IN),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/login",
+              OPERATOR_SIGN_IN,
+              json("email", TestData.email(), "password", PASSWORD)),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/refresh", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/logout", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),

@@ -102,8 +102,10 @@ class LocationBillingIT {
     assertThat(
             JdbcClient.create(dataSource)
                 .sql(
-                    "select actor_type from audit_events where target_id = ?"
-                        + " and action = 'LOCATION_BILLING_CHANGED'")
+                    """
+                    select actor_type from audit_events where target_id = ?
+                    and action = 'LOCATION_BILLING_CHANGED'
+                    """)
                 .param(location)
                 .query(String.class)
                 .list())

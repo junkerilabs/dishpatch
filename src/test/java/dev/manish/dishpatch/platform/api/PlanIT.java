@@ -84,8 +84,10 @@ class PlanIT {
     assertThat(
             JdbcClient.create(dataSource)
                 .sql(
-                    "select action from platform_audit_events where target_type = 'plan'"
-                        + " and target_id = ? and actor_id is not null order by created_at")
+                    """
+                    select action from platform_audit_events where target_type = 'plan'
+                    and target_id = ? and actor_id is not null order by created_at
+                    """)
                 .param(id)
                 .query(String.class)
                 .list())

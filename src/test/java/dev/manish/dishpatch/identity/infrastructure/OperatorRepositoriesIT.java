@@ -12,9 +12,11 @@ import dev.manish.dishpatch.identity.domain.PlatformAuditEntry;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -36,8 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(PostgresContainerConfiguration.class)
 class OperatorRepositoriesIT {
 
-  private static final String HASH =
-      "{bcrypt}$2a$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234";
+  private static final String OPERATOR_PASSWORD_HASH =
+      "{bcrypt}$2a$12$%s".formatted(TestData.secret("", 53));
   private static final Instant NOW = Instant.parse("2026-12-20T12:00:00Z");
 
   @Autowired private OperatorRepository operators;
@@ -64,10 +66,13 @@ class OperatorRepositoriesIT {
 
   @Test
   void operator_isStoredWithNormalizedEmailAndDefaults() {
-    String email = "Ops-" + UUID.randomUUID() + "@Example.com ";
-    Operator saved = save(new Operator(email, HASH, " Olga "));
+    String email = TestData.email();
+    Operator saved =
+        save(
+            new Operator(
+                "%s ".formatted(email.toUpperCase(Locale.ROOT)), OPERATOR_PASSWORD_HASH, " Olga "));
 
-    Operator found = operators.findByEmail(email.strip().toLowerCase()).orElseThrow();
+    Operator found = operators.findByEmail(email).orElseThrow();
     assertThat(found.getId()).isEqualTo(saved.getId());
     assertThat(found.getName()).isEqualTo("Olga");
     assertThat(found.getRole()).isEqualTo(OperatorRole.OPERATOR);
@@ -81,16 +86,17 @@ class OperatorRepositoriesIT {
 
   @Test
   void operator_changesAreSavedWithNextVersion() {
-    Operator saved = save(new Operator(email(), HASH, "Olga"));
+    Operator saved = save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga"));
+    String newHash = "{noop}%s".formatted(TestData.password());
 
     transaction.executeWithoutResult(status -> {
       Operator operator = operators.findById(saved.getId()).orElseThrow();
-      operator.changePassword("{noop}new");
+      operator.changePassword(newHash);
       operator.signedIn(NOW);
       operator.disable();
     });
     Operator disabled = operators.findById(saved.getId()).orElseThrow();
-    assertThat(disabled.getPasswordHash()).isEqualTo("{noop}new");
+    assertThat(disabled.getPasswordHash()).isEqualTo(newHash);
     assertThat(disabled.getLastSignInAt()).contains(NOW);
     assertThat(disabled.getStatus()).isEqualTo(UserStatus.DISABLED);
     assertThat(disabled.getVersion()).isEqualTo(1);
@@ -103,17 +109,20 @@ class OperatorRepositoriesIT {
 
   @Test
   void operator_takenEmailOrUnknownRole_isRefused() {
-    String email = email();
-    save(new Operator(email, HASH, "Olga"));
+    String email = TestData.email();
+    save(new Operator(email, OPERATOR_PASSWORD_HASH, "Olga"));
 
-    assertThatThrownBy(() -> save(new Operator(email.toUpperCase(), HASH, "Other")))
+    assertThatThrownBy(
+            () -> save(new Operator(email.toUpperCase(), OPERATOR_PASSWORD_HASH, "Other")))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("uq_platform_operators_email");
     assertThatThrownBy(() ->
             jdbc.sql(
-                    "insert into platform_operators (id, email, password_hash, name, role)"
-                        + " values (?, ?, ?, 'X', 'OWNER')")
-                .params(UUID.randomUUID(), email(), HASH)
+                    """
+                    insert into platform_operators (id, email, password_hash, name, role)
+                    values (?, ?, ?, 'X', 'OWNER')
+                    """)
+                .params(UUID.randomUUID(), TestData.email(), OPERATOR_PASSWORD_HASH)
                 .update())
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("ck_platform_operators_role");
@@ -121,11 +130,11 @@ class OperatorRepositoriesIT {
 
   @Test
   void refreshTokens_areFoundByHashAndRevokedByFamilyOrOperator() {
-    Operator operator = save(new Operator(email(), HASH, "Olga"));
+    Operator operator = save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga"));
     UUID family = UUID.randomUUID();
-    String first = hash('a');
-    String second = hash('b');
-    String other = hash('c');
+    String first = TestData.hex(64);
+    String second = TestData.hex(64);
+    String other = TestData.hex(64);
     transaction.executeWithoutResult(status -> {
       tokens.save(new OperatorRefreshToken(operator.getId(), family, first, NOW.plusSeconds(60)));
       tokens.save(new OperatorRefreshToken(operator.getId(), family, second, NOW.plusSeconds(60)));
@@ -159,9 +168,9 @@ class OperatorRepositoriesIT {
 
   @Test
   void expiredOperatorTokens_areRemovedByTheNightlyCleanup() {
-    Operator operator = save(new Operator(email(), HASH, "Olga"));
-    String expired = hash('d');
-    String live = hash('e');
+    Operator operator = save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga"));
+    String expired = TestData.hex(64);
+    String live = TestData.hex(64);
     transaction.executeWithoutResult(status -> {
       tokens.save(new OperatorRefreshToken(operator.getId(), UUID.randomUUID(), expired, NOW));
       tokens.save(
@@ -188,7 +197,7 @@ class OperatorRepositoriesIT {
             new PlatformAuditEntry(
                 new AuditEvent("PLAN_CHANGED", AuditEvent.Outcome.SUCCESS, null, "plan", target),
                 actor,
-                new AuditEntry.RequestDetails("203.0.113.9", "curl", "req-1")));
+                new AuditEntry.RequestDetails(TestData.ipv4(), "curl", "req-1")));
 
     PlatformAuditEntry found =
         platformAudit.findByTargetId(target, PageRequest.of(0, 5)).getContent().getFirst();
@@ -211,13 +220,5 @@ class OperatorRepositoriesIT {
     Operator saved = operators.saveAndFlush(operator);
     created.add(saved.getId());
     return saved;
-  }
-
-  private static String email() {
-    return "ops-" + UUID.randomUUID() + "@example.com";
-  }
-
-  private static String hash(char fill) {
-    return String.valueOf(fill).repeat(56) + UUID.randomUUID().toString().substring(0, 8);
   }
 }

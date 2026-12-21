@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
 import dev.manish.dishpatch.identity.domain.OperatorRefreshToken;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRefreshTokenRepository;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,11 +52,11 @@ class OperatorRefreshTokensTest {
     UUID operatorId = UUID.randomUUID();
     UUID familyId = UUID.randomUUID();
     OperatorRefreshToken used =
-        new OperatorRefreshToken(operatorId, familyId, "a".repeat(64), NOW.plusSeconds(60));
+        new OperatorRefreshToken(operatorId, familyId, TestData.hex(64), NOW.plusSeconds(60));
     used.markUsed(NOW.minusSeconds(60));
     given(tokens.findLockedByTokenHash(any())).willReturn(Optional.of(used));
 
-    assertThat(sessions.rotate("stolen copy")).isEmpty();
+    assertThat(sessions.rotate(TestData.secret("", 43))).isEmpty();
 
     verify(tokens).revokeFamily(familyId, NOW);
     ArgumentCaptor<OperatorAuditEvent> event = ArgumentCaptor.captor();
@@ -71,9 +72,9 @@ class OperatorRefreshTokensTest {
         .willReturn(
             Optional.of(
                 new OperatorRefreshToken(
-                    UUID.randomUUID(), familyId, "b".repeat(64), NOW.plusSeconds(60))));
+                    UUID.randomUUID(), familyId, TestData.hex(64), NOW.plusSeconds(60))));
 
-    sessions.endSession("token");
+    sessions.endSession(TestData.secret("", 43));
     sessions.endSession(familyId);
 
     verify(tokens, org.mockito.Mockito.times(2)).revokeFamily(familyId, NOW);

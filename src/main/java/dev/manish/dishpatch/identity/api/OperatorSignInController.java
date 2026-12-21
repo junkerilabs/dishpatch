@@ -30,8 +30,8 @@ public class OperatorSignInController {
   /** Where operators sign in. */
   public static final String AUTH_PATH = "/api/v1/platform/auth";
 
-  /** The operator refresh token cookie. */
-  public static final String REFRESH_COOKIE = "operator_refresh_token";
+  /** The name of the operator refresh token cookie. */
+  public static final String REFRESH_COOKIE_KEY = "operator_refresh_token";
 
   private final OperatorSignInService signIns;
 
@@ -70,7 +70,7 @@ public class OperatorSignInController {
   @RateLimitedResponse
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
     return SessionResponses.session(
-        signIns.signIn(request.email(), request.password()), REFRESH_COOKIE, AUTH_PATH);
+        signIns.signIn(request.email(), request.password()), REFRESH_COOKIE_KEY, AUTH_PATH);
   }
 
   /**
@@ -85,8 +85,8 @@ public class OperatorSignInController {
       operationId = "refreshOperatorSession",
       summary = "Get a new operator access token with the refresh cookie")
   public ResponseEntity<TokenResponse> refresh(
-      @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
-    return SessionResponses.session(signIns.refresh(refreshToken), REFRESH_COOKIE, AUTH_PATH);
+      @CookieValue(name = REFRESH_COOKIE_KEY, required = false) String refreshToken) {
+    return SessionResponses.session(signIns.refresh(refreshToken), REFRESH_COOKIE_KEY, AUTH_PATH);
   }
 
   /**
@@ -100,8 +100,8 @@ public class OperatorSignInController {
   @Operation(operationId = "signOutOperator", summary = "Sign an operator out of this browser")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> logout(
-      @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+      @CookieValue(name = REFRESH_COOKIE_KEY, required = false) String refreshToken) {
     signIns.signOut(refreshToken);
-    return SessionResponses.signedOut(REFRESH_COOKIE, AUTH_PATH);
+    return SessionResponses.signedOut(REFRESH_COOKIE_KEY, AUTH_PATH);
   }
 }

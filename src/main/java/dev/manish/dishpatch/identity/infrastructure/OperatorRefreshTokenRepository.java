@@ -39,8 +39,10 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
    */
   @Modifying(flushAutomatically = true)
   @Query(
-      "update OperatorRefreshToken t set t.revokedAt = :now"
-          + " where t.familyId = :familyId and t.revokedAt is null")
+      """
+      update OperatorRefreshToken t set t.revokedAt = :now
+      where t.familyId = :familyId and t.revokedAt is null
+      """)
   int revokeFamily(UUID familyId, Instant now);
 
   /**
@@ -52,7 +54,9 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
    */
   @Modifying(flushAutomatically = true)
   @Query(
-      "update OperatorRefreshToken t set t.revokedAt = :now"
-          + " where t.operatorId = :operatorId and t.revokedAt is null")
+      """
+      update OperatorRefreshToken t set t.revokedAt = :now
+      where t.operatorId = :operatorId and t.revokedAt is null
+      """)
   int revokeAllForOperator(UUID operatorId, Instant now);
 }
