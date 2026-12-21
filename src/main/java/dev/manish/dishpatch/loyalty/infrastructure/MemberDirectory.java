@@ -13,14 +13,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads members for staff (KAN-127): the member list with each member's name and email, one
- * member's identity, their tier changes and how many rewards they redeemed. Plain SQL for the
- * current tenant, because a member's name and email live in the identity module's {@code users}
- * table, which publishes no lookup for other modules; these queries only read it.
+ * Reads members for staff (KAN-127, KAN-128): the member list and its export with each member's
+ * name and email, one member's identity, their tier changes and how many rewards they redeemed.
+ * Plain SQL for the current tenant, because a member's name and email live in the identity module's
+ * {@code users} table, which publishes no lookup for other modules; these queries only read it.
  *
  * <p>The tier shown and filtered on is the tier in force as of the last tier refresh: a staff
  * override while it lasts and its tier can be reached, otherwise the tier the member's points
@@ -94,6 +96,17 @@ public class MemberDirectory {
    */
   public List<MemberListing> page(MemberSearch search, Keyset after, int limit) {
     return members(search, after, limit).query(MemberDirectory::member).list();
+  }
+
+  /**
+   * Hands the members to a consumer one by one in the order asked for, for an export.
+   *
+   * @param search the filters and order
+   * @param limit the most members
+   * @param rows takes each member
+   */
+  public void eachMember(MemberSearch search, int limit, Consumer<MemberListing> rows) {
+    members(search, null, limit).query((RowCallbackHandler) row -> rows.accept(member(row, 0)));
   }
 
   /**
