@@ -50,7 +50,8 @@ public class StripeWebhookController {
       @PathVariable UUID locationId,
       @RequestHeader(name = "Stripe-Signature", required = false) String signature,
       @RequestBody(required = false) byte[] body) {
-    webhooks.receive(locationId, body == null ? new byte[0] : body, signature);
+    webhooks.receive(
+        locationId, body == null ? new byte[0] : body, signature == null ? "" : signature);
     return ResponseEntity.ok().build();
   }
 }

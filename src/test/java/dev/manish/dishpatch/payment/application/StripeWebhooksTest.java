@@ -61,7 +61,7 @@ class StripeWebhooksTest {
                     location,
                     IntegrationProvider.STRIPE,
                     Map.of(),
-                    Map.of(StripeWebhooks.WEBHOOK_SECRET, SECRET))));
+                    Map.of(StripeWebhooks.WEBHOOK_SECRET_PROPERTY, SECRET))));
   }
 
   @Test
@@ -117,7 +117,7 @@ class StripeWebhooksTest {
                 location, bytes(EVENT.replace("evt_1", "evt_2")), signed(EVENT, NOW, SECRET)),
         PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
     assertRefused(
-        () -> webhooks.receive(location, bytes(EVENT), null),
+        () -> webhooks.receive(location, bytes(EVENT), ""),
         PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
     verifyNoInteractions(inbox);
   }
@@ -138,6 +138,16 @@ class StripeWebhooksTest {
     assertRefused(
         () -> webhooks.receive(location, bytes(notJson), signed(notJson, NOW, SECRET)),
         PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
+  }
+
+  @Test
+  void receive_refusesSignedBodiesWithNoEventInThem() {
+    for (String notAnEvent : new String[] {"", "null", "{}"}) {
+      assertRefused(
+          () -> webhooks.receive(location, bytes(notAnEvent), signed(notAnEvent, NOW, SECRET)),
+          PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
+    }
+    verifyNoInteractions(inbox);
   }
 
   @Test

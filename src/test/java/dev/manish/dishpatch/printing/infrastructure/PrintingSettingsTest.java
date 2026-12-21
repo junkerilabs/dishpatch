@@ -16,17 +16,7 @@ class PrintingSettingsTest {
   private static PrintingSettings settings(
       boolean enabled, String host, String username, String password) {
     return new PrintingSettings(
-        enabled,
-        host,
-        8883,
-        true,
-        username,
-        password,
-        "PrintSuccess",
-        "heartbeat",
-        Duration.ofSeconds(15),
-        3,
-        Duration.ofSeconds(90));
+        enabled, host, 8883, true, username, password, "PrintSuccess", Duration.ofSeconds(15), 3);
   }
 
   @Test
@@ -58,7 +48,7 @@ class PrintingSettingsTest {
     assertThat(settings(true, "broker", "worker", password))
         .hasToString(
             "PrintingSettings[enabled=true, host=broker, port=8883, tls=true, username=worker,"
-                + " replyTopic=PrintSuccess, heartbeatTopic=heartbeat]")
+                + " replyTopic=PrintSuccess]")
         .asString()
         .doesNotContain(password);
   }

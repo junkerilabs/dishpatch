@@ -48,10 +48,8 @@ services:
       MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:?Set MQTT_WORKER_PASSWORD in .env}
       MQTT_PRINTER_ACCOUNTS: ${MQTT_PRINTER_ACCOUNTS:-}
     entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
-    # Published on this machine only by default. For a test with real printers on the local
-    # network, MQTT_BIND_ADDRESS=0.0.0.0 publishes it on every interface (docs/operations/environments.md).
     ports:
-      - "${MQTT_BIND_ADDRESS:-127.0.0.1}:${MQTT_PORT:-1883}:1883"
+      - "127.0.0.1:${MQTT_PORT:-1883}:1883"
     volumes:
       - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./docker/mosquitto/acl:/mosquitto/config/acl:ro

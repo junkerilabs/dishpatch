@@ -226,6 +226,8 @@ public class SecurityConfiguration {
                 .hasRole("MANAGER")
                 .requestMatchers(CUSTOMER_PATHS)
                 .hasRole("CUSTOMER")
+                .requestMatchers(STRIPE_WEBHOOK_PATHS)
+                .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
                 // (AuthorizationConfiguration),
