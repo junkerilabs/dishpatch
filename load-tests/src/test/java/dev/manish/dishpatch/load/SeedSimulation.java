@@ -39,7 +39,7 @@ public final class SeedSimulation extends Simulation {
   /** Sets up the single seeding user. */
   public SeedSimulation() {
     Workload workload = Workload.fromSystemProperties();
-    String bearer = "Bearer #{%s}".formatted(Requests.TOKEN);
+    String bearer = "Bearer #{%s}".formatted(Requests.ACCESS_TOKEN_KEY);
 
     ScenarioBuilder seed =
         scenario("Seed locations and menus")
