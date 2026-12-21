@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-21
-- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131
+- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131; public program
+  and quotes KAN-122; member self-service KAN-125
 
 ## Context
 
@@ -132,6 +133,51 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   the restaurant's local dates (tenants have no time zone of their own); days of the week are
   matched in the time zone of the order's location.
 
+### Public program, quotes and member self-service
+
+- **One read of the program.** `ProgramReads` loads the settings (or the defaults, off), the tiers
+  members can reach, a customer's standing and the live catalog for the public program, checkout
+  quotes and member self-service alike, so the three never disagree. A member's tier is worked out
+  from their qualifying points at the time of the read (`Tier.reachedWith`, then `Tier.inForce`
+  with any override), not taken from the tier the last refresh stored, so a member who just earned
+  sees the tier those points reach. Reward caps, overall and per member, count only redemptions
+  that were not given back, in one query per catalog rather than one per reward.
+- **Public program** (`GET /api/v1/loyalty/program`, anyone, KAN-122). The terms, the tiers (while
+  tiers are on), the rewards on offer and the campaigns running now; empty lists while the program
+  is off. Rewards that are paused, outside their dates or sold out are left out; a reward for a
+  tier or limited to some locations is listed with that limit. Cached per tenant in the
+  `loyalty-programs` Caffeine cache (ADR 0006); every change to the settings, tiers, rewards or
+  campaigns evicts it, and the cache's expiry covers a reward or campaign that starts, ends or
+  sells out on its own. Browsers may reuse a response for a minute. Known shortcut, as for the
+  public locations: the eviction is in-process and may run just before the change commits, so
+  another instance, or a read racing the commit, can serve the old program until the expiry.
+- **Quotes** (`LoyaltyQuotes`, the module's public API, KAN-122). Loyalty may not read menus, carts
+  or prices, so the order and cart module prices the cart and calls `LoyaltyQuotes.quote` from its
+  own checkout quote (a later card); loyalty has no HTTP quote endpoint. The caller passes the
+  location and its time zone, the priced lines, the subtotal after the coupon, the customer if
+  signed in, their choice (one reward or a number of points, never both) and whether this is
+  their first order. The quote returns the member's balance and tier, the rewards they may see
+  with whether each fits this cart and what it takes off, the pay-with-points limits, what the
+  choice takes off, and the earn breakdown on what would be paid. It has no side effects: it makes
+  no member and counts nothing. A choice that cannot be used is reported in the selection's
+  `error`, and the cart is priced without it; nothing is thrown. Guests earn with no tier, no
+  first-order bonus and no campaign that needs a tier, and cannot spend. A member who left earns
+  and spends nothing. A program that is off, or limited to other locations, gives nothing. The
+  signup bonus is not shown in a quote; it is posted with the member's first earning order
+  (KAN-123).
+- **Member self-service** (`/api/v1/loyalty/me`, customers only, KAN-125). The balance, its value
+  at the block value while paying with points is on, lifetime points, last activity, when the
+  balance expires, the tier in force and the next tier with the points still needed; joining and
+  leaving; the history; and the catalog with what is unlocked. Membership still starts by itself
+  on a customer's first earn or redemption. Leaving sets `left_at`: the balance and history stay,
+  but nothing is earned or redeemed until the customer joins again (the order hooks of KAN-123
+  check it). A customer may join, or leave, before they ever earn, which makes their member row.
+  Joining and leaving are audited. The history is read newest first with Spring Data keyset
+  scrolling (`Window`, `ScrollPosition`) on the member's `(created_at, id)` index; the web cursor
+  is the last row's time and id in URL-safe Base64, the same shape as the order list's (KAN-97),
+  passed back as `cursor` with a `size` of 1 to 100 (20 by default). Staff notes and who made a
+  change are never shown.
+
 ### Legacy mistakes fixed
 
 | Legacy behaviour | Here | Where |
@@ -145,7 +191,9 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 | Stats counted UTC days and dropped the `to` day | Local days in the caller's time zone, `to` inclusive | `LoyaltyStats` (KAN-126) |
 | Active members counted members who only lost points | Only earning, bonuses, adjustments and spending count | `LoyaltyStatsQueries` (KAN-126) |
 | A balance could be changed by a stale save of the user row | Balance columns are read-only to JPA; one conditional statement moves them | `LoyaltyMember`, `MemberBalances`, this change |
-| Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; the count comes with KAN-122 and KAN-123 |
+| Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; counted in `ProgramReads` (KAN-122); placement KAN-123 |
+| Without a location, the member catalog hid every reward limited to some locations | Listed and marked as limited to some locations; hidden only at a location it is not offered at | `Reward.refusal`, `LoyaltyMembership` (KAN-125) |
+| The quote and the member catalog counted redemptions with one query per reward | One query per catalog | `ProgramReads` (KAN-122) |
 | First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock | Lock here; the order hook comes with KAN-123 |
 | The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | KAN-124 |
 | Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |

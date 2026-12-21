@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.OptimisticLock;
 import org.hibernate.type.SqlTypes;
@@ -73,6 +74,8 @@ public class LoyaltyCampaign extends TenantOwnedEntity {
   // Scopes live in their own table, so without this a change to them alone would not raise the
   // version.
   @OptimisticLock(excluded = false)
+  // Lists read many at once, so their children load in one query per batch, not one per row.
+  @BatchSize(size = 100)
   private Set<LoyaltyCampaignScope> scopes = new HashSet<>();
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate

@@ -42,7 +42,7 @@ class RewardTest {
           in its dates,         false, true,  0,  5, ,          true,  ,  ,  ,        ,       ,  ,  100,
           offered here,         false, true,  ,   ,  HERE,      true,  ,  ,  ,        ,       ,  ,  100,
           offered elsewhere,    false, true,  ,   ,  ELSEWHERE, true,  ,  ,  ,        ,       ,  ,  100, WRONG_LOCATION
-          no location given,    false, true,  ,   ,  HERE,      false, ,  ,  ,        ,       ,  ,  100, WRONG_LOCATION
+          no location given,    false, true,  ,   ,  HERE,      false, ,  ,  ,        ,       ,  ,  100,
           sold out,             false, true,  ,   ,  ,          true,  5, 5, ,        ,       ,  ,  100, SOLD_OUT
           one left,             false, true,  ,   ,  ,          true,  5, 4, ,        ,       ,  ,  100,
           tier too low,         false, true,  ,   ,  ,          true,  ,  ,  Gold,    Silver, ,  ,  100, TIER_REQUIRED

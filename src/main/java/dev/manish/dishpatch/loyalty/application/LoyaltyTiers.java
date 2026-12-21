@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -27,7 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
  * The program's tiers for owners (KAN-130): create, change, put in a new order by moving their
  * thresholds, and archive. Names and thresholds are unique among the tiers that are not archived;
  * the database's unique indexes are the check, so two requests cannot both win. Every change is
- * audited and schedules a refresh of members' tiers in the background ({@link TierRefresh}).
+ * audited and schedules a refresh of members' tiers in the background ({@link TierRefresh}). Every
+ * change evicts the cached public program ({@link LoyaltyProgram}).
  */
 @Service
 public class LoyaltyTiers {
@@ -139,6 +141,7 @@ public class LoyaltyTiers {
    *     LOYALTY_TIER_THRESHOLD_TAKEN}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public TierView create(TierDraft draft) {
     if (tiers.countByArchivedAtIsNull() >= MAX_TIERS) {
       throw new DomainException(
@@ -166,6 +169,7 @@ public class LoyaltyTiers {
    *     LOYALTY_ARCHIVED}, {@code LOYALTY_TIER_NAME_TAKEN} or {@code LOYALTY_TIER_THRESHOLD_TAKEN}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public TierView update(UUID id, IfMatch precondition, TierDraft draft) {
     LoyaltyTier tier = load(id);
     precondition.check(tier.getVersion());
@@ -188,6 +192,7 @@ public class LoyaltyTiers {
    * @throws DomainException {@code NOT_FOUND} or {@code PRECONDITION_FAILED}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public void archive(UUID id, IfMatch precondition) {
     LoyaltyTier tier = load(id);
     precondition.check(tier.getVersion());
