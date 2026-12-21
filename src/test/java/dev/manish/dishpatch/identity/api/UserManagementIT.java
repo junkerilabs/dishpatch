@@ -62,8 +62,8 @@ class UserManagementIT {
 
   private static final String USERS = "/api/v1/admin/users";
   private static final String INVITATIONS = "/api/v1/admin/users/invitations";
-  private static final String PASSWORD = TestData.password();
-  private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+  private static final String ACCOUNT_PASSWORD = TestData.password();
+  private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @RegisterExtension
   static final GreenMailExtension SMTP =
@@ -150,7 +150,7 @@ class UserManagementIT {
 
     String mail = text(new Mailbox(SMTP).await("You're invited to join the team", email));
     assertThat(mail).contains("http://localhost:5173/accept-invite?token=").contains("manager");
-    reset(Mailbox.find(TOKEN, mail), chosenPassword).andExpect(status().isNoContent());
+    reset(Mailbox.find(TOKEN_PARAM, mail), chosenPassword).andExpect(status().isNoContent());
     login(email, chosenPassword).andExpect(status().isOk());
     as(owner, get(userPath(id))).andExpect(jsonPath("$.emailVerified").value(true));
     assertThat(auditActions(id)).contains("USER_INVITED");
@@ -174,7 +174,7 @@ class UserManagementIT {
 
   @Test
   void changeRole_replacesTheStaffRoleAndEndsSessions() throws Exception {
-    login(staffEmail, PASSWORD).andExpect(status().isOk());
+    login(staffEmail, ACCOUNT_PASSWORD).andExpect(status().isOk());
 
     as(owner, put(rolePath(staff.getId())).content("{\"role\": \"MANAGER\"}"))
         .andExpect(status().isOk())
@@ -213,11 +213,11 @@ class UserManagementIT {
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.status").value("DISABLED"));
-    login(customerEmail, PASSWORD).andExpect(status().isUnauthorized());
+    login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isUnauthorized());
 
     as(manager, put(statusPath(customer.getId())).content("{\"status\": \"ACTIVE\"}"))
         .andExpect(status().isOk());
-    login(customerEmail, PASSWORD).andExpect(status().isOk());
+    login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isOk());
     assertThat(auditActions(customer.getId().toString()))
         .filteredOn(action -> action.startsWith("USER_"))
         .containsExactly("USER_DISABLED", "USER_ENABLED");
@@ -296,8 +296,8 @@ class UserManagementIT {
   }
 
   private User save(String email, String name, Role role) {
-    return asTenant(
-        () -> users.saveAndFlush(new User(email, passwordEncoder.encode(PASSWORD), name, role)));
+    return asTenant(() ->
+        users.saveAndFlush(new User(email, passwordEncoder.encode(ACCOUNT_PASSWORD), name, role)));
   }
 
   @SuppressWarnings("try")
