@@ -330,7 +330,6 @@ public class MenuModifiers {
     MenuItem item = items.findById(itemId).orElseThrow(() -> MenuAccess.notFound("No such item"));
     UUID location = item.getLocationId().orElse(null);
     access.requireEditorOf(staff, location);
-    access.lock(location);
     precondition.check(item.getVersion());
     if (groupIds.stream().distinct().count() != groupIds.size()) {
       throw mismatch("Offer each group once");
@@ -348,6 +347,12 @@ public class MenuModifiers {
             "An item offers shared groups and its own location's groups that are active");
       }
     }
+    if (item.getModifierGroupIds().equals(groupIds)) {
+      // Already offered in this order, so the menu revision and every client's ETag stay as
+      // they are. The item's version still catches a change saved meanwhile.
+      return item;
+    }
+    access.lock(location);
     item.offerModifierGroups(groupIds);
     MenuItem saved = items.saveAndFlush(item);
     access.changed(location);

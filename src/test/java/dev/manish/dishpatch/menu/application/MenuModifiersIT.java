@@ -325,6 +325,14 @@ class MenuModifiersIT {
             modifiers.offer(
                 owner, item.getId(), ifMatch(offering.getVersion()), List.of(UUID.randomUUID())),
         PlatformErrorCode.NOT_FOUND);
+
+    final Revisions before = as(() -> revisions.current(main));
+    MenuItem same =
+        as(() ->
+            modifiers.offer(
+                owner, item.getId(), ifMatch(offering.getVersion()), List.of(spice.getId())));
+    assertThat(same.getVersion()).isEqualTo(offering.getVersion());
+    assertThat(as(() -> revisions.current(main))).isEqualTo(before);
   }
 
   @Test
