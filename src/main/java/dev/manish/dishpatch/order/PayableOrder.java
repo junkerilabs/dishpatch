@@ -39,6 +39,16 @@ public record PayableOrder(
   }
 
   /**
+   * Whether the order was cancelled, so it takes no payment and a payment that still arrives is
+   * refunded.
+   *
+   * @return true when it is cancelled
+   */
+  public boolean isCancelled() {
+    return status == OrderStatus.CANCELLED;
+  }
+
+  /**
    * Whether the signed-in user placed this order.
    *
    * @param userId the signed-in user

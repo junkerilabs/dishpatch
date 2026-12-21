@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
-import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
@@ -110,7 +109,7 @@ public class PaymentIntents {
   }
 
   private static void requirePayable(PayableOrder order) {
-    if (!order.payableOnline() || order.status() == OrderStatus.CANCELLED) {
+    if (!order.payableOnline() || order.isCancelled()) {
       throw new DomainException(
           PaymentErrorCode.PAYMENT_NOT_NEEDED,
           "This order is paid in cash or was cancelled, so it takes no card payment.");

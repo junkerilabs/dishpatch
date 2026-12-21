@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.payment.application;
 
-import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.domain.Payment;
@@ -90,7 +89,7 @@ public class PaymentSettlement {
       payments.saveAndFlush(payment);
       return Settlement.FLAGGED;
     }
-    if (order.status() == OrderStatus.CANCELLED) {
+    if (order.isCancelled()) {
       if (payment.flag(CANCELLED_BEFORE_PAYMENT, clock.instant())) {
         audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
       }
