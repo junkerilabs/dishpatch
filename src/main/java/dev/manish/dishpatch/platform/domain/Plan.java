@@ -52,7 +52,7 @@ public class Plan extends AuditedEntity {
   public Plan(String code, Terms terms) {
     this.code = Objects.requireNonNull(code, "code");
     this.active = true;
-    change(terms);
+    apply(terms);
   }
 
   /**
@@ -60,7 +60,11 @@ public class Plan extends AuditedEntity {
    *
    * @param terms the new terms
    */
-  public final void change(Terms terms) {
+  public void change(Terms terms) {
+    apply(terms);
+  }
+
+  private void apply(Terms terms) {
     Objects.requireNonNull(terms, "terms");
     this.name = terms.name();
     this.price = terms.price();
