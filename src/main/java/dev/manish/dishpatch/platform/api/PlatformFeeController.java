@@ -293,13 +293,13 @@ public class PlatformFeeController {
   @Operation(
       operationId = "listLocationFeeTiers",
       summary = "List a location's own Dishpatch fee tiers")
-  public List<TierResponse> locationTiers(
+  public List<FeeTierResponse> locationTiers(
       @PathVariable UUID tenantId,
       @PathVariable UUID locationId,
       @RequestParam(defaultValue = DEFAULT_CURRENCY) @Pattern(regexp = CURRENCY) String currency) {
     Instant now = clock.instant();
     return fees.locationTiers(new LocationRef(tenantId, locationId), currency(currency)).stream()
-        .map(tier -> TierResponse.of(tier, now))
+        .map(tier -> FeeTierResponse.of(tier, now))
         .toList();
   }
 
@@ -320,7 +320,7 @@ public class PlatformFeeController {
   @Operation(
       operationId = "setLocationFeeTiers",
       summary = "Set a location's own Dishpatch fee table from a start")
-  public List<TierResponse> setLocationTiers(
+  public List<FeeTierResponse> setLocationTiers(
       @AuthenticationPrincipal Jwt operator,
       @PathVariable UUID tenantId,
       @PathVariable UUID locationId,
@@ -334,7 +334,7 @@ public class PlatformFeeController {
             request.toTiers(),
             operatorId(operator))
         .stream()
-        .map(tier -> TierResponse.of(tier, now))
+        .map(tier -> FeeTierResponse.of(tier, now))
         .toList();
   }
 
