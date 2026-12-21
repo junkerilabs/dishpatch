@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -110,6 +111,35 @@ class PaymentSettlementTest {
   }
 
   @Test
+  void successForCancelledOrders_isFlaggedForRefund_andTheOrderStaysCancelled() {
+    order(OrderStatus.CANCELLED, false);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.FLAGGED);
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(payment.getFlagReason()).contains(PaymentSettlement.CANCELLED_BEFORE_PAYMENT);
+    assertThat(payment.getFlaggedAt()).contains(NOW);
+    verify(orders, never()).markPaid(any());
+    assertThat(audited().action()).isEqualTo("PAYMENT_FLAGGED");
+  }
+
+  @Test
+  void disputeOfAnAlreadyFlaggedPayment_isStillShownToStaff() {
+    settlement.settle(report(PaymentStatus.SUCCEEDED, 249, orderId));
+
+    assertThat(settlement.dispute("pi_1", "fraudulent")).isEqualTo(Settlement.FLAGGED);
+
+    assertThat(payment.getFlagReason())
+        .hasValueSatisfying(reason ->
+            assertThat(reason)
+                .startsWith("The customer disputed this payment with their bank")
+                .contains("(reason: fraudulent)")
+                .contains("does not match its order"));
+    verify(payments, times(2)).saveAndFlush(payment);
+  }
+
+  @Test
   void otherStatuses_onlyMoveThePayment_andLateOnesAreIgnored() {
     assertThat(settlement.settle(report(PaymentStatus.PROCESSING, 250, orderId)))
         .isEqualTo(Settlement.UPDATED);
@@ -134,6 +164,10 @@ class PaymentSettlementTest {
   }
 
   private void order(boolean awaitingPayment) {
+    order(OrderStatus.PENDING, awaitingPayment);
+  }
+
+  private void order(OrderStatus status, boolean awaitingPayment) {
     when(orders.find(orderId))
         .thenReturn(
             Optional.of(
@@ -142,7 +176,7 @@ class PaymentSettlementTest {
                     locationId,
                     "MS-1",
                     Optional.empty(),
-                    OrderStatus.PENDING,
+                    status,
                     true,
                     awaitingPayment,
                     TOTAL)));

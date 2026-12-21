@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class PaymentIntentsTest {
@@ -112,14 +113,24 @@ class PaymentIntentsTest {
   void liveAttemptSavedMeanwhileByAnotherRequest_isTheAnswer() {
     order(OrderStatus.PENDING, true, true);
     Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    UUID paymentId = UUID.randomUUID();
+    ReflectionTestUtils.setField(live, "id", paymentId);
+    Payment savedMeanwhile =
+        Payment.stripe(orderId, locationId, 1, "pi_1", PaymentStatus.PROCESSING, TOTAL);
+    ReflectionTestUtils.setField(savedMeanwhile, "id", paymentId);
+    when(payments.findById(paymentId))
+        .thenReturn(Optional.of(live))
+        .thenReturn(Optional.of(savedMeanwhile));
     when(stripe.retrieve(locationId, "pi_1"))
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_ACTION)));
     when(payments.saveAndFlush(live))
-        .thenThrow(new ObjectOptimisticLockingFailureException(Payment.class, live.getId()));
+        .thenThrow(new ObjectOptimisticLockingFailureException(Payment.class, paymentId));
 
     PaymentStart start = intents.start(orderId, customer);
 
-    assertThat(start.paymentId()).isEqualTo(live.getId());
+    assertThat(start.paymentId()).isEqualTo(paymentId);
+    assertThat(start.status()).isEqualTo(PaymentStatus.PROCESSING);
+    verify(payments, times(2)).findById(paymentId);
     verify(stripe, never()).create(any(), anyString());
   }
 

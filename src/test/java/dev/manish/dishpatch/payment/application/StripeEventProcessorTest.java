@@ -62,6 +62,7 @@ class StripeEventProcessorTest {
 
     processor.process(id);
 
+    verify(settlement).dispute("pi_1", "fraudulent");
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
   }
 

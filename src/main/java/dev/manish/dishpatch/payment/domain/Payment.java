@@ -127,15 +127,42 @@ public class Payment extends TenantOwnedEntity {
    * @return true if the payment was not flagged before
    */
   public boolean flag(String reason, Instant at) {
-    if (reason.isBlank() || reason.length() > MAX_FLAG_REASON) {
-      throw new IllegalArgumentException("A flag needs a reason of at most 500 characters");
-    }
+    requireReason(reason);
     if (flagReason != null) {
       return false;
     }
     this.flagReason = reason;
     this.flaggedAt = Objects.requireNonNull(at, "at");
     return true;
+  }
+
+  /**
+   * Flags the payment as disputed by the customer with their bank. Unlike {@link #flag}, a dispute
+   * is never hidden behind an earlier flag: it takes the lead and keeps the earlier reason after
+   * it, cut to fit, so staff see both. A repeat of the same dispute changes nothing.
+   *
+   * @param reason the dispute, in words for staff
+   * @param at when the dispute arrived
+   * @return true if the flag changed
+   */
+  public boolean flagDispute(String reason, Instant at) {
+    if (flagReason == null) {
+      return flag(reason, at);
+    }
+    if (flagReason.startsWith(reason)) {
+      return false;
+    }
+    requireReason(reason);
+    String combined = "%s Earlier: %s".formatted(reason, flagReason);
+    this.flagReason = combined.substring(0, Math.min(combined.length(), MAX_FLAG_REASON));
+    this.flaggedAt = Objects.requireNonNull(at, "at");
+    return true;
+  }
+
+  private static void requireReason(String reason) {
+    if (reason.isBlank() || reason.length() > MAX_FLAG_REASON) {
+      throw new IllegalArgumentException("A flag needs a reason of at most 500 characters");
+    }
   }
 
   /**

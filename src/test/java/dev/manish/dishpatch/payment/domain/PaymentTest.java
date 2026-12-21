@@ -80,6 +80,36 @@ class PaymentTest {
   }
 
   @Test
+  void flagDispute_leadsAnEarlierFlag_andKeepsItsReason() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+    payment.flag("x".repeat(Payment.MAX_FLAG_REASON), at);
+
+    assertThat(payment.flagDispute("Disputed (reason: fraudulent).", at.plusSeconds(60))).isTrue();
+    assertThat(payment.flagDispute("Disputed (reason: fraudulent).", at.plusSeconds(120)))
+        .isFalse();
+
+    assertThat(payment.getFlagReason())
+        .hasValueSatisfying(reason ->
+            assertThat(reason)
+                .startsWith("Disputed (reason: fraudulent). Earlier: xxx")
+                .hasSize(Payment.MAX_FLAG_REASON));
+    assertThat(payment.getFlaggedAt()).contains(at.plusSeconds(60));
+  }
+
+  @Test
+  void flagDispute_ofAnUnflaggedPayment_isPlainFlag() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+
+    assertThat(payment.flagDispute("Disputed (reason: fraudulent).", at)).isTrue();
+
+    assertThat(payment.getFlagReason()).contains("Disputed (reason: fraudulent).");
+    assertThatThrownBy(() -> payment.flagDispute(" ", at))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void flag_needsReason() {
     Payment payment = payment(PaymentStatus.SUCCEEDED);
     Instant now = Instant.now();

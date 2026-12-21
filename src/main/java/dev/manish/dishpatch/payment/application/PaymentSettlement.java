@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.domain.Payment;
@@ -30,6 +31,8 @@ public class PaymentSettlement {
 
   private static final Logger LOG = LoggerFactory.getLogger(PaymentSettlement.class);
   private static final String TARGET = "payment";
+  static final String CANCELLED_BEFORE_PAYMENT =
+      "The order was cancelled before this payment arrived; refund the customer.";
 
   private final PaymentRepository payments;
   private final PayableOrders orders;
@@ -57,8 +60,9 @@ public class PaymentSettlement {
 
   /**
    * Applies a provider's report to the stored payment and, once it succeeded and matches, to its
-   * order. Reports may come late, twice or out of order: each one is checked against the current
-   * stored state, so a repeat or an older status changes nothing.
+   * order. A success for an order cancelled first is flagged for a refund instead. Reports may come
+   * late, twice or out of order: each one is checked against the current stored state, so a repeat
+   * or an older status changes nothing.
    *
    * @param reported the provider's report
    * @return what the report did
@@ -81,6 +85,13 @@ public class PaymentSettlement {
         PaymentVerification.mismatches(reported, order, TenantContext.require());
     if (!mismatches.isEmpty()) {
       if (payment.flag(PaymentMismatch.describe(mismatches), clock.instant())) {
+        audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+      }
+      payments.saveAndFlush(payment);
+      return Settlement.FLAGGED;
+    }
+    if (order.status() == OrderStatus.CANCELLED) {
+      if (payment.flag(CANCELLED_BEFORE_PAYMENT, clock.instant())) {
         audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
       }
       payments.saveAndFlush(payment);
@@ -111,7 +122,7 @@ public class PaymentSettlement {
       return Settlement.UNKNOWN;
     }
     Payment payment = stored.get();
-    if (payment.flag(
+    if (payment.flagDispute(
         "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
         clock.instant())) {
       payments.saveAndFlush(payment);
@@ -134,7 +145,9 @@ public class PaymentSettlement {
     UPDATED,
     /** It succeeded, matched the order, and the order is now paid. */
     PAID,
-    /** It succeeded but does not match the order; staff must look. */
+    /**
+     * It succeeded but does not match the order, or the order was cancelled first; staff must look.
+     */
     FLAGGED
   }
 }
