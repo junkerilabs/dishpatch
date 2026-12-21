@@ -8,6 +8,7 @@ import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.HashMap;
@@ -42,7 +43,7 @@ class CouponE2eIT extends ApiE2eTest {
 
     JsonNode created = create(owner, coupon("Lunch20", Map.of("locationIds", List.of(location))));
     String path = "%s/%s".formatted(COUPONS, created.get("id").asString());
-    assertThat(created.get("percentOff").decimalValue()).isEqualByComparingTo("20");
+    assertThat(new BigDecimal(created.get("percentOff").asString())).isEqualByComparingTo("20");
     assertThat(created.get("locationIds").get(0).asString()).isEqualTo(location.toString());
     assertThat(created.get("usesCount").asInt()).isZero();
 

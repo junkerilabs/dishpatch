@@ -226,7 +226,7 @@ public class CouponController {
    * @param validUntil when it ends; none for never
    * @param maxUses how many orders may use it in all
    * @param maxUsesPerCustomer how many times one customer may use it; 1 for a one-time coupon
-   * @param firstOrderOnly whether only a customer's first order may use it
+   * @param firstOrderOnly whether only a customer's first order may use it; left out means no
    * @param locationIds the locations it is valid at; none for every location
    * @param customerIds the customers it is for; none for everyone
    * @param itemIds the menu items its discount applies to; none with no categories for all
@@ -246,7 +246,7 @@ public class CouponController {
       Instant validUntil,
       @Min(1) Integer maxUses,
       @Min(1) Integer maxUsesPerCustomer,
-      boolean firstOrderOnly,
+      Boolean firstOrderOnly,
       @Size(max = TARGETS_MAX) List<@NotNull UUID> locationIds,
       @Size(max = TARGETS_MAX) List<@NotNull UUID> customerIds,
       @Size(max = TARGETS_MAX) List<@NotNull UUID> itemIds,
@@ -266,7 +266,7 @@ public class CouponController {
               validUntil,
               maxUses,
               maxUsesPerCustomer,
-              firstOrderOnly);
+              Boolean.TRUE.equals(firstOrderOnly));
       CouponScopes scopes =
           new CouponScopes(set(locationIds), set(customerIds), set(itemIds), set(categoryIds));
       return new CouponDraft(code, description, terms, scopes);

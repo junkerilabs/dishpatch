@@ -166,4 +166,20 @@ public final class OrderFixtures {
         .update();
     return id;
   }
+
+  /**
+   * The tenant's 2.00 coupon from {@link #saveCoupon}, written the first time it is asked for, so
+   * tests that place several orders in one tenant share it.
+   *
+   * @param jdbc runs the query and the insert
+   * @param tenantId the tenant
+   * @return the coupon's id
+   */
+  public static UUID coupon(JdbcClient jdbc, UUID tenantId) {
+    return jdbc.sql("select id from coupons where tenant_id = :tenantId and code = 'SAVE2'")
+        .param("tenantId", tenantId)
+        .query(UUID.class)
+        .optional()
+        .orElseGet(() -> saveCoupon(jdbc, tenantId));
+  }
 }

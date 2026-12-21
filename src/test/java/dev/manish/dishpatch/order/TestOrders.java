@@ -6,7 +6,9 @@ import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.application.OrderPlacement;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Places a guest pickup order at a location, for tests in other modules that need one. */
@@ -39,7 +41,13 @@ public final class TestOrders {
             .getBean(OrderPlacement.class)
             .place(
                 OrderFixtures.guestPickup(
-                    locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), orderNumber))
+                    locationId,
+                    menu.burgerId(),
+                    menu.colaId(),
+                    menu.cheeseId(),
+                    orderNumber,
+                    OrderFixtures.coupon(
+                        JdbcClient.create(beans.getBean(DataSource.class)), tenantId)))
             .getId();
       });
     }

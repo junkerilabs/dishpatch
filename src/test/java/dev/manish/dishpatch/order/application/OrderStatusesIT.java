@@ -337,7 +337,12 @@ class OrderStatusesIT {
                 .save(
                     Order.place(
                         OrderFixtures.guestPickup(
-                            locationId, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-4")))
+                            locationId,
+                            menu.burgerId(),
+                            menu.colaId(),
+                            menu.cheeseId(),
+                            "MS-4",
+                            couponId)))
                 .getId());
     inOwner(() -> statuses.changeByStaff(id, OrderStatus.CANCELLED, version(0), "", staff));
 
