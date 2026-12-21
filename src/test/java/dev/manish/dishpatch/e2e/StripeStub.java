@@ -236,7 +236,7 @@ class StripeStub {
                     locations
                         .save(
                             new Location(
-                                "main",
+                                "main-%s".formatted(TestData.hex(6)),
                                 "Main Street",
                                 new PostalAddress(
                                     "1 Main St", null, "New York", "NY", "10001", "US"),
