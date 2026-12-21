@@ -26,6 +26,7 @@ import java.util.UUID;
  * @param slug the URL name
  * @param name the name customers read
  * @param description a short text, left out when there is none
+ * @param imageUrl the photo's {@code https} address, left out when there is none
  * @param address the street address
  * @param phone the phone number in E.164 form
  * @param email the contact email, left out when there is none
@@ -61,6 +62,7 @@ public record LocationResponse(
     String slug,
     String name,
     String description,
+    String imageUrl,
     AddressResponse address,
     String phone,
     String email,
@@ -96,6 +98,7 @@ public record LocationResponse(
         location.slug(),
         location.name(),
         location.description(),
+        location.imageUrl(),
         AddressResponse.of(location.address()),
         location.phone(),
         location.email(),

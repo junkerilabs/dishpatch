@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
  * @param slug the URL name
  * @param name the name customers read
  * @param description a short text, or null
+ * @param imageUrl the photo's address, or {@code null}
  * @param address the street address
  * @param phone the phone number in E.164 form
  * @param email the contact email, or null
@@ -48,6 +49,7 @@ public record PublicLocation(
     String slug,
     String name,
     String description,
+    String imageUrl,
     PostalAddress address,
     String phone,
     String email,
@@ -81,6 +83,7 @@ public record PublicLocation(
         location.getSlug(),
         location.getName(),
         location.getDescription().orElse(null),
+        location.getImageUrl().orElse(null),
         location.getAddress(),
         location.getPhone(),
         location.getEmail().orElse(null),

@@ -8,6 +8,7 @@ import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
+import dev.manish.dishpatch.shared.media.ImageUploads;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -48,6 +49,20 @@ class LocationConfiguration {
       SpecialHoursRepository specialHours,
       ApplicationEventPublisher events) {
     return new LocationManagement(locations, specialHours, events, CLOCK);
+  }
+
+  /**
+   * The location photo use cases.
+   *
+   * @param locations the location table
+   * @param uploads signs, checks and deletes uploads
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationImages locationImages(
+      LocationRepository locations, ImageUploads uploads, ApplicationEventPublisher events) {
+    return new LocationImages(locations, uploads, events);
   }
 
   /**
