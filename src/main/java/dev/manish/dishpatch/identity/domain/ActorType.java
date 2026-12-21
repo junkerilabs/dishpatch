@@ -1,0 +1,9 @@
+package dev.manish.dishpatch.identity.domain;
+
+/** Who did something written to an audit log. */
+public enum ActorType {
+  /** One of the tenant's own users, or nobody signed in. */
+  USER,
+  /** A platform operator. */
+  OPERATOR
+}

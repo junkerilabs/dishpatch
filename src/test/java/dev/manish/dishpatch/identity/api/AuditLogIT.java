@@ -237,6 +237,7 @@ class AuditLogIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.page.totalElements").value(2))
         .andExpect(jsonPath("$.content[0].action").value("SIGN_IN_SUCCEEDED"))
+        .andExpect(jsonPath("$.content[0].actorType").value("USER"))
         .andExpect(jsonPath("$.content[1].action").value("SIGN_IN_FAILED"))
         .andExpect(jsonPath("$.content[1].targetId").value(ownerEmail));
 

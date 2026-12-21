@@ -2,6 +2,7 @@ package dev.manish.dishpatch.platform.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -102,6 +103,7 @@ class ClientConfigIT {
             .andExpect(status().isOk())
             .andExpect(matchesContract())
             .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=60, public"))
+            .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
             .andExpect(jsonPath("$.name").value("Momo House"))
             .andExpect(jsonPath("$.branding.logoUrl").doesNotExist())
             .andExpect(jsonPath("$.features.maps").value(true))
