@@ -56,7 +56,9 @@ public final class MosquittoContainer extends GenericContainer<MosquittoContaine
         WORKER,
         WORKER_PASSWORD,
         "PrintSuccess",
+        "heartbeat",
         ackTimeout,
-        maxAttempts);
+        maxAttempts,
+        Duration.ofSeconds(90));
   }
 }

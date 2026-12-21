@@ -99,6 +99,8 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> OWNERS = EnumSet.of(Caller.OWNER);
 
+  private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
+
   /** Owners and managers, who organize the menu. */
   private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -109,10 +111,18 @@ class AuthorizationMatrixIT {
       """
           .formatted(UUID.randomUUID());
 
+  /** Staff, managers and owners of a location. */
+  private static final Set<Caller> STAFF_AND_ABOVE =
+      EnumSet.of(Caller.STAFF, Caller.MANAGER, Caller.OWNER);
+
   /** Owners and managers, who look after a location's reviews. */
   private static final Set<Caller> MANAGERS_AND_OWNERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
   private static final String REVIEWS = "/api/v1/locations/{locationId}/reviews";
+
+  private static final String PRINTERS = "/api/v1/locations/{locationId}/printers";
+
+  private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
   /** Routes that accept operator tokens only, taken from the token filter's own pattern. */
   private static final String PLATFORM_PREFIX =
@@ -123,6 +133,13 @@ class AuthorizationMatrixIT {
 
   /** A password the policy accepts; the leaked-password check is stubbed below. */
   private static final String PASSWORD = TestData.password();
+
+  /** A customer address that passes validation. */
+  private static final String ADDRESS =
+      """
+      {"line1": "1 Main St", "city": "New York", "region": "NY", "postalCode": "10001",
+       "countryCode": "US", "isDefault": false}
+      """;
 
   /** A new location that passes validation; the slug is filled in. */
   private static final String NEW_LOCATION =
@@ -198,6 +215,11 @@ class AuthorizationMatrixIT {
               TENANT_ACCOUNTS,
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS, ADDRESS),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS, ADDRESS),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
@@ -308,7 +330,26 @@ class AuthorizationMatrixIT {
               """
               {"hidden": true}
               """),
-          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS));
+          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINTERS, STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              PRINTERS,
+              MANAGERS_AND_OWNERS,
+              "{\"cpuId\": \"60A44C3B0F12\", \"name\": \"Kitchen\", \"role\": \"KITCHEN\"}"),
+          new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINTER_SETTINGS, MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              PRINTER_SETTINGS,
+              MANAGERS_AND_OWNERS,
+              """
+              {"autoPrint": "ON_PLACED", "customerCopies": 1, "kitchenCopies": 1,
+               "charset": "ASCII", "codeTable": 0,
+               "receipt": {"headerText": "", "footerText": "", "fullCustomerName": false,
+                           "largeItems": false, "hiddenSections": []}}
+              """));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
@@ -471,6 +512,8 @@ class AuthorizationMatrixIT {
   }
 
   private MockHttpServletRequestBuilder call(Endpoint endpoint, Caller caller) {
+    // Path variables get random ids: the security rules decide before any lookup.
+    String path = endpoint.path().replaceAll("\\{[^}]+}", UUID.randomUUID().toString());
     MockHttpServletRequestBuilder request =
         request(endpoint.method(), concrete(endpoint.path()) + query(endpoint))
             .header("X-Tenant", slug);
