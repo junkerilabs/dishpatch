@@ -104,6 +104,11 @@ class AuthorizationMatrixIT {
       """
           .formatted(UUID.randomUUID());
 
+  /** Owners and managers, who look after a location's reviews. */
+  private static final Set<Caller> MANAGERS_AND_OWNERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
+
+  private static final String REVIEWS = "/api/v1/locations/{locationId}/reviews";
+
   /** Routes that accept operator tokens only, taken from the token filter's own pattern. */
   private static final String PLATFORM_PREFIX =
       AccessTokenConfiguration.PLATFORM_PATHS.replace("**", "");
@@ -226,7 +231,25 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/menu/items/{itemId}/locations/{locationId}",
-              MENU_EDITORS));
+              MENU_EDITORS),
+          new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              REVIEWS,
+              MANAGERS_AND_OWNERS,
+              """
+              {"reviewerName": "Ana", "rating": 5, "body": "Great momo.",
+               "reviewedAt": "2026-11-01T12:00:00Z", "source": "GOOGLE"}
+              """),
+          new Endpoint(HttpMethod.GET, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PATCH,
+              REVIEWS + "/{reviewId}",
+              MANAGERS_AND_OWNERS,
+              """
+              {"hidden": true}
+              """),
+          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

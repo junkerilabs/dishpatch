@@ -126,9 +126,12 @@ public class SecurityConfiguration {
 
   /**
    * Storefront reads anyone may make without signing in: published restaurant data such as
-   * locations. Only {@code GET}; changes to the same resources need an access token.
+   * locations and their reviews. Only {@code GET}; changes to the same resources need an access
+   * token, and handlers still state who may see what, for example hidden reviews.
    */
-  private static final String[] PUBLIC_API_READS = {"/api/v1/locations", "/api/v1/locations/*"};
+  private static final String[] PUBLIC_API_READS = {
+    "/api/v1/locations", "/api/v1/locations/*", "/api/v1/locations/*/reviews"
+  };
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
