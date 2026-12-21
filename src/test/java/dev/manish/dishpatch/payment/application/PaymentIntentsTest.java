@@ -245,7 +245,8 @@ class PaymentIntentsTest {
 
   private static Intent intent(String id, PaymentStatus status) {
     return new Intent(
-        new ReportedPayment(id, status, 250, TOTAL.currency(), Map.of()), "%s_secret".formatted(id));
+        new ReportedPayment(id, status, 250, TOTAL.currency(), Map.of()),
+        "%s_secret".formatted(id));
   }
 
   private void assertRefused(Payer payer, ErrorCode code) {

@@ -221,10 +221,11 @@ class PaymentE2eIT extends ApiE2eTest {
   }
 
   private static String event(String type, String object) {
-    return """
-        {"id":"evt_%s","object":"event","type":"%s","data":{"object":%s}}\
+    String event =
         """
-        .formatted(TestData.hex(24), type, object);
+        {"id":"evt_%s","object":"event","type":"%s","data":{"object":%s}}\
+        """;
+    return event.formatted(TestData.hex(24), type, object);
   }
 
   private static String paymentStatus(JdbcClient jdbc, UUID order) {
