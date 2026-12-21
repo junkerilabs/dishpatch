@@ -134,7 +134,7 @@ class AddressIT {
 
     as(
             ana,
-            put(ADDRESSES + "/" + home)
+            put("%s/%s".formatted(ADDRESSES, home))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(address("Home", true)))
         .andExpect(status().isOk())

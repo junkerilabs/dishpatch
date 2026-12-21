@@ -88,7 +88,7 @@ class LocationImageIT {
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.folder").value(folder))
         .andExpect(jsonPath("$.allowedFormats").value("jpg,png,webp"))
-        .andExpect(jsonPath("$.signature").value(FakeImageStore.SIGNATURE));
+        .andExpect(jsonPath("$.signature").value(FakeImageStore.TEST_SIGNATURE));
   }
 
   @Test
