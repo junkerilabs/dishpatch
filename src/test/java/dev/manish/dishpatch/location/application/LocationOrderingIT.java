@@ -123,7 +123,7 @@ class LocationOrderingIT {
             tenants.owner(),
             () ->
                 ordering.checkDelivery(
-                    id, new Address("1501 Broadway", null, "New York", "NY", "10036", "US")));
+                    id, new Address("1501 Broadway", "", "New York", "NY", "10036", "US")));
     DeliveryCheck far =
         TwoTenants.as(tenants.owner(), () -> ordering.checkDelivery(id, 40.700, -73.900));
 

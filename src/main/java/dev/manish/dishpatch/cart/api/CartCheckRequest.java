@@ -115,8 +115,10 @@ record CartCheckRequest(
       @NotBlank @Size(max = 20) String postalCode,
       @NotBlank @Pattern(regexp = "[A-Z]{2}") @Schema(example = "US") String countryCode) {
 
+    /** The address the location's delivery check reads; a left-out second line is empty. */
     LocationProfiles.Address toAddress() {
-      return new LocationProfiles.Address(line1, line2, city, region, postalCode, countryCode);
+      return new LocationProfiles.Address(
+          line1, Objects.requireNonNullElse(line2, ""), city, region, postalCode, countryCode);
     }
   }
 }
