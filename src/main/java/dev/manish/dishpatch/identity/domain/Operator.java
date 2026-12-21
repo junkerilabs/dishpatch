@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -22,6 +23,9 @@ import java.util.Optional;
 @Table(name = "platform_operators")
 @GlobalEntity("operators belong to the platform, not to a tenant")
 public class Operator extends AuditedEntity {
+
+  /** Caps the doubling well before a long overflows; the longest lock applies long before. */
+  private static final int MAX_DOUBLINGS = 30;
 
   @Column(nullable = false)
   private String email;
@@ -40,12 +44,10 @@ public class Operator extends AuditedEntity {
   @Column(nullable = false)
   private UserStatus status;
 
-  // Kept by sign-in in single statements, like tenant users' lockout, so the entity only reads
-  // them.
-  @Column(insertable = false, updatable = false)
+  // Changed only by sign-in, which loads the row with a write lock first.
+  @Column(nullable = false)
   private int failedLoginCount;
 
-  @Column(insertable = false, updatable = false)
   private Instant lockedUntil;
 
   private Instant lastSignInAt;
@@ -131,6 +133,39 @@ public class Operator extends AuditedEntity {
    */
   public Optional<Instant> getLockedUntil() {
     return Optional.ofNullable(lockedUntil);
+  }
+
+  /**
+   * Counts one more wrong password, and locks sign-in once the count reaches the threshold: the
+   * first lock, doubling with each further wrong password, up to the longest. Below the threshold
+   * any earlier lock stays as it was.
+   *
+   * @param now the time of the attempt
+   * @param threshold the count at which the first lock starts
+   * @param firstLock how long the first lock lasts
+   * @param maxLock the longest lock
+   * @return the count of wrong passwords after this one
+   */
+  public int recordWrongPassword(Instant now, int threshold, Duration firstLock, Duration maxLock) {
+    failedLoginCount++;
+    if (failedLoginCount >= threshold) {
+      int doublings = Math.min(failedLoginCount - threshold, MAX_DOUBLINGS);
+      Duration lock = firstLock.multipliedBy(1L << doublings);
+      lockedUntil = now.plus(lock.compareTo(maxLock) > 0 ? maxLock : lock);
+    }
+    return failedLoginCount;
+  }
+
+  /**
+   * Clears the wrong-password count and any lock after a successful sign-in.
+   *
+   * @return {@code true} when there was something to clear
+   */
+  public boolean clearWrongPasswords() {
+    boolean changed = failedLoginCount > 0 || lockedUntil != null;
+    failedLoginCount = 0;
+    lockedUntil = null;
+    return changed;
   }
 
   /**
