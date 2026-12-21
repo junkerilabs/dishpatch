@@ -37,7 +37,7 @@ class UseCursorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"%%%", "one-part", "2027-03-15T16:00:00Z|not-an-id", "yesterday|x|y"})
+  @ValueSource(strings = {"%%%", "one-part", "2027-03-15T16:00:00Z~not-an-id", "yesterday~x~y"})
   void decode_refusesCursorsThisApiDidNotMake(String plain) {
     String cursor =
         plain.equals("%%%")
@@ -55,7 +55,7 @@ class UseCursorTest {
     String cursor =
         Base64.getUrlEncoder()
             .encodeToString(
-                "yesterday|%s".formatted(UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
+                "yesterday~%s".formatted(UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
 
     assertThatThrownBy(() -> UseCursor.decode(cursor)).isInstanceOf(DomainException.class);
   }
