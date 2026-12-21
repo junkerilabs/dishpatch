@@ -1,0 +1,56 @@
+package dev.manish.dishpatch.printing.infrastructure;
+
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import java.time.Duration;
+import org.hibernate.validator.constraints.time.DurationMax;
+import org.hibernate.validator.constraints.time.DurationMin;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.validation.annotation.Validated;
+
+/**
+ * The platform's MQTT broker for the in-store cloud printers. Printers connect to it outbound; the
+ * application publishes print jobs to each printer's command topic and reads the printers' replies.
+ *
+ * @param enabled whether the application connects to the broker; off, nothing prints
+ * @param host the broker's host name
+ * @param port the broker's port: 8883 with TLS, 1883 without
+ * @param tls whether the connection uses TLS; required outside local development
+ * @param username the application's own broker account
+ * @param password that account's password
+ * @param replyTopic where printers report on the jobs the application sends
+ * @param ackTimeout how long to wait for each acknowledgement from a printer
+ * @param maxAttempts how many times a job is sent while no printer confirms receiving it
+ */
+@Validated
+@ConfigurationProperties("dishpatch.printing")
+public record PrintingSettings(
+    @DefaultValue("false") boolean enabled,
+    @DefaultValue("") String host,
+    @DefaultValue("8883") @Min(1) @Max(65_535) int port,
+    @DefaultValue("true") boolean tls,
+    @DefaultValue("") String username,
+    @DefaultValue("") String password,
+    @DefaultValue("PrintSuccess") @Pattern(regexp = "[!-~&&[^+#]]+") String replyTopic,
+    @DefaultValue("15s") @NotNull @DurationMin(seconds = 1) @DurationMax(minutes = 5)
+        Duration ackTimeout,
+    @DefaultValue("3") @Min(1) @Max(10) int maxAttempts) {
+
+  /** Requires a broker host and account once printing is on, so a gap stops the start. */
+  public PrintingSettings {
+    if (enabled && (host.isBlank() || username.isBlank() || password.isBlank())) {
+      throw new IllegalArgumentException(
+          "dishpatch.printing.host, username and password are required when printing is enabled");
+    }
+  }
+
+  /** Leaves the password out, so it never reaches a log or an error report. */
+  @Override
+  public String toString() {
+    return "PrintingSettings[enabled=%s, host=%s, port=%d, tls=%s, username=%s, replyTopic=%s]"
+        .formatted(enabled, host, port, tls, username, replyTopic);
+  }
+}
