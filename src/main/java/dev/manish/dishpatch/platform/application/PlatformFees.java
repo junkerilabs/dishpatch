@@ -12,6 +12,7 @@ import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -22,9 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +45,8 @@ public class PlatformFees implements FeeSchedules {
 
   private static final String TIER = "platform_fee_tier";
   private static final String RATE = "processing_rate";
+  // Both foreign keys from a location's rate to its tenant and location start with this name.
+  private static final String LOCATION_KEY = "fk_processing_rates_tenant_id";
 
   private final PlatformFeeTierRepository tiers;
   private final ProcessingRateRepository rates;
@@ -155,15 +156,23 @@ public class PlatformFees implements FeeSchedules {
         scope.location(),
         () -> {
           Instant now = clock.instant();
-          ProcessingRate rate;
-          try {
-            rate =
-                rates.saveAndFlush(
-                    new ProcessingRate(
-                        scope, change.fee(), change.effectiveFrom().orElse(now), operatorId, now));
-          } catch (DataIntegrityViolationException refused) {
-            throw unknownLocation(refused);
-          }
+          // Only the location's foreign key is translated; any other violation stays a 500,
+          // whose response carries just the request id.
+          ProcessingRate rate =
+              UniqueConstraints.save(
+                  () ->
+                      rates.saveAndFlush(
+                          new ProcessingRate(
+                              scope,
+                              change.fee(),
+                              change.effectiveFrom().orElse(now),
+                              operatorId,
+                              now)),
+                  LOCATION_KEY,
+                  () ->
+                      new DomainException(
+                          PlatformFeeErrorCode.FEE_ROW_INVALID,
+                          "The tenant has no such location."));
           audit("PROCESSING_RATE_ADDED", operatorId, RATE, rate.getId());
           return rate;
         });
@@ -251,17 +260,6 @@ public class PlatformFees implements FeeSchedules {
    * The error for a row the database refused: an unknown location when the location's foreign key
    * refused it, otherwise the database's own error, so another cause is never hidden.
    */
-  private static RuntimeException unknownLocation(DataIntegrityViolationException refused) {
-    if (refused.getCause() instanceof ConstraintViolationException violation
-        && violation.getConstraintName() != null
-        && violation.getConstraintName().startsWith("fk_")
-        && violation.getConstraintName().contains("_tenant_id")) {
-      return new DomainException(
-          PlatformFeeErrorCode.FEE_ROW_INVALID, "The tenant has no such location.");
-    }
-    return refused;
-  }
-
   private void audit(String action, UUID operatorId, String targetType, UUID targetId) {
     events.publishEvent(
         new AuditEvent(
