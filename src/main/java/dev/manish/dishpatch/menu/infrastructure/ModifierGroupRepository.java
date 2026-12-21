@@ -1,6 +1,9 @@
 package dev.manish.dishpatch.menu.infrastructure;
 
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
@@ -31,4 +34,30 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
    * @return the row, or empty when the tenant has no such row
    */
   Optional<ModifierGroup> findById(UUID id);
+
+  /**
+   * A location's own modifier groups, archived ones included, by name.
+   *
+   * @param locationId the location
+   * @return the groups
+   */
+  @BoundedResult("a location has tens of modifier groups")
+  List<ModifierGroup> findByLocationIdOrderByNameAscIdAsc(UUID locationId);
+
+  /**
+   * The modifier groups every location shares, archived ones included, by name.
+   *
+   * @return the groups
+   */
+  @BoundedResult("a brand has tens of shared modifier groups")
+  List<ModifierGroup> findByLocationIdIsNullOrderByNameAscIdAsc();
+
+  /**
+   * Finds several groups at once.
+   *
+   * @param ids the group ids
+   * @return the groups this tenant has
+   */
+  @BoundedResult("the groups one item offers, a handful")
+  List<ModifierGroup> findByIdIn(Collection<UUID> ids);
 }

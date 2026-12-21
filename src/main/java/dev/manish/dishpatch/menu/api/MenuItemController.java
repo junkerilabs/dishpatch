@@ -132,7 +132,7 @@ public class MenuItemController {
                 request.price(),
                 request.tags(),
                 request.imageUrl()));
-    return ResponseEntity.created(URI.create(PATH + "/" + item.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, item.getId())))
         .eTag(IfMatch.etag(item.getVersion()).formattedTag())
         .body(ItemResponse.from(item, clock.instant()));
   }

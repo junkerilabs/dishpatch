@@ -49,14 +49,14 @@ class ModifierGroupE2eIT extends ApiE2eTest {
                 "maxChoices",
                 1,
                 "choices",
-                List.of(Map.of("name", "Mild"), Map.of("name", "Hot", "priceDelta", 0.5))));
+                List.of(Map.of("name", "Mild"), Map.of("name", "Hot", "priceDelta", "0.50"))));
     String groupId = group.get("id").asString();
     String hot = group.get("choices").get(1).get("id").asString();
 
     owner
         .send(
             HttpMethod.PATCH,
-            GROUPS + "/" + groupId,
+            "%s/%s".formatted(GROUPS, groupId),
             Map.of("minChoices", 3),
             headers -> {
               headers.setContentType(MediaType.valueOf("application/merge-patch+json"));
@@ -70,7 +70,7 @@ class ModifierGroupE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.POST,
-            GROUPS + "/" + groupId + "/choices",
+            "%s/%s/choices".formatted(GROUPS, groupId),
             Map.of("name", "Very hot"),
             anyVersion())
         .expectStatus()
@@ -81,7 +81,7 @@ class ModifierGroupE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            GROUPS + "/" + groupId + "/choices/" + hot + "/locations/" + location,
+            "%s/%s/choices/%s/locations/%s".formatted(GROUPS, groupId, hot, location),
             Map.of("available", false),
             headers -> {})
         .expectStatus()
@@ -93,13 +93,16 @@ class ModifierGroupE2eIT extends ApiE2eTest {
     String category =
         post(owner, "/api/v1/menu/categories", Map.of("name", "Mains")).get("id").asString();
     String item =
-        post(owner, "/api/v1/menu/items", Map.of("categoryId", category, "name", "Dal", "price", 9))
+        post(
+                owner,
+                "/api/v1/menu/items",
+                Map.of("categoryId", category, "name", "Dal", "price", "9.00"))
             .get("id")
             .asString();
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/menu/items/" + item + "/modifier-groups",
+            "/api/v1/menu/items/%s/modifier-groups".formatted(item),
             Map.of("groupIds", List.of(groupId)),
             anyVersion())
         .expectStatus()

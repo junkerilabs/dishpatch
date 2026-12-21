@@ -19,15 +19,13 @@ class MqttPrinterConnectionTest {
         "worker",
         TestData.password(),
         "PrintSuccess",
-        "heartbeat",
         Duration.ofMillis(200),
-        1,
-        Duration.ofSeconds(90));
+        1);
   }
 
   @Test
   void constructor_withTls_doesNotConnectUntilStarted() {
-    MqttPrinterConnection connection = new MqttPrinterConnection(settings(true), message -> {});
+    MqttPrinterConnection connection = new MqttPrinterConnection(settings(true));
 
     assertThat(connection.isRunning()).isFalse();
     assertThat(connection.isConnected()).isFalse();
@@ -35,7 +33,7 @@ class MqttPrinterConnectionTest {
 
   @Test
   void subscribe_notConnected_logsInsteadOfFailing() {
-    MqttPrinterConnection connection = new MqttPrinterConnection(settings(false), message -> {});
+    MqttPrinterConnection connection = new MqttPrinterConnection(settings(false));
 
     assertThatNoException().isThrownBy(connection::subscribe);
   }

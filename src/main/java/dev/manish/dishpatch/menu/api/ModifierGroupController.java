@@ -135,7 +135,7 @@ public class ModifierGroupController {
             request.choices().stream()
                 .map(choice -> new ChoiceDraft(choice.name(), choice.priceDelta()))
                 .toList());
-    return ResponseEntity.created(URI.create(PATH + "/" + group.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, group.getId())))
         .eTag(IfMatch.etag(group.getVersion()).formattedTag())
         .body(GroupResponse.from(group));
   }

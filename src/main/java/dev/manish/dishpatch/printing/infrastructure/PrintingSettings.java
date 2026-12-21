@@ -22,11 +22,8 @@ import org.springframework.validation.annotation.Validated;
  * @param username the application's own broker account
  * @param password that account's password
  * @param replyTopic where printers report on the jobs the application sends
- * @param heartbeatTopic where printers publish their heartbeats
  * @param ackTimeout how long to wait for each acknowledgement from a printer
  * @param maxAttempts how many times a job is sent while no printer confirms receiving it
- * @param offlineAfter how long a printer may stay silent before it counts as offline; printers send
- *     a heartbeat every 30 seconds by default
  */
 @Validated
 @ConfigurationProperties("dishpatch.printing")
@@ -37,16 +34,10 @@ public record PrintingSettings(
     @DefaultValue("true") boolean tls,
     @DefaultValue("") String username,
     @DefaultValue("") String password,
-    @DefaultValue("PrintSuccess") @Pattern(regexp = TOPIC) String replyTopic,
-    @DefaultValue("heartbeat") @Pattern(regexp = TOPIC) String heartbeatTopic,
+    @DefaultValue("PrintSuccess") @Pattern(regexp = "[!-~&&[^+#]]+") String replyTopic,
     @DefaultValue("15s") @NotNull @DurationMin(seconds = 1) @DurationMax(minutes = 5)
         Duration ackTimeout,
-    @DefaultValue("3") @Min(1) @Max(10) int maxAttempts,
-    @DefaultValue("90s") @NotNull @DurationMin(seconds = 10) @DurationMax(hours = 1)
-        Duration offlineAfter) {
-
-  /** A topic name: printable ASCII without the MQTT wildcards. */
-  private static final String TOPIC = "[!-~&&[^+#]]+";
+    @DefaultValue("3") @Min(1) @Max(10) int maxAttempts) {
 
   /** Requires a broker host and account once printing is on, so a gap stops the start. */
   public PrintingSettings {
@@ -59,8 +50,7 @@ public record PrintingSettings(
   /** Leaves the password out, so it never reaches a log or an error report. */
   @Override
   public String toString() {
-    return ("PrintingSettings[enabled=%s, host=%s, port=%d, tls=%s, username=%s, replyTopic=%s,"
-            + " heartbeatTopic=%s]")
-        .formatted(enabled, host, port, tls, username, replyTopic, heartbeatTopic);
+    return "PrintingSettings[enabled=%s, host=%s, port=%d, tls=%s, username=%s, replyTopic=%s]"
+        .formatted(enabled, host, port, tls, username, replyTopic);
   }
 }

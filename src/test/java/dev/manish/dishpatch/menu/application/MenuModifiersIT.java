@@ -65,7 +65,7 @@ class MenuModifiersIT {
 
   @BeforeEach
   void setUp() {
-    tenants = TwoTenants.create(tenantRepository, "menu-modifiers-" + UUID.randomUUID());
+    tenants = TwoTenants.create(tenantRepository, "menu-modifiers-%s".formatted(UUID.randomUUID()));
     owner = StaffMember.owner(UUID.randomUUID());
     main = saveLocation("main");
   }
@@ -267,7 +267,8 @@ class MenuModifiersIT {
   }
 
   private ModifierGroup shared(Limits limits) {
-    return as(() -> modifiers.create(owner, null, "Spice " + UUID.randomUUID(), limits, SPICE));
+    return as(() ->
+        modifiers.create(owner, null, "Spice %s".formatted(UUID.randomUUID()), limits, SPICE));
   }
 
   private void assertCode(Runnable call, ErrorCode code) {
