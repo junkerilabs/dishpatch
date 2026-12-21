@@ -25,7 +25,7 @@ class PrintOptionsTest {
     assertThat(PrintOptions.DEFAULT.kitchenCopies()).isZero();
     assertThat(PrintOptions.DEFAULT.charset()).isEqualTo(ReceiptCharset.ASCII);
     assertThat(PrintOptions.DEFAULT.codeTable())
-        .isEqualTo(PrinterProfile.LEGACY_80MM.defaultCodeTable());
+        .isEqualTo(PrinterProfile.HSPOS_HS_C830ULWB.defaultCodeTable());
     assertThat(PrintOptions.DEFAULT.receipt()).isEqualTo(ReceiptOptions.DEFAULT);
   }
 
