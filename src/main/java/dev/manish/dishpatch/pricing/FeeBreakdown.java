@@ -9,17 +9,18 @@ import java.util.Optional;
  * to settings, plans or rates never alter it or its refunds.
  *
  * @param payer who paid the fees
- * @param onlineOrderingFee what the customer pays on top of the base total; zero when none
+ * @param serviceFee what the customer pays on top of the base total, shown as "Service fee"; zero
+ *     when none
  * @param dishpatchFee the Dishpatch fee sent as the application fee, after the cap; zero when none
  * @param noDishpatchFee why there is no Dishpatch fee, or empty when the tier's fee applied
  * @param processing the processing rate and fixed fee the estimate used
- * @param baseTotal the total before the online ordering fee
+ * @param baseTotal the total before the service fee
  * @param estimatedProcessingFee the processor's estimated fee on the whole charge; zero when there
  *     is no card charge
  */
 public record FeeBreakdown(
     FeePayer payer,
-    Money onlineOrderingFee,
+    Money serviceFee,
     Money dishpatchFee,
     Optional<NoFee> noDishpatchFee,
     ProcessingFee processing,
@@ -27,12 +28,32 @@ public record FeeBreakdown(
     Money estimatedProcessingFee) {
 
   /**
-   * What the card is charged: the base total plus the online ordering fee.
+   * What the card is charged: the base total plus the service fee.
    *
    * @return the charge
    */
   public Money charge() {
-    return baseTotal.plus(onlineOrderingFee);
+    return baseTotal.plus(serviceFee);
+  }
+
+  /**
+   * The Dishpatch part of the service fee, the first line of the breakdown shown on hover: the
+   * whole service fee for option 2, and the Dishpatch fee within it for option 3.
+   *
+   * @return the Dishpatch part; zero when the customer pays no service fee
+   */
+  public Money serviceFeeDishpatchPart() {
+    return dishpatchFee.isGreaterThan(serviceFee) ? serviceFee : dishpatchFee;
+  }
+
+  /**
+   * The card processing part of the service fee, the second line of the breakdown shown on hover;
+   * only option 3 has one.
+   *
+   * @return the processing part; zero unless the customer pays every fee
+   */
+  public Money serviceFeeProcessingPart() {
+    return serviceFee.minus(serviceFeeDishpatchPart());
   }
 
   /**

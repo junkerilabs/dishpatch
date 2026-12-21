@@ -1,4 +1,4 @@
--- Dishpatch's own fee tiers and the card processing rates the online ordering fee is worked out
+-- Dishpatch's own fee tiers and the card processing rates the service fee is worked out
 -- from (KAN-216, Stripe Connect plan). Both are platform settings that operators keep, so they
 -- belong to no tenant, except a processing rate agreed for one location. Rows take effect at a
 -- time; a row already in effect is never changed, and a newer row replaces it. Money is
@@ -68,11 +68,11 @@ CREATE TRIGGER trg_processing_rates_set_updated_at
     BEFORE UPDATE ON processing_rates
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- Placeholders until the product owner gives the tier thresholds: one tier, no Dishpatch fee, so
--- nothing is charged by accident. Stripe's published US card price, 2.9% plus 30 cents, is the
--- platform default rate.
+-- The Dishpatch fee is a flat $1.00 for every order size for now (product owner, Dec 21): one tier
+-- from $0.00. Operators add tiers with later start dates when that changes. Stripe's published US
+-- card price, 2.9% plus 30 cents, is the platform default rate.
 INSERT INTO platform_fee_tiers (id, currency, effective_from, food_subtotal_from, dishpatch_fee)
-VALUES ('0194a000-0000-7000-8000-000000000001', 'USD', TIMESTAMP WITH TIME ZONE '2026-01-01 00:00:00+00', 0.00, 0.00);
+VALUES ('0194a000-0000-7000-8000-000000000001', 'USD', TIMESTAMP WITH TIME ZONE '2026-01-01 00:00:00+00', 0.00, 1.00);
 
 INSERT INTO processing_rates (id, currency, effective_from, rate, fixed_fee)
 VALUES ('0194a000-0000-7000-8000-000000000002', 'USD', TIMESTAMP WITH TIME ZONE '2026-01-01 00:00:00+00', 0.02900, 0.30);

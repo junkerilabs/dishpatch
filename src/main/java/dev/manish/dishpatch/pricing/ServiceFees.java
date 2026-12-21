@@ -7,28 +7,28 @@ import java.util.Currency;
 import java.util.Objects;
 
 /**
- * Works out an order's online ordering fee and the Dishpatch fee sent to Stripe as the application
- * fee (KAN-218), after {@link OrderPricing} has priced everything else. It is stateless and does
- * all money math in whole minor units; the processing rate and fixed fee always come from
+ * Works out an order's service fee and the Dishpatch fee sent to Stripe as the application fee
+ * (KAN-218), after {@link OrderPricing} has priced everything else. It is stateless and does all
+ * money math in whole minor units; the processing rate and fixed fee always come from
  * configuration.
  *
  * <p>The card processor's fee on a charge is the rate times the charge, rounded half up to the cent
  * as Stripe rounds it, plus the fixed fee. Per fee payer:
  *
  * <ol>
- *   <li>{@link FeePayer#RESTAURANT}: no online ordering fee.
- *   <li>{@link FeePayer#CUSTOMER_PLATFORM_FEE}: the online ordering fee is the Dishpatch fee.
- *   <li>{@link FeePayer#CUSTOMER_ALL}: the online ordering fee is the smallest whole-cent amount
- *       that, after the processor's fee on the whole charge and the Dishpatch fee, leaves the
- *       restaurant the base total ($2.53 on a $40.00 order with a $1.00 fee at 2.9% + 30 cents).
+ *   <li>{@link FeePayer#RESTAURANT}: no service fee.
+ *   <li>{@link FeePayer#CUSTOMER_PLATFORM_FEE}: the service fee is the Dishpatch fee.
+ *   <li>{@link FeePayer#CUSTOMER_ALL}: the service fee is the smallest whole-cent amount that,
+ *       after the processor's fee on the whole charge and the Dishpatch fee, leaves the restaurant
+ *       the base total ($2.53 on a $40.00 order with a $1.00 fee at 2.9% + 30 cents).
  * </ol>
  *
  * <p>The Dishpatch fee is capped so the restaurant's estimated share never goes below zero, and it
  * stays below the charge, as Stripe requires of an application fee.
  */
-public final class OnlineOrderingFees {
+public final class ServiceFees {
 
-  private OnlineOrderingFees() {}
+  private ServiceFees() {}
 
   /**
    * Works out the fees for one order.
@@ -37,7 +37,7 @@ public final class OnlineOrderingFees {
    * @param dishpatchFee the Dishpatch fee the location's policy answers, which may be zero
    * @param processing the processing rate and fixed fee in effect
    * @param baseTotal food after discounts plus tax, tip, delivery and the location's service fee,
-   *     before the online ordering fee
+   *     before the service fee
    * @return the fees and the values the order keeps as its snapshot
    * @throws IllegalArgumentException if the amounts are in different currencies or the base total
    *     is negative

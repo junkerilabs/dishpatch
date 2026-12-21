@@ -10,14 +10,14 @@ public enum FeePayer {
   RESTAURANT,
 
   /**
-   * Option 2, the default: the customer pays the Dishpatch fee as the online ordering fee, and the
+   * Option 2, the default: the customer pays the Dishpatch fee as the service fee, and the
    * restaurant absorbs card processing.
    */
   CUSTOMER_PLATFORM_FEE,
 
   /**
-   * Option 3: the customer pays both through the online ordering fee, grossed up so the restaurant
-   * keeps the whole base total. Behind a platform flag until a lawyer reviews the wording.
+   * Option 3: the customer pays both through the service fee, grossed up so the restaurant keeps
+   * the whole base total. Behind a platform flag until a lawyer reviews the wording.
    */
   CUSTOMER_ALL
 }

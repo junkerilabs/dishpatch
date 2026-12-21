@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Currency;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +76,15 @@ class PlatformFeesIT {
     assertThat(fees.tierFee(money("15.00", currency), JUN)).isEqualTo(money("0.00", currency));
     assertThat(fees.tierFee(money("25.00", currency), JUN)).isEqualTo(money("2.00", currency));
     assertNotConfigured(() -> fees.tierFee(money("15.00", currency), JAN.minusSeconds(1)));
+  }
+
+  @Test
+  void seededSchedule_chargesOneFlatDollar_forEveryOrderSize() {
+    Instant now = Instant.parse("2026-12-21T12:00:00Z");
+
+    for (String foodSubtotal : List.of("0.01", "9.99", "40.00", "10000.00")) {
+      assertThat(fees.tierFee(money(foodSubtotal, "USD"), now)).isEqualTo(money("1.00", "USD"));
+    }
   }
 
   @Test

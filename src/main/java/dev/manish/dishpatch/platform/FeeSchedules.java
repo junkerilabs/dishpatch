@@ -33,7 +33,7 @@ public interface FeeSchedules {
    * here later (KAN-233).
    *
    * @param foodSubtotal the food subtotal after discounts
-   * @param baseTotal the total before the online ordering fee
+   * @param baseTotal the total before the service fee
    * @param card whether the customer pays online by card
    * @param at when the order is priced
    * @return the fee, or no fee with the reason
