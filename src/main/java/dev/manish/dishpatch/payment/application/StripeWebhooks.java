@@ -35,7 +35,7 @@ public class StripeWebhooks {
    * The name under which a location stores the secret that signs its webhooks, as {@code
    * IntegrationProvider.STRIPE} lists it. Only a name; the secret itself is stored encrypted.
    */
-  static final String WEBHOOK_SECRET_PROPERTY = "webhookSecret";
+  static final String WEBHOOK_SECRET_FIELD = "webhookSecret";
 
   /** The unique constraint that holds each Stripe event id once; a clash is a redelivery. */
   static final String EVENT_ID_CONSTRAINT = "uq_integration_events_provider_external_event_id";
@@ -120,7 +120,7 @@ public class StripeWebhooks {
                 new DomainException(
                     PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
                     "This location has not set up card payments yet."));
-    String secret = credentials.secrets().get(WEBHOOK_SECRET_PROPERTY);
+    String secret = credentials.secrets().get(WEBHOOK_SECRET_FIELD);
     if (secret == null) {
       throw new DomainException(
           PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,

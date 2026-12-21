@@ -15,7 +15,7 @@ import io.gatling.javaapi.http.HttpProtocolBuilder;
 final class Requests {
 
   /** Gatling session key holding the access token. */
-  static final String TOKEN = "accessToken";
+  static final String ACCESS_TOKEN_KEY = "accessToken";
 
   private Requests() {}
 
@@ -31,7 +31,7 @@ final class Requests {
   /**
    * Signs in as the seeded owner the way the web app does: fetch the CSRF cookie, then send it back
    * in the {@code X-XSRF-TOKEN} header with the credentials. Saves the access token as {@link
-   * #TOKEN}.
+   * #ACCESS_TOKEN_KEY}.
    */
   static ChainBuilder signIn(Workload workload) {
     return exec(session ->
@@ -49,6 +49,6 @@ final class Requests {
                         """
                         {"email": "#{ownerEmail}", "password": "#{ownerPassword}"}\
                         """))
-                .check(status().is(200), jsonPath("$.accessToken").saveAs(TOKEN)));
+                .check(status().is(200), jsonPath("$.accessToken").saveAs(ACCESS_TOKEN_KEY)));
   }
 }

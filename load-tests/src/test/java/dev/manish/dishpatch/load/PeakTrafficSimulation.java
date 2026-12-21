@@ -85,7 +85,7 @@ public final class PeakTrafficSimulation extends Simulation {
    * at the workload's refresh interval until the run ends.
    */
   private ScenarioBuilder staffScreens() {
-    String bearer = "Bearer #{%s}".formatted(Requests.TOKEN);
+    String bearer = "Bearer #{%s}".formatted(Requests.ACCESS_TOKEN_KEY);
     ChainBuilder reload =
         exec(
             http("my profile")
