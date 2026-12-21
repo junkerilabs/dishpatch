@@ -1,0 +1,82 @@
+package dev.manish.dishpatch.printing.application;
+
+import com.github.kagkarlsson.scheduler.task.TaskDescriptor;
+import dev.manish.dishpatch.printing.domain.PrintDocument;
+import dev.manish.dishpatch.printing.domain.PrintReason;
+import dev.manish.dishpatch.shared.jobs.RequestIdTaskData;
+import dev.manish.dishpatch.shared.jobs.TenantTaskData;
+import java.util.UUID;
+
+/**
+ * The data of a print task: ids only, so no order details land in {@code scheduled_tasks}.
+ *
+ * @param reason why the task prints
+ * @param locationId the location whose printers print
+ * @param orderId the order to print; {@code null} for a test page
+ * @param document the one document to reprint; {@code null} for automatic printing, which prints
+ *     every document the location's settings ask for
+ * @param printerId the printer for a test page; {@code null} otherwise
+ * @param requestedBy the staff member who asked; {@code null} for automatic printing
+ * @param tenantId the tenant
+ * @param requestId the request or event that asked, for the log lines
+ */
+public record PrintTask(
+    PrintReason reason,
+    UUID locationId,
+    UUID orderId,
+    PrintDocument document,
+    UUID printerId,
+    UUID requestedBy,
+    UUID tenantId,
+    String requestId)
+    implements TenantTaskData, RequestIdTaskData {
+
+  /** The db-scheduler task that runs print tasks. */
+  public static final TaskDescriptor<PrintTask> TASK =
+      TaskDescriptor.of("printing-print", PrintTask.class);
+
+  static PrintTask automatic(UUID locationId, UUID orderId) {
+    return new PrintTask(
+        PrintReason.AUTOMATIC,
+        locationId,
+        orderId,
+        null,
+        null,
+        null,
+        currentTenant(),
+        currentRequest());
+  }
+
+  static PrintTask reprint(
+      UUID locationId, UUID orderId, PrintDocument document, UUID requestedBy) {
+    return new PrintTask(
+        PrintReason.REPRINT,
+        locationId,
+        orderId,
+        document,
+        null,
+        requestedBy,
+        currentTenant(),
+        currentRequest());
+  }
+
+  static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy) {
+    return new PrintTask(
+        PrintReason.TEST,
+        locationId,
+        null,
+        PrintDocument.TEST_PAGE,
+        printerId,
+        requestedBy,
+        currentTenant(),
+        currentRequest());
+  }
+
+  private static UUID currentTenant() {
+    return TenantTaskData.currentTenantId();
+  }
+
+  private static String currentRequest() {
+    return RequestIdTaskData.currentRequestId();
+  }
+}
