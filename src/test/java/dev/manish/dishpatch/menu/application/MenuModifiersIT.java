@@ -278,7 +278,7 @@ class MenuModifiersIT {
   }
 
   @Test
-  void choiceLocations_refuseOneLocationsGroup_onlyToWorkersThere() {
+  void choiceLocations_refuseOneLocationsGroup_withoutSayingWhoseItIs() {
     UUID airport = saveLocation("airport");
     StaffMember manager = StaffMember.at(UUID.randomUUID(), Set.of(main));
     ModifierGroup local =
@@ -289,7 +289,7 @@ class MenuModifiersIT {
         MenuErrorCode.MODIFIER_GROUP_NOT_SHARED);
     assertCode(
         () -> modifiers.choiceLocations(manager, local.getId()),
-        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
+        MenuErrorCode.MODIFIER_GROUP_NOT_SHARED);
   }
 
   @Test

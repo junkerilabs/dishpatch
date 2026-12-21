@@ -249,7 +249,7 @@ public class MenuModifiers {
    */
   @Transactional(readOnly = true)
   public List<ModifierChoiceLocation> choiceLocations(StaffMember staff, UUID groupId) {
-    ModifierGroup group = shared(staff, groupId);
+    ModifierGroup group = shared(groupId);
     List<UUID> choiceIds = group.getChoices().stream().map(ModifierChoice::getId).toList();
     return choiceLocations.findByChoiceIdInOrderByChoiceIdAscLocationIdAsc(choiceIds).stream()
         .filter(row -> staff.worksAt(row.getLocationId()))
@@ -377,20 +377,17 @@ public class MenuModifiers {
    */
   private void requireSharedChoiceAt(
       StaffMember staff, UUID groupId, UUID choiceId, UUID locationId) {
-    choice(shared(staff, groupId), choiceId);
+    choice(shared(groupId), choiceId);
     access.requireLocation(staff, locationId);
   }
 
   /**
-   * A group shared by every location. For a location's own group, the worker must work at that
-   * location before they learn that it is not shared, so a manager cannot probe other locations'
-   * groups.
+   * A group shared by every location. A location's own group gets the same answer whoever asks, so
+   * the answer never tells a worker which location a group belongs to.
    */
-  private ModifierGroup shared(StaffMember staff, UUID groupId) {
+  private ModifierGroup shared(UUID groupId) {
     ModifierGroup group = group(groupId);
-    Optional<UUID> owner = group.getLocationId();
-    if (owner.isPresent()) {
-      staff.requireWorksAt(owner.get());
+    if (group.getLocationId().isPresent()) {
       throw new DomainException(
           MenuErrorCode.MODIFIER_GROUP_NOT_SHARED, "Change a location's own group directly");
     }
