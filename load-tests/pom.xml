@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Load tests (KAN-194). A separate build so Gatling never reaches the application's classpath or
+  its quality gates. Run through ./run.sh, which starts the application the way it is deployed and
+  seeds it first; docs/operations/performance.md explains the workload and the budgets.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>dev.manish</groupId>
+  <artifactId>dishpatch-load-tests</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <name>dishpatch load tests</name>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Checked on Maven Central, Dec 21 2026: both released Dec 15 2026. -->
+    <gatling.version>3.17.0</gatling.version>
+    <gatling-maven-plugin.version>4.23.0</gatling-maven-plugin.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.gatling.highcharts</groupId>
+      <artifactId>gatling-charts-highcharts</artifactId>
+      <version>${gatling.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>io.gatling</groupId>
+        <artifactId>gatling-maven-plugin</artifactId>
+        <version>${gatling-maven-plugin.version}</version>
+        <configuration>
+          <!-- run.sh names the simulation with -Dgatling.simulationClass. -->
+          <runMultipleSimulations>false</runMultipleSimulations>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
