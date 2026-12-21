@@ -70,7 +70,7 @@ class StripeRefundsTest {
                     location,
                     IntegrationProvider.STRIPE,
                     Map.of(),
-                    Map.of(StripeClients.SECRET_KEY, TestData.secret("sk_test_", 24)))));
+                    Map.of(StripeClients.SECRET_KEY_FIELD, TestData.secret("sk_test_", 24)))));
     refunds =
         new StripeRefunds(
             new StripeClients(
