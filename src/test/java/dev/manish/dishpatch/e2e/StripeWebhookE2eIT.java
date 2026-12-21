@@ -43,7 +43,7 @@ class StripeWebhookE2eIT extends ApiE2eTest {
   @Autowired private DataSource dataSource;
 
   @Test
-  void signedEvents_areStoredOnce_andTamperedOnesAreRefused() {
+  void signedEvents_areStoredOnce_andTamperedWronglySignedOrUnsignedOnesAreRefused() {
     Tenant tenant = newTenant();
     UUID location = saveLocationWithStripe(tenant);
     String eventId = "evt_%s".formatted(TestData.hex(24));
@@ -57,6 +57,23 @@ class StripeWebhookE2eIT extends ApiE2eTest {
     deliver(stripe, location, event, signed(event)).expectStatus().isOk();
     deliver(stripe, location, event, signed(event)).expectStatus().isOk();
     deliver(stripe, location, event.replace("charge.updated", "charge.refunded"), signed(event))
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("WEBHOOK_SIGNATURE_INVALID");
+    deliver(stripe, location, event, signed(event, TestData.secret("whsec_", 32)))
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("WEBHOOK_SIGNATURE_INVALID");
+    stripe
+        .send(
+            HttpMethod.POST,
+            "/webhooks/stripe/%s".formatted(location),
+            event.getBytes(StandardCharsets.UTF_8),
+            headers -> {})
         .expectStatus()
         .isBadRequest()
         .expectBody()
@@ -83,10 +100,14 @@ class StripeWebhookE2eIT extends ApiE2eTest {
   }
 
   private static String signed(String payload) {
+    return signed(payload, SECRET);
+  }
+
+  private static String signed(String payload, String secret) {
     try {
       long timestamp = Instant.now().getEpochSecond();
       String signature =
-          Webhook.Util.computeHmacSha256(SECRET, "%d.%s".formatted(timestamp, payload));
+          Webhook.Util.computeHmacSha256(secret, "%d.%s".formatted(timestamp, payload));
       return "t=%d,v1=%s".formatted(timestamp, signature);
     } catch (Exception e) {
       throw new IllegalStateException(e);

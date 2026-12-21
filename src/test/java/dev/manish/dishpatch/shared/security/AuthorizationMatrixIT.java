@@ -268,7 +268,12 @@ class AuthorizationMatrixIT {
               """
               {"hidden": true}
               """),
-          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS));
+          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/webhooks/stripe/{locationId}",
+              PUBLIC,
+              json("id", "evt_test", "type", "payment_intent.succeeded")));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
