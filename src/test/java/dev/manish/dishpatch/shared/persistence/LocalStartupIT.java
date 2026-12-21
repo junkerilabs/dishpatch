@@ -8,6 +8,7 @@ import dev.manish.dishpatch.support.TestData;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -21,8 +22,12 @@ import org.testcontainers.utility.MountableFile;
  * service connection: migrations as the schema owner and the application as its own login
  * (KAN-209). Flyway takes the application's database URL, since it cannot derive a connection from
  * the timed data source.
+ *
+ * <p>Skipped where {@code SPRING_FLYWAY_URL} is exported, as the shared-database workflow does:
+ * that variable names the migration URL itself, which is the setting this test runs without.
  */
 @Testcontainers
+@DisabledIfEnvironmentVariable(named = "SPRING_FLYWAY_URL", matches = ".+")
 class LocalStartupIT {
 
   private static final String APP_PASSWORD = TestData.password();
