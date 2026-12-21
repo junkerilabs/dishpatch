@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
+import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.domain.SpecialHours;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
@@ -240,6 +242,31 @@ public class LocationManagement {
     location.reopen();
     Location saved = save(location);
     audit("LOCATION_REOPENED", id);
+    return AdminLocation.of(saved);
+  }
+
+  /**
+   * Saves where a location is, found by geocoding its address.
+   *
+   * @param id the location id
+   * @param geocodedAddress the address that was looked up
+   * @param at where it is
+   * @return the location after the change
+   * @throws DomainException with {@code STALE_VERSION} when the address changed during the lookup
+   */
+  @Transactional
+  @CacheEvict(
+      cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
+      allEntries = true)
+  public AdminLocation placeAt(UUID id, PostalAddress geocodedAddress, Coordinates at) {
+    Location location = load(id);
+    if (!location.getAddress().equals(geocodedAddress)) {
+      throw new DomainException(
+          PlatformErrorCode.STALE_VERSION, "The address changed while it was looked up");
+    }
+    location.locateAt(at.latitude(), at.longitude());
+    Location saved = save(location);
+    audit("LOCATION_GEOCODED", id);
     return AdminLocation.of(saved);
   }
 

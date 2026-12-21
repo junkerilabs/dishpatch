@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Limits are checked with {@link ModifierRules}, the same rules order validation uses. A group
  * belongs to one location or is shared by all; a shared group's choice can have each location's own
  * availability. Owners change any group; managers their own locations' groups and their locations'
- * availability (BR-007). Every change publishes {@link MenuChanged}.
+ * availability (BR-007). Every change raises the menu revision and publishes {@link MenuChanged}.
  */
 @Service
 public class MenuModifiers {
@@ -93,6 +93,7 @@ public class MenuModifiers {
   public ModifierGroup create(
       StaffMember staff, UUID locationId, String name, Limits limits, List<ChoiceDraft> choices) {
     access.requireEditor(staff, locationId);
+    access.lock(locationId);
     ModifierGroup group =
         locationId == null
             ? ModifierGroup.brandWide(name)
@@ -257,6 +258,7 @@ public class MenuModifiers {
     }
     choice(group, choiceId);
     access.requireLocation(staff, locationId);
+    access.lock(locationId);
     ModifierChoiceLocation row =
         choiceLocations
             .findByChoiceIdAndLocationId(choiceId, locationId)
@@ -280,6 +282,7 @@ public class MenuModifiers {
       StaffMember staff, UUID groupId, UUID choiceId, UUID locationId) {
     choice(group(groupId), choiceId);
     staff.requireWorksAt(locationId);
+    access.lock(locationId);
     choiceLocations
         .findByChoiceIdAndLocationId(choiceId, locationId)
         .ifPresent(row -> {
@@ -304,6 +307,7 @@ public class MenuModifiers {
     MenuItem item = items.findById(itemId).orElseThrow(() -> MenuAccess.notFound("No such item"));
     UUID location = item.getLocationId().orElse(null);
     access.requireEditorOf(staff, location);
+    access.lock(location);
     precondition.check(item.getVersion());
     if (groupIds.stream().distinct().count() != groupIds.size()) {
       throw mismatch("Offer each group once");
@@ -352,6 +356,7 @@ public class MenuModifiers {
   private ModifierGroup editable(StaffMember staff, UUID groupId, IfMatch precondition) {
     ModifierGroup group = group(groupId);
     access.requireEditorOf(staff, group.getLocationId().orElse(null));
+    access.lock(group.getLocationId().orElse(null));
     precondition.check(group.getVersion());
     return group;
   }

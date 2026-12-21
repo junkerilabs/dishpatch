@@ -48,6 +48,17 @@ services:
       MANAGEMENT_OTLP_METRICS_EXPORT_HEADERS_AUTHORIZATION: ${OTLP_METRICS_AUTHORIZATION:-}
       # Largest JSON request body in bytes; the default matches application.yml.
       JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
+      # Requests allowed per period and client address for each limited endpoint
+      # (docs/operations/runbooks.md, "Rate-limit tuning"). The defaults match application.yml.
+      RATE_LIMIT_SIGN_IN: ${RATE_LIMIT_SIGN_IN:-10}
+      RATE_LIMIT_SIGN_UP: ${RATE_LIMIT_SIGN_UP:-5}
+      RATE_LIMIT_PASSWORD_FORGOT: ${RATE_LIMIT_PASSWORD_FORGOT:-5}
+      RATE_LIMIT_PASSWORD_RESET: ${RATE_LIMIT_PASSWORD_RESET:-10}
+      RATE_LIMIT_PASSWORD_CHANGE: ${RATE_LIMIT_PASSWORD_CHANGE:-5}
+      RATE_LIMIT_EMAIL_CHANGE: ${RATE_LIMIT_EMAIL_CHANGE:-5}
+      RATE_LIMIT_EMAIL_CONFIRM: ${RATE_LIMIT_EMAIL_CONFIRM:-10}
+      RATE_LIMIT_REPRINT: ${RATE_LIMIT_REPRINT:-20}
+      RATE_LIMIT_TEST_PRINT: ${RATE_LIMIT_TEST_PRINT:-5}
       API_DOCS_ENABLED: "false"
       # The reverse proxy reaches the app through this project's network gateway, so that is the
       # only address whose forwarded headers are trusted (see networks below).
@@ -59,6 +70,8 @@ services:
       ACCESS_TOKEN_CUSTOMER_KEYS: ${ACCESS_TOKEN_CUSTOMER_KEYS:?Set ACCESS_TOKEN_CUSTOMER_KEYS in deploy/.env}
       ACCESS_TOKEN_STAFF_KEYS: ${ACCESS_TOKEN_STAFF_KEYS:?Set ACCESS_TOKEN_STAFF_KEYS in deploy/.env}
       ACCESS_TOKEN_OPERATOR_KEYS: ${ACCESS_TOKEN_OPERATOR_KEYS:?Set ACCESS_TOKEN_OPERATOR_KEYS in deploy/.env}
+      # Cloudflare Turnstile's secret key for this site; the prod profile has no default.
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in deploy/.env}
       # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are
       # encrypted with. STARTTLS is required unless MAIL_STARTTLS=false.
       MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
@@ -140,6 +153,48 @@ services:
       retries: 10
     logging: *logging
 
+  mosquitto:
+    # The printers' MQTT broker (KAN-205): TLS on 8883, per-printer accounts and topic rules, with
+    # its configuration in deploy/mosquitto/. Same pinned release as local development and the
+    # tests. It runs only where COMPOSE_PROFILES includes "printing" in deploy/.env, which is set on
+    # the staging host and stays off in production until go-live.
+    profiles: [printing]
+    image: eclipse-mosquitto:2.0.23
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
+    environment:
+      # Checked by start.sh, so a host without printing doesn't need these set.
+      MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:-}
+      MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:-}
+      MQTT_PRINTER_ACCOUNTS: ${MQTT_PRINTER_ACCOUNTS:-}
+    # Printers in the restaurants connect from the internet, so this port is published on every
+    # interface. The broker accepts only TLS clients with an account.
+    ports:
+      - "${MQTT_PUBLIC_PORT:-8883}:8883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      - ../docker/mosquitto/start.sh:/mosquitto/config/start.sh:ro
+      # fullchain.pem and privkey.pem for MQTT_HOST, readable by the broker's user (uid 1883).
+      - ${MQTT_CERT_DIR:-./mosquitto/certs}:/mosquitto/certs:ro
+      - mosquitto-data:/mosquitto/data
+    networks:
+      default:
+        # The app reaches the broker by its public name, so the worker's TLS connection checks the
+        # same certificate the printers see, without leaving the host.
+        aliases:
+          - ${MQTT_HOST:-mosquitto.invalid}
+    mem_limit: 64m
+    memswap_limit: 64m
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8883"]
+      interval: 30s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    logging: *logging
+
 # A fixed subnet keeps the gateway address, which TRUSTED_PROXIES names, the same across restarts.
 networks:
   default:
@@ -149,3 +204,4 @@ networks:
 
 volumes:
   postgres18-data:
+  mosquitto-data:

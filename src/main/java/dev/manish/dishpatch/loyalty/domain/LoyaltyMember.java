@@ -1,0 +1,122 @@
+package dev.manish.dishpatch.loyalty.domain;
+
+import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * A signed-in customer in the loyalty program, made a member on their first earn or redemption.
+ *
+ * <p>The balance, lifetime points and last activity belong to the ledger: one conditional statement
+ * changes them in the same transaction as each ledger row, so the entity only reads them and saving
+ * a member loaded earlier can never undo a posting made since. They are as of when the member was
+ * loaded.
+ *
+ * <p>Not final: Hibernate subclasses it for lazy references.
+ */
+@Entity
+@Table(name = "loyalty_members")
+public class LoyaltyMember extends TenantOwnedEntity {
+
+  @Column(nullable = false, updatable = false)
+  private UUID userId;
+
+  @Column(insertable = false, updatable = false)
+  private int balance; // skipcq: JAVA-E1065 read from the column by Hibernate
+
+  @Column(insertable = false, updatable = false)
+  private int lifetimePoints; // skipcq: JAVA-E1065 read from the column by Hibernate
+
+  @Column(insertable = false, updatable = false)
+  private Instant lastActivityAt; // skipcq: JAVA-E1065 read from the column by Hibernate
+
+  // Set by the tier refresh, staff overrides and opting out, which come with KAN-122 and KAN-127.
+  private UUID tierId; // skipcq: JAVA-E1065 read from the column by Hibernate
+
+  private UUID tierOverrideId; // skipcq: JAVA-E1065 read from the column by Hibernate
+  private Instant tierOverrideUntil; // skipcq: JAVA-E1065 read from the column by Hibernate
+  private Instant leftAt; // skipcq: JAVA-E1065 read from the column by Hibernate
+
+  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+
+  /** For Hibernate, which creates instances when it loads rows. */
+  protected LoyaltyMember() {}
+
+  /**
+   * The user who is the member.
+   *
+   * @return the user's id
+   */
+  public UUID getUserId() {
+    return userId;
+  }
+
+  /**
+   * The points the member can spend: the sum of their ledger rows.
+   *
+   * @return the balance, zero or more
+   */
+  public int getBalance() {
+    return balance;
+  }
+
+  /**
+   * The points the member has earned all time, less reversed earns.
+   *
+   * @return the lifetime points, zero or more
+   */
+  public int getLifetimePoints() {
+    return lifetimePoints;
+  }
+
+  /**
+   * When the member last earned, redeemed or was given points: the start of the expiry clock.
+   *
+   * @return the time, or empty when there was no activity yet
+   */
+  public Optional<Instant> getLastActivityAt() {
+    return Optional.ofNullable(lastActivityAt);
+  }
+
+  /**
+   * The tier the member's qualifying points reach.
+   *
+   * @return the tier's id, or empty for none
+   */
+  public Optional<UUID> getTierId() {
+    return Optional.ofNullable(tierId);
+  }
+
+  /**
+   * The tier staff set for the member, which wins while it lasts (see {@link Tier#inForce}).
+   *
+   * @return the tier's id, or empty for none
+   */
+  public Optional<UUID> getTierOverrideId() {
+    return Optional.ofNullable(tierOverrideId);
+  }
+
+  /**
+   * When the tier set by staff ends.
+   *
+   * @return the end, or empty for an override until cleared, or no override
+   */
+  public Optional<Instant> getTierOverrideUntil() {
+    return Optional.ofNullable(tierOverrideUntil);
+  }
+
+  /**
+   * Whether the member has opted out: they keep their balance and history but earn and redeem
+   * nothing until they join again.
+   *
+   * @return true while opted out
+   */
+  public boolean hasLeft() {
+    return leftAt != null;
+  }
+}
