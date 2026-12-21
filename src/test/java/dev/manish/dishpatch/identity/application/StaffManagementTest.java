@@ -12,6 +12,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -72,11 +73,12 @@ class StaffManagementTest {
   @Test
   void invite_racingAnotherInviteForTheSameEmail_isAlreadyExists() {
     User caller = user(Role.OWNER);
-    given(users.findByEmail("new@example.com")).willReturn(Optional.empty());
+    String email = TestData.email();
+    given(users.findByEmail(email)).willReturn(Optional.empty());
     given(encoder.encode(any())).willReturn("{noop}x");
     given(users.saveAndFlush(any())).willThrow(new DataIntegrityViolationException("duplicate"));
 
-    assertThatThrownBy(() -> staff.invite(caller.getId(), "new@example.com", "New", Role.STAFF))
+    assertThatThrownBy(() -> staff.invite(caller.getId(), email, "New", Role.STAFF))
         .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
   }
 
@@ -94,7 +96,7 @@ class StaffManagementTest {
   }
 
   private User user(Role role) {
-    User user = new User(UUID.randomUUID() + "@example.com", "{noop}x", "U", role);
+    User user = new User(TestData.email(), "{noop}x", "U", role);
     UUID id = UUID.randomUUID();
     ReflectionTestUtils.setField(user, "id", id);
     given(users.findWithRolesById(id)).willReturn(Optional.of(user));

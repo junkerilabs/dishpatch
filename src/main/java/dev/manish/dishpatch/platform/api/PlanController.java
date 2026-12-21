@@ -83,7 +83,7 @@ public class PlanController {
       @AuthenticationPrincipal Jwt operator,
       @Valid @RequestBody PlanRequests.NewPlanRequest request) {
     Plan plan = plans.create(operatorId(operator), request.code(), request.terms().toTerms());
-    return ResponseEntity.created(URI.create(PATH + "/" + plan.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, plan.getId())))
         .eTag(IfMatch.etag(plan.getVersion()).formattedTag())
         .body(PlanResponse.of(plan));
   }

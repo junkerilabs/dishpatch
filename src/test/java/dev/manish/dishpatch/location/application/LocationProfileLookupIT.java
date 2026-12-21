@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.Address;
@@ -62,5 +63,47 @@ class LocationProfileLookupIT {
     assertThat(profile.currency()).isEqualTo(Currency.getInstance("USD"));
     assertThat(TwoTenants.as(tenants.other(), () -> profiles.find(id))).isEmpty();
     assertThat(TwoTenants.as(tenants.owner(), () -> profiles.find(UUID.randomUUID()))).isEmpty();
+  }
+
+  @Test
+  void find_archivedLocation_isEmpty() {
+    TwoTenants tenants =
+        TwoTenants.create(tenantRepository, "arch-" + UUID.randomUUID().toString().substring(0, 8));
+    UUID id =
+        TwoTenants.as(
+            tenants.owner(),
+            () ->
+                transaction.execute(status ->
+                    locations
+                        .save(
+                            new Location(
+                                "side",
+                                "Side Street",
+                                new PostalAddress("2 Side St", null, "Austin", "TX", "78702", "US"),
+                                "+15125550124",
+                                ZoneId.of("America/Chicago"),
+                                Currency.getInstance("USD"),
+                                "S-"))
+                        .getId()));
+
+    assertThat(TwoTenants.as(tenants.owner(), () -> profiles.find(id)))
+        .get()
+        .extracting(profile -> profile.address().line2())
+        .isEqualTo("");
+
+    TwoTenants.as(
+        tenants.owner(),
+        () -> {
+          transaction.executeWithoutResult(
+              status -> locations.delete(locations.findById(id).orElseThrow()));
+          return null;
+        });
+
+    assertThat(TwoTenants.as(tenants.owner(), () -> profiles.find(id))).isEmpty();
+  }
+
+  @Test
+  void find_withoutId_isRefused() {
+    assertThatNullPointerException().isThrownBy(() -> profiles.find(null));
   }
 }

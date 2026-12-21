@@ -15,6 +15,7 @@ import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -104,7 +105,7 @@ class AuditRecorderTest {
 
   @Test
   void onSignInFailed_notPasswordAttempt_isNotRecorded() {
-    Authentication other = new TestingAuthenticationToken("someone", "secret");
+    Authentication other = new TestingAuthenticationToken("someone", TestData.password());
 
     try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
       recorder.onSignInFailed(
@@ -117,7 +118,7 @@ class AuditRecorderTest {
   @Test
   void onDenied_callerNamedByEmailOnAnUnknownSource_isRecordedWithoutActorOrRequest() {
     try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
-      recorder.onDenied(denied(staff("staff@pasta.test"), "report"));
+      recorder.onDenied(denied(staff(TestData.email()), "report"));
     }
 
     AuditEntry entry = saved();
@@ -209,7 +210,7 @@ class AuditRecorderTest {
         new SignInUser(
             userId,
             UUID.randomUUID(),
-            "ada@pasta.test",
+            TestData.email(),
             "hash",
             true,
             false,
@@ -230,7 +231,8 @@ class AuditRecorderTest {
   void onSignIn_principalThatIsNotAnAccount_isNotRecorded() {
     try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
       recorder.onSignIn(
-          new AuthenticationSuccessEvent(new TestingAuthenticationToken("someone", "secret")));
+          new AuthenticationSuccessEvent(
+              new TestingAuthenticationToken("someone", TestData.password())));
     }
 
     verifyNoInteractions(entries);
@@ -241,7 +243,7 @@ class AuditRecorderTest {
     try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
       recorder.onSignInFailed(
           new AuthenticationFailureBadCredentialsEvent(
-              UsernamePasswordAuthenticationToken.unauthenticated("  ", "wrong"),
+              UsernamePasswordAuthenticationToken.unauthenticated("  ", TestData.password()),
               new BadCredentialsException("no")));
     }
 
@@ -254,8 +256,11 @@ class AuditRecorderTest {
     return Arrays.asList(
         null,
         new AnonymousAuthenticationToken(
-            "key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")),
-        UsernamePasswordAuthenticationToken.unauthenticated(UUID.randomUUID().toString(), "x"));
+            TestData.secret("", 16),
+            "anonymousUser",
+            AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")),
+        UsernamePasswordAuthenticationToken.unauthenticated(
+            UUID.randomUUID().toString(), TestData.password()));
   }
 
   private AuditEntry saved() {

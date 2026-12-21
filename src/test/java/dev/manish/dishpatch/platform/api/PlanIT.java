@@ -33,6 +33,19 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(PostgresContainerConfiguration.class)
 class PlanIT {
 
+  private static final String PLAN =
+      """
+      {"code": "%s", "terms": %s}\
+      """;
+  private static final String UPDATE =
+      """
+      {"terms": %s, "active": %b}\
+      """;
+  private static final String TERMS =
+      """
+      {"name": "%s", "price": "%s", "currency": "%s", "trialDays": %d}\
+      """;
+
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private JsonMapper json;
@@ -57,12 +70,12 @@ class PlanIT {
     asOperator(get(PlanController.PATH))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$[?(@.code == '" + code + "')].name").value("Starter"));
+        .andExpect(jsonPath("$[?(@.code == '%s')].name".formatted(code)).value("Starter"));
 
     asOperator(
-            put(PlanController.PATH + "/" + id)
+            put(planPath(id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
-                .content("{\"terms\": " + terms("Growth", "79.5", 0) + ", \"active\": false}"))
+                .content(update(terms("Growth", "79.5", 0), false)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
@@ -97,22 +110,10 @@ class PlanIT {
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     asOperator(post(PlanController.PATH).content(plan(code(), "A", "-1", 0)))
         .andExpect(status().isBadRequest());
-    asOperator(
-            post(PlanController.PATH)
-                .content(
-                    "{\"code\": \""
-                        + code()
-                        + "\", \"terms\": {\"name\": \"A\", \"price\": \"1.5\","
-                        + " \"currency\": \"JPY\", \"trialDays\": 0}}"))
+    asOperator(post(PlanController.PATH).content(plan(code(), terms("A", "1.5", "JPY", 0))))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_PLAN"));
-    asOperator(
-            post(PlanController.PATH)
-                .content(
-                    "{\"code\": \""
-                        + code()
-                        + "\", \"terms\": {\"name\": \"A\", \"price\": \"1\","
-                        + " \"currency\": \"XYZ\", \"trialDays\": 0}}"))
+    asOperator(post(PlanController.PATH).content(plan(code(), terms("A", "1", "XYZ", 0))))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_PLAN"));
   }
@@ -125,17 +126,13 @@ class PlanIT {
             .getResponse()
             .getContentAsString();
     String id = json.readTree(body).get("id").asString();
-    String update = "{\"terms\": " + terms("A", "2", 0) + ", \"active\": true}";
+    String update = update(terms("A", "2", 0), true);
 
-    asOperator(put(PlanController.PATH + "/" + id).content(update))
-        .andExpect(status().isPreconditionRequired());
-    asOperator(
-            put(PlanController.PATH + "/" + id)
-                .header(HttpHeaders.IF_MATCH, "\"5\"")
-                .content(update))
+    asOperator(put(planPath(id)).content(update)).andExpect(status().isPreconditionRequired());
+    asOperator(put(planPath(id)).header(HttpHeaders.IF_MATCH, "\"5\"").content(update))
         .andExpect(status().isPreconditionFailed());
     asOperator(
-            put(PlanController.PATH + "/" + UUID.randomUUID())
+            put(planPath(UUID.randomUUID().toString()))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(update))
         .andExpect(status().isNotFound());
@@ -145,25 +142,35 @@ class PlanIT {
     String token = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
     return mvc.perform(
         request
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON));
   }
 
+  private static String planPath(String id) {
+    return "%s/%s".formatted(PlanController.PATH, id);
+  }
+
   private static String code() {
-    return "plan-" + UUID.randomUUID().toString().substring(0, 8);
+    return "plan-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
   }
 
   private static String plan(String code, String name, String price, int trialDays) {
-    return "{\"code\": \"" + code + "\", \"terms\": " + terms(name, price, trialDays) + "}";
+    return plan(code, terms(name, price, trialDays));
+  }
+
+  private static String plan(String code, String terms) {
+    return PLAN.formatted(code, terms);
+  }
+
+  private static String update(String terms, boolean active) {
+    return UPDATE.formatted(terms, active);
   }
 
   private static String terms(String name, String price, int trialDays) {
-    return "{\"name\": \""
-        + name
-        + "\", \"price\": \""
-        + price
-        + "\", \"currency\": \"USD\", \"trialDays\": "
-        + trialDays
-        + "}";
+    return terms(name, price, "USD", trialDays);
+  }
+
+  private static String terms(String name, String price, String currency, int trialDays) {
+    return TERMS.formatted(name, price, currency, trialDays);
   }
 }

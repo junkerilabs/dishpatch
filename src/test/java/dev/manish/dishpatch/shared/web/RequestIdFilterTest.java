@@ -8,6 +8,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.manish.dishpatch.shared.logging.LogFields;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.Map;
@@ -113,7 +114,8 @@ class RequestIdFilterTest {
   @Test
   void completion_logsMethodRouteStatusAndDurationWithRequestId() throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest("POST", "/orders/123");
-    request.setQueryString("email=jane@example.com");
+    String email = TestData.email();
+    request.setQueryString("email=" + email);
     request.addHeader(RequestIdFilter.HEADER, "abc-123");
     MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -134,7 +136,9 @@ class RequestIdFilterTest {
         .containsEntry("route", "/orders/{orderId}")
         .containsEntry("status", 201)
         .containsKey("durationMs");
-    assertThat(event.toString() + fields).doesNotContain("123\"").doesNotContain("jane@");
+    assertThat(event.toString() + fields)
+        .doesNotContain("123\"")
+        .doesNotContain(email.substring(0, email.indexOf('@') + 1));
   }
 
   @Test

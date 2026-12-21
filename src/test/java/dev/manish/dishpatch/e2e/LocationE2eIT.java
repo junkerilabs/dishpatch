@@ -49,7 +49,7 @@ class LocationE2eIT extends ApiE2eTest {
 
     String etag =
         visitor
-            .get("/api/v1/locations/" + id)
+            .get("/api/v1/locations/%s".formatted(id))
             .expectStatus()
             .isOk()
             .expectHeader()
@@ -65,7 +65,7 @@ class LocationE2eIT extends ApiE2eTest {
     visitor
         .send(
             HttpMethod.GET,
-            "/api/v1/locations/" + id,
+            "/api/v1/locations/%s".formatted(id),
             null,
             headers -> headers.setIfNoneMatch(etag))
         .expectStatus()
@@ -76,7 +76,7 @@ class LocationE2eIT extends ApiE2eTest {
   void visitor_ofAnotherRestaurant_cannotReadTheLocation() {
     UUID id = saveLocation(newTenant());
 
-    browser(newTenant()).get("/api/v1/locations/" + id).expectStatus().isNotFound();
+    browser(newTenant()).get("/api/v1/locations/%s".formatted(id)).expectStatus().isNotFound();
   }
 
   @Test
@@ -116,7 +116,7 @@ class LocationE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/admin/locations/" + id + "/hours",
+            "/api/v1/admin/locations/%s/hours".formatted(id),
             Map.of(
                 "windows",
                 List.of(Map.of("day", "SATURDAY", "opensAt", "10:00:00", "closesAt", "16:00:00"))),
@@ -125,7 +125,7 @@ class LocationE2eIT extends ApiE2eTest {
         .isOk();
 
     browser(tenant)
-        .get("/api/v1/locations/" + id)
+        .get("/api/v1/locations/%s".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -134,9 +134,9 @@ class LocationE2eIT extends ApiE2eTest {
         .jsonPath("$.weeklyHours[0].day")
         .isEqualTo("SATURDAY");
 
-    owner.post("/api/v1/admin/locations/" + id + "/closure", Map.of()).expectStatus().isOk();
+    owner.post("/api/v1/admin/locations/%s/closure".formatted(id), Map.of()).expectStatus().isOk();
     browser(tenant)
-        .get("/api/v1/locations/" + id)
+        .get("/api/v1/locations/%s".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -154,14 +154,14 @@ class LocationE2eIT extends ApiE2eTest {
     String id = saveLocation(tenant).toString();
 
     manager
-        .get("/api/v1/admin/locations/" + id + "/maps-config")
+        .get("/api/v1/admin/locations/%s/maps-config".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.browserKey")
         .doesNotExist();
     manager
-        .post("/api/v1/admin/locations/" + id + "/geocode", Map.of())
+        .post("/api/v1/admin/locations/%s/geocode".formatted(id), Map.of())
         .expectStatus()
         .isEqualTo(503)
         .expectBody()
@@ -180,13 +180,13 @@ class LocationE2eIT extends ApiE2eTest {
 
     manager
         .post(
-            "/api/v1/admin/locations/" + id + "/announcements",
+            "/api/v1/admin/locations/%s/announcements".formatted(id),
             Map.of("title", "Holiday hours", "body", "Closed Monday\nOpen late Friday"))
         .expectStatus()
         .isCreated();
 
     browser(tenant)
-        .get("/api/v1/locations/" + id + "/announcements")
+        .get("/api/v1/locations/%s/announcements".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()

@@ -4,6 +4,7 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Whether a location is open and takes orders at a given moment, when it next opens and closes, and
@@ -45,9 +47,13 @@ public final class BusinessHours {
 
   /**
    * How far ahead the next opening and the order times are looked for. Callers load special hours
-   * for at least this many days after today.
+   * from the day before today, whose late hours can run past midnight, to at least this many days
+   * after today.
    */
   public static final int LOOKAHEAD_DAYS = 31;
+
+  /** The closure value for a location with no early closure running. */
+  public static final Instant NOT_CLOSED = Instant.MIN;
 
   private final ZoneId zone;
   private final Map<DayOfWeek, List<OpeningWindow>> weekly;
@@ -63,7 +69,7 @@ public final class BusinessHours {
    * @param weekly the weekly windows
    * @param special the dates whose hours replace the weekly ones: a window, or empty for closed
    * @param lastOrderBuffer how long before closing orders stop
-   * @param closedUntil when an early closure ends, or null when there is none
+   * @param closedUntil when an early closure ends, or {@link #NOT_CLOSED} when there is none
    * @param acceptingOrders false while the location has paused online ordering
    */
   public BusinessHours(
@@ -77,7 +83,7 @@ public final class BusinessHours {
     this.weekly = weekly.stream().collect(Collectors.groupingBy(OpeningWindow::day));
     this.special = Map.copyOf(special);
     this.lastOrderBuffer = Objects.requireNonNull(lastOrderBuffer, "lastOrderBuffer");
-    this.closedUntil = closedUntil;
+    this.closedUntil = Objects.requireNonNull(closedUntil, "closedUntil");
     this.acceptingOrders = acceptingOrders;
   }
 
@@ -85,7 +91,8 @@ public final class BusinessHours {
    * The hours of a location, with the special hours loaded for it.
    *
    * @param location the location with its weekly hours
-   * @param specialHours its special hours, covering at least today and the lookahead
+   * @param specialHours its special hours, covering at least the day before today to the end of the
+   *     lookahead
    * @return the hours
    */
   public static BusinessHours of(Location location, Collection<SpecialHours> specialHours) {
@@ -95,7 +102,7 @@ public final class BusinessHours {
         specialHours.stream()
             .collect(Collectors.toMap(SpecialHours::getDate, SpecialHours::window)),
         Duration.ofMinutes(location.getOrderingRules().lastOrderBufferMinutes()),
-        location.getClosedUntil().orElse(null),
+        location.getClosedUntil().orElse(NOT_CLOSED),
         location.isAcceptingOrders());
   }
 
@@ -135,10 +142,13 @@ public final class BusinessHours {
     if (!acceptingOrders || takesOrdersAt(from)) {
       return Optional.empty();
     }
-    Instant earliest = closedUntil != null && closedUntil.isAfter(from) ? closedUntil : from;
+    Instant earliest = max(closedUntil, from);
     return periodsFrom(from).stream()
-        .filter(period -> !period.lastOrder().isBefore(earliest))
-        .map(period -> period.opens().isBefore(earliest) ? earliest : period.opens())
+        .flatMap(period -> {
+          // An opening shorter than the last order buffer never takes an order.
+          Instant opening = max(period.opens(), earliest);
+          return opening.isAfter(period.lastOrder()) ? Stream.empty() : Stream.of(opening);
+        })
         .filter(opening -> opening.isAfter(from))
         .findFirst();
   }
@@ -164,17 +174,21 @@ public final class BusinessHours {
    *
    * @param from the moment the order is placed
    * @param preparation how long the order takes to prepare
-   * @param step the gap between offered times; at least one minute
+   * @param step the gap between offered times; a whole number of minutes, at least one
    * @param limit the most times to return
    * @return the times in order, empty while ordering is paused or an early closure runs past them
    */
   public List<Instant> readyTimes(Instant from, Duration preparation, Duration step, int limit) {
-    if (step.toMinutes() < 1 || limit < 1 || !acceptingOrders) {
+    if (step.toMinutes() < 1
+        || step.toSecondsPart() != 0
+        || step.toNanosPart() != 0
+        || limit < 1
+        || !acceptingOrders) {
       return List.of();
     }
     Instant earliest = from.plus(preparation);
-    if (closedUntil != null && earliest.isBefore(closedUntil.plus(preparation))) {
-      earliest = closedUntil.plus(preparation);
+    if (closedUntil.isAfter(from)) {
+      earliest = max(earliest, closedUntil.plus(preparation));
     }
     List<Instant> times = new ArrayList<>();
     for (Period period : periodsFrom(from)) {
@@ -192,7 +206,7 @@ public final class BusinessHours {
   }
 
   private boolean inEarlyClosure(Instant at) {
-    return closedUntil != null && at.isBefore(closedUntil);
+    return at.isBefore(closedUntil);
   }
 
   private Optional<Period> periodAt(Instant at) {
@@ -229,9 +243,8 @@ public final class BusinessHours {
   }
 
   private List<OpeningWindow> windowsOn(LocalDate date) {
-    Optional<OpeningWindow> replaced = special.get(date);
-    if (replaced != null) { // skipcq: JAVA-C1003 the map holds empty for a closed date
-      return replaced.stream().toList();
+    if (special.containsKey(date)) { // an empty window marks a closed date
+      return special.get(date).stream().toList();
     }
     return weekly.getOrDefault(date.getDayOfWeek(), List.of());
   }
@@ -266,16 +279,25 @@ public final class BusinessHours {
     return new Period(period.opens(), period.closes(), period.closes().minus(lastOrderBuffer));
   }
 
+  /**
+   * The first moment at or after an instant whose local clock time falls on the step. Rounded on
+   * the wall clock, so the night the clocks go back keeps the same local grid.
+   */
   private Instant alignUp(Instant instant, Duration step) {
-    ZonedDateTime local = instant.atZone(zone);
-    ZonedDateTime minute = local.truncatedTo(ChronoUnit.MINUTES);
+    LocalDateTime local = instant.atZone(zone).toLocalDateTime();
+    LocalDateTime minute = local.truncatedTo(ChronoUnit.MINUTES);
     if (minute.isBefore(local)) {
       minute = minute.plusMinutes(1);
     }
     long stepMinutes = step.toMinutes();
-    long minuteOfDay = minute.getHour() * 60L + minute.getMinute();
-    long remainder = minuteOfDay % stepMinutes;
-    return (remainder == 0 ? minute : minute.plusMinutes(stepMinutes - remainder)).toInstant();
+    long remainder = (minute.getHour() * 60L + minute.getMinute()) % stepMinutes;
+    LocalDateTime aligned = remainder == 0 ? minute : minute.plusMinutes(stepMinutes - remainder);
+    ZonedDateTime resolved = aligned.atZone(zone);
+    if (resolved.toInstant().isBefore(instant)) {
+      // In the repeated hour, the earlier offset can fall before the instant.
+      resolved = resolved.withLaterOffsetAtOverlap();
+    }
+    return resolved.toInstant();
   }
 
   private static Instant max(Instant a, Instant b) {

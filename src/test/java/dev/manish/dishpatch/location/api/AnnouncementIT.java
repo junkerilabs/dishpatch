@@ -53,7 +53,7 @@ class AnnouncementIT {
 
   @BeforeEach
   void setUp() throws Exception {
-    tenant = tenants.save(new Tenant("news-" + UUID.randomUUID(), "News"));
+    tenant = tenants.save(new Tenant("news-%s".formatted(UUID.randomUUID()), "News"));
     location = createLocation();
   }
 
@@ -73,7 +73,8 @@ class AnnouncementIT {
             .andReturn();
     String id = idOf(result);
 
-    assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION)).endsWith(admin() + "/" + id);
+    assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION))
+        .endsWith("%s/%s".formatted(admin(), id));
     assertThat(auditActions(id)).containsExactly("ANNOUNCEMENT_CREATED");
   }
 
@@ -115,19 +116,22 @@ class AnnouncementIT {
   void updateAndDelete_needIfMatchAndAreAudited() throws Exception {
     String id = idOf(create(announcement("Holiday", null, 0, null, null)));
 
-    as("MANAGER", put(admin() + "/" + id).content(announcement("Changed", null, 0, null, null)))
+    as(
+            "MANAGER",
+            put("%s/%s".formatted(admin(), id))
+                .content(announcement("Changed", null, 0, null, null)))
         .andExpect(status().isPreconditionRequired());
     as(
             "MANAGER",
-            put(admin() + "/" + id)
+            put("%s/%s".formatted(admin(), id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("Changed", "New text", 3, null, null)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(jsonPath("$.title").value("Changed"));
-    as("MANAGER", delete(admin() + "/" + id)).andExpect(status().isNoContent());
-    as("MANAGER", delete(admin() + "/" + id))
+    as("MANAGER", delete("%s/%s".formatted(admin(), id))).andExpect(status().isNoContent());
+    as("MANAGER", delete("%s/%s".formatted(admin(), id)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
 
@@ -156,8 +160,9 @@ class AnnouncementIT {
             "MANAGER",
             post(admin())
                 .content(
-                    "{\"title\": \"A\", \"imageUrl\": \"http://example.com/a.png\","
-                        + " \"priority\": 1001}"))
+                    """
+                    {"title": "A", "imageUrl": "http://example.com/a.png", "priority": 1001}
+                    """))
         .andExpect(status().isBadRequest())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -167,7 +172,7 @@ class AnnouncementIT {
   @Test
   void create_pastTheLimit_isConflict() throws Exception {
     for (int i = 0; i < 20; i++) {
-      create(announcement("News " + i, null, 0, null, null));
+      create(announcement("News %d".formatted(i), null, 0, null, null));
     }
 
     as("MANAGER", post(admin()).content(announcement("One more", null, 0, null, null)))
@@ -184,11 +189,11 @@ class AnnouncementIT {
                 .header("X-Tenant", tenant.getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
-    as("MANAGER", get("/api/v1/admin/locations/" + unknown + "/announcements"))
+    as("MANAGER", get("/api/v1/admin/locations/%s/announcements".formatted(unknown)))
         .andExpect(status().isNotFound());
     as(
             "MANAGER",
-            put(admin() + "/" + unknown)
+            put("%s/%s".formatted(admin(), unknown))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("A", null, 0, null, null)))
         .andExpect(status().isNotFound());
@@ -204,7 +209,7 @@ class AnnouncementIT {
   }
 
   private String admin() {
-    return "/api/v1/admin/locations/" + location + "/announcements";
+    return "/api/v1/admin/locations/%s/announcements".formatted(location);
   }
 
   private String idOf(MvcResult result) throws Exception {
@@ -237,7 +242,7 @@ class AnnouncementIT {
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -245,8 +250,10 @@ class AnnouncementIT {
   private List<String> auditActions(String id) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where target_type = 'announcement'"
-                + " and target_id = :id order by created_at, id")
+            """
+            select action from audit_events where target_type = 'announcement'
+            and target_id = :id order by created_at, id
+            """)
         .param("id", id)
         .query(String.class)
         .list();

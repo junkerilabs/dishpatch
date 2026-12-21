@@ -54,7 +54,7 @@ public record BillingState(State state, String warning, Integer daysLeft) {
     if (days <= WARN_DAYS) {
       return new BillingState(
           State.TRIAL_ENDING,
-          "The free trial ends in " + days + (days == 1 ? " day." : " days."),
+          "The free trial ends in %d %s.".formatted(days, days == 1 ? "day" : "days"),
           days);
     }
     return new BillingState(State.TRIAL, null, days);

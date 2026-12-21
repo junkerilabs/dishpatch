@@ -1,0 +1,224 @@
+package dev.manish.dishpatch.printing.api;
+
+import dev.manish.dishpatch.printing.application.PrintHistory;
+import dev.manish.dishpatch.printing.application.PrintRequests;
+import dev.manish.dishpatch.printing.domain.PrintDocument;
+import dev.manish.dishpatch.printing.domain.PrintJob;
+import dev.manish.dishpatch.printing.domain.PrintOutcome;
+import dev.manish.dishpatch.printing.domain.PrintReason;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
+import dev.manish.dishpatch.shared.web.SortAllowlist;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.util.UUID;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Reprinting orders, printing test pages and reading what printed (KAN-141). Printing happens in
+ * the background, so the requests answer 202 and the history shows how each job ended. Staff and
+ * managers act only at their own locations (BR-007).
+ */
+@RestController
+public class PrintJobController {
+
+  static final String ORDER_JOBS = "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
+  static final String TEST_PRINT = "/api/v1/locations/{locationId}/printers/{printerId}/test-print";
+
+  private static final SortAllowlist SORTS = SortAllowlist.of("createdAt");
+
+  private final PrintRequests requests;
+  private final PrintHistory history;
+  private final ManagedLocations managedLocations;
+
+  /**
+   * Creates the controller.
+   *
+   * @param requests schedules reprints and test pages
+   * @param history reads print jobs
+   * @param managedLocations reads the locations a staff member works at
+   */
+  public PrintJobController(
+      PrintRequests requests, PrintHistory history, ManagedLocations managedLocations) {
+    this.requests = requests;
+    this.history = history;
+    this.managedLocations = managedLocations;
+  }
+
+  /**
+   * Prints one document of an order again on the location's printers.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param request the document
+   * @param accessToken the caller
+   * @return an empty 202
+   */
+  @PostMapping(ORDER_JOBS)
+  @PreAuthorize("hasRole('STAFF')")
+  @Operation(summary = "Print an order's kitchen ticket or receipt again")
+  @ApiResponse(responseCode = "202", description = "Accepted: the job runs in the background")
+  @ApiResponse(
+      responseCode = "400",
+      description = "The document is missing or cannot be reprinted",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "403",
+      description = "The caller does not work at this location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such order",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> reprintOrder(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @RequestBody ReprintRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    staff.requireWorksAt(locationId);
+    requests.reprint(locationId, orderId, request.document(), staff.userId());
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
+   * Pages what printed for an order, newest first.
+   *
+   * @param locationId the location
+   * @param orderId the order
+   * @param pageable the page number and size
+   * @param accessToken the caller
+   * @return one page of print jobs
+   */
+  @GetMapping(ORDER_JOBS)
+  @PreAuthorize("hasRole('STAFF')")
+  @Operation(summary = "Page an order's print jobs and how each ended")
+  // Listing any response replaces the 200 springdoc infers; with no content it is read from the
+  // return type.
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "403",
+      description = "The caller does not work at this location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public PagedModel<PrintJobResponse> listOrderPrintJobs(
+      @PathVariable UUID locationId,
+      @PathVariable UUID orderId,
+      @ParameterObject @PageableDefault(sort = "createdAt", direction = Sort.Direction.DESC)
+          Pageable pageable,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
+    return new PagedModel<>(
+        history.forOrder(locationId, orderId, SORTS.apply(pageable)).map(PrintJobResponse::from));
+  }
+
+  /**
+   * Prints a test page on one printer.
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param accessToken the caller
+   * @return an empty 202
+   */
+  @PostMapping(TEST_PRINT)
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Print a test page on a printer")
+  @ApiResponse(responseCode = "202", description = "Accepted: the job runs in the background")
+  @ApiResponse(
+      responseCode = "403",
+      description = "The caller does not work at this location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such printer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> printTestPage(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    staff.requireWorksAt(locationId);
+    requests.testPrint(locationId, printerId, staff.userId());
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
+   * A document to print again. The constraint documents the rule; {@link PrintRequests} checks it
+   * once the caller is known to be allowed, because Spring validates a {@code @Valid} body before
+   * method security runs.
+   *
+   * @param document {@code KITCHEN_TICKET} or {@code CUSTOMER_RECEIPT}
+   */
+  public record ReprintRequest(@NotNull PrintDocument document) {}
+
+  /**
+   * One document sent to one printer.
+   *
+   * @param id the job id
+   * @param printerId the printer
+   * @param printerName the printer's name when the job ran
+   * @param document what was printed
+   * @param reason why
+   * @param requestedBy the staff member who asked; absent for automatic printing
+   * @param outcome how it ended
+   * @param createdAt when it ran
+   */
+  public record PrintJobResponse(
+      UUID id,
+      UUID printerId,
+      String printerName,
+      PrintDocument document,
+      PrintReason reason,
+      UUID requestedBy,
+      PrintOutcome outcome,
+      Instant createdAt) {
+
+    static PrintJobResponse from(PrintJob job) {
+      return new PrintJobResponse(
+          job.getId(),
+          job.getPrinterId(),
+          job.getPrinterName(),
+          job.getDocument(),
+          job.getReason(),
+          job.getRequestedBy().orElse(null),
+          job.getOutcome(),
+          job.getCreatedAt());
+    }
+  }
+}

@@ -1,22 +1,30 @@
 package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,8 +40,12 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.password.CompromisedPasswordChecker;
+import org.springframework.security.authentication.password.CompromisedPasswordDecision;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -43,10 +55,19 @@ import tools.jackson.databind.json.JsonMapper;
  * handler, or refused with 401 or 403 (KAN-68).
  *
  * <p>"Let through" means the security rules passed. The handler may still refuse the request, for
- * example an empty body or a user the token names but the database lacks, so the test tells the two
- * apart by the problem's code: only the security codes in {@link #SECURITY_REFUSALS} count as
- * refused. A new endpoint must be added to {@link #MATRIX}; {@link #matrix_listsEveryEndpoint()}
- * fails the build until it is.
+ * example wrong credentials or a user the token names but the database lacks, so the test tells the
+ * two apart by the problem's code: only the security codes in {@link #SECURITY_REFUSALS} count as
+ * refused.
+ *
+ * <p>Spring binds and validates a request body before method security runs, so a caller without the
+ * role who sends an invalid body gets 400, not 403. Every endpoint that takes a body therefore gets
+ * a sample body that passes validation, and a caller who is let through must not get any of the
+ * {@link #REQUEST_PROBLEMS}. That way a refusal can only come from the security rules, and a pass
+ * can't be a validation error in disguise.
+ *
+ * <p>A new endpoint must be added to {@link #MATRIX}, with a sample body when it takes one; {@link
+ * #matrix_listsEveryEndpoint()} and {@link #matrix_givesEveryBodyEndpointSampleBody()} fail the
+ * build until it is.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -82,32 +103,180 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> OPERATORS = EnumSet.of(Caller.PLATFORM_OPERATOR);
 
-  private static final Pattern PATH_VARIABLE = Pattern.compile("\\{[^}]+}");
+  /** Owners and managers, who organize the menu. */
+  private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
-  /** The endpoints and who each one lets through. Everyone else gets 401 or 403. */
+  /** A new item that passes validation, in a category no tenant has. */
+  private static final String SAMPLE_ITEM =
+      """
+      {"categoryId":"%s","name":"Dal","price":"9.50"}\
+      """
+          .formatted(UUID.randomUUID());
+
+  /** Staff, managers and owners of a location. */
+  private static final Set<Caller> STAFF_AND_ABOVE =
+      EnumSet.of(Caller.STAFF, Caller.MANAGER, Caller.OWNER);
+
+  /** Owners and managers, who look after a location's reviews. */
+  private static final Set<Caller> MANAGERS_AND_OWNERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
+
+  private static final String REVIEWS = "/api/v1/locations/{locationId}/reviews";
+
+  private static final String PRINTERS = "/api/v1/locations/{locationId}/printers";
+
+  private static final String PRINT_JOBS =
+      "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs";
+
+  private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
+
+  /** Routes that accept operator tokens only, taken from the token filter's own pattern. */
+  private static final String PLATFORM_PREFIX =
+      AccessTokenConfiguration.PLATFORM_PATHS.replace("**", "");
+
+  /** A path variable such as {@code {id}}, as the handler mapping lists it. */
+  private static final Pattern PATH_VARIABLE = Pattern.compile("\\{([^}/]+)}");
+
+  /** A password the policy accepts; the leaked-password check is stubbed below. */
+  private static final String PASSWORD = TestData.password();
+
+  /** An announcement that passes validation. */
+  private static final String ANNOUNCEMENT =
+      json("title", "Closed Monday", "body", "We are closed for the holiday.");
+
+  /** A customer address that passes validation. */
+  private static final String ADDRESS =
+      """
+      {"line1": "1 Main St", "city": "New York", "region": "NY", "postalCode": "10001",
+       "countryCode": "US", "isDefault": false}
+      """;
+
+  /** A new location that passes validation; the slug is filled in. */
+  private static final String NEW_LOCATION =
+      """
+      {"slug": "%s", "name": "Main Street",
+       "address": {"line1": "1 Main St", "city": "New York", "region": "NY",
+                   "postalCode": "10001", "countryCode": "US"},
+       "phone": "+12125550123", "timeZone": "America/New_York", "currency": "USD",
+       "orderPrefix": "MS-"}
+      """;
+
+  /** Location details that pass validation. */
+  private static final String LOCATION_DETAILS =
+      """
+      {"name": "Uptown",
+       "address": {"line1": "200 W 79th St", "city": "New York", "region": "NY",
+                   "postalCode": "10024", "countryCode": "US"},
+       "phone": "+12125550199", "timeZone": "America/New_York",
+       "taxRate": "0.08875", "serviceFee": "1.50", "deliveryFee": "4.99",
+       "minOrderAmount": "10.00", "preparationMinutes": 25, "lastOrderBufferMinutes": 30,
+       "acceptsPickup": true, "acceptsDelivery": true, "acceptingOrders": true,
+       "paymentMethods": {"online": true, "cashOnDelivery": false, "cashOnPickup": true},
+       "tips": {"enabled": true, "percentages": [12, 18]}, "socialLinks": {},
+       "sendOrderEmails": true}
+      """;
+
+  /** A radius delivery zone that passes validation. */
+  private static final String DELIVERY_ZONE =
+      """
+      {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
+       "minOrderAmount": "15.00"}
+      """;
+
+  /** A plan's terms that pass validation, including the primitive trial days. */
+  private static final String PLAN_TERMS =
+      """
+      {"name": "Starter", "price": "49.00", "currency": "USD", "trialDays": 14}\
+      """;
+
+  /** A new plan that passes validation; the code is filled in. */
+  private static final String NEW_PLAN =
+      """
+      {"code": "%s", "terms": %s}
+      """;
+
+  /** A plan update that passes validation. */
+  private static final String PLAN_UPDATE =
+      """
+      {"terms": %s, "active": true}
+      """
+          .formatted(PLAN_TERMS);
+
+  /** A location's billing that passes validation; the plan id is filled in. */
+  private static final String LOCATION_BILLING =
+      """
+      {"planId": "%s", "status": "ACTIVE", "note": "Paid by card"}
+      """;
+
+  /** A delivery check for a point, which needs no address lookup. */
+  private static final String DELIVERY_CHECK =
+      """
+      {"point": {"latitude": 40.758, "longitude": -73.9855}}
+      """;
+
+  /**
+   * The endpoints, who each one lets through and, for those that take a body, a sample that passes
+   * validation. Everyone else gets 401 or 403.
+   */
   private static final List<Endpoint> MATRIX =
       List.of(
           new Endpoint(HttpMethod.GET, "/api/v1/auth/csrf", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/register", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/login", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/register",
+              PUBLIC,
+              json("email", TestData.email(), "password", PASSWORD, "name", TestData.fullName())),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/login",
+              PUBLIC,
+              json("email", TestData.email(), "password", PASSWORD)),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/refresh", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/logout", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/auth/logout-all", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/password/forgot", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/password/reset", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/password/change", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.POST, "/api/v1/auth/email/confirm", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/password/forgot",
+              PUBLIC,
+              json("email", TestData.email())),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/password/reset",
+              PUBLIC,
+              json("token", TestData.hex(64), "password", PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/password/change",
+              TENANT_ACCOUNTS,
+              json("currentPassword", PASSWORD, "newPassword", TestData.password())),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/email/confirm",
+              PUBLIC,
+              json("token", TestData.hex(64))),
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.POST, "/api/v1/me/email", TENANT_ACCOUNTS),
-          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", OWNERS),
+          new Endpoint(
+              HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS, json("name", TestData.fullName())),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/me/email",
+              TENANT_ACCOUNTS,
+              json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
+          new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/client-config", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/admin/branding", OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/branding",
+              OWNERS,
+              json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
-          new Endpoint(HttpMethod.POST, "/api/v1/platform/plans", OPERATORS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/plans",
+              OPERATORS,
+              NEW_PLAN.formatted("matrix-%d".formatted(System.nanoTime()), PLAN_TERMS)),
+          new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS, PLAN_UPDATE),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
@@ -115,56 +284,106 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
-              OPERATORS),
+              OPERATORS,
+              LOCATION_BILLING.formatted(UUID.randomUUID())),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
-          new Endpoint(HttpMethod.POST, "/api/v1/admin/users/invitations", MANAGERS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/admin/users/{userId}/role", MANAGERS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/admin/users/{userId}/status", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users/invitations",
+              MANAGERS,
+              json("email", TestData.email(), "name", TestData.fullName(), "role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/admin/users/{userId}/role", MANAGERS, json("role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/status",
+              MANAGERS,
+              json("status", "ACTIVE")),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
-          new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
+          new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
-          new Endpoint(HttpMethod.POST, "/api/v1/locations/{locationId}/delivery-check", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/delivery-check",
+              PUBLIC,
+              DELIVERY_CHECK),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/announcements", PUBLIC),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/announcements", MANAGERS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/announcements", MANAGERS),
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/announcements",
+              MANAGERS,
+              ANNOUNCEMENT),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
-              MANAGERS),
+              MANAGERS,
+              ANNOUNCEMENT),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
               MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/locations/{locationId}/staff/{userId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/users/{userId}/locations", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/locations", MANAGERS),
-          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations", OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations",
+              OWNERS,
+              NEW_LOCATION.formatted("matrix-%d".formatted(System.nanoTime()))),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/locations/{locationId}", MANAGERS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/admin/locations/{locationId}", MANAGERS, LOCATION_DETAILS),
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}", OWNERS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}/hours", MANAGERS),
-          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/hours",
+              MANAGERS,
+              """
+              {"windows": [{"day": "MONDAY", "opensAt": "11:00:00", "closesAt": "22:00:00"}]}
+              """),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/closure", MANAGERS, "{}"),
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/maps-config", MANAGERS),
           new Endpoint(
               HttpMethod.POST, "/api/v1/admin/locations/{locationId}/image-uploads", MANAGERS),
-          new Endpoint(HttpMethod.PUT, "/api/v1/admin/locations/{locationId}/image", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/image",
+              MANAGERS,
+              json("publicId", "dishpatch/matrix/locations/missing")),
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/image", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/delivery-zones",
+              MANAGERS,
+              DELIVERY_ZONE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
-              MANAGERS),
+              MANAGERS,
+              DELIVERY_ZONE),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
@@ -172,11 +391,108 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/special-hours/{date}",
-              MANAGERS),
+              MANAGERS,
+              json("opensAt", "11:00:00", "closesAt", "15:00:00")),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/special-hours/{date}",
-              MANAGERS));
+              MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/menu/categories", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories", MENU_EDITORS, json("name", "Drinks")),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/menu/categories/{categoryId}",
+              MENU_EDITORS,
+              json("name", "Drinks")),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/archive", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/categories/{categoryId}/restore", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/categories/order",
+              MENU_EDITORS,
+              "{\"categoryIds\":[]}"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/menu/items",
+              MENU_EDITORS,
+              "?categoryId=%s".formatted(UUID.randomUUID())),
+          new Endpoint(HttpMethod.POST, "/api/v1/menu/items", MENU_EDITORS, SAMPLE_ITEM),
+          new Endpoint(
+              HttpMethod.PATCH, "/api/v1/menu/items/{itemId}", MENU_EDITORS, json("name", "Dal")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/availability",
+              MENU_EDITORS,
+              json("availability", "AVAILABLE")),
+          new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/archive", MENU_EDITORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/restore", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/order",
+              MENU_EDITORS,
+              """
+              {"categoryId":"%s","itemIds":[]}\
+              """
+                  .formatted(UUID.randomUUID())),
+          new Endpoint(HttpMethod.GET, "/api/v1/menu/items/{itemId}/locations", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/locations/{locationId}",
+              MENU_EDITORS,
+              json("availability", "AVAILABLE")),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/menu/items/{itemId}/locations/{locationId}",
+              MENU_EDITORS),
+          new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              REVIEWS,
+              MANAGERS_AND_OWNERS,
+              """
+              {"reviewerName": "Ana", "rating": 5, "body": "Great momo.",
+               "reviewedAt": "2026-11-01T12:00:00Z", "source": "GOOGLE"}
+              """),
+          new Endpoint(HttpMethod.GET, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PATCH,
+              REVIEWS + "/{reviewId}",
+              MANAGERS_AND_OWNERS,
+              """
+              {"hidden": true}
+              """),
+          new Endpoint(HttpMethod.DELETE, REVIEWS + "/{reviewId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINTERS, STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              PRINTERS,
+              MANAGERS_AND_OWNERS,
+              "{\"cpuId\": \"60A44C3B0F12\", \"name\": \"Kitchen\", \"role\": \"KITCHEN\"}"),
+          new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
+          new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.GET, PRINT_JOBS, STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST, PRINT_JOBS, STAFF_AND_ABOVE, json("document", "KITCHEN_TICKET")),
+          new Endpoint(HttpMethod.GET, PRINTER_SETTINGS, MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              PRINTER_SETTINGS,
+              MANAGERS_AND_OWNERS,
+              """
+              {"autoPrint": "ON_PLACED", "customerCopies": 1, "kitchenCopies": 1,
+               "charset": "ASCII", "codeTable": 0,
+               "receipt": {"headerText": "", "footerText": "", "fullCustomerName": false,
+                           "largeItems": false, "hiddenSections": []}}
+              """),
+          new Endpoint(
+              HttpMethod.POST,
+              "/webhooks/stripe/{locationId}",
+              PUBLIC,
+              json("id", "evt_test", "type", "payment_intent.succeeded")));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
@@ -185,9 +501,22 @@ class AuthorizationMatrixIT {
           PlatformErrorCode.ACCESS_DENIED.name(),
           TenancyErrorCode.TENANT_MISMATCH.name());
 
+  /**
+   * Answers that mean the request itself was wrong or broke, not that the caller was let through: a
+   * sample body that fails validation, a malformed request or an unexpected error.
+   */
+  private static final Set<String> REQUEST_PROBLEMS =
+      Set.of(
+          PlatformErrorCode.VALIDATION_FAILED.name(),
+          PlatformErrorCode.MALFORMED_REQUEST.name(),
+          PlatformErrorCode.UNSUPPORTED_MEDIA_TYPE.name(),
+          PlatformErrorCode.INTERNAL_ERROR.name());
+
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
+
+  @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
   @Autowired
   @Qualifier("requestMappingHandlerMapping") private RequestMappingHandlerMapping handlers;
@@ -203,6 +532,11 @@ class AuthorizationMatrixIT {
         .sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, slug, slug)
         .update();
+  }
+
+  @BeforeEach
+  void acceptEveryPassword() {
+    given(compromisedPasswords.check(any())).willReturn(new CompromisedPasswordDecision(false));
   }
 
   Stream<Arguments> cases() {
@@ -222,10 +556,20 @@ class AuthorizationMatrixIT {
       assertThat(SECURITY_REFUSALS)
           .as("%s as %s should be let through, got %s", endpoint, caller, answer)
           .doesNotContain(code(response));
+      assertThat(REQUEST_PROBLEMS)
+          .as(
+              "%s as %s should reach the handler with a valid sample body, got %s",
+              endpoint, caller, answer)
+          .doesNotContain(code(response));
     } else {
       assertThat(SECURITY_REFUSALS)
           .as("%s as %s should be refused, got %s", endpoint, caller, answer)
           .contains(code(response));
+      assertThat(response.getStatus())
+          .as(
+              "%s as %s should be refused with %s, got %s",
+              endpoint, caller, refusalStatus(endpoint, caller), answer)
+          .isEqualTo(refusalStatus(endpoint, caller));
     }
   }
 
@@ -250,9 +594,71 @@ class AuthorizationMatrixIT {
     assertThat(listed).as("Add each new endpoint to the matrix").isEqualTo(served);
   }
 
+  @Test
+  void matrix_givesEveryBodyEndpointSampleBody() {
+    Set<String> readBody = new TreeSet<>();
+    handlers
+        .getHandlerMethods()
+        .forEach((info, method) -> {
+          boolean readsBody =
+              Arrays.stream(method.getMethodParameters())
+                  .anyMatch(parameter -> parameter.hasParameterAnnotation(RequestBody.class));
+          if (readsBody) {
+            for (String path : info.getPatternValues()) {
+              for (var verb : info.getMethodsCondition().getMethods()) {
+                readBody.add(verb.name() + " " + path);
+              }
+            }
+          }
+        });
+    Set<String> withSample = new TreeSet<>();
+    MATRIX.stream()
+        .filter(endpoint -> endpoint.body() != null && endpoint.method() != HttpMethod.GET)
+        .forEach(endpoint -> withSample.add(endpoint.toString()));
+
+    assertThat(withSample)
+        .as("Give each endpoint that reads a body a sample body that passes validation")
+        .isEqualTo(readBody);
+  }
+
+  /**
+   * The status a refused caller gets: 401 when the caller holds no token this route accepts
+   * (anonymous, an operator token on a tenant route, a tenant token on a platform route), and 403
+   * when a signed-in caller's token fits the route but lacks the role.
+   */
+  private static int refusalStatus(Endpoint endpoint, Caller caller) {
+    boolean platformRoute = endpoint.path().startsWith(PLATFORM_PREFIX);
+    boolean operator = caller == Caller.PLATFORM_OPERATOR;
+    if (caller == Caller.ANONYMOUS || platformRoute != operator) {
+      return 401;
+    }
+    return 403;
+  }
+
+  /**
+   * The path with each {@code {variable}} filled in: today's date in UTC, the zone the
+   * application's clocks use, for a variable named like a date, a random id otherwise, so the
+   * request reaches the security rules and the handler.
+   */
+  private static String concrete(String path) {
+    Matcher variable = PATH_VARIABLE.matcher(path);
+    StringBuilder filled = new StringBuilder();
+    while (variable.find()) {
+      String name = variable.group(1).toLowerCase(Locale.ROOT);
+      String value =
+          name.contains("date")
+              ? LocalDate.now(ZoneOffset.UTC).toString()
+              : UUID.randomUUID().toString();
+      variable.appendReplacement(filled, value);
+    }
+    return variable.appendTail(filled).toString();
+  }
+
   private MockHttpServletRequestBuilder call(Endpoint endpoint, Caller caller) {
+    // Path variables get random ids: the security rules decide before any lookup.
+    String path = endpoint.path().replaceAll("\\{[^}]+}", UUID.randomUUID().toString());
     MockHttpServletRequestBuilder request =
-        request(endpoint.method(), endpoint.path(), pathVariables(endpoint))
+        request(endpoint.method(), concrete(endpoint.path()) + query(endpoint))
             .header("X-Tenant", slug);
     if (endpoint.method() != HttpMethod.GET) {
       boolean patch = endpoint.method() == HttpMethod.PATCH;
@@ -262,7 +668,7 @@ class AuthorizationMatrixIT {
                   ? MediaType.valueOf("application/merge-patch+json")
                   : MediaType.APPLICATION_JSON)
           .header(HttpHeaders.IF_MATCH, "\"0\"")
-          .content("{}");
+          .content(endpoint.body() == null ? "" : endpoint.body());
     }
     return switch (caller) {
       case ANONYMOUS -> request.with(csrf());
@@ -281,13 +687,13 @@ class AuthorizationMatrixIT {
     };
   }
 
-  /** A random id for each path variable, such as {@code {locationId}}; no such row exists. */
-  private static Object[] pathVariables(Endpoint endpoint) {
-    return PATH_VARIABLE
-        .matcher(endpoint.path())
-        .results()
-        .map(match -> UUID.randomUUID())
-        .toArray();
+  /** The query string a GET endpoint needs to pass validation, or none. */
+  private static String query(Endpoint endpoint) {
+    return endpoint.method() == HttpMethod.GET
+            && endpoint.body() != null
+            && endpoint.body().startsWith("?")
+        ? endpoint.body()
+        : "";
   }
 
   private static String code(MockHttpServletResponse response) throws Exception {
@@ -304,14 +710,30 @@ class AuthorizationMatrixIT {
     return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token.value());
   }
 
+  /** A JSON object from alternating names and string values. */
+  private static String json(String... namesAndValues) {
+    var object = JsonMapper.shared().createObjectNode();
+    for (int i = 0; i < namesAndValues.length; i += 2) {
+      object.put(namesAndValues[i], namesAndValues[i + 1]);
+    }
+    return object.toString();
+  }
+
   /**
-   * One endpoint and the callers it lets through.
+   * One endpoint, the callers it lets through and a sample body for it.
    *
    * @param method the HTTP method
    * @param path the path pattern as the handler mapping lists it
    * @param allowed the callers the security rules let through
+   * @param body a request body that passes validation, as JSON text (a text block suits nested
+   *     bodies; {@link #json} builds flat ones); for a GET, a query string starting with {@code ?}
+   *     that the endpoint needs; or {@code null} when the endpoint reads neither
    */
-  record Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+  record Endpoint(HttpMethod method, String path, Set<Caller> allowed, String body) {
+
+    Endpoint(HttpMethod method, String path, Set<Caller> allowed) {
+      this(method, path, allowed, null);
+    }
 
     @Override
     public String toString() {

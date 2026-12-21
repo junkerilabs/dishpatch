@@ -24,6 +24,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Delivery zones: staff draw them, and the storefront asks whether a place is in one and what
@@ -39,6 +40,7 @@ public class DeliveryZones {
   private final LocationRepository locations;
   private final Geocoder geocoder;
   private final ApplicationEventPublisher events;
+  private final TransactionOperations readOnly;
 
   /**
    * Creates the use cases.
@@ -48,18 +50,22 @@ public class DeliveryZones {
    * @param locations the location table
    * @param geocoder finds where an address is
    * @param events publishes audit events
+   * @param readOnly runs the zone lookup of an address check in a read-only transaction once the
+   *     address is geocoded, so no connection is held during the Google call
    */
   public DeliveryZones(
       DeliveryZoneRepository zones,
       DeliveryZoneMatches matches,
       LocationRepository locations,
       Geocoder geocoder,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      TransactionOperations readOnly) {
     this.zones = zones;
     this.matches = matches;
     this.locations = locations;
     this.geocoder = geocoder;
     this.events = events;
+    this.readOnly = readOnly;
   }
 
   /**
@@ -91,7 +97,7 @@ public class DeliveryZones {
     if (zones.countByLocationId(locationId) >= DeliveryZone.MAX_PER_LOCATION) {
       throw new DomainException(
           LocationErrorCode.DELIVERY_ZONE_LIMIT_REACHED,
-          "A location may have " + DeliveryZone.MAX_PER_LOCATION + " delivery zones");
+          "A location may have %d delivery zones".formatted(DeliveryZone.MAX_PER_LOCATION));
     }
     DeliveryZone saved = save(new DeliveryZone(locationId, shape, terms));
     audit("DELIVERY_ZONE_CREATED", saved.getId());
@@ -144,6 +150,30 @@ public class DeliveryZones {
    */
   @Transactional(readOnly = true)
   public DeliveryQuote quote(UUID locationId, Coordinates point) {
+    return quoteAt(locationId, point);
+  }
+
+  /**
+   * Whether a location delivers to an address. The address is geocoded once and the answer stored,
+   * so repeat checks make no Google call.
+   *
+   * @param locationId the location
+   * @param address where the customer is
+   * @return the answer
+   * @throws DomainException with {@code ADDRESS_NOT_FOUND} when Google found no place for it, or
+   *     the geocoder's codes
+   */
+  public DeliveryQuote quote(UUID locationId, PostalAddress address) {
+    Coordinates point =
+        geocoder
+            .locate(address.singleLine())
+            .orElseThrow(() ->
+                new DomainException(
+                    LocationErrorCode.ADDRESS_NOT_FOUND, "Google found no place for the address"));
+    return readOnly.execute(status -> quoteAt(locationId, point));
+  }
+
+  private DeliveryQuote quoteAt(UUID locationId, Coordinates point) {
     Location location = location(locationId);
     OrderingRules rules = location.getOrderingRules();
     if (!rules.acceptsDelivery()) {
@@ -171,37 +201,19 @@ public class DeliveryZones {
         new Money(minimum, location.getCurrency()));
   }
 
-  /**
-   * Whether a location delivers to an address. The address is geocoded once and the answer stored,
-   * so repeat checks make no Google call.
-   *
-   * @param locationId the location
-   * @param address where the customer is
-   * @return the answer
-   * @throws DomainException with {@code ADDRESS_NOT_FOUND} when Google found no place for it, or
-   *     the geocoder's codes
-   */
-  public DeliveryQuote quote(UUID locationId, PostalAddress address) {
-    Coordinates point =
-        geocoder
-            .locate(address.singleLine())
-            .orElseThrow(() ->
-                new DomainException(
-                    LocationErrorCode.ADDRESS_NOT_FOUND, "Google found no place for the address"));
-    return quote(locationId, point);
-  }
-
   private Location location(UUID id) {
     return locations
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id)));
   }
 
   private DeliveryZone zone(UUID locationId, UUID zoneId) {
     return zones
         .findByIdAndLocationId(zoneId, locationId)
-        .orElseThrow(
-            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No delivery zone " + zoneId));
+        .orElseThrow(() ->
+            new DomainException(
+                PlatformErrorCode.NOT_FOUND, "No delivery zone %s".formatted(zoneId)));
   }
 
   private DeliveryZone save(DeliveryZone zone) {
@@ -211,7 +223,7 @@ public class DeliveryZones {
         () ->
             new DomainException(
                 LocationErrorCode.DELIVERY_ZONE_NAME_TAKEN,
-                "Another zone is already called " + zone.getName()));
+                "Another zone is already called %s".formatted(zone.getName())));
   }
 
   private void audit(String action, UUID id) {
