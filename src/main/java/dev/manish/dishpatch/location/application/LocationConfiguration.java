@@ -11,6 +11,8 @@ import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Wires the location use cases. */
 @Configuration(proxyBeanMethods = false)
@@ -104,6 +106,7 @@ class LocationConfiguration {
    * @param locations the location table
    * @param geocoder finds where addresses are
    * @param events publishes audit events
+   * @param transactionManager runs the read-only part of an address check
    * @return the use cases
    */
   @Bean
@@ -112,7 +115,10 @@ class LocationConfiguration {
       DeliveryZoneMatches matches,
       LocationRepository locations,
       Geocoder geocoder,
-      ApplicationEventPublisher events) {
-    return new DeliveryZones(zones, matches, locations, geocoder, events);
+      ApplicationEventPublisher events,
+      PlatformTransactionManager transactionManager) {
+    TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+    readOnly.setReadOnly(true);
+    return new DeliveryZones(zones, matches, locations, geocoder, events, readOnly);
   }
 }
