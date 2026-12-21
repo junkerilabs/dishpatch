@@ -337,7 +337,7 @@ public class LocationManagementController {
     return ResponseEntity.noContent().build();
   }
 
-  private static ResponseEntity<AdminLocationResponse> respond(AdminLocation location) {
+  static ResponseEntity<AdminLocationResponse> respond(AdminLocation location) {
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(location.version()).formattedTag())
         .body(AdminLocationResponse.of(location));
