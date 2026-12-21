@@ -104,7 +104,7 @@ public class ModifierGroup extends TenantOwnedEntity {
    */
   public void limitChoices(int min) {
     if (min < 0 || min > CHOICES_MAX) {
-      throw new IllegalArgumentException("The minimum must be from 0 to " + CHOICES_MAX);
+      throw new IllegalArgumentException("The minimum must be from 0 to %d".formatted(CHOICES_MAX));
     }
     this.minChoices = min;
     this.maxChoices = null;
@@ -119,7 +119,7 @@ public class ModifierGroup extends TenantOwnedEntity {
    */
   public void limitChoices(int min, int max) {
     if (max < 1 || max > CHOICES_MAX) {
-      throw new IllegalArgumentException("The maximum must be from 1 to " + CHOICES_MAX);
+      throw new IllegalArgumentException("The maximum must be from 1 to %d".formatted(CHOICES_MAX));
     }
     if (min > max) {
       throw new IllegalArgumentException("The minimum cannot be above the maximum");

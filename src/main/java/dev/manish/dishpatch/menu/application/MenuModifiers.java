@@ -169,7 +169,7 @@ public class MenuModifiers {
     if (group.activeChoiceCount() >= ModifierRules.CHOICES_MAX) {
       throw new DomainException(
           MenuErrorCode.MODIFIER_LIMITS_INVALID,
-          "A group offers at most " + ModifierRules.CHOICES_MAX + " choices");
+          "A group offers at most %d choices".formatted(ModifierRules.CHOICES_MAX));
     }
     group.addChoice(choice.name(), choice.priceDelta());
     return save(group);
@@ -340,9 +340,8 @@ public class MenuModifiers {
     if (!ModifierRules.canBeMet(min, max, offered)) {
       throw new DomainException(
           MenuErrorCode.MODIFIER_LIMITS_INVALID,
-          "The minimum must not be above the maximum, and neither above the "
-              + offered
-              + " choices offered");
+          "The minimum must not be above the maximum, and neither above the %d choices offered"
+              .formatted(offered));
     }
   }
 
