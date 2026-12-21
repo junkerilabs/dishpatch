@@ -1,0 +1,345 @@
+package dev.manish.dishpatch.location.api;
+
+import dev.manish.dishpatch.location.api.LocationRequests.ClosureRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.CreateLocationRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.SpecialHoursRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.UpdateLocationRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.WeeklyHoursRequest;
+import dev.manish.dishpatch.location.api.LocationRequests.WindowRequest;
+import dev.manish.dishpatch.location.application.AdminLocation;
+import dev.manish.dishpatch.location.application.LocationManagement;
+import dev.manish.dishpatch.location.domain.OpeningWindow;
+import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
+import dev.manish.dishpatch.shared.web.SortAllowlist;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+import java.net.URI;
+import java.time.LocalDate;
+import java.util.UUID;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Staff endpoints for the restaurant's locations. Owners open and archive locations; owners and
+ * managers read and change them, checked by the one {@code locationAccess} rule. Changes need the
+ * {@code ETag} from the last read in {@code If-Match}.
+ */
+@RestController
+@RequestMapping("/api/v1/admin/locations")
+public class LocationManagementController {
+
+  /** The rule for endpoints that act on one location. */
+  static final String CAN_MANAGE =
+      "hasRole('MANAGER') and @locationAccess.canManage(#locationId, authentication)";
+
+  private static final SortAllowlist SORTABLE = SortAllowlist.of("name");
+
+  private final LocationManagement locations;
+
+  /**
+   * Creates the controller.
+   *
+   * @param locations the staff location use cases
+   */
+  public LocationManagementController(LocationManagement locations) {
+    this.locations = locations;
+  }
+
+  /**
+   * Lists the restaurant's locations, archived ones left out.
+   *
+   * @param pageable the page; only {@code name} may be sorted on
+   * @return a page of locations
+   */
+  @GetMapping
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      operationId = "listAdminLocations",
+      summary = "List the restaurant's locations for staff")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public PagedModel<AdminLocationResponse> list(
+      @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
+    return new PagedModel<>(
+        locations.list(SORTABLE.apply(pageable)).map(AdminLocationResponse::of));
+  }
+
+  /**
+   * Opens a location. It takes orders once its hours are set.
+   *
+   * @param request the first details
+   * @return the new location, with its {@code Location} and {@code ETag}
+   */
+  @PostMapping
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(operationId = "createLocation", summary = "Open a location")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Created",
+      headers = {
+        @Header(name = HttpHeaders.LOCATION, description = "The new location"),
+        @Header(name = HttpHeaders.ETAG, description = "Send it back in If-Match")
+      },
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The slug is already used",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<AdminLocationResponse> create(
+      @Valid @RequestBody CreateLocationRequest request) {
+    AdminLocation created = locations.create(request.toNewLocation());
+    return ResponseEntity.created(URI.create("/api/v1/admin/locations/%s".formatted(created.id())))
+        .eTag(IfMatch.etag(created.version()).formattedTag())
+        .body(AdminLocationResponse.of(created));
+  }
+
+  /**
+   * Reads a location with its {@code ETag}.
+   *
+   * @param locationId the location id
+   * @return the location
+   */
+  @GetMapping("/{locationId}")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "getAdminLocation", summary = "Read a location for staff")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "Send it back in If-Match"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "No such location, or it is archived",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<AdminLocationResponse> get(@PathVariable UUID locationId) {
+    return respond(locations.get(locationId));
+  }
+
+  /**
+   * Replaces a location's editable details.
+   *
+   * @param locationId the location id
+   * @param ifMatch the {@code ETag} from the last read
+   * @param request the new details
+   * @return the changed location with its new {@code ETag}
+   */
+  @PutMapping("/{locationId}")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "updateLocation", summary = "Change a location")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  @ApiResponse(
+      responseCode = "412",
+      description = "The location changed since the If-Match version was read",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "428",
+      description = "The If-Match header is missing",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<AdminLocationResponse> update(
+      @PathVariable UUID locationId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody UpdateLocationRequest request) {
+    return respond(locations.update(locationId, IfMatch.require(ifMatch), request.toDetails()));
+  }
+
+  /**
+   * Replaces the whole week of opening hours.
+   *
+   * @param locationId the location id
+   * @param ifMatch the {@code ETag} from the last read
+   * @param request the new week
+   * @return the changed location with its new {@code ETag}
+   */
+  @PutMapping("/{locationId}/hours")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "replaceLocationHours", summary = "Replace a location's weekly hours")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  @ApiResponse(
+      responseCode = "412",
+      description = "The location changed since the If-Match version was read",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "428",
+      description = "The If-Match header is missing",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<AdminLocationResponse> replaceHours(
+      @PathVariable UUID locationId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody WeeklyHoursRequest request) {
+    return respond(
+        locations.replaceWeeklyHours(
+            locationId,
+            IfMatch.require(ifMatch),
+            request.windows().stream().map(WindowRequest::toWindow).toList()));
+  }
+
+  /**
+   * Sets the hours for one date, such as a holiday closure.
+   *
+   * @param locationId the location id
+   * @param date the local date
+   * @param request the times, or none to close all day
+   * @return an empty 204
+   */
+  @PutMapping("/{locationId}/special-hours/{date}")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "setSpecialHours", summary = "Set a location's hours for one date")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  public ResponseEntity<Void> setSpecialHours(
+      @PathVariable UUID locationId,
+      @PathVariable LocalDate date,
+      @Valid @RequestBody SpecialHoursRequest request) {
+    OpeningWindow window =
+        request.opensAt() == null
+            ? null
+            : new OpeningWindow(date.getDayOfWeek(), request.opensAt(), request.closesAt());
+    locations.setSpecialHours(locationId, date, window, request.note());
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Removes the hours for one date, so the weekly hours apply again.
+   *
+   * @param locationId the location id
+   * @param date the local date
+   * @return an empty 204
+   */
+  @DeleteMapping("/{locationId}/special-hours/{date}")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "removeSpecialHours", summary = "Remove a location's hours for one date")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  public ResponseEntity<Void> removeSpecialHours(
+      @PathVariable UUID locationId, @PathVariable LocalDate date) {
+    locations.removeSpecialHours(locationId, date);
+    return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Closes a location early, such as for the rest of the day. It reopens by itself at the given
+   * time; the storefront shows it closed until then.
+   *
+   * @param locationId the location id
+   * @param request when it reopens, or nothing for the end of the location's day
+   * @return the location with its new {@code ETag}
+   */
+  @PostMapping("/{locationId}/closure")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "closeLocationEarly", summary = "Close a location early")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The closure does not end within the next week",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<AdminLocationResponse> closeEarly(
+      @PathVariable UUID locationId, @Valid @RequestBody ClosureRequest request) {
+    return respond(locations.closeEarly(locationId, request.until()));
+  }
+
+  /**
+   * Ends an early closure now.
+   *
+   * @param locationId the location id
+   * @return the location with its new {@code ETag}
+   */
+  @DeleteMapping("/{locationId}/closure")
+  @PreAuthorize(CAN_MANAGE)
+  @Operation(operationId = "reopenLocation", summary = "End a location's early closure")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
+      content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
+  public ResponseEntity<AdminLocationResponse> reopen(@PathVariable UUID locationId) {
+    return respond(locations.reopen(locationId));
+  }
+
+  /**
+   * Archives a location: it leaves the storefront and every list, and its slug stays taken.
+   *
+   * @param locationId the location id
+   * @param ifMatch the {@code ETag} from the last read
+   * @return an empty 204
+   */
+  @DeleteMapping("/{locationId}")
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(operationId = "archiveLocation", summary = "Archive a location")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  @ApiResponse(
+      responseCode = "412",
+      description = "The location changed since the If-Match version was read",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "428",
+      description = "The If-Match header is missing",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> archive(
+      @PathVariable UUID locationId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
+    locations.archive(locationId, IfMatch.require(ifMatch));
+    return ResponseEntity.noContent().build();
+  }
+
+  private static ResponseEntity<AdminLocationResponse> respond(AdminLocation location) {
+    return ResponseEntity.ok()
+        .eTag(IfMatch.etag(location.version()).formattedTag())
+        .body(AdminLocationResponse.of(location));
+  }
+}
