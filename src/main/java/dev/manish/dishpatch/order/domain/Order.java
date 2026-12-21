@@ -422,19 +422,21 @@ public class Order extends TenantOwnedEntity {
         || (paymentStatus != PaymentStatus.PAID
             && paymentStatus != PaymentStatus.PARTIALLY_REFUNDED)) {
       throw new IllegalStateException(
-          "Only a paid online order can be refunded, not a " + paymentMethod + " " + paymentStatus);
+          "Only a paid online order can be refunded, not a %s %s"
+              .formatted(paymentMethod, paymentStatus));
     }
     Money refunded = getRefundedAmount().plus(amount);
     if (refunded.isGreaterThan(getTotal())
         || !amount.isGreaterThan(Money.zero(amount.currency()))) {
-      throw new IllegalStateException("A refund of " + amount.amount() + " does not fit the order");
+      throw new IllegalStateException(
+          "A refund of %s does not fit the order".formatted(amount.amount()));
     }
     units.forEach((lineId, count) ->
         lines.stream()
             .filter(line -> lineId.equals(line.getId()))
             .findFirst()
             .orElseThrow(
-                () -> new IllegalArgumentException("Line " + lineId + " is not on the order"))
+                () -> new IllegalArgumentException("Line %s is not on the order".formatted(lineId)))
             .refund(count));
     refundedAmount = refunded.amount();
     paymentStatus =

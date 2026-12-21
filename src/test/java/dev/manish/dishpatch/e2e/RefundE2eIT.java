@@ -138,9 +138,9 @@ class RefundE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.refunded")
-        .isEqualTo(2.5)
+        .isEqualTo("2.50")
         .jsonPath("$.pending")
-        .isEqualTo(0)
+        .isEqualTo("0.00")
         .jsonPath("$.refunds[0].status")
         .isEqualTo("SUCCEEDED");
   }
@@ -168,13 +168,12 @@ class RefundE2eIT extends ApiE2eTest {
         .untilAsserted(() -> stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds"))));
 
     String failed =
-        "{\"id\":\"evt_"
-            + UUID.randomUUID().toString().replace("-", "")
-            + "\",\"object\":\"event\",\"type\":\"refund.failed\",\"data\":{\"object\":"
-            + "{\"id\":\"re_e2e\",\"object\":\"refund\",\"status\":\"failed\","
-            + "\"failure_reason\":\"expired_or_canceled_card\",\"metadata\":{\"refundId\":\""
-            + refundId
-            + "\"}}}}";
+        """
+        {"id":"evt_%s","object":"event","type":"refund.failed","data":{"object":\
+        {"id":"re_e2e","object":"refund","status":"failed",\
+        "failure_reason":"expired_or_canceled_card","metadata":{"refundId":"%s"}}}}\
+        """
+            .formatted(TestData.hex(24), refundId);
     StripeStub.deliver(browser(tenant), location, failed, StripeStub.signed(failed))
         .expectStatus()
         .isOk();
@@ -192,7 +191,7 @@ class RefundE2eIT extends ApiE2eTest {
                 .jsonPath("$.refunds[0].failureReason")
                 .isEqualTo("expired_or_canceled_card")
                 .jsonPath("$.remaining")
-                .isEqualTo(2.5));
+                .isEqualTo("2.50"));
     assertThat(paymentStatus(order)).isEqualTo("PAID");
   }
 
@@ -203,10 +202,10 @@ class RefundE2eIT extends ApiE2eTest {
                 aResponse()
                     .withHeader("Content-Type", "application/json")
                     .withBody(
-                        "{\"id\":\"re_e2e\",\"object\":\"refund\",\"amount\":250,"
-                            + "\"status\":\""
-                            + status
-                            + "\"}")));
+                        """
+                        {"id":"re_e2e","object":"refund","amount":250,"status":"%s"}\
+                        """
+                            .formatted(status))));
   }
 
   private String paymentStatus(UUID order) {
