@@ -46,8 +46,8 @@ public class OrderPrinter {
 
   private static final Logger LOG = LoggerFactory.getLogger(OrderPrinter.class);
 
-  /** Every location prints on the profile proven with the legacy backend until KAN-142. */
-  private static final PrinterProfile PROFILE = PrinterProfile.LEGACY_80MM;
+  /** Every location prints on the HS-C830ULWB profile, checked on a real printer (KAN-142). */
+  private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB;
 
   private final OrderLookup orders;
   private final LocationProfiles locations;

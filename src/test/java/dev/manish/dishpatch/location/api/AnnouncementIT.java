@@ -157,15 +157,13 @@ class AnnouncementIT {
   @Test
   void updateAndDelete_withStaleVersion_arePreconditionFailedAndChangeNothing() throws Exception {
     String id = idOf(create(announcement("Holiday", null, 0, null, null)));
-    as(
-            "MANAGER",
+    asManager(
             put("%s/%s".formatted(admin(), id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("Changed", null, 0, null, null)))
         .andExpect(status().isOk());
 
-    as(
-            "MANAGER",
+    asManager(
             put("%s/%s".formatted(admin(), id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(announcement("Stale", null, 0, null, null)))

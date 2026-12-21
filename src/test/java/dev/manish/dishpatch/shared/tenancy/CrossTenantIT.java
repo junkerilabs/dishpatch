@@ -14,7 +14,9 @@ import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -32,8 +34,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -58,6 +65,8 @@ class CrossTenantIT {
 
   @Autowired private WebApplicationContext context;
   @Autowired private FilterRegistrationBean<TenantFilter> tenantFilter;
+  private static final List<String> OWNER = List.of("OWNER");
+
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TenancyProbeRepository probes;
   @Autowired private LocationRepository locations;
@@ -165,24 +174,54 @@ class CrossTenantIT {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("cases")
-  // A signed-in owner, for the staff endpoints; method security still runs without the filters.
-  @WithMockUser(roles = "OWNER")
   void otherTenantsId_isNotFound_whileTheOwnerReadsIt(CrossTenantCase endpoint) throws Exception {
+    // Each restaurant's own signed-in owner, for the staff endpoints; method security still runs
+    // without the filters.
+    UUID[] owners = tenants.seedBoth(this::seedOwner);
     UUID[] ids = tenants.seedBoth(() -> endpoint.seed().apply(this));
     UUID ownersId = ids[0];
 
-    mvc.perform(
+    asOwner(
+            owners[0],
             get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.owner().getSlug()))
         .andExpect(status().isOk());
-    mvc.perform(
+    asOwner(
+            owners[1],
             get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.other().getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"));
-    mvc.perform(
+    asOwner(
+            owners[1],
             get(endpoint.path(), UUID.randomUUID())
                 .header(TenantFilter.HEADER, tenants.other().getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+  }
+
+  /** Signs the owner in for one request; the test has no filter chain to read a bearer token. */
+  private ResultActions asOwner(UUID ownerId, RequestBuilder request) throws Exception {
+    Jwt accessToken =
+        Jwt.withTokenValue(TestData.hex(32))
+            .header("alg", "none")
+            .subject(ownerId.toString())
+            .claim(AccessTokenIssuer.ROLES_CLAIM, OWNER)
+            .build();
+    SecurityContextHolder.getContext()
+        .setAuthentication(
+            new JwtAuthenticationToken(
+                accessToken, List.of(new SimpleGrantedAuthority("ROLE_OWNER"))));
+    try {
+      return mvc.perform(request);
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+  }
+
+  private UUID seedOwner() {
+    return transaction.execute(status ->
+        users
+            .save(new User(TestData.email(), "not-a-real-hash", TestData.fullName(), Role.OWNER))
+            .getId());
   }
 
   private UUID seedProbe() {
@@ -206,7 +245,9 @@ class CrossTenantIT {
 
   private UUID seedUser() {
     return transaction.execute(status ->
-        users.save(new User("staff@example.com", "not-a-real-hash", "Sam", Role.STAFF)).getId());
+        users
+            .save(new User(TestData.email(), "not-a-real-hash", TestData.fullName(), Role.STAFF))
+            .getId());
   }
 
   private static DomainException notFound() {

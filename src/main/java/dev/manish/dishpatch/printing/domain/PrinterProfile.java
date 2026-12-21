@@ -23,12 +23,13 @@ public record PrinterProfile(
     int cutFeedDots) {
 
   /**
-   * The 80 mm settings the legacy backend printed with on its HSPOS cloud printers: a 576-dot head,
-   * 12-dot Font A columns and a 24-dot margin on each side, leaving 44 columns. The exact model and
-   * firmware are recorded when a real printer is checked (KAN-138).
+   * The HSPOS HS-C830ULWB 80 mm cloud printer: a 576-dot head, 12-dot Font A columns and a 24-dot
+   * margin on each side, leaving 44 columns. These are the settings the legacy backend printed
+   * with; a real HS-C830ULWB printed its test page with them on Dec 21, 2026 (KAN-142, which also
+   * records what was and wasn't confirmed about the device).
    */
-  public static final PrinterProfile LEGACY_80MM =
-      new PrinterProfile("80 mm (legacy settings)", 576, 12, 24, 16, 0);
+  public static final PrinterProfile HSPOS_HS_C830ULWB =
+      new PrinterProfile("HSPOS HS-C830ULWB 80 mm", 576, 12, 24, 16, 0);
 
   /** Validates the values against what the ESC/POS commands can carry. */
   public PrinterProfile {

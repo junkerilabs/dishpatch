@@ -88,6 +88,12 @@ dev.manish.dishpatch
   `StripeWebhookController`, `MenuItemRepository`, `CreateOrderRequest`, `OrderResponse`,
   `OrderNotFoundException`. No `Manager`, `Helper` or `Util` catch-alls.
 - Booleans read as questions: `isActive`, `hasExpired`.
+- A constant that holds the name of a token, password, secret or key, not its value, says what
+  kind of name it is with one of these endings: `_KEY` (a session or map key), `_FIELD`,
+  `_HEADER`, `_PARAM` or `_CLAIM`, for example `ACCESS_TOKEN_KEY = "accessToken"` or
+  `WEBHOOK_SECRET_FIELD = "webhookSecret"`. A non-secret value is named for its own kind, such as
+  `JWT_TYPE = "at+jwt"`. Never a name that is only `TOKEN`, `SECRET`, `PASSWORD` or `API_KEY` beside
+  a string literal: secret scanners read that as a leaked credential.
 - Abbreviations are written as words: `HttpClient`, `orderId`. `IT` appears only as the
   integration-test suffix.
 

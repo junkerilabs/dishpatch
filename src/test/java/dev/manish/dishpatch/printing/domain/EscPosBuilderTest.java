@@ -13,7 +13,7 @@ class EscPosBuilderTest {
 
   /** The same steps as {@code commands()} in the golden README. */
   private static byte[] commands(ReceiptCharset charset) {
-    PrinterProfile profile = PrinterProfile.LEGACY_80MM;
+    PrinterProfile profile = PrinterProfile.HSPOS_HS_C830ULWB;
     return new EscPosBuilder(charset, 16)
         .initialize()
         .printArea(profile.marginDots(), profile.printAreaDots())
