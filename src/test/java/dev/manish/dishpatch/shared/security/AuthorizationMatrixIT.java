@@ -101,6 +101,12 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
+  /** A coupon that passes validation. */
+  private static final String SAMPLE_COUPON =
+      """
+      {"code":"SAVE10","type":"PERCENTAGE","percentOff":"10","validFrom":"2027-01-01T00:00:00Z"}\
+      """;
+
   /** Owners and managers, who organize the menu. */
   private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -169,6 +175,19 @@ class AuthorizationMatrixIT {
        "sendOrderEmails": true}
       """;
 
+  /** A radius delivery zone that passes validation. */
+  private static final String DELIVERY_ZONE =
+      """
+      {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
+       "minOrderAmount": "15.00"}
+      """;
+
+  /** A delivery check for a point, which needs no address lookup. */
+  private static final String DELIVERY_CHECK =
+      """
+      {"point": {"latitude": 40.758, "longitude": -73.9855}}
+      """;
+
   /**
    * The endpoints, who each one lets through and, for those that take a body, a sample that passes
    * validation. Everyone else gets 401 or 403.
@@ -224,6 +243,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/delivery-check",
+              PUBLIC,
+              DELIVERY_CHECK),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
@@ -257,6 +281,25 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST, "/api/v1/admin/locations/{locationId}/closure", MANAGERS, "{}"),
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/maps-config", MANAGERS),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/delivery-zones",
+              MANAGERS,
+              DELIVERY_ZONE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
+              MANAGERS,
+              DELIVERY_ZONE),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/delivery-zones/{zoneId}",
+              MANAGERS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/special-hours/{date}",
@@ -365,7 +408,19 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
               PUBLIC,
-              json("id", "evt_test", "type", "payment_intent.succeeded")));
+              json("id", "evt_test", "type", "payment_intent.succeeded")),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/coupons/{couponId}",
+              EnumSet.of(Caller.OWNER),
+              SAMPLE_COUPON),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/coupons/{couponId}/archive", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/coupons/{couponId}/restore", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

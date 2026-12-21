@@ -1,0 +1,10 @@
+# Load-test additions to deploy/compose.yaml, so the application runs exactly as deployed (same
+# image, 512 MB and half a CPU). run.sh starts both files:
+#   docker compose -f deploy/compose.yaml -f load-tests/compose.yaml ...
+services:
+  app:
+    environment:
+      # Every simulated staff screen signs in from the one load-generator address, where real
+      # screens sign in from their own restaurants' addresses. The sign-in limit is per address,
+      # so it is raised here only; every other rate limit keeps its production value.
+      RATE_LIMIT_SIGN_IN: ${RATE_LIMIT_SIGN_IN:-1000}
