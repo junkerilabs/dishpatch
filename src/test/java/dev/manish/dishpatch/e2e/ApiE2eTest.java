@@ -16,7 +16,9 @@ import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.net.http.HttpClient;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -69,6 +71,7 @@ abstract class ApiE2eTest {
   // stores cookies itself, so one session's CSRF cookie would leak into another.
   RestTestClient client;
 
+  private HttpClient http;
   @LocalServerPort private int port;
   @Autowired GreenMail smtp;
   @Autowired private TenantRepository tenants;
@@ -81,10 +84,16 @@ abstract class ApiE2eTest {
 
   @BeforeEach
   void connect() {
+    http = HttpClient.newHttpClient();
     client =
-        RestTestClient.bindToServer(new JdkClientHttpRequestFactory())
+        RestTestClient.bindToServer(new JdkClientHttpRequestFactory(http))
             .baseUrl("http://localhost:%d".formatted(port))
             .build();
+  }
+
+  @AfterEach
+  void disconnect() {
+    http.close();
   }
 
   @BeforeEach
