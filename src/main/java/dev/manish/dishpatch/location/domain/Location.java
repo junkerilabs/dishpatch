@@ -157,6 +157,34 @@ public class Location extends TenantOwnedEntity {
   }
 
   /**
+   * Changes the name, address, phone number and time zone. Moving the address clears the point
+   * until the new address is geocoded.
+   *
+   * @param name the name customers read
+   * @param address the street address
+   * @param phone the phone number in E.164 form
+   * @param timeZone the zone its hours are in
+   */
+  public void relocate(String name, PostalAddress address, String phone, ZoneId timeZone) {
+    this.name = Objects.requireNonNull(name, "name");
+    if (!Objects.requireNonNull(address, "address").equals(this.address)) {
+      this.point = null;
+    }
+    this.address = address;
+    this.phone = Objects.requireNonNull(phone, "phone");
+    this.timeZone = Objects.requireNonNull(timeZone, "timeZone").getId();
+  }
+
+  /**
+   * Pauses or resumes online ordering, whatever the hours.
+   *
+   * @param accepting false to pause
+   */
+  public void acceptOrders(boolean accepting) {
+    this.acceptingOrders = accepting;
+  }
+
+  /**
    * Changes the contact details customers see.
    *
    * @param description a short text about the location, or null for none
@@ -186,6 +214,20 @@ public class Location extends TenantOwnedEntity {
    */
   public void closeUntil(Instant until) {
     this.closedUntil = Objects.requireNonNull(until, "until");
+  }
+
+  /**
+   * Closes the location for the rest of its own day: until the next midnight in its time zone,
+   * however long that day is on the days the clocks change.
+   *
+   * @param now the current time
+   * @return when the closure ends
+   */
+  public Instant closeForTheRestOfTheDay(Instant now) {
+    ZoneId zone = getTimeZone();
+    Instant until = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant();
+    closeUntil(until);
+    return until;
   }
 
   /** Ends an early closure now. */

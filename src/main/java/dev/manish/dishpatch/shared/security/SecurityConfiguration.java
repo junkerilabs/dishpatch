@@ -125,9 +125,21 @@ public class SecurityConfiguration {
 
   /**
    * Storefront reads anyone may make without signing in: published restaurant data such as
-   * locations. Only {@code GET}; changes to the same resources need an access token.
+   * locations and their reviews. Only {@code GET}; changes to the same resources need an access
+   * token, and handlers still state who may see what, for example hidden reviews.
    */
-  private static final String[] PUBLIC_API_READS = {"/api/v1/locations", "/api/v1/locations/*"};
+  private static final String[] PUBLIC_API_READS = {
+    "/api/v1/locations", "/api/v1/locations/*", "/api/v1/locations/*/reviews"
+  };
+
+  /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
+  private static final String ADMIN_PATHS = "/api/v1/admin/**";
+
+  /** Administration that creates what only an owner may: a new location. */
+  private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
+
+  /** Administration that removes what only an owner may: archiving a location. */
+  private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
   /**
    * Provider webhooks (ADR 0012). The provider proves each call with a signature over the body,
@@ -197,8 +209,15 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
                 .permitAll()
-                .requestMatchers(WEBHOOK_PATHS)
-                .permitAll()
+                // Staff administration. Request bodies are bound and validated before method
+                // security runs, so a caller without the role would otherwise see a 400 for a
+                // bad body instead of a 403. The handlers keep the same rules with @PreAuthorize.
+                .requestMatchers(HttpMethod.POST, OWNER_ONLY_CREATES)
+                .hasRole("OWNER")
+                .requestMatchers(HttpMethod.DELETE, OWNER_ONLY_DELETES)
+                .hasRole("OWNER")
+                .requestMatchers(ADMIN_PATHS)
+                .hasRole("MANAGER")
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
                 // (AuthorizationConfiguration),
