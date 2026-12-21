@@ -265,10 +265,11 @@ class PaymentE2eIT extends ApiE2eTest {
   private static String failed(String intentId) {
     return event(
         "payment_intent.payment_failed",
-        "{\"id\":\""
-            + intentId
-            + "\",\"object\":\"payment_intent\",\"amount\":250,\"currency\":\"usd\","
-            + "\"status\":\"requires_payment_method\",\"metadata\":{}}");
+        """
+        {"id":"%s","object":"payment_intent","amount":250,"currency":"usd",\
+        "status":"requires_payment_method","metadata":{}}\
+        """
+            .formatted(intentId));
   }
 
   private static long waitingEvents(JdbcClient jdbc, Tenant tenant) {

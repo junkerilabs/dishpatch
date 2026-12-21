@@ -119,8 +119,7 @@ public class AbandonedOrderSweep {
             throw e;
           }
           LOG.warn(
-              "The payment provider of location {} did not answer; its orders wait for the next"
-                  + " run",
+              "Location {}'s payment provider did not answer; its orders wait for the next run",
               order.locationId());
           unreachable.add(order.locationId());
           outcome = Outcome.SKIPPED;
