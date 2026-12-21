@@ -20,7 +20,7 @@ the table below lists the current plan.
 | Language | Java 21 |
 | Framework | Spring Boot 4.2 (Spring Framework 7, Spring MVC on virtual threads) |
 | Build | Maven, through the included wrapper (`./mvnw`) |
-| Database | PostgreSQL 17 with PostGIS, Flyway migrations |
+| Database | PostgreSQL 18 with PostGIS, Flyway migrations (see `docs/operations/integration-database.md`) |
 | Testing | JUnit Jupiter 6, AssertJ, Mockito, Testcontainers 2, ArchUnit |
 | Code quality | Spotless (google-java-format), Checkstyle (Google Java Style), Error Prone, ArchUnit, JaCoCo, SonarCloud, DeepSource, CodePeel, PR-Agent |
 | CI | GitHub Actions |
@@ -38,7 +38,7 @@ Maven does not need to be installed; the wrapper downloads the pinned version.
 
 ```bash
 cp .env.example .env          # then replace every change-me value
-docker compose up -d --wait   # PostgreSQL 17 + PostGIS, Mailpit, Mosquitto 2
+docker compose up -d --wait   # PostgreSQL 18 + PostGIS, Mailpit, Mosquitto 2
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
@@ -55,6 +55,25 @@ listens on <http://localhost:8080>.
 
 All ports are bound to localhost. `docker compose down` stops the services; add `-v` to delete
 their data.
+
+### Moving a local database from PostgreSQL 17
+
+Local PostgreSQL moved from 17 to 18 on Dec 19, 2026. Version 18 can't open a 17 data directory, so
+it starts on a new, empty volume (`postgres18-data`) and leaves the old one (`postgres-data`) as it
+was. If the local data doesn't matter, run `docker compose up -d --wait` and let Flyway build the
+schema on the next start. To keep it, move it once:
+
+```bash
+# 1. While PostgreSQL 17 still runs (before pulling this change), dump the database.
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > dishpatch-pg17.dump
+docker compose down
+# 2. After pulling, start PostgreSQL 18. It creates the app login from .env, as on any new volume.
+docker compose up -d --wait postgres
+# 3. Restore the dump into the new database.
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner' < dishpatch-pg17.dump
+# 4. Once the app runs against it, delete the old volume and the dump.
+docker volume rm dishpatch_postgres-data && rm dishpatch-pg17.dump
+```
 
 ### Build and test
 
@@ -127,9 +146,10 @@ src/test/java/dev/manish/dishpatch   unit tests (*Test) and integration tests (*
 config/checkstyle                    Checkstyle rules and suppressions
 deploy                               Compose file and settings template for staging and production
 docker                               configuration for the local services in docker-compose.yml
+load-tests                           Gatling load tests and their one-command runner (docs/operations/performance.md)
 docs/decisions                       architecture decision records
 docs/legacy-review.md                what the legacy review found and which story fixes it
-docs/operations                      runbooks: environments, branch protection, container image, scanning, tokens
+docs/operations                      runbooks: environments, branch protection, container image, scanning, tokens, performance
 Dockerfile                           production container image
 .github/workflows                    CI pipeline
 ```

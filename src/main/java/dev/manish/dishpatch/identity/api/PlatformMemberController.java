@@ -89,7 +89,8 @@ public class PlatformMemberController {
         () ->
             new PagedModel<>(
                 staff
-                    .list(new UserSearch(role, status, q, invited), SORTABLE.apply(pageable))
+                    .listForPlatform(
+                        new UserSearch(role, status, q, invited), SORTABLE.apply(pageable))
                     .map(AdminUserResponse::of)));
   }
 
@@ -122,7 +123,8 @@ public class PlatformMemberController {
                 AdminUserResponse.of(
                     staff.inviteForPlatform(request.email(), request.name(), request.role())));
     return ResponseEntity.created(
-            URI.create(PATH.replace("{tenantId}", tenantId.toString()) + "/" + invited.id()))
+            URI.create(
+                "%s/%s".formatted(PATH.replace("{tenantId}", tenantId.toString()), invited.id())))
         .body(invited);
   }
 
@@ -199,7 +201,7 @@ public class PlatformMemberController {
   @SuppressWarnings("try")
   private <T> T inTenant(UUID tenantId, Supplier<T> work) {
     if (!tenants.exists(tenantId)) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant " + tenantId);
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant %s".formatted(tenantId));
     }
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
       return work.get();

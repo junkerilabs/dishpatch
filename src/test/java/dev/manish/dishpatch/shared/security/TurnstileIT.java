@@ -11,8 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +24,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -32,21 +36,32 @@ import org.springframework.web.client.ResourceAccessException;
 @SpringBootTest(
     properties = {
       "dishpatch.security.turnstile.enabled=true",
-      "dishpatch.security.turnstile.secret-key=test-secret",
       "dishpatch.security.turnstile.failed-sign-ins-before-check=2"
     })
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
 class TurnstileIT {
 
-  private static final String FORGOT = "{\"email\":\"nobody@example.com\"}";
+  private static final String SECRET = TestData.secret("", 32);
 
   @Autowired private MockMvc mvc;
   @Autowired private DataSource dataSource;
 
   @MockitoBean private TurnstileClient cloudflare;
 
+  private final String email = TestData.email();
+  private final String password = TestData.password();
+  private final String goodToken = TestData.secret("", 40);
+  private final List<String> clients = Stream.generate(TestData::ipv4).distinct().limit(2).toList();
+  private final String client = clients.get(0);
+  private final String otherClient = clients.get(1);
+
   private String slug;
+
+  @DynamicPropertySource
+  static void turnstileSecret(DynamicPropertyRegistry registry) {
+    registry.add("dishpatch.security.turnstile.secret-key", () -> SECRET);
+  }
 
   @BeforeEach
   void setUp() {
@@ -61,7 +76,9 @@ class TurnstileIT {
   void withoutToken_isRefusedBeforeTheHandler() throws Exception {
     mvc.perform(
             json(post("/api/v1/auth/register"))
-                .content("{\"email\":\"a@example.com\",\"password\":\"x\",\"name\":\"A\"}"))
+                .content(
+                    "{\"email\":\"%s\",\"password\":\"%s\",\"name\":\"%s\"}"
+                        .formatted(email, password, TestData.fullName())))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("TURNSTILE_REQUIRED"))
         .andExpect(matchesContract());
@@ -73,7 +90,7 @@ class TurnstileIT {
     given(cloudflare.siteverify(any()))
         .willReturn(new TurnstileClient.Verdict(false, List.of("timeout-or-duplicate")));
 
-    forgot("used-token")
+    forgot(TestData.secret("", 40))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("TURNSTILE_FAILED"))
         .andExpect(matchesContract());
@@ -83,17 +100,16 @@ class TurnstileIT {
   void validToken_reachesTheHandlerAndSendsSecretTokenAndAddress() throws Exception {
     given(cloudflare.siteverify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
 
-    forgot("good-token").andExpect(status().isAccepted()).andExpect(matchesContract());
+    forgot(goodToken).andExpect(status().isAccepted()).andExpect(matchesContract());
 
-    verify(cloudflare)
-        .siteverify(new TurnstileClient.Siteverify("test-secret", "good-token", "127.0.0.1"));
+    verify(cloudflare).siteverify(new TurnstileClient.Siteverify(SECRET, goodToken, "127.0.0.1"));
   }
 
   @Test
   void cloudflareUnreachable_failsClosedWith503() throws Exception {
     given(cloudflare.siteverify(any())).willThrow(new ResourceAccessException("read timed out"));
 
-    forgot("good-token")
+    forgot(goodToken)
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
         .andExpect(matchesContract());
@@ -101,26 +117,25 @@ class TurnstileIT {
 
   @Test
   void signIn_needsTokenOnlyAfterRefusedSignInsFromThatAddress() throws Exception {
-    login("10.0.0.7", null).andExpect(status().isUnauthorized());
-    login("10.0.0.7", null).andExpect(status().isUnauthorized());
+    login(client, null).andExpect(status().isUnauthorized());
+    login(client, null).andExpect(status().isUnauthorized());
 
-    login("10.0.0.7", null)
+    login(client, null)
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("TURNSTILE_REQUIRED"));
     // Another address is not challenged.
-    login("10.0.0.8", null).andExpect(status().isUnauthorized());
+    login(otherClient, null).andExpect(status().isUnauthorized());
 
     given(cloudflare.siteverify(any())).willReturn(new TurnstileClient.Verdict(true, List.of()));
-    login("10.0.0.7", "good-token").andExpect(status().isUnauthorized());
-    verify(cloudflare)
-        .siteverify(new TurnstileClient.Siteverify("test-secret", "good-token", "10.0.0.7"));
+    login(client, goodToken).andExpect(status().isUnauthorized());
+    verify(cloudflare).siteverify(new TurnstileClient.Siteverify(SECRET, goodToken, client));
   }
 
   private ResultActions forgot(String token) throws Exception {
     return mvc.perform(
         json(post("/api/v1/auth/password/forgot"))
             .header(RequiresTurnstile.HEADER, token)
-            .content(FORGOT));
+            .content("{\"email\":\"%s\"}".formatted(email)));
   }
 
   private ResultActions login(String address, String token) throws Exception {
@@ -130,7 +145,7 @@ class TurnstileIT {
               r.setRemoteAddr(address);
               return r;
             })
-            .content("{\"email\":\"nobody@example.com\",\"password\":\"not the password\"}");
+            .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
     if (token != null) {
       request.header(RequiresTurnstile.HEADER, token);
     }

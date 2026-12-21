@@ -64,6 +64,7 @@ public class UserManagementController {
   /**
    * Lists the restaurant's users.
    *
+   * @param accessToken the caller's access token
    * @param role only users with this role
    * @param status only users in this status
    * @param q only users whose name or email contains this text
@@ -75,6 +76,7 @@ public class UserManagementController {
   @Operation(operationId = "listUsers", summary = "List the restaurant's users")
   @ApiResponse(responseCode = "200", description = "OK")
   public PagedModel<AdminUserResponse> list(
+      @AuthenticationPrincipal Jwt accessToken,
       @RequestParam(required = false) Role role,
       @RequestParam(required = false) UserStatus status,
       @Parameter(description = "Text in the name or email") @RequestParam(required = false)
@@ -85,21 +87,26 @@ public class UserManagementController {
       @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
     return new PagedModel<>(
         staff
-            .list(new UserSearch(role, status, q, invited), SORTABLE.apply(pageable))
+            .list(
+                callerId(accessToken),
+                new UserSearch(role, status, q, invited),
+                SORTABLE.apply(pageable))
             .map(AdminUserResponse::of));
   }
 
   /**
    * Reads one user.
    *
+   * @param accessToken the caller's access token
    * @param userId the user
    * @return the user
    */
   @GetMapping("/{userId}")
   @Operation(operationId = "getUser", summary = "Get a user")
   @ApiResponse(responseCode = "200", description = "OK")
-  public AdminUserResponse get(@PathVariable UUID userId) {
-    return AdminUserResponse.of(staff.get(userId));
+  public AdminUserResponse get(
+      @AuthenticationPrincipal Jwt accessToken, @PathVariable UUID userId) {
+    return AdminUserResponse.of(staff.get(callerId(accessToken), userId));
   }
 
   /**
@@ -128,7 +135,7 @@ public class UserManagementController {
       @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody InviteRequest request) {
     User user =
         staff.invite(callerId(accessToken), request.email(), request.name(), request.role());
-    return ResponseEntity.created(URI.create("/api/v1/admin/users/" + user.getId()))
+    return ResponseEntity.created(URI.create("/api/v1/admin/users/%s".formatted(user.getId())))
         .body(AdminUserResponse.of(user));
   }
 

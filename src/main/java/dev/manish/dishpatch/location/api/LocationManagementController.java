@@ -9,6 +9,8 @@ import dev.manish.dishpatch.location.api.LocationRequests.WindowRequest;
 import dev.manish.dishpatch.location.application.AdminLocation;
 import dev.manish.dishpatch.location.application.LocationManagement;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
@@ -29,6 +31,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,34 +45,36 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Staff endpoints for the restaurant's locations. Owners open and archive locations; owners and
- * managers read and change them, checked by the one {@code locationAccess} rule. Changes need the
- * {@code ETag} from the last read in {@code If-Match}.
+ * managers read and change them, managers only at the locations they work at (BR-007). Changes need
+ * the {@code ETag} from the last read in {@code If-Match}.
  */
 @RestController
 @RequestMapping("/api/v1/admin/locations")
 public class LocationManagementController {
 
-  /** The rule for endpoints that act on one location. */
-  static final String CAN_MANAGE =
-      "hasRole('MANAGER') and @locationAccess.canManage(#locationId, authentication)";
-
   private static final SortAllowlist SORTABLE = SortAllowlist.of("name");
 
   private final LocationManagement locations;
+  private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param locations the staff location use cases
+   * @param managedLocations reads the locations a manager works at
    */
-  public LocationManagementController(LocationManagement locations) {
+  public LocationManagementController(
+      LocationManagement locations, ManagedLocations managedLocations) {
     this.locations = locations;
+    this.managedLocations = managedLocations;
   }
 
   /**
-   * Lists the restaurant's locations, archived ones left out.
+   * Lists the restaurant's locations, archived ones left out: every location for an owner, the ones
+   * they work at for a manager.
    *
    * @param pageable the page; only {@code name} may be sorted on
+   * @param accessToken the caller's access token
    * @return a page of locations
    */
   @GetMapping
@@ -78,9 +84,12 @@ public class LocationManagementController {
       summary = "List the restaurant's locations for staff")
   @ApiResponse(responseCode = "200", description = "OK")
   public PagedModel<AdminLocationResponse> list(
-      @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
+      @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable,
+      @AuthenticationPrincipal Jwt accessToken) {
     return new PagedModel<>(
-        locations.list(SORTABLE.apply(pageable)).map(AdminLocationResponse::of));
+        locations
+            .list(StaffMember.signedIn(accessToken, managedLocations), SORTABLE.apply(pageable))
+            .map(AdminLocationResponse::of));
   }
 
   /**
@@ -110,7 +119,7 @@ public class LocationManagementController {
   public ResponseEntity<AdminLocationResponse> create(
       @Valid @RequestBody CreateLocationRequest request) {
     AdminLocation created = locations.create(request.toNewLocation());
-    return ResponseEntity.created(URI.create("/api/v1/admin/locations/" + created.id()))
+    return ResponseEntity.created(URI.create("/api/v1/admin/locations/%s".formatted(created.id())))
         .eTag(IfMatch.etag(created.version()).formattedTag())
         .body(AdminLocationResponse.of(created));
   }
@@ -119,10 +128,11 @@ public class LocationManagementController {
    * Reads a location with its {@code ETag}.
    *
    * @param locationId the location id
+   * @param accessToken the caller's access token
    * @return the location
    */
   @GetMapping("/{locationId}")
-  @PreAuthorize(CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "getAdminLocation", summary = "Read a location for staff")
   @ApiResponse(
       responseCode = "200",
@@ -136,7 +146,9 @@ public class LocationManagementController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<AdminLocationResponse> get(@PathVariable UUID locationId) {
+  public ResponseEntity<AdminLocationResponse> get(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(locations.get(locationId));
   }
 
@@ -146,10 +158,11 @@ public class LocationManagementController {
    * @param locationId the location id
    * @param ifMatch the {@code ETag} from the last read
    * @param request the new details
+   * @param accessToken the caller's access token
    * @return the changed location with its new {@code ETag}
    */
   @PutMapping("/{locationId}")
-  @PreAuthorize(CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "updateLocation", summary = "Change a location")
   @ApiResponse(
       responseCode = "200",
@@ -173,7 +186,9 @@ public class LocationManagementController {
   public ResponseEntity<AdminLocationResponse> update(
       @PathVariable UUID locationId,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
-      @Valid @RequestBody UpdateLocationRequest request) {
+      @Valid @RequestBody UpdateLocationRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(locations.update(locationId, IfMatch.require(ifMatch), request.toDetails()));
   }
 
@@ -183,10 +198,11 @@ public class LocationManagementController {
    * @param locationId the location id
    * @param ifMatch the {@code ETag} from the last read
    * @param request the new week
+   * @param accessToken the caller's access token
    * @return the changed location with its new {@code ETag}
    */
   @PutMapping("/{locationId}/hours")
-  @PreAuthorize(CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "replaceLocationHours", summary = "Replace a location's weekly hours")
   @ApiResponse(
       responseCode = "200",
@@ -210,7 +226,9 @@ public class LocationManagementController {
   public ResponseEntity<AdminLocationResponse> replaceHours(
       @PathVariable UUID locationId,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
-      @Valid @RequestBody WeeklyHoursRequest request) {
+      @Valid @RequestBody WeeklyHoursRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(
         locations.replaceWeeklyHours(
             locationId,
@@ -224,16 +242,19 @@ public class LocationManagementController {
    * @param locationId the location id
    * @param date the local date
    * @param request the times, or none to close all day
+   * @param accessToken the caller's access token
    * @return an empty 204
    */
   @PutMapping("/{locationId}/special-hours/{date}")
-  @PreAuthorize(CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "setSpecialHours", summary = "Set a location's hours for one date")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> setSpecialHours(
       @PathVariable UUID locationId,
       @PathVariable LocalDate date,
-      @Valid @RequestBody SpecialHoursRequest request) {
+      @Valid @RequestBody SpecialHoursRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     OpeningWindow window =
         request.opensAt() == null
             ? null
@@ -247,14 +268,18 @@ public class LocationManagementController {
    *
    * @param locationId the location id
    * @param date the local date
+   * @param accessToken the caller's access token
    * @return an empty 204
    */
   @DeleteMapping("/{locationId}/special-hours/{date}")
-  @PreAuthorize(CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "removeSpecialHours", summary = "Remove a location's hours for one date")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> removeSpecialHours(
-      @PathVariable UUID locationId, @PathVariable LocalDate date) {
+      @PathVariable UUID locationId,
+      @PathVariable LocalDate date,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     locations.removeSpecialHours(locationId, date);
     return ResponseEntity.noContent().build();
   }
@@ -265,10 +290,11 @@ public class LocationManagementController {
    *
    * @param locationId the location id
    * @param request when it reopens, or nothing for the end of the location's day
+   * @param accessToken the caller's access token
    * @return the location with its new {@code ETag}
    */
   @PostMapping("/{locationId}/closure")
-  @PreAuthorize(CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "closeLocationEarly", summary = "Close a location early")
   @ApiResponse(
       responseCode = "200",
@@ -283,7 +309,10 @@ public class LocationManagementController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<AdminLocationResponse> closeEarly(
-      @PathVariable UUID locationId, @Valid @RequestBody ClosureRequest request) {
+      @PathVariable UUID locationId,
+      @Valid @RequestBody ClosureRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(locations.closeEarly(locationId, request.until()));
   }
 
@@ -291,17 +320,20 @@ public class LocationManagementController {
    * Ends an early closure now.
    *
    * @param locationId the location id
+   * @param accessToken the caller's access token
    * @return the location with its new {@code ETag}
    */
   @DeleteMapping("/{locationId}/closure")
-  @PreAuthorize(CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "reopenLocation", summary = "End a location's early closure")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
       headers = @Header(name = HttpHeaders.ETAG, description = "The new version"),
       content = @Content(schema = @Schema(implementation = AdminLocationResponse.class)))
-  public ResponseEntity<AdminLocationResponse> reopen(@PathVariable UUID locationId) {
+  public ResponseEntity<AdminLocationResponse> reopen(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return respond(locations.reopen(locationId));
   }
 
@@ -335,6 +367,11 @@ public class LocationManagementController {
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
     locations.archive(locationId, IfMatch.require(ifMatch));
     return ResponseEntity.noContent().build();
+  }
+
+  /** Managers act only at their own locations (BR-007). */
+  private void worksAt(Jwt accessToken, UUID locationId) {
+    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
   }
 
   static ResponseEntity<AdminLocationResponse> respond(AdminLocation location) {

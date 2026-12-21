@@ -4,8 +4,8 @@ import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.Mailbox;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
-import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,24 +17,27 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  */
 class PlatformMemberE2eIT extends ApiE2eTest {
 
-  private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+  private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
 
   @Test
   void operator_invitesFirstOwner_whoJoinsAndSignsIn() {
-    String operatorEmail = "ops-" + UUID.randomUUID() + "@example.com";
-    operators.saveAndFlush(new Operator(operatorEmail, passwordEncoder.encode(PASSWORD), "Olga"));
+    String operatorEmail = newEmail();
+    operators.saveAndFlush(
+        new Operator(operatorEmail, passwordEncoder.encode(PASSWORD), TestData.fullName()));
     Tenant tenant = newTenant();
     ApiSession operator = browser(tenant);
     operator.signInAsOperator(operatorEmail, PASSWORD);
-    String members = "/api/v1/platform/tenants/" + tenant.getId() + "/members";
+    String members = "/api/v1/platform/tenants/%s/members".formatted(tenant.getId());
     String ownerEmail = newEmail();
+    String ownerPassword = TestData.password();
 
     operator
         .post(
-            members + "/invitations", Map.of("email", ownerEmail, "name", "Oscar", "role", "OWNER"))
+            "%s/invitations".formatted(members),
+            Map.of("email", ownerEmail, "name", TestData.fullName(), "role", "OWNER"))
         .expectStatus()
         .isCreated();
 
@@ -43,10 +46,10 @@ class PlatformMemberE2eIT extends ApiE2eTest {
     owner
         .post(
             "/api/v1/auth/password/reset",
-            Map.of("token", Mailbox.find(TOKEN, mail), "password", "oscar's own passphrase"))
+            Map.of("token", Mailbox.find(TOKEN_PARAM, mail), "password", ownerPassword))
         .expectStatus()
         .isNoContent();
-    owner.signIn(ownerEmail, "oscar's own passphrase");
+    owner.signIn(ownerEmail, ownerPassword);
     owner
         .get("/api/v1/admin/users?invited=true")
         .expectStatus()
@@ -55,7 +58,7 @@ class PlatformMemberE2eIT extends ApiE2eTest {
         .jsonPath("$.page.totalElements")
         .isEqualTo(0);
     operator
-        .get(members + "?invited=false")
+        .get("%s?invited=false".formatted(members))
         .expectStatus()
         .isOk()
         .expectBody()

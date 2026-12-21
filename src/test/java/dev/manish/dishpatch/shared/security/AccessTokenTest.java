@@ -13,6 +13,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,9 +32,9 @@ import org.springframework.security.oauth2.jwt.JwtException;
 class AccessTokenTest {
 
   private static final String ISSUER = "https://api.test.invalid";
-  private static final String CUSTOMER_KEY = "c".repeat(64);
-  private static final String STAFF_KEY = "s".repeat(64);
-  private static final String OPERATOR_KEY = "o".repeat(64);
+  private static final String CUSTOMER_KEY = TestData.secret("", 64);
+  private static final String STAFF_KEY = TestData.secret("", 64);
+  private static final String OPERATOR_KEY = TestData.secret("", 64);
   private static final Instant NOW = Instant.parse("2026-12-18T12:00:00Z");
   private static final UUID USER = UUID.fromString("0b1f4c7e-3c2a-4f1e-9d7a-5a8e2c6b1d40");
   private static final UUID TENANT = UUID.fromString("7d2e9a10-6b4c-4c3f-8e21-9f0a1b2c3d4e");
@@ -58,7 +59,7 @@ class AccessTokenTest {
     assertThat(token.expiresAt()).isEqualTo(jwt.getExpiresAt());
     assertThat(jwt.getHeaders())
         .containsEntry("alg", "HS256")
-        .containsEntry("typ", AccessTokenIssuer.TOKEN_TYPE)
+        .containsEntry("typ", AccessTokenIssuer.JWT_TYPE)
         .containsKey("kid");
   }
 
@@ -129,10 +130,7 @@ class AccessTokenTest {
   void decode_otherHmacAlgorithmWithTheRightKey_isRejected() throws Exception {
     String token =
         sign(
-            JWSAlgorithm.HS512,
-            CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
-            UnaryOperator.identity());
+            JWSAlgorithm.HS512, CUSTOMER_KEY, AccessTokenIssuer.JWT_TYPE, UnaryOperator.identity());
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
   }
@@ -143,7 +141,7 @@ class AccessTokenTest {
     SignedJWT jwt =
         new SignedJWT(
             new JWSHeader.Builder(JWSAlgorithm.RS256)
-                .type(new JOSEObjectType(AccessTokenIssuer.TOKEN_TYPE))
+                .type(new JOSEObjectType(AccessTokenIssuer.JWT_TYPE))
                 .build(),
             validClaims(TokenAudience.CUSTOMER).build());
     jwt.sign(new RSASSASigner(rsa));
@@ -156,10 +154,7 @@ class AccessTokenTest {
     // Proves the helper builds tokens the verifier accepts, so the rejections below are real.
     String token =
         sign(
-            JWSAlgorithm.HS256,
-            CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
-            UnaryOperator.identity());
+            JWSAlgorithm.HS256, CUSTOMER_KEY, AccessTokenIssuer.JWT_TYPE, UnaryOperator.identity());
 
     assertThatCode(() -> decode(TokenAudience.CUSTOMER, token, NOW)).doesNotThrowAnyException();
   }
@@ -177,7 +172,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.claim(AccessTokenIssuer.TENANT_CLAIM, null));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
@@ -189,7 +184,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.claim(AccessTokenIssuer.TENANT_CLAIM, "acme"));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
@@ -201,7 +196,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.subject("admin"));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
@@ -213,7 +208,7 @@ class AccessTokenTest {
         sign(
             JWSAlgorithm.HS256,
             CUSTOMER_KEY,
-            AccessTokenIssuer.TOKEN_TYPE,
+            AccessTokenIssuer.JWT_TYPE,
             claims -> claims.expirationTime(null));
 
     assertRejected(TokenAudience.CUSTOMER, token, NOW);
@@ -221,7 +216,7 @@ class AccessTokenTest {
 
   @Test
   void decode_afterRotation_acceptsOldTokensUntilTheOldKeyIsRemoved() {
-    String newKey = "n".repeat(64);
+    String newKey = TestData.secret("", 64);
     String oldToken =
         issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of()).value();
     AccessTokenProperties rotated = properties(List.of(newKey, CUSTOMER_KEY));

@@ -76,7 +76,7 @@ final class ApiSession {
           uri.startsWith("/api/v1/platform/")
               ? OperatorSignInController.AUTH_PATH
               : SignInController.AUTH_PATH;
-      get(csrfPath + "/csrf").expectStatus().isNoContent();
+      get("%s/csrf".formatted(csrfPath)).expectStatus().isNoContent();
     }
     RestTestClient.RequestBodySpec request =
         client.method(method).uri(uri).header(TenantFilter.HEADER, tenant);
@@ -87,7 +87,7 @@ final class ApiSession {
       request.cookie(SignInController.REFRESH_COOKIE, refreshToken);
     }
     if (operatorRefreshToken != null && uri.startsWith(OperatorSignInController.AUTH_PATH)) {
-      request.cookie(OperatorSignInController.REFRESH_COOKIE, operatorRefreshToken);
+      request.cookie(OperatorSignInController.REFRESH_COOKIE_KEY, operatorRefreshToken);
     }
     if (accessToken != null) {
       request.headers(h -> h.setBearerAuth(accessToken));
@@ -124,7 +124,7 @@ final class ApiSession {
    */
   String signInAsOperator(String email, String password) {
     post(
-            OperatorSignInController.AUTH_PATH + "/login",
+            "%s/login".formatted(OperatorSignInController.AUTH_PATH),
             Map.of("email", email, "password", password))
         .expectStatus()
         .isOk();
@@ -167,8 +167,8 @@ final class ApiSession {
     if (cookies.containsKey(SignInController.REFRESH_COOKIE)) {
       refreshToken = valueOf(cookies.getFirst(SignInController.REFRESH_COOKIE));
     }
-    if (cookies.containsKey(OperatorSignInController.REFRESH_COOKIE)) {
-      operatorRefreshToken = valueOf(cookies.getFirst(OperatorSignInController.REFRESH_COOKIE));
+    if (cookies.containsKey(OperatorSignInController.REFRESH_COOKIE_KEY)) {
+      operatorRefreshToken = valueOf(cookies.getFirst(OperatorSignInController.REFRESH_COOKIE_KEY));
     }
     // Sign-in, refresh and password change answer with a new access token, which the UI keeps.
     byte[] body = result.getResponseBodyContent();

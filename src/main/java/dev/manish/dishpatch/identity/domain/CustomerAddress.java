@@ -63,7 +63,7 @@ public class CustomerAddress extends TenantOwnedEntity {
    */
   public CustomerAddress(UUID userId, AddressDetails details) {
     this.userId = Objects.requireNonNull(userId, "userId");
-    change(details);
+    apply(details);
   }
 
   /**
@@ -72,7 +72,12 @@ public class CustomerAddress extends TenantOwnedEntity {
    *
    * @param details the new details
    */
-  public final void change(AddressDetails details) {
+  public void change(AddressDetails details) {
+    apply(details);
+  }
+
+  // Not overridable, so the constructor can call it; change() stays proxy-friendly for Hibernate.
+  private void apply(AddressDetails details) {
     Objects.requireNonNull(details, "details");
     boolean moved =
         !(Objects.equals(line1, details.line1())

@@ -16,6 +16,8 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -59,7 +61,7 @@ class LocationManagementIT {
 
   @BeforeEach
   void setUp() {
-    tenant = tenants.save(new Tenant("adm-" + UUID.randomUUID(), "Location admin"));
+    tenant = tenants.save(new Tenant("adm-%s".formatted(UUID.randomUUID()), "Location admin"));
   }
 
   @Test
@@ -76,7 +78,8 @@ class LocationManagementIT {
             .andReturn();
     String id = json.readTree(result.getResponse().getContentAsString()).get("id").asString();
 
-    assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION)).endsWith(ADMIN + "/" + id);
+    assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION))
+        .endsWith("%s/%s".formatted(ADMIN, id));
     assertThat(auditActions(id)).containsExactly("LOCATION_CREATED");
   }
 
@@ -120,7 +123,11 @@ class LocationManagementIT {
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
         .andExpect(jsonPath("$.name").value("Main Street"));
 
-    as("MANAGER", put(ADMIN + "/" + id).header(HttpHeaders.IF_MATCH, "\"0\"").content(details()))
+    asManagerOf(
+            id,
+            put("%s/%s".formatted(ADMIN, id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(details()))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
@@ -140,10 +147,14 @@ class LocationManagementIT {
   void update_staleOrMissingIfMatch_isRefused() throws Exception {
     String id = create("main");
 
-    as("OWNER", put(ADMIN + "/" + id).header(HttpHeaders.IF_MATCH, "\"7\"").content(details()))
+    as(
+            "OWNER",
+            put("%s/%s".formatted(ADMIN, id))
+                .header(HttpHeaders.IF_MATCH, "\"7\"")
+                .content(details()))
         .andExpect(status().isPreconditionFailed())
         .andExpect(matchesContract());
-    as("OWNER", put(ADMIN + "/" + id).content(details()))
+    as("OWNER", put("%s/%s".formatted(ADMIN, id)).content(details()))
         .andExpect(status().isPreconditionRequired())
         .andExpect(matchesContract());
   }
@@ -154,7 +165,7 @@ class LocationManagementIT {
 
     as(
             "OWNER",
-            put(ADMIN + "/" + id + "/hours")
+            put("%s/%s/hours".formatted(ADMIN, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(
                     """
@@ -170,7 +181,7 @@ class LocationManagementIT {
 
     as(
             "OWNER",
-            put(ADMIN + "/" + id + "/hours")
+            put("%s/%s/hours".formatted(ADMIN, id))
                 .header(HttpHeaders.IF_MATCH, "\"1\"")
                 .content(
                     """
@@ -185,19 +196,22 @@ class LocationManagementIT {
     String id = create("main");
     String date = LocalDate.now().plusDays(5).toString();
 
-    as("OWNER", put(ADMIN + "/" + id + "/special-hours/" + date).content("{\"note\": \"Closed\"}"))
+    as(
+            "OWNER",
+            put("%s/%s/special-hours/%s".formatted(ADMIN, id, date))
+                .content("{\"note\": \"Closed\"}"))
         .andExpect(status().isNoContent())
         .andExpect(matchesContract());
     as(
             "OWNER",
-            put(ADMIN + "/" + id + "/special-hours/" + date)
+            put("%s/%s/special-hours/%s".formatted(ADMIN, id, date))
                 .content("{\"opensAt\": \"11:00:00\", \"closesAt\": \"15:00:00\"}"))
         .andExpect(status().isNoContent());
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
         .andExpect(jsonPath("$.specialHours.length()").value(1))
         .andExpect(jsonPath("$.specialHours[0].opensAt").value("11:00:00"));
 
-    as("OWNER", delete(ADMIN + "/" + id + "/special-hours/" + date))
+    as("OWNER", delete("%s/%s/special-hours/%s".formatted(ADMIN, id, date)))
         .andExpect(status().isNoContent())
         .andExpect(matchesContract());
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
@@ -210,7 +224,7 @@ class LocationManagementIT {
 
     as(
             "OWNER",
-            put(ADMIN + "/" + id + "/special-hours/2027-01-01")
+            put("%s/%s/special-hours/2027-01-01".formatted(ADMIN, id))
                 .content("{\"opensAt\": \"11:00:00\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
@@ -224,7 +238,7 @@ class LocationManagementIT {
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
         .andExpect(jsonPath("$.openNow").value(true));
 
-    as("MANAGER", post(ADMIN + "/" + id + "/closure").content("{}"))
+    asManagerOf(id, post("%s/%s/closure".formatted(ADMIN, id)).content("{}"))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.closedUntil").exists());
@@ -232,7 +246,7 @@ class LocationManagementIT {
         .andExpect(jsonPath("$.openNow").value(false))
         .andExpect(jsonPath("$.nextOpening").exists());
 
-    as("MANAGER", delete(ADMIN + "/" + id + "/closure"))
+    asManagerOf(id, delete("%s/%s/closure".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.closedUntil").doesNotExist());
@@ -247,7 +261,10 @@ class LocationManagementIT {
     String until =
         Instant.now().plus(Duration.ofHours(3)).truncatedTo(ChronoUnit.SECONDS).toString();
 
-    as("OWNER", post(ADMIN + "/" + id + "/closure").content("{\"until\": \"" + until + "\"}"))
+    as(
+            "OWNER",
+            post("%s/%s/closure".formatted(ADMIN, id))
+                .content("{\"until\": \"%s\"}".formatted(until)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.closedUntil").exists());
   }
@@ -258,7 +275,10 @@ class LocationManagementIT {
 
     for (String until :
         List.of("2020-01-01T00:00:00Z", Instant.now().plus(Duration.ofDays(8)).toString())) {
-      as("OWNER", post(ADMIN + "/" + id + "/closure").content("{\"until\": \"" + until + "\"}"))
+      as(
+              "OWNER",
+              post("%s/%s/closure".formatted(ADMIN, id))
+                  .content("{\"until\": \"%s\"}".formatted(until)))
           .andExpect(status().isUnprocessableContent())
           .andExpect(matchesContract())
           .andExpect(jsonPath("$.code").value("INVALID_CLOSURE"));
@@ -269,11 +289,11 @@ class LocationManagementIT {
   void archive_byOwner_removesItFromTheStorefrontAndStaffLists() throws Exception {
     String id = create("main");
 
-    as("OWNER", delete(ADMIN + "/" + id).header(HttpHeaders.IF_MATCH, "\"0\""))
+    as("OWNER", delete("%s/%s".formatted(ADMIN, id)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isNoContent())
         .andExpect(matchesContract());
 
-    as("OWNER", get(ADMIN + "/" + id))
+    as("OWNER", get("%s/%s".formatted(ADMIN, id)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
     as("OWNER", get(ADMIN)).andExpect(jsonPath("$.content").isEmpty());
@@ -287,31 +307,77 @@ class LocationManagementIT {
     String id = create("main");
 
     as("MANAGER", post(ADMIN).content("{}")).andExpect(status().isForbidden());
-    as("MANAGER", delete(ADMIN + "/" + id).header(HttpHeaders.IF_MATCH, "\"0\""))
+    as("MANAGER", delete("%s/%s".formatted(ADMIN, id)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isForbidden());
-    as("STAFF", get(ADMIN + "/" + id)).andExpect(status().isForbidden());
+    as("STAFF", get("%s/%s".formatted(ADMIN, id))).andExpect(status().isForbidden());
     as("CUSTOMER", get(ADMIN)).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void managerOfAnotherLocation_isRefusedThisLocation() throws Exception {
+    String id = create("main");
+    String elsewhere = create("uptown");
+    String date = LocalDate.now().plusDays(5).toString();
+
+    for (MockHttpServletRequestBuilder request :
+        List.of(
+            get("%s/%s".formatted(ADMIN, id)),
+            put("%s/%s".formatted(ADMIN, id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(details()),
+            put("%s/%s/hours".formatted(ADMIN, id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content("{\"windows\": []}"),
+            put("%s/%s/special-hours/%s".formatted(ADMIN, id, date))
+                .content("{\"note\": \"Closed\"}"),
+            delete("%s/%s/special-hours/%s".formatted(ADMIN, id, date)),
+            post("%s/%s/closure".formatted(ADMIN, id)).content("{}"),
+            delete("%s/%s/closure".formatted(ADMIN, id)))) {
+      asManagerOf(elsewhere, request)
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    }
+    assertThat(auditActions(id)).containsExactly("LOCATION_CREATED");
+  }
+
+  @Test
+  void list_showsManagersTheirOwnLocations_andOwnersEveryLocation() throws Exception {
+    String mine = create("main");
+    create("uptown");
+
+    asManagerOf(mine, get(ADMIN))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].id").value(mine))
+        .andExpect(jsonPath("$.page.totalElements").value(1));
+    as("MANAGER", get(ADMIN)).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+    as("OWNER", get(ADMIN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content.length()").value(2));
   }
 
   @Test
   void get_locationOfAnotherRestaurant_isNotFound() throws Exception {
     String id = create("main");
-    tenant = tenants.save(new Tenant("adm-" + UUID.randomUUID(), "Other restaurant"));
+    tenant = tenants.save(new Tenant("adm-%s".formatted(UUID.randomUUID()), "Other restaurant"));
 
-    as("OWNER", get(ADMIN + "/" + id)).andExpect(status().isNotFound());
+    as("OWNER", get("%s/%s".formatted(ADMIN, id))).andExpect(status().isNotFound());
   }
 
   private void allDayEveryDay(String id) throws Exception {
     String windows =
         Arrays.stream(DayOfWeek.values())
             .map(day ->
-                "{\"day\": \"" + day + "\", \"opensAt\": \"00:00:00\", \"closesAt\": \"00:00:00\"}")
+                "{\"day\": \"%s\", \"opensAt\": \"00:00:00\", \"closesAt\": \"00:00:00\"}"
+                    .formatted(day))
             .collect(Collectors.joining(","));
     as(
             "OWNER",
-            put(ADMIN + "/" + id + "/hours")
+            put("%s/%s/hours".formatted(ADMIN, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
-                .content("{\"windows\": [" + windows + "]}"))
+                .content("{\"windows\": [%s]}".formatted(windows)))
         .andExpect(status().isOk());
   }
 
@@ -323,14 +389,28 @@ class LocationManagementIT {
     return json.readTree(result.getResponse().getContentAsString()).get("id").asString();
   }
 
+  /** A caller in no location: owners act at every one, a manager here at none (BR-007). */
   private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+    return perform(role, UUID.randomUUID(), request);
+  }
+
+  /** A manager who works at the location. */
+  private ResultActions asManagerOf(String locationId, MockHttpServletRequestBuilder request)
+      throws Exception {
+    UUID userId =
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource), tenant.getId(), UUID.fromString(locationId));
+    return perform("MANAGER", userId, request);
+  }
+
+  private ResultActions perform(String role, UUID userId, MockHttpServletRequestBuilder request)
+      throws Exception {
     TokenAudience audience = "CUSTOMER".equals(role) ? TokenAudience.CUSTOMER : TokenAudience.STAFF;
-    String token =
-        tokens.issueForTenant(audience, UUID.randomUUID(), tenant.getId(), List.of(role)).value();
+    String token = tokens.issueForTenant(audience, userId, tenant.getId(), List.of(role)).value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON)
             .with(csrf()));
   }
@@ -338,8 +418,10 @@ class LocationManagementIT {
   private List<String> auditActions(String locationId) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where target_type = 'location' and target_id = :id"
-                + " order by created_at, id")
+            """
+            select action from audit_events where target_type = 'location' and target_id = :id
+            order by created_at, id
+            """)
         .param("id", locationId)
         .query(String.class)
         .list();
@@ -363,7 +445,7 @@ class LocationManagementIT {
       {"name": "Uptown", "description": "Since 1999",
        "address": {"line1": "200 W 79th St", "city": "New York", "region": "NY",
                    "postalCode": "10024", "countryCode": "US"},
-       "phone": "+12125550199", "email": "uptown@example.com", "timeZone": "America/New_York",
+       "phone": "+12125550199", "email": "%s", "timeZone": "America/New_York",
        "taxRate": "0.08875", "serviceFee": "1.50", "deliveryFee": "4.99",
        "minOrderAmount": "10.00", "preparationMinutes": 25, "lastOrderBufferMinutes": 30,
        "acceptsPickup": true, "acceptsDelivery": true, "acceptingOrders": true,
@@ -374,6 +456,6 @@ class LocationManagementIT {
       """;
 
   private static String details() {
-    return DETAILS;
+    return DETAILS.formatted(TestData.email());
   }
 }

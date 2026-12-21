@@ -105,9 +105,9 @@ public class LocationBilling {
             .orElseThrow(() ->
                 new DomainException(
                     LocationErrorCode.PLAN_NOT_AVAILABLE,
-                    "Plan " + change.planId() + " is not offered"));
+                    "Plan %s is not offered".formatted(change.planId())));
     Instant now = clock.instant();
-    LocationSubscription.Billing after = withTrialEnd(change, plan, now);
+    LocationSubscription.Billing after = withTrialEnd(change, before, plan, now);
     LocationSubscription subscription =
         existing
             .map(s -> {
@@ -155,19 +155,32 @@ public class LocationBilling {
     });
   }
 
+  /**
+   * Fills in a trial's end when the operator starts one without choosing it: the end the location
+   * already has when it stays in a trial on the same plan, so saving again never lengthens it, or
+   * else the plan's trial days from now.
+   */
   private static LocationSubscription.Billing withTrialEnd(
-      LocationSubscription.Billing change, PlanSummary plan, Instant now) {
-    if (change.status() != SubscriptionStatus.TRIALING
-        || change.trialEndsAt() != null
-        || plan.trialDays() == 0) {
+      LocationSubscription.Billing change,
+      LocationSubscription.Billing before,
+      PlanSummary plan,
+      Instant now) {
+    if (change.status() != SubscriptionStatus.TRIALING || change.trialEndsAt() != null) {
+      return change;
+    }
+    Instant end;
+    if (before != null
+        && before.status() == SubscriptionStatus.TRIALING
+        && before.planId().equals(change.planId())
+        && before.trialEndsAt() != null) {
+      end = before.trialEndsAt();
+    } else if (plan.trialDays() > 0) {
+      end = now.plus(Duration.ofDays(plan.trialDays()));
+    } else {
       return change;
     }
     return new LocationSubscription.Billing(
-        change.planId(),
-        change.status(),
-        now.plus(Duration.ofDays(plan.trialDays())),
-        change.paidThrough(),
-        change.note());
+        change.planId(), change.status(), end, change.paidThrough(), change.note());
   }
 
   private BillingView view(UUID locationId, LocationSubscription subscription) {
@@ -211,7 +224,7 @@ public class LocationBilling {
 
   private void requireLocation(UUID id) {
     if (locations.findById(id).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id);
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id));
     }
   }
 

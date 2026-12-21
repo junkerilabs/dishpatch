@@ -67,7 +67,7 @@ class PlatformTenantIT {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("TENANT_SLUG_TAKEN"));
     asOperator(post(TENANTS).content(tenant("Bad Slug", "Bad"))).andExpect(status().isBadRequest());
-    asOperator(get(TENANTS + "/" + id))
+    asOperator(get("%s/%s".formatted(TENANTS, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.slug").value(slug));
@@ -78,9 +78,11 @@ class PlatformTenantIT {
   @Test
   void list_filtersByStatusAndText() throws Exception {
     String marker = UUID.randomUUID().toString().substring(0, 8);
-    String active = create(slug(), "Alpha " + marker);
-    String suspended = create(slug(), "Beta " + marker);
-    asOperator(post(TENANTS + "/" + suspended + "/suspend").header(HttpHeaders.IF_MATCH, "\"0\""))
+    String active = create(slug(), "Alpha %s".formatted(marker));
+    String suspended = create(slug(), "Beta %s".formatted(marker));
+    asOperator(
+            post("%s/%s/suspend".formatted(TENANTS, suspended))
+                .header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isOk());
 
     asOperator(get(TENANTS).param("q", marker.toUpperCase()).param("sort", "name,desc"))
@@ -99,7 +101,7 @@ class PlatformTenantIT {
     String slug = slug();
     String id = create(slug, "Lifecycle");
 
-    asOperator(post(TENANTS + "/" + id + "/suspend").header(HttpHeaders.IF_MATCH, "\"0\""))
+    asOperator(post("%s/%s/suspend".formatted(TENANTS, id)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
@@ -108,17 +110,18 @@ class PlatformTenantIT {
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("TENANT_SUSPENDED"));
 
-    asOperator(post(TENANTS + "/" + id + "/reactivate").header(HttpHeaders.IF_MATCH, "\"1\""))
+    asOperator(
+            post("%s/%s/reactivate".formatted(TENANTS, id)).header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isOk());
     storefront(slug).andExpect(status().isOk());
 
-    asOperator(post(TENANTS + "/" + id + "/archive").header(HttpHeaders.IF_MATCH, "\"2\""))
+    asOperator(post("%s/%s/archive".formatted(TENANTS, id)).header(HttpHeaders.IF_MATCH, "\"2\""))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("ARCHIVED"));
     storefront(slug)
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("TENANT_NOT_FOUND"));
-    asOperator(post(TENANTS + "/" + id + "/suspend").header(HttpHeaders.IF_MATCH, "\"3\""))
+    asOperator(post("%s/%s/suspend".formatted(TENANTS, id)).header(HttpHeaders.IF_MATCH, "\"3\""))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("TENANT_STATUS_CONFLICT"));
@@ -131,21 +134,21 @@ class PlatformTenantIT {
   void rename_needsTheCurrentVersion() throws Exception {
     String id = create(slug(), "Old name");
 
-    asOperator(put(TENANTS + "/" + id).content("{\"name\": \"New name\"}"))
+    asOperator(put("%s/%s".formatted(TENANTS, id)).content("{\"name\": \"New name\"}"))
         .andExpect(status().isPreconditionRequired());
     asOperator(
-            put(TENANTS + "/" + id)
+            put("%s/%s".formatted(TENANTS, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content("{\"name\": \"New name\"}"))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.name").value("New name"));
     asOperator(
-            put(TENANTS + "/" + id)
+            put("%s/%s".formatted(TENANTS, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content("{\"name\": \"Stale\"}"))
         .andExpect(status().isPreconditionFailed());
-    asOperator(get(TENANTS + "/" + UUID.randomUUID())).andExpect(status().isNotFound());
+    asOperator(get("%s/%s".formatted(TENANTS, UUID.randomUUID()))).andExpect(status().isNotFound());
     assertThat(platformActions(id)).contains("TENANT_RENAMED");
   }
 
@@ -154,14 +157,14 @@ class PlatformTenantIT {
     String id = create(slug(), "Branded");
 
     asOperator(
-            put(TENANTS + "/" + id + "/branding")
+            put("%s/%s/branding".formatted(TENANTS, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content("{\"brandColor\": \"#C0392B\"}"))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(jsonPath("$.brandColor").value("#c0392b"));
-    asOperator(get(TENANTS + "/" + id + "/branding"))
+    asOperator(get("%s/%s/branding".formatted(TENANTS, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.brandColor").value("#c0392b"));
@@ -169,12 +172,14 @@ class PlatformTenantIT {
     assertThat(
             JdbcClient.create(dataSource)
                 .sql(
-                    "select actor_type || ':' || actor_id from audit_events"
-                        + " where tenant_id = ? and action = 'TENANT_BRANDING_CHANGED'")
+                    """
+                    select actor_type || ':' || actor_id from audit_events
+                    where tenant_id = ? and action = 'TENANT_BRANDING_CHANGED'
+                    """)
                 .param(UUID.fromString(id))
                 .query(String.class)
                 .list())
-        .containsExactly("OPERATOR:" + operatorId);
+        .containsExactly("OPERATOR:%s".formatted(operatorId));
   }
 
   private String create(String slug, String name) throws Exception {
@@ -191,7 +196,7 @@ class PlatformTenantIT {
   private ResultActions asOperator(MockHttpServletRequestBuilder request) throws Exception {
     return mvc.perform(
         request
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + operatorToken)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(operatorToken))
             .contentType(MediaType.APPLICATION_JSON));
   }
 
@@ -202,18 +207,20 @@ class PlatformTenantIT {
   private List<String> platformActions(String tenantId) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from platform_audit_events where target_type = 'tenant'"
-                + " and target_id = ? order by created_at")
+            """
+            select action from platform_audit_events where target_type = 'tenant'
+            and target_id = ? order by created_at
+            """)
         .param(tenantId)
         .query(String.class)
         .list();
   }
 
   private static String slug() {
-    return "t-" + UUID.randomUUID().toString().substring(0, 12);
+    return "t-%s".formatted(UUID.randomUUID().toString().substring(0, 12));
   }
 
   private static String tenant(String slug, String name) {
-    return "{\"slug\": \"" + slug + "\", \"name\": \"" + name + "\"}";
+    return "{\"slug\": \"%s\", \"name\": \"%s\"}".formatted(slug, name);
   }
 }

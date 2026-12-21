@@ -52,8 +52,10 @@ public class OperatorSetup {
   public Operator create(String email, String name, String password, boolean force) {
     if (!force && operators.existsBy()) {
       throw new IllegalStateException(
-          "An operator already exists; run with dishpatch.operator-setup.force=true to add"
-              + " another");
+          """
+          An operator already exists; run with dishpatch.operator-setup.force=true to add \
+          another\
+          """);
     }
     passwordPolicy.check(password);
     Operator operator =

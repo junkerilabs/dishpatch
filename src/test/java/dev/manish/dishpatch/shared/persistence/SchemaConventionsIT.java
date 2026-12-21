@@ -9,11 +9,14 @@ import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -46,8 +49,10 @@ class SchemaConventionsIT {
    * column out. Plans are the platform's offer to every tenant (KAN-162).
    */
   private static final String GLOBAL_TABLES =
-      "('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens',"
-          + " 'platform_audit_events')";
+      """
+      ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
+      'platform_audit_events')\
+      """;
 
   /**
    * Foreign keys between two tenant-owned tables that do not carry {@code tenant_id} across, as
@@ -74,7 +79,7 @@ class SchemaConventionsIT {
   private static final int ROW_BEFORE_UPDATE = 1 | 2 | 16;
 
   @Autowired private DataSource dataSource;
-  @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private FlywayConnectionDetails schemaOwner;
 
   private JdbcClient jdbc;
 
@@ -292,11 +297,21 @@ class SchemaConventionsIT {
 
   @Test
   void referenceWithoutTheTenant_isReported() {
-    TransactionTemplate rolledBack = new TransactionTemplate(transactionManager);
+    // Creating tables takes the schema owner; the application's login may not (KAN-209).
+    DataSource owner =
+        new SimpleDriverDataSource(
+            new Driver(),
+            schemaOwner.getJdbcUrl(),
+            schemaOwner.getUsername(),
+            schemaOwner.getPassword());
+    JdbcClient asOwner = JdbcClient.create(owner);
+    TransactionTemplate rolledBack =
+        new TransactionTemplate(new DataSourceTransactionManager(owner));
     List<String> violations =
         rolledBack.execute(status -> {
           status.setRollbackOnly();
-          jdbc.sql(
+          asOwner
+              .sql(
                   """
                   create table probe_parents (
                     id uuid primary key, tenant_id uuid not null, unique (tenant_id, id));
@@ -308,14 +323,19 @@ class SchemaConventionsIT {
                     foreign key (tenant_id, parent_id) references probe_parents (tenant_id, id));
                   """)
               .update();
-          return violations(SINGLE_TENANT_REFERENCES);
+          return violations(asOwner, SINGLE_TENANT_REFERENCES);
         });
 
     assertThat(violations).singleElement(as(STRING)).startsWith("probe_loose: ");
   }
 
   private List<String> violations(String query) {
-    return jdbc.sql("with own as (%s) %s order by 1".formatted(OWN_TABLES, query))
+    return violations(jdbc, query);
+  }
+
+  private static List<String> violations(JdbcClient client, String query) {
+    return client
+        .sql("with own as (%s) %s order by 1".formatted(OWN_TABLES, query))
         .query(String.class)
         .list();
   }

@@ -1,0 +1,64 @@
+# Metrics
+
+The application records metrics with Micrometer and pushes them over OTLP to a hosted metrics
+service (KAN-169). It exposes no metrics endpoint of its own, so nothing new is reachable from
+outside. Export is off until a service is chosen.
+
+## What is recorded
+
+Spring Boot and the libraries record these without any code of ours:
+
+| Meter | What it shows |
+|---|---|
+| `http.server.requests` | Every request by method, route template, status and outcome, with a histogram for p95 and p99 latency |
+| `http.client.requests` | Outgoing calls (Turnstile, Have I Been Pwned, later Stripe and others) |
+| `hikaricp.connections.*` | Database pool: active, idle, pending and the wait for a connection |
+| `jvm.*`, `process.*`, `system.*` | Memory, garbage collection, threads, CPU |
+| `tomcat.*` | Server threads and connections |
+| `dbscheduler_task_*` | Background tasks: completions and failures by task name |
+
+Every meter carries `application=dishpatch` and `environment` (from `DEPLOY_ENVIRONMENT`, `local`
+by default).
+
+Features add business meters only where an alert or dashboard needs them. CONTRIBUTING sets the
+naming (`dishpatch.<area>.<thing>`) and the rule that tags never hold tenant, user, order or
+location ids. The planned ones are orders placed, payments and refunds by outcome, open live
+order connections and printer jobs by outcome, each added by the story that builds the feature.
+
+## Keeping the series count down
+
+Free tiers limit how many series a service holds. Four things keep us inside them:
+
+- Requests are tagged by route template (`/api/v1/orders/{id}`), never by the raw path.
+- `management.metrics.web.server.max-uri-tags` (100) and `...client.max-uri-tags` (50) stop new
+  route values beyond those caps.
+- Histograms are exported as OTLP exponential histograms, one series each, instead of one series
+  per bucket.
+- Business meters use only tags with a small fixed set of values.
+
+## Turning export on
+
+Any service that accepts OTLP metrics over HTTP works. Picking the service is the owner's
+decision. Once one is picked, set these in `deploy/.env` and redeploy:
+
+| Setting | Value |
+|---|---|
+| `OTLP_METRICS_ENABLED` | `true` |
+| `OTLP_METRICS_URL` | The service's OTLP metrics endpoint, ending in `/v1/metrics` |
+| `OTLP_METRICS_AUTHORIZATION` | The full `Authorization` header value the service asks for, if any |
+
+Meters are pushed once a minute (`OTLP_METRICS_STEP`). If the service is unreachable the
+application keeps working and logs a warning; metrics for that minute are lost.
+
+Locally, run an OpenTelemetry Collector listening on port 4318 and set
+`OTLP_METRICS_ENABLED=true` in `.env`.
+
+## Still to do with the chosen service
+
+These wait for the service to be chosen, and stay open on KAN-169:
+
+- dashboards for traffic, errors, latency, the database pool and background tasks, exported as
+  JSON into `docs/operations/dashboards/`
+- email alerts for downtime, error rate, latency budget, queued task age, failed tasks and
+  printer failures, each linking to its runbook (KAN-203)
+- an uptime check on `/readyz`

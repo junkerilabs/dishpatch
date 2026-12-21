@@ -24,6 +24,6 @@ public final class LikePatterns {
             .replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_");
-    return "%" + escaped + "%";
+    return "%%%s%%".formatted(escaped);
   }
 }

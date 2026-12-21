@@ -22,7 +22,9 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,16 +67,19 @@ class PlatformMemberIT {
 
   @BeforeEach
   void createTenant() {
-    tenant = tenants.save(new Tenant("members-" + UUID.randomUUID(), "Members"));
+    tenant = tenants.save(new Tenant("members-%s".formatted(UUID.randomUUID()), "Members"));
     operatorId = UUID.randomUUID();
-    members = "/api/v1/platform/tenants/" + tenant.getId() + "/members";
+    members = "/api/v1/platform/tenants/%s/members".formatted(tenant.getId());
   }
 
   @Test
   void invite_firstOwner_isPendingUntilTheyChoosePassword() throws Exception {
+    String ownerEmail = TestData.email();
     String id =
         id(
-            asOperator(post(members + "/invitations").content(invite("Owner@Example.com", "OWNER")))
+            asOperator(
+                    post(invitations())
+                        .content(invite(ownerEmail.toUpperCase(Locale.ROOT), "OWNER")))
                 .andExpect(status().isCreated())
                 .andExpect(matchesContract())
                 .andExpect(jsonPath("$.roles[0]").value("OWNER"))
@@ -86,9 +91,9 @@ class PlatformMemberIT {
         .andExpect(jsonPath("$.content[0].id").value(id));
     asOperator(get(members).param("invited", "false"))
         .andExpect(jsonPath("$.page.totalElements").value(0));
-    asOperator(post(members + "/invitations").content(invite("owner@example.com", "STAFF")))
+    asOperator(post(invitations()).content(invite(ownerEmail, "STAFF")))
         .andExpect(status().isConflict());
-    asOperator(post(members + "/invitations").content(invite("cust@example.com", "CUSTOMER")))
+    asOperator(post(invitations()).content(invite(TestData.email(), "CUSTOMER")))
         .andExpect(status().isForbidden());
     verify(emails).scheduleInvitation(eq(UUID.fromString(id)), any());
     assertThat(tenantLog()).contains("OPERATOR:USER_INVITED");
@@ -98,23 +103,21 @@ class PlatformMemberIT {
   void resendAndRevoke_workOnlyWhileTheInvitationIsPending() throws Exception {
     String id =
         id(
-            asOperator(post(members + "/invitations").content(invite("staff@example.com", "STAFF")))
+            asOperator(post(invitations()).content(invite(TestData.email(), "STAFF")))
                 .andExpect(status().isCreated()));
 
-    asOperator(post(members + "/" + id + "/invitation"))
-        .andExpect(status().isOk())
-        .andExpect(matchesContract());
+    asOperator(post(invitation(id))).andExpect(status().isOk()).andExpect(matchesContract());
     verify(emails, times(2)).scheduleInvitation(eq(UUID.fromString(id)), any());
 
-    asOperator(delete(members + "/" + id + "/invitation"))
+    asOperator(delete(invitation(id)))
         .andExpect(status().isNoContent())
         .andExpect(matchesContract());
-    asOperator(delete(members + "/" + id + "/invitation")).andExpect(status().isNotFound());
+    asOperator(delete(invitation(id))).andExpect(status().isNotFound());
     assertThat(tenantLog())
         .contains("OPERATOR:USER_INVITATION_RESENT", "OPERATOR:USER_INVITATION_REVOKED");
 
-    UUID active = saveUser("active@example.com", Role.MANAGER);
-    asOperator(post(members + "/" + active + "/invitation"))
+    UUID active = saveUser(TestData.email(), Role.MANAGER);
+    asOperator(post(invitation(active)))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("INVITATION_NOT_PENDING"));
@@ -122,30 +125,29 @@ class PlatformMemberIT {
 
   @Test
   void changeRole_keepsAnActiveOwner() throws Exception {
-    UUID owner = saveUser("owner@example.com", Role.OWNER);
-    UUID manager = saveUser("manager@example.com", Role.MANAGER);
+    UUID owner = saveUser(TestData.email(), Role.OWNER);
+    UUID manager = saveUser(TestData.email(), Role.MANAGER);
 
-    asOperator(put(members + "/" + owner + "/role").content("{\"role\": \"STAFF\"}"))
+    asOperator(put(role(owner)).content("{\"role\": \"STAFF\"}"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LAST_OWNER"));
-    asOperator(put(members + "/" + manager + "/role").content("{\"role\": \"OWNER\"}"))
+    asOperator(put(role(manager)).content("{\"role\": \"OWNER\"}"))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.roles").value(org.hamcrest.Matchers.hasItem("OWNER")));
-    asOperator(put(members + "/" + owner + "/role").content("{\"role\": \"STAFF\"}"))
-        .andExpect(status().isOk());
+    asOperator(put(role(owner)).content("{\"role\": \"STAFF\"}")).andExpect(status().isOk());
   }
 
   @Test
   void unknownTenant_isNotFound() throws Exception {
-    asOperator(get("/api/v1/platform/tenants/" + UUID.randomUUID() + "/members"))
+    asOperator(get("/api/v1/platform/tenants/%s/members".formatted(UUID.randomUUID())))
         .andExpect(status().isNotFound());
   }
 
   private UUID saveUser(String email, Role role) {
     try (TenantContext.Scope scope = TenantContext.open(tenant.getId())) {
       return transactions.execute(
-          status -> users.save(new User(email, "{noop}x", "Name", role)).getId());
+          status -> users.save(new User(email, "{noop}x", TestData.fullName(), role)).getId());
     }
   }
 
@@ -159,21 +161,36 @@ class PlatformMemberIT {
     String token = tokens.issueForOperator(operatorId, List.of("OPERATOR")).value();
     return mvc.perform(
         request
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
             .contentType(MediaType.APPLICATION_JSON));
   }
 
   private List<String> tenantLog() {
     return JdbcClient.create(dataSource)
         .sql(
-            "select actor_type || ':' || action from audit_events where tenant_id = ?"
-                + " and actor_id = ? order by created_at")
+            """
+            select actor_type || ':' || action from audit_events where tenant_id = ?
+            and actor_id = ? order by created_at
+            """)
         .params(tenant.getId(), operatorId)
         .query(String.class)
         .list();
   }
 
+  private String invitations() {
+    return "%s/invitations".formatted(members);
+  }
+
+  private String invitation(Object userId) {
+    return "%s/%s/invitation".formatted(members, userId);
+  }
+
+  private String role(UUID userId) {
+    return "%s/%s/role".formatted(members, userId);
+  }
+
   private static String invite(String email, String role) {
-    return "{\"email\": \"" + email + "\", \"name\": \"Person\", \"role\": \"" + role + "\"}";
+    return "{\"email\": \"%s\", \"name\": \"%s\", \"role\": \"%s\"}"
+        .formatted(email, TestData.fullName(), role);
   }
 }

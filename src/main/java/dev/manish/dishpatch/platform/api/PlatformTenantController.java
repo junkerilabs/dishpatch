@@ -94,7 +94,7 @@ public class PlatformTenantController {
   public ResponseEntity<TenantResponse> createTenant(
       @Valid @RequestBody TenantRequests.NewTenantRequest request) {
     Tenant tenant = lifecycle.create(request.slug(), request.name());
-    return ResponseEntity.created(URI.create(PATH + "/" + tenant.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, tenant.getId())))
         .eTag(IfMatch.etag(tenant.getVersion()).formattedTag())
         .body(TenantResponse.of(tenant));
   }
