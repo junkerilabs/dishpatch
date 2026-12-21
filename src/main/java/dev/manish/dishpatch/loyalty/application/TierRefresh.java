@@ -91,10 +91,23 @@ public class TierRefresh {
           Objects.requireNonNull(
               transactions.execute(status -> {
                 List<MemberTier> page = members.page(start, since, BATCH);
-                int moved =
-                    (int) page.stream().filter(member -> refresh(member, reachable, now)).count();
+                List<Plan> plans =
+                    page.stream()
+                        .map(member -> plan(member, reachable, now))
+                        .flatMap(Optional::stream)
+                        .toList();
+                // One statement each for the moves and the changes, so the batch holds its row
+                // locks for a few round trips rather than two per member.
+                members.moveAll(
+                    plans.stream()
+                        .filter(Plan::moves)
+                        .map(plan -> new MemberTiers.Move(plan.memberId(), plan.reachedId()))
+                        .toList());
+                List<MemberTiers.Change> changes =
+                    plans.stream().map(Plan::change).flatMap(Optional::stream).toList();
+                members.recordChanges(changes);
                 return new Batch(
-                    page.isEmpty() ? null : page.getLast().memberId(), page.size(), moved);
+                    page.isEmpty() ? null : page.getLast().memberId(), page.size(), changes.size());
               }));
       changed += batch.changed();
       if (batch.size() < BATCH) {
@@ -109,14 +122,17 @@ public class TierRefresh {
   /** One batch's outcome: its last member, its size and how many tiers in force changed. */
   private record Batch(UUID last, int size, int changed) {}
 
-  /** Moves one member's tier when their points reach another, and records a change in force. */
-  private boolean refresh(MemberTier member, Map<UUID, Tier> reachable, Instant now) {
+  /**
+   * What a refresh would change for one member: the tier their points reach, and the change of the
+   * tier in force to record.
+   *
+   * @return the plan, or empty when nothing changes
+   */
+  private static Optional<Plan> plan(MemberTier member, Map<UUID, Tier> reachable, Instant now) {
     int qualifying = (int) Math.min(Integer.MAX_VALUE, member.qualifyingPoints());
     Optional<Tier> reached = Tier.reachedWith(reachable.values(), qualifying);
     UUID reachedId = reached.map(Tier::id).orElse(null);
-    if (!Objects.equals(reachedId, member.tierId())) {
-      members.move(member.memberId(), reachedId);
-    }
+    boolean moves = !Objects.equals(reachedId, member.tierId());
     Optional<Tier> override = Optional.ofNullable(member.overrideId()).map(reachable::get);
     boolean overrideLasts =
         override.isPresent()
@@ -124,12 +140,28 @@ public class TierRefresh {
     UUID before = overrideLasts ? member.overrideId() : member.tierId();
     UUID after =
         Tier.inForce(reached, override, member.overrideUntil(), now).map(Tier::id).orElse(null);
-    if (Objects.equals(before, after)) {
-      return false;
+    Optional<MemberTiers.Change> change =
+        Objects.equals(before, after)
+            ? Optional.empty()
+            : Optional.of(
+                new MemberTiers.Change(
+                    member.memberId(), before, after, reason(before, after, reachable)));
+    if (!moves && change.isEmpty()) {
+      return Optional.empty();
     }
-    members.recordChange(member.memberId(), before, after, reason(before, after, reachable));
-    return true;
+    return Optional.of(new Plan(member.memberId(), moves, reachedId, change));
   }
+
+  /**
+   * What a refresh changes for one member.
+   *
+   * @param memberId the member
+   * @param moves whether the tier their points reach moves
+   * @param reachedId the tier their points reach, or {@code null}
+   * @param change the change of the tier in force to record, if any
+   */
+  private record Plan(
+      UUID memberId, boolean moves, UUID reachedId, Optional<MemberTiers.Change> change) {}
 
   /**
    * Why the tier in force changed: the old tier was archived or switched off, or the member moved
