@@ -27,13 +27,14 @@ import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Members for staff (KAN-127): the member list and one member's page, manual adjustments of their
- * points, and setting or clearing the tier staff choose for them.
+ * Members for staff (KAN-127, KAN-128): the member list and its export, one member's page, manual
+ * adjustments of their points, and setting or clearing the tier staff choose for them.
  *
  * <p>An adjustment is a ledger row of type {@code ADJUSTMENT} posted through {@link LoyaltyLedger},
  * never an edit of the balance, with a reason the member sees and a note only staff see. Owners may
@@ -57,6 +58,7 @@ public class LoyaltyMemberAdmin {
   private final LoyaltyTierRepository tiers;
   private final MemberDirectory directory;
   private final MemberTiers tierChanges;
+  private final LoyaltyLedgerReports ledgerReports;
   private final ApplicationEventPublisher events;
 
   /**
@@ -69,6 +71,7 @@ public class LoyaltyMemberAdmin {
    * @param tiers names a tier staff set, even after it was archived
    * @param directory lists members with their names
    * @param tierChanges records overrides set and cleared
+   * @param ledgerReports records exports in the audit log
    * @param events records adjustments and overrides in the audit log
    */
   public LoyaltyMemberAdmin(
@@ -79,6 +82,7 @@ public class LoyaltyMemberAdmin {
       LoyaltyTierRepository tiers,
       MemberDirectory directory,
       MemberTiers tierChanges,
+      LoyaltyLedgerReports ledgerReports,
       ApplicationEventPublisher events) {
     this.reads = reads;
     this.membership = membership;
@@ -87,6 +91,7 @@ public class LoyaltyMemberAdmin {
     this.tiers = tiers;
     this.directory = directory;
     this.tierChanges = tierChanges;
+    this.ledgerReports = ledgerReports;
     this.events = events;
   }
 
@@ -105,22 +110,9 @@ public class LoyaltyMemberAdmin {
   @Transactional(readOnly = true)
   public MemberPage members(
       MemberFilter filter, MemberSort sort, boolean descending, MemberPosition after, int size) {
-    if (filter.tierId() != null && filter.withoutTier()) {
-      throw new DomainException(
-          LoyaltyErrorCode.LOYALTY_INVALID_FILTER, "Ask for a tier or for no tier, not both.");
-    }
     Program program = reads.program();
     ProgramTerms terms = program.terms();
-    MemberSearch search =
-        new MemberSearch(
-            LoyaltyLedgerReports.pattern(filter.search()),
-            filter.tierId(),
-            filter.withoutTier(),
-            filter.hasBalance(),
-            terms.tiersEnabled(),
-            program.now(),
-            sort,
-            descending);
+    MemberSearch search = search(program, filter, sort, descending);
     List<MemberListing> rows =
         directory.page(
             search, after == null ? null : new Keyset(after.value(), after.memberId()), size + 1);
@@ -131,6 +123,39 @@ public class LoyaltyMemberAdmin {
             : null;
     return new MemberPage(
         page.stream().map(row -> new MemberSummary(row, expiresAt(terms, row))).toList(), next);
+  }
+
+  /**
+   * Checks an export of the member list and records it in the audit log, before any row is written.
+   *
+   * @param filter what to find
+   * @throws DomainException {@code LOYALTY_INVALID_FILTER} when both a tier and no tier are asked
+   *     for
+   */
+  @Transactional
+  public void beginExport(MemberFilter filter) {
+    check(filter);
+    ledgerReports.audit(LoyaltyLedgerReports.Export.MEMBERS);
+  }
+
+  /**
+   * Hands the members of an export to a consumer in the order asked for, at most {@value
+   * LoyaltyLedgerReports#EXPORT_ROWS}.
+   *
+   * @param filter what to find
+   * @param sort the order
+   * @param descending whether largest, latest or last comes first
+   * @param rows takes each member
+   */
+  @Transactional(readOnly = true)
+  public void eachMember(
+      MemberFilter filter, MemberSort sort, boolean descending, Consumer<MemberSummary> rows) {
+    Program program = reads.program();
+    ProgramTerms terms = program.terms();
+    directory.eachMember(
+        search(program, filter, sort, descending),
+        LoyaltyLedgerReports.EXPORT_ROWS,
+        row -> rows.accept(new MemberSummary(row, expiresAt(terms, row))));
   }
 
   /**
@@ -285,6 +310,27 @@ public class LoyaltyMemberAdmin {
         blankToNull(note),
         staffId);
     audit("LOYALTY_TIER_OVERRIDE_CLEARED", member);
+  }
+
+  private static MemberSearch search(
+      Program program, MemberFilter filter, MemberSort sort, boolean descending) {
+    check(filter);
+    return new MemberSearch(
+        LoyaltyLedgerReports.pattern(filter.search()),
+        filter.tierId(),
+        filter.withoutTier(),
+        filter.hasBalance(),
+        program.terms().tiersEnabled(),
+        program.now(),
+        sort,
+        descending);
+  }
+
+  private static void check(MemberFilter filter) {
+    if (filter.tierId() != null && filter.withoutTier()) {
+      throw new DomainException(
+          LoyaltyErrorCode.LOYALTY_INVALID_FILTER, "Ask for a tier or for no tier, not both.");
+    }
   }
 
   private UUID tierInForce(Program program, UUID userId) {
