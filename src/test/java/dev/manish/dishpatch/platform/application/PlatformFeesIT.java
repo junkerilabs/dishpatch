@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -69,11 +70,28 @@ class PlatformFeesIT {
     tier(currency, JAN, "10.00", "1.00");
     tier(currency, JUN, "20.00", "2.00");
 
-    assertThat(fees.dishpatchFee(money("15.00", currency), JAN.plusSeconds(60)))
+    assertThat(fees.tierFee(money("15.00", currency), JAN.plusSeconds(60)))
         .isEqualTo(money("1.00", currency));
-    assertThat(fees.dishpatchFee(money("15.00", currency), JUN)).isEqualTo(money("0.00", currency));
-    assertThat(fees.dishpatchFee(money("25.00", currency), JUN)).isEqualTo(money("2.00", currency));
-    assertNotConfigured(() -> fees.dishpatchFee(money("15.00", currency), JAN.minusSeconds(1)));
+    assertThat(fees.tierFee(money("15.00", currency), JUN)).isEqualTo(money("0.00", currency));
+    assertThat(fees.tierFee(money("25.00", currency), JUN)).isEqualTo(money("2.00", currency));
+    assertNotConfigured(() -> fees.tierFee(money("15.00", currency), JAN.minusSeconds(1)));
+  }
+
+  @Test
+  void feePolicy_cashAndZeroTotalOrders_oweNoDishpatchFee() {
+    String currency = "NOK";
+    clear(currency);
+    tier(currency, JAN, "0.00", "0.75");
+
+    assertThat(fees.dishpatchFee(money("20.00", currency), money("21.60", currency), true, JUN))
+        .isEqualTo(DishpatchFee.of(money("0.75", currency)));
+    assertThat(
+            fees.dishpatchFee(money("20.00", currency), money("21.60", currency), false, JUN)
+                .noFee())
+        .contains(DishpatchFee.NoFee.CASH);
+    assertThat(
+            fees.dishpatchFee(money("0.00", currency), money("0.00", currency), true, JUN).noFee())
+        .contains(DishpatchFee.NoFee.ZERO_TOTAL);
   }
 
   @Test
@@ -121,7 +139,7 @@ class PlatformFeesIT {
   }
 
   private Money feeFor(String foodSubtotal, String currency) {
-    return fees.dishpatchFee(money(foodSubtotal, currency), JUN);
+    return fees.tierFee(money(foodSubtotal, currency), JUN);
   }
 
   private ProcessingFee feeAt(

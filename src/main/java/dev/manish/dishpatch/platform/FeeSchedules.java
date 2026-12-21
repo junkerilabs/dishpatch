@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform;
 
+import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -14,8 +15,8 @@ import java.util.UUID;
 public interface FeeSchedules {
 
   /**
-   * The Dishpatch fee for an order: the tier in effect whose threshold is the highest at or below
-   * the food subtotal. Below the lowest threshold the fee is zero.
+   * The Dishpatch fee of the tier covering an order: the tier in effect whose threshold is the
+   * highest at or below the food subtotal. Below the lowest threshold the fee is zero.
    *
    * @param foodSubtotal the food subtotal after discounts, before tax, tip, delivery and customer
    *     fees
@@ -24,7 +25,31 @@ public interface FeeSchedules {
    * @throws DomainException with {@link PlatformFeeErrorCode#FEES_NOT_CONFIGURED} when no tier has
    *     started for the currency
    */
-  Money dishpatchFee(Money foodSubtotal, Instant at);
+  Money tierFee(Money foodSubtotal, Instant at);
+
+  /**
+   * The Dishpatch fee policy for an order (KAN-218): no fee on cash or zero-total orders, which
+   * have no card charge, and otherwise the tier's fee. A monthly plan that waives the fee joins
+   * here later (KAN-233).
+   *
+   * @param foodSubtotal the food subtotal after discounts
+   * @param baseTotal the total before the online ordering fee
+   * @param card whether the customer pays online by card
+   * @param at when the order is priced
+   * @return the fee, or no fee with the reason
+   * @throws DomainException with {@link PlatformFeeErrorCode#FEES_NOT_CONFIGURED} when a card order
+   *     needs a tier and none has started for the currency
+   */
+  default DishpatchFee dishpatchFee(Money foodSubtotal, Money baseTotal, boolean card, Instant at) {
+    Money zero = Money.zero(baseTotal.currency());
+    if (!card) {
+      return DishpatchFee.none(DishpatchFee.NoFee.CASH, zero);
+    }
+    if (baseTotal.amount().signum() == 0) {
+      return DishpatchFee.none(DishpatchFee.NoFee.ZERO_TOTAL, zero);
+    }
+    return DishpatchFee.of(tierFee(foodSubtotal, at));
+  }
 
   /**
    * The processing rate in effect for a payment at a location: its own rate for the method, then

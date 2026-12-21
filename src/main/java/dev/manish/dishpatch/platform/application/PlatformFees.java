@@ -221,7 +221,7 @@ public class PlatformFees implements FeeSchedules {
 
   @Override
   @Transactional(readOnly = true)
-  public Money dishpatchFee(Money foodSubtotal, Instant at) {
+  public Money tierFee(Money foodSubtotal, Instant at) {
     String currency = foodSubtotal.currency().getCurrencyCode();
     Instant scheduleStart =
         tiers
