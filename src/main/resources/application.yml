@@ -231,6 +231,16 @@ dishpatch:
         path: /api/v1/auth/email/confirm
         capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
         period: 15m
+      - name: reprint
+        method: POST
+        path: /api/v1/locations/*/orders/*/print-jobs
+        capacity: ${RATE_LIMIT_REPRINT:20}
+        period: 1m
+      - name: test-print
+        method: POST
+        path: /api/v1/locations/*/printers/*/test-print
+        capacity: ${RATE_LIMIT_TEST_PRINT:5}
+        period: 1m
 
   secrets:
     # Tink key set that encrypts stored secrets such as restaurants' SMTP passwords (KAN-143). No

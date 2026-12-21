@@ -82,7 +82,8 @@ public final class FakePrinter implements AutoCloseable {
         .topic("heartbeat")
         .qos(MqttQos.AT_MOST_ONCE)
         .payload(
-            ("2;[" + printerId + "];" + state + ";-61;35;2026-12-19 12:00:00")
+            "2;[%s];%s;-61;35;2026-12-19 12:00:00"
+                .formatted(printerId, state)
                 .getBytes(StandardCharsets.US_ASCII))
         .send();
   }
