@@ -126,9 +126,32 @@ public class SecurityConfiguration {
 
   /**
    * Storefront reads anyone may make without signing in: published restaurant data such as
-   * locations. Only {@code GET}; changes to the same resources need an access token.
+   * locations and their reviews. Only {@code GET}; changes to the same resources need an access
+   * token, and handlers still state who may see what, for example hidden reviews.
    */
-  private static final String[] PUBLIC_API_READS = {"/api/v1/locations", "/api/v1/locations/*"};
+  private static final String[] PUBLIC_API_READS = {
+    "/api/v1/locations", "/api/v1/locations/*", "/api/v1/locations/*/reviews"
+  };
+
+  /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
+  private static final String ADMIN_PATHS = "/api/v1/admin/**";
+
+  /** A signed-in customer's own data, such as saved addresses; staff accounts have none. */
+  private static final String[] CUSTOMER_PATHS = {
+    "/api/v1/me/addresses", "/api/v1/me/addresses/**"
+  };
+
+  /** Administration that creates what only an owner may: a new location. */
+  private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
+
+  /** Administration that removes what only an owner may: archiving a location. */
+  private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
+
+  /**
+   * Stripe's webhooks (ADR 0012, KAN-114). Stripe proves each call with a signature over the body,
+   * which {@code StripeWebhooks} checks, so there is no access token and no CSRF token.
+   */
+  private static final String STRIPE_WEBHOOK_PATHS = "/webhooks/stripe/**";
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -170,7 +193,7 @@ public class SecurityConfiguration {
                         new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(CsrfConfigurer::spa)
+        .csrf(SecurityConfiguration::csrfExceptStripeWebhooks)
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
@@ -191,6 +214,19 @@ public class SecurityConfiguration {
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
+                .permitAll()
+                // Staff administration. Request bodies are bound and validated before method
+                // security runs, so a caller without the role would otherwise see a 400 for a
+                // bad body instead of a 403. The handlers keep the same rules with @PreAuthorize.
+                .requestMatchers(HttpMethod.POST, OWNER_ONLY_CREATES)
+                .hasRole("OWNER")
+                .requestMatchers(HttpMethod.DELETE, OWNER_ONLY_DELETES)
+                .hasRole("OWNER")
+                .requestMatchers(ADMIN_PATHS)
+                .hasRole("MANAGER")
+                .requestMatchers(CUSTOMER_PATHS)
+                .hasRole("CUSTOMER")
+                .requestMatchers(STRIPE_WEBHOOK_PATHS)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
@@ -251,5 +287,15 @@ public class SecurityConfiguration {
       RequestMatcher requests, String policy) {
     return new DelegatingRequestMatcherHeaderWriter(
         requests, new StaticHeadersWriter("Content-Security-Policy", policy));
+  }
+
+  /**
+   * CSRF tokens for the browser app on every request but Stripe's webhooks, which carry no session
+   * and no cookie for a forged request to ride on.
+   */
+  // Stripe's webhooks are proved by Stripe's signature over the raw body, not by a session.
+  @SuppressWarnings("java:S4502")
+  private static void csrfExceptStripeWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
+    csrf.spa().ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
   }
 }
