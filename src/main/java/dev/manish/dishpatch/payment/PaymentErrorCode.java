@@ -19,7 +19,10 @@ public enum PaymentErrorCode implements ErrorCode {
    */
   WEBHOOK_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST, "Webhook signature is not valid"),
 
-  /** The order is paid in cash, or was cancelled, so there is nothing to pay by card. */
+  /**
+   * The order is paid in cash, was cancelled, or its total is zero, so there is nothing to pay by
+   * card.
+   */
   PAYMENT_NOT_NEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card payment"),
 
   /** The order's payment has already arrived. */
