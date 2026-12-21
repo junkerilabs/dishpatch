@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.StringJoiner;
 
 /**
  * Where a location is, as written on an envelope. The coordinates come separately, from geocoding.
@@ -31,5 +32,19 @@ public record PostalAddress(
     Objects.requireNonNull(region, "region");
     Objects.requireNonNull(postalCode, "postalCode");
     countryCode = Objects.requireNonNull(countryCode, "countryCode").toUpperCase(Locale.ROOT);
+  }
+
+  /**
+   * The address on one line, as a geocoder expects it.
+   *
+   * @return the parts that are set, separated by commas
+   */
+  public String singleLine() {
+    StringJoiner line = new StringJoiner(", ");
+    line.add(line1);
+    if (line2 != null && !line2.isBlank()) {
+      line.add(line2);
+    }
+    return line.add(city).add("%s %s".formatted(region, postalCode)).add(countryCode).toString();
   }
 }

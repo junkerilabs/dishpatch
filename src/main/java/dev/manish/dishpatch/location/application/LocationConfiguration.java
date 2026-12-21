@@ -1,11 +1,18 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
+import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
+import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
+import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Wires the location use cases. */
 @Configuration(proxyBeanMethods = false)
@@ -61,5 +68,57 @@ class LocationConfiguration {
   @Bean
   PublicLocations publicLocations(PublicLocationCache cache) {
     return new PublicLocations(cache, CLOCK);
+  }
+
+  /**
+   * Finds where addresses are, with stored answers.
+   *
+   * @param stored the stored answers
+   * @param google looks addresses up
+   * @param properties the Google Maps settings
+   * @return the geocoder
+   */
+  @Bean
+  Geocoder geocoder(
+      GeocodedAddressRepository stored, GoogleGeocoding google, MapsProperties properties) {
+    return new Geocoder(stored, google, properties, CLOCK);
+  }
+
+  /**
+   * Puts locations on the map and gives the staff map its key.
+   *
+   * @param locations the staff location use cases
+   * @param geocoder finds where addresses are
+   * @param properties the Google Maps settings
+   * @return the use cases
+   */
+  @Bean
+  LocationGeocoding locationGeocoding(
+      LocationManagement locations, Geocoder geocoder, MapsProperties properties) {
+    return new LocationGeocoding(locations, geocoder, properties);
+  }
+
+  /**
+   * Delivery zones and delivery checks.
+   *
+   * @param zones the zone table
+   * @param matches finds the zones that cover a point
+   * @param locations the location table
+   * @param geocoder finds where addresses are
+   * @param events publishes audit events
+   * @param transactionManager runs the read-only part of an address check
+   * @return the use cases
+   */
+  @Bean
+  DeliveryZones deliveryZones(
+      DeliveryZoneRepository zones,
+      DeliveryZoneMatches matches,
+      LocationRepository locations,
+      Geocoder geocoder,
+      ApplicationEventPublisher events,
+      PlatformTransactionManager transactionManager) {
+    TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+    readOnly.setReadOnly(true);
+    return new DeliveryZones(zones, matches, locations, geocoder, events, readOnly);
   }
 }
