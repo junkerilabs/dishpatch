@@ -9,6 +9,78 @@
     "url" : "/"
   } ],
   "paths" : {
+    "/api/v1/admin/billing" : {
+      "get" : {
+        "operationId" : "listPlanStatuses",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "name,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelLocationPlanStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List each location's plan and warnings",
+        "tags" : [ "plan-status-controller" ]
+      }
+    },
     "/api/v1/admin/branding" : {
       "get" : {
         "operationId" : "getBranding",
@@ -10574,6 +10646,332 @@
         "tags" : [ "payment-controller" ]
       }
     },
+    "/api/v1/platform/plans" : {
+      "get" : {
+        "operationId" : "listPlans",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Plan"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the platform's plans",
+        "tags" : [ "plan-controller" ]
+      },
+      "post" : {
+        "operationId" : "createPlan",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewPlanRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "ETag" : {
+                "description" : "The version",
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Another plan has the code"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add a plan",
+        "tags" : [ "plan-controller" ]
+      }
+    },
+    "/api/v1/platform/plans/{planId}" : {
+      "put" : {
+        "operationId" : "updatePlan",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "planId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PlanUpdateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The plan changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change a plan",
+        "tags" : [ "plan-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing" : {
+      "get" : {
+        "operationId" : "getLocationBilling",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LocationBilling"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get a location's billing",
+        "tags" : [ "location-billing-controller" ]
+      },
+      "put" : {
+        "operationId" : "setLocationBilling",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BillingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LocationBilling"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The plan does not exist or is no longer offered"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Set a location's billing",
+        "tags" : [ "location-billing-controller" ]
+      }
+    },
     "/api/v1/users/{userId}/locations" : {
       "get" : {
         "operationId" : "locations",
@@ -11111,6 +11509,75 @@
           }
         },
         "required" : [ "availability" ]
+      },
+      "BillingChange" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "fromPlan" : {
+            "type" : "string"
+          },
+          "fromStatus" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "toPlan" : {
+            "type" : "string"
+          },
+          "toStatus" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          }
+        }
+      },
+      "BillingRequest" : {
+        "type" : "object",
+        "properties" : {
+          "note" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "planId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "trialEndsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "planId", "status" ]
+      },
+      "BillingState" : {
+        "type" : "object",
+        "properties" : {
+          "daysLeft" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "FREE", "TRIAL", "TRIAL_ENDING", "TRIAL_EXPIRED", "ACTIVE", "RENEWAL_DUE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "warning" : {
+            "type" : "string"
+          }
+        }
       },
       "BrandingRequest" : {
         "type" : "object",
@@ -12688,6 +13155,68 @@
           }
         }
       },
+      "LocationBilling" : {
+        "type" : "object",
+        "properties" : {
+          "canceledAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BillingChange"
+            }
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "paidThrough" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "planId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "planName" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/BillingState"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "TRIALING", "ACTIVE", "PAST_DUE", "PAUSED", "CANCELED" ]
+          },
+          "trialEndsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "LocationPlanStatus" : {
+        "type" : "object",
+        "properties" : {
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "plan" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/BillingState"
+          }
+        }
+      },
       "LocationSettings" : {
         "type" : "object",
         "properties" : {
@@ -13119,6 +13648,19 @@
           }
         }
       },
+      "NewPlanRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "pattern" : "[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?"
+          },
+          "terms" : {
+            "$ref" : "#/components/schemas/TermsRequest"
+          }
+        },
+        "required" : [ "code", "terms" ]
+      },
       "NextTier" : {
         "type" : "object",
         "properties" : {
@@ -13286,6 +13828,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelLocationPlanStatus" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LocationPlanStatus"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelLocationSummary" : {
         "type" : "object",
         "properties" : {
@@ -13445,6 +14002,47 @@
             "enum" : [ "REQUIRES_PAYMENT_METHOD", "REQUIRES_CONFIRMATION", "REQUIRES_ACTION", "PROCESSING", "REQUIRES_CAPTURE", "CANCELED", "SUCCEEDED" ]
           }
         }
+      },
+      "Plan" : {
+        "type" : "object",
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "price" : {
+            "type" : "string",
+            "example" : "49.00"
+          },
+          "trialDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "PlanUpdateRequest" : {
+        "type" : "object",
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "terms" : {
+            "$ref" : "#/components/schemas/TermsRequest"
+          }
+        },
+        "required" : [ "active", "terms" ]
       },
       "PointRequest" : {
         "type" : "object",
@@ -14789,6 +15387,31 @@
             }
           }
         }
+      },
+      "TermsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "pattern" : "[A-Z]{3}"
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 80,
+            "minLength" : 0
+          },
+          "price" : {
+            "type" : "string",
+            "example" : "49.00"
+          },
+          "trialDays" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 365,
+            "minimum" : 0
+          }
+        },
+        "required" : [ "currency", "name", "price" ]
       },
       "TierChange" : {
         "type" : "object",
