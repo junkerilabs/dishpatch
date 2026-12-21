@@ -12,6 +12,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -51,12 +52,13 @@ class RefundE2eIT extends ApiE2eTest {
                 aResponse()
                     .withHeader("Content-Type", "application/json")
                     .withBody(
-                        "{\"id\":\"re_e2e\",\"object\":\"refund\",\"amount\":250,"
-                            + "\"status\":\"pending\"}")));
+                        """
+                        {"id":"re_e2e","object":"refund","amount":250,"status":"pending"}\
+                        """)));
     ApiSession owner = signedIn(tenant, Role.OWNER);
 
     owner
-        .post(path(order) + "/quote", Map.of("kind", "FULL"))
+        .post(quotePath(order), Map.of("kind", "FULL"))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -111,7 +113,7 @@ class RefundE2eIT extends ApiE2eTest {
             stripeApi.verify(
                 1,
                 postRequestedFor(urlPathEqualTo("/v1/refunds"))
-                    .withHeader("Idempotency-Key", equalTo("refund-" + refundId))));
+                    .withHeader("Idempotency-Key", equalTo("refund-%s".formatted(refundId)))));
   }
 
   @Test
@@ -141,7 +143,7 @@ class RefundE2eIT extends ApiE2eTest {
     UUID order = paidOrder(tenant);
 
     signedIn(tenant, Role.MANAGER)
-        .post(path(order) + "/quote", Map.of("kind", "FULL"))
+        .post(quotePath(order), Map.of("kind", "FULL"))
         .expectStatus()
         .isNotFound();
     signedIn(tenant, Role.STAFF).get(path(order)).expectStatus().isForbidden();
@@ -154,7 +156,7 @@ class RefundE2eIT extends ApiE2eTest {
         stripeOrders.save(
             tenant,
             cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
-    stripeOrders.paid(tenant, order, "pi_" + UUID.randomUUID().toString().replace("-", ""));
+    stripeOrders.paid(tenant, order, "pi_%s".formatted(TestData.hex(24)));
     return order;
   }
 
@@ -173,6 +175,10 @@ class RefundE2eIT extends ApiE2eTest {
   }
 
   private static String path(UUID order) {
-    return "/api/v1/orders/" + order + "/refunds";
+    return "/api/v1/orders/%s/refunds".formatted(order);
+  }
+
+  private static String quotePath(UUID order) {
+    return "/api/v1/orders/%s/refunds/quote".formatted(order);
   }
 }

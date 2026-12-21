@@ -123,7 +123,8 @@ public class Refund extends TenantOwnedEntity {
   public void recordProviderId(String id) {
     Objects.requireNonNull(id, "id");
     if (externalId != null && !externalId.equals(id)) {
-      throw new IllegalStateException("The refund already has provider id " + externalId);
+      throw new IllegalStateException(
+          "The refund already has provider id %s".formatted(externalId));
     }
     externalId = id;
   }

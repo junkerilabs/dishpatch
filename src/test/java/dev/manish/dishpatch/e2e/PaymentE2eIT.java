@@ -16,7 +16,6 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
-import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;

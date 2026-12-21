@@ -24,6 +24,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -69,7 +70,7 @@ class StripeRefundsTest {
                     location,
                     IntegrationProvider.STRIPE,
                     Map.of(),
-                    Map.of(StripeClients.SECRET_KEY, "sk_not_publishable"))));
+                    Map.of(StripeClients.SECRET_KEY, TestData.secret("sk_test_", 24)))));
     refunds =
         new StripeRefunds(
             new StripeClients(
@@ -106,19 +107,20 @@ class StripeRefundsTest {
                 aResponse()
                     .withHeader("Content-Type", "application/json")
                     .withBody(
-                        "{\"id\":\"re_1\",\"object\":\"refund\",\"amount\":325,"
-                            + "\"status\":\"pending\"}")));
+                        """
+                        {"id":"re_1","object":"refund","amount":325,"status":"pending"}\
+                        """)));
 
     StripeRefunds.ProviderRefund sent = refunds.create(tenantId, refund, "pi_1");
 
     assertThat(sent).isEqualTo(new StripeRefunds.ProviderRefund("re_1", "pending", null));
     STRIPE.verify(
         postRequestedFor(urlPathEqualTo("/v1/refunds"))
-            .withHeader("Idempotency-Key", equalTo("refund-" + refund.getId()))
+            .withHeader("Idempotency-Key", equalTo("refund-%s".formatted(refund.getId())))
             .withRequestBody(containing("payment_intent=pi_1"))
             .withRequestBody(containing("amount=325"))
-            .withRequestBody(containing("metadata[refundId]=" + refund.getId()))
-            .withRequestBody(containing("metadata[tenantId]=" + tenantId)));
+            .withRequestBody(containing("metadata[refundId]=%s".formatted(refund.getId())))
+            .withRequestBody(containing("metadata[tenantId]=%s".formatted(tenantId))));
   }
 
   @Test
