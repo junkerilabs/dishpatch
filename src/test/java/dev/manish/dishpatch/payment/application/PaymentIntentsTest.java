@@ -28,6 +28,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -40,6 +41,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class PaymentIntentsTest {
+
+  private static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
 
   private static final Money TOTAL = Money.of("2.50", "USD");
 
@@ -59,7 +62,7 @@ class PaymentIntentsTest {
   void bindTenant() {
     tenant = TenantContext.open(tenantId);
     when(payments.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
-    when(stripe.publishableKey(locationId)).thenReturn("pk_test_aaaaaaaaaaaa");
+    when(stripe.publishableKey(locationId)).thenReturn(PUBLISHABLE_KEY);
   }
 
   @AfterEach
@@ -76,11 +79,11 @@ class PaymentIntentsTest {
     PaymentStart start = intents.start(orderId, customer);
 
     ArgumentCaptor<NewIntent> created = ArgumentCaptor.forClass(NewIntent.class);
-    verify(stripe).create(created.capture(), eq("order-" + orderId + "-payment-1"));
+    verify(stripe).create(created.capture(), eq("order-%s-payment-1".formatted(orderId)));
     assertThat(created.getValue())
         .isEqualTo(new NewIntent(tenantId, orderId, locationId, "MS-1", TOTAL));
     assertThat(start.clientSecret()).isEqualTo("pi_1_secret");
-    assertThat(start.publishableKey()).isEqualTo("pk_test_aaaaaaaaaaaa");
+    assertThat(start.publishableKey()).isEqualTo(PUBLISHABLE_KEY);
     assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
     assertThat(start.amount()).isEqualTo(TOTAL);
     assertThat(start.toString()).doesNotContain("secret");
@@ -115,7 +118,7 @@ class PaymentIntentsTest {
     intents.start(orderId, customer);
 
     assertThat(live.getStatus()).isEqualTo(PaymentStatus.CANCELED);
-    verify(stripe).create(any(), eq("order-" + orderId + "-payment-2"));
+    verify(stripe).create(any(), eq("order-%s-payment-2".formatted(orderId)));
   }
 
   @Test
@@ -128,7 +131,7 @@ class PaymentIntentsTest {
     intents.start(orderId, customer);
 
     verify(stripe, never()).retrieve(any(), anyString());
-    verify(stripe).create(any(), eq("order-" + orderId + "-payment-4"));
+    verify(stripe).create(any(), eq("order-%s-payment-4".formatted(orderId)));
   }
 
   @Test
@@ -233,7 +236,8 @@ class PaymentIntentsTest {
   }
 
   private Payment stored(int attempt, PaymentStatus status) {
-    Payment payment = Payment.stripe(orderId, locationId, attempt, "pi_" + attempt, status, TOTAL);
+    Payment payment =
+        Payment.stripe(orderId, locationId, attempt, "pi_%d".formatted(attempt), status, TOTAL);
     when(payments.findFirstByOrderIdOrderByAttemptDesc(orderId)).thenReturn(Optional.of(payment));
     when(payments.findById(any())).thenReturn(Optional.of(payment));
     return payment;
@@ -241,7 +245,8 @@ class PaymentIntentsTest {
 
   private static Intent intent(String id, PaymentStatus status) {
     return new Intent(
-        new ReportedPayment(id, status, 250, TOTAL.currency(), Map.of()), id + "_secret");
+        new ReportedPayment(id, status, 250, TOTAL.currency(), Map.of()),
+        "%s_secret".formatted(id));
   }
 
   private void assertRefused(Payer payer, ErrorCode code) {

@@ -22,6 +22,7 @@ import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
@@ -47,10 +48,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 class StripeStub {
 
   /** The webhook secret every test location gets. */
-  static final String WEBHOOK_SECRET = "whsec_not_real";
+  static final String WEBHOOK_SECRET = TestData.secret("whsec_", 32);
 
   /** The publishable key every test location gets. */
-  static final String PUBLISHABLE_KEY = "pk_test_aaaaaaaaaaaa";
+  static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
 
   /**
    * Delivers a webhook as Stripe does, with the raw body and its signature header.
@@ -64,7 +65,7 @@ class StripeStub {
   static ResponseSpec deliver(ApiSession session, UUID location, String event, String signature) {
     return session.send(
         HttpMethod.POST,
-        "/webhooks/stripe/" + location,
+        "/webhooks/stripe/%s".formatted(location),
         event.getBytes(StandardCharsets.UTF_8),
         headers -> headers.set("Stripe-Signature", signature));
   }
@@ -76,12 +77,22 @@ class StripeStub {
    * @return the Stripe-Signature header
    */
   static String signed(String payload) {
+    return signed(payload, WEBHOOK_SECRET);
+  }
+
+  /**
+   * Signs a payload with the given webhook secret, now, as Stripe signs it.
+   *
+   * @param payload the raw body
+   * @param secret the webhook secret
+   * @return the Stripe-Signature header
+   */
+  static String signed(String payload, String secret) {
     try {
       long timestamp = Instant.now().getEpochSecond();
-      return "t="
-          + timestamp
-          + ",v1="
-          + Webhook.Util.computeHmacSha256(WEBHOOK_SECRET, timestamp + "." + payload);
+      String signature =
+          Webhook.Util.computeHmacSha256(secret, "%d.%s".formatted(timestamp, payload));
+      return "t=%d,v1=%s".formatted(timestamp, signature);
     } catch (NoSuchAlgorithmException | InvalidKeyException e) {
       throw new IllegalStateException(e);
     }
@@ -209,7 +220,8 @@ class StripeStub {
                     new LocationIntegration(location, IntegrationProvider.STRIPE);
                 stripe.replaceSettings(Map.of("publishableKey", PUBLISHABLE_KEY));
                 stripe.putSecret(
-                    "secretKey", encrypt(tenant, location, "secretKey", "sk_not_publishable"));
+                    "secretKey",
+                    encrypt(tenant, location, "secretKey", TestData.secret("sk_test_", 24)));
                 stripe.putSecret(
                     "webhookSecret", encrypt(tenant, location, "webhookSecret", WEBHOOK_SECRET));
                 stripe.enable();

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
@@ -96,6 +97,9 @@ class StripeEventProcessorTest {
     when(events.findById(id)).thenReturn(Optional.empty());
 
     processor.process(id);
+
+    verify(events).findById(id);
+    verifyNoMoreInteractions(events);
   }
 
   private IntegrationEvent stored(String type) {

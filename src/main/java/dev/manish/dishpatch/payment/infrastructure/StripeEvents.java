@@ -77,7 +77,8 @@ public class StripeEvents {
       StripeObject object = event.getDataObjectDeserializer().deserializeUnsafe();
       if (!type.isInstance(object)) {
         throw new IllegalArgumentException(
-            "Expected a " + type.getSimpleName() + " in the event, got " + object.getClass());
+            "Expected a %s in the event, got %s"
+                .formatted(type.getSimpleName(), object.getClass()));
       }
       return type.cast(object);
     } catch (EventDataObjectDeserializationException | JsonParseException e) {

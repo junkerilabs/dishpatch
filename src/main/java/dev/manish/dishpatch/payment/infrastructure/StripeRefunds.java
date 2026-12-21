@@ -81,7 +81,7 @@ public class StripeRefunds {
    * @return the key
    */
   static String idempotencyKey(UUID refundId) {
-    return "refund-" + refundId;
+    return "refund-%s".formatted(refundId);
   }
 
   /**

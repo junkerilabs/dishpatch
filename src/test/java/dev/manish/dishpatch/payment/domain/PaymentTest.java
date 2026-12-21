@@ -72,8 +72,10 @@ class PaymentTest {
 
     assertThat(payment.getFlagReason())
         .contains(
-            "The payment does not match its order: the amount paid differs from the order total,"
-                + " the currency paid differs from the order currency.");
+            """
+            The payment does not match its order: the amount paid differs from the order total, \
+            the currency paid differs from the order currency.\
+            """);
     assertThat(payment.getFlaggedAt()).contains(at);
   }
 

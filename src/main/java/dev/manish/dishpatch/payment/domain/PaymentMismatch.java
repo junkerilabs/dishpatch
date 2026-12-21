@@ -46,8 +46,10 @@ public enum PaymentMismatch {
     if (mismatches.isEmpty()) {
       throw new IllegalArgumentException("Nothing to describe");
     }
-    return "The payment does not match its order: "
-        + mismatches.stream().map(PaymentMismatch::description).collect(Collectors.joining(", "))
-        + ".";
+    return "The payment does not match its order: %s."
+        .formatted(
+            mismatches.stream()
+                .map(PaymentMismatch::description)
+                .collect(Collectors.joining(", ")));
   }
 }

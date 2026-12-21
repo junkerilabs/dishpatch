@@ -22,9 +22,10 @@ class StripeEventsTest {
         events.read(
             "payment_intent.succeeded",
             payload(
-                "{\"id\":\"pi_1\",\"object\":\"payment_intent\",\"amount\":1250,"
-                    + "\"currency\":\"usd\",\"status\":\"succeeded\","
-                    + "\"metadata\":{\"orderId\":\"o-1\"}}"));
+                """
+                {"id":"pi_1","object":"payment_intent","amount":1250,"currency":"usd",\
+                "status":"succeeded","metadata":{"orderId":"o-1"}}\
+                """));
 
     assertThat(data)
         .isInstanceOfSatisfying(
@@ -45,8 +46,9 @@ class StripeEventsTest {
             events.read(
                 "charge.dispute.created",
                 payload(
-                    "{\"id\":\"dp_1\",\"object\":\"dispute\","
-                        + "\"payment_intent\":\"pi_1\",\"reason\":\"fraudulent\"}")))
+                    """
+                    {"id":"dp_1","object":"dispute","payment_intent":"pi_1","reason":"fraudulent"}\
+                    """)))
         .isEqualTo(new StripeEvents.Data.DisputeOpened("pi_1", "dp_1", "fraudulent"));
   }
 
@@ -67,9 +69,10 @@ class StripeEventsTest {
 
   private static Map<String, Object> payload(String object) {
     return JSON.readValue(
-        "{\"id\":\"evt_1\",\"object\":\"event\",\"type\":\"x\",\"data\":{\"object\":"
-            + object
-            + "}}",
+        """
+        {"id":"evt_1","object":"event","type":"x","data":{"object":%s}}\
+        """
+            .formatted(object),
         new TypeReference<Map<String, Object>>() {});
   }
 }

@@ -1,8 +1,0 @@
-# Check out text files with LF line endings on every system. The broker's start script and
-# configuration run inside Linux containers, and Spotless rejects CRLF, so a Windows checkout with
-# core.autocrlf=true would otherwise break both.
-* text=auto eol=lf
-
-# Windows-only scripts keep the CRLF line endings they were committed with.
-*.cmd -text
-*.bat -text

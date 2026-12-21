@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
 import com.stripe.exception.SignatureVerificationException;
-import com.stripe.model.Event;
 import com.stripe.net.Webhook;
 import dev.manish.dishpatch.location.IntegrationCredentials;
 import dev.manish.dishpatch.location.LocationIntegrations;
@@ -14,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,8 +31,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class StripeWebhooks {
 
-  /** The Stripe secret that signs a location's webhooks. */
-  static final String WEBHOOK_SECRET = "webhookSecret";
+  /**
+   * The name under which a location stores the secret that signs its webhooks, as {@code
+   * IntegrationProvider.STRIPE} lists it. Only a name; the secret itself is stored encrypted.
+   */
+  static final String WEBHOOK_SECRET_PROPERTY = "webhookSecret";
+
+  /** The unique constraint that holds each Stripe event id once; a clash is a redelivery. */
+  static final String EVENT_ID_CONSTRAINT = "uq_integration_events_provider_external_event_id";
 
   /** How old a signed webhook may be, in seconds, before it counts as a replay. */
   static final long TOLERANCE_SECONDS = Webhook.DEFAULT_TOLERANCE;
@@ -66,7 +72,7 @@ public class StripeWebhooks {
    *
    * @param locationId the location the webhook endpoint belongs to
    * @param body the raw request body, exactly as Stripe signed it
-   * @param signature the {@code Stripe-Signature} header, or null when it is missing
+   * @param signature the {@code Stripe-Signature} header, blank when it is missing
    * @return true when the event was stored now; false for a redelivery of a stored event
    * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} for an unknown location,
    *     {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} when the location has no webhook secret,
@@ -81,20 +87,30 @@ public class StripeWebhooks {
             .orElseThrow(
                 () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location."));
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      String payload = new String(body, StandardCharsets.UTF_8);
-      Event event = verified(locationId, payload, signature);
+      verify(locationId, new String(body, StandardCharsets.UTF_8), signature);
+      Map<String, Object> event = payloadOf(body);
+      // Signed, but not an event: an empty body, a signed null, or an object with no id or type.
+      if (event == null
+          || !(event.get("id") instanceof String eventId)
+          || !(event.get("type") instanceof String type)) {
+        throw invalidSignature();
+      }
       try {
-        inbox.store(locationId, event.getId(), event.getType(), payloadOf(body));
+        inbox.store(locationId, eventId, type, event);
         return true;
-      } catch (DataIntegrityViolationException alreadyStored) {
-        LOG.info("Stripe event {} for location {} was delivered again", event.getId(), locationId);
+      } catch (DataIntegrityViolationException failed) {
+        if (!isRedelivery(failed)) {
+          // Any other integrity failure stored nothing: answer with an error so Stripe retries.
+          throw failed;
+        }
+        LOG.info("Stripe event {} for location {} was delivered again", eventId, locationId);
         return false;
       }
     }
   }
 
-  private Event verified(UUID locationId, String payload, String signature) {
-    if (signature == null || signature.isBlank()) {
+  private void verify(UUID locationId, String payload, String signature) {
+    if (signature.isBlank()) {
       throw invalidSignature();
     }
     IntegrationCredentials credentials =
@@ -104,14 +120,26 @@ public class StripeWebhooks {
                 new DomainException(
                     PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
                     "This location has not set up card payments yet."));
+    String secret = credentials.secrets().get(WEBHOOK_SECRET_PROPERTY);
+    if (secret == null) {
+      throw new DomainException(
+          PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
+          "This location has not saved its Stripe webhook secret yet.");
+    }
     try {
-      return Webhook.constructEvent(
-          payload, signature, credentials.secret(WEBHOOK_SECRET), TOLERANCE_SECONDS, clock);
-    } catch (SignatureVerificationException | RuntimeException rejected) {
-      // A wrong or stale signature, or a signed body Stripe's parser cannot read.
+      // Stripe's own check, the one constructEvent runs, without its event parsing: the body is
+      // read below, and the SDK's parser fails with a NullPointerException on an empty body.
+      Webhook.Signature.verifyHeader(payload, signature, secret, TOLERANCE_SECONDS, clock);
+    } catch (SignatureVerificationException rejected) {
+      // A wrong, stale or missing signature.
       LOG.warn("Refused a Stripe webhook for location {}: {}", locationId, rejected.getMessage());
       throw invalidSignature();
     }
+  }
+
+  private static boolean isRedelivery(DataIntegrityViolationException failed) {
+    return failed.getCause() instanceof ConstraintViolationException violation
+        && EVENT_ID_CONSTRAINT.equals(violation.getConstraintName());
   }
 
   private Map<String, Object> payloadOf(byte[] body) {

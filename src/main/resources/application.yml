@@ -212,6 +212,8 @@ dishpatch:
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
 
+  # refunds.owner-approval-above: refunds above this amount, in the order's currency, need an
+  # owner (KAN-117). Left unset, managers refund any amount at their own locations.
   stripe:
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
@@ -240,10 +242,6 @@ dishpatch:
     password: ${MQTT_WORKER_PASSWORD:}
     # Where printers report on jobs; acknowledgements are matched by ticket id.
     reply-topic: ${MQTT_REPLY_TOPIC:PrintSuccess}
-    # Where printers send their heartbeats, and how long one may stay silent before it shows as
-    # offline.
-    heartbeat-topic: ${MQTT_HEARTBEAT_TOPIC:heartbeat}
-    offline-after: ${PRINTER_OFFLINE_AFTER:90s}
     # How long to wait for each printer acknowledgement, and how often a job that no printer
     # confirmed receiving is sent again.
     ack-timeout: ${PRINT_ACK_TIMEOUT:15s}
