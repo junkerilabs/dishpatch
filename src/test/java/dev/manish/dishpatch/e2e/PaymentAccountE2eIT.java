@@ -39,7 +39,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
   @Test
   void owner_startsOnboarding_twice_forOneAccount_thenReadsStripesStatus() {
     Tenant tenant = newTenant();
-    final UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     String accountId = TestData.secret("acct_", 16);
     stubOnboarding(accountId);
     String email = newEmail();
@@ -136,7 +136,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
   @Test
   void manager_isRefused_andNoAccountIsCreated() {
     Tenant tenant = newTenant();
-    final UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     stubOnboarding(TestData.secret("acct_", 16));
     String email = newEmail();
     saveUser(tenant, email, Role.MANAGER);
@@ -152,7 +152,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
   @Test
   void signedOutCaller_isRefused() {
     Tenant tenant = newTenant();
-    final UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     ApiSession stranger = browser(tenant);
 
     stranger.post(onboardingPath(location), null).expectStatus().isUnauthorized();
@@ -164,7 +164,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
   @Test
   void anotherRestaurantsLocation_isNotFound() {
     Tenant mine = newTenant();
-    UUID theirs = stripeAccounts.saveLocation(newTenant());
+    UUID theirs = stripeAccounts.saveUnconnectedLocation(newTenant());
     String email = newEmail();
     saveUser(mine, email, Role.OWNER);
     ApiSession owner = browser(mine);

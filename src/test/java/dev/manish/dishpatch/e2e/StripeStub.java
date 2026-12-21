@@ -17,7 +17,10 @@ import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentAccount;
+import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.infrastructure.PaymentAccountRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
@@ -30,6 +33,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -51,8 +55,18 @@ class StripeStub {
   /** The webhook secret every test location gets. */
   static final String WEBHOOK_SECRET = TestData.secret("whsec_", 32);
 
-  /** The publishable key every test location gets. */
+  /** The platform's publishable key, which every location's checkout uses. */
   static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
+
+  /**
+   * The connected account a test location's Stripe calls go to.
+   *
+   * @param location the location
+   * @return Stripe's id for its account
+   */
+  static String accountId(UUID location) {
+    return "acct_%s".formatted(location.toString().replace("-", "").substring(0, 16));
+  }
 
   /**
    * Delivers a webhook as Stripe does, with the raw body and its signature header.
@@ -109,6 +123,7 @@ class StripeStub {
     return registry -> {
       registry.add("dishpatch.stripe.api-base", stripeApi::baseUrl);
       registry.add("dishpatch.stripe.max-network-retries", () -> 0);
+      registry.add("dishpatch.stripe.platform.publishable-key", () -> PUBLISHABLE_KEY);
     };
   }
 
@@ -116,9 +131,10 @@ class StripeStub {
   StripeAccounts stripeAccounts(
       LocationRepository locations,
       LocationIntegrationRepository integrations,
+      PaymentAccountRepository accounts,
       SecretCipher cipher,
       TransactionTemplate transactions) {
-    return new StripeAccounts(locations, integrations, cipher, transactions);
+    return new StripeAccounts(locations, integrations, accounts, cipher, transactions);
   }
 
   @Bean
@@ -231,50 +247,83 @@ class StripeStub {
     }
   }
 
-  /** Saves locations with Stripe turned on. */
+  /** Saves locations that take card payments through a connected Stripe account. */
   record StripeAccounts(
       LocationRepository locations,
       LocationIntegrationRepository integrations,
+      PaymentAccountRepository accounts,
       SecretCipher cipher,
       TransactionTemplate transactions) {
 
     /**
-     * Saves a location with an enabled Stripe account whose keys are encrypted as the settings
-     * screen saves them.
+     * Saves a location with a connected account that Stripe lets take charges, named by {@link
+     * #accountId(UUID)}. Until KAN-217 moves webhooks to the platform's Connect endpoint, the
+     * location also keeps its old Stripe settings, encrypted as the settings screen saves them.
      *
      * @param tenant the restaurant
      * @return the location id
      */
     UUID saveLocation(Tenant tenant) {
-      return TwoTenants.as(
+      return saveLocation(tenant, true);
+    }
+
+    /**
+     * Saves a location with a connected account, which Stripe may not let take charges yet, as
+     * while the restaurant is still onboarding.
+     *
+     * @param tenant the restaurant
+     * @param chargesEnabled whether Stripe lets the account take charges
+     * @return the location id
+     */
+    UUID saveLocation(Tenant tenant, boolean chargesEnabled) {
+      UUID location = saveUnconnectedLocation(tenant);
+      TwoTenants.as(
           tenant,
           () ->
               transactions.execute(status -> {
-                UUID location =
-                    locations
-                        .save(
-                            new Location(
-                                "main-%s".formatted(TestData.hex(6)),
-                                "Main Street",
-                                new PostalAddress(
-                                    "1 Main St", null, "New York", "NY", "10001", "US"),
-                                "+12125550123",
-                                ZoneId.of("America/New_York"),
-                                Currency.getInstance("USD"),
-                                "MS-"))
-                        .getId();
+                PaymentAccount account = new PaymentAccount(location, accountId(location));
+                account.report(
+                    new AccountStatus(chargesEnabled, chargesEnabled, chargesEnabled, List.of()),
+                    Instant.now());
+                accounts.saveAndFlush(account);
+                // The old per-location settings stay complete until KAN-232 removes them; only
+                // the webhook secret is still read.
                 LocationIntegration stripe =
                     new LocationIntegration(location, IntegrationProvider.STRIPE);
-                stripe.replaceSettings(Map.of("publishableKey", PUBLISHABLE_KEY));
+                stripe.replaceSettings(Map.of("publishableKey", TestData.secret("pk_test_", 24)));
                 stripe.putSecret(
                     "secretKey",
                     encrypt(tenant, location, "secretKey", TestData.secret("sk_test_", 24)));
                 stripe.putSecret(
                     "webhookSecret", encrypt(tenant, location, "webhookSecret", WEBHOOK_SECRET));
                 stripe.enable();
-                integrations.saveAndFlush(stripe);
-                return location;
+                return integrations.saveAndFlush(stripe);
               }));
+      return location;
+    }
+
+    /**
+     * Saves a location that has not connected a Stripe account yet.
+     *
+     * @param tenant the restaurant
+     * @return the location id
+     */
+    UUID saveUnconnectedLocation(Tenant tenant) {
+      return TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(status ->
+                  locations
+                      .save(
+                          new Location(
+                              "main-%s".formatted(TestData.hex(6)),
+                              "Main Street",
+                              new PostalAddress("1 Main St", null, "New York", "NY", "10001", "US"),
+                              "+12125550123",
+                              ZoneId.of("America/New_York"),
+                              Currency.getInstance("USD"),
+                              "MS-"))
+                      .getId()));
     }
 
     private String encrypt(Tenant tenant, UUID location, String name, String plain) {
