@@ -150,13 +150,16 @@ public class MenuModifiers {
   @Transactional
   public ModifierGroup archive(
       StaffMember staff, UUID groupId, IfMatch precondition, boolean archived) {
-    ModifierGroup group = editable(staff, groupId, precondition);
-    if (archived && !group.isArchived()) {
-      group.archive(clock.instant());
-    } else if (!archived && group.isArchived()) {
-      group.restore();
-    } else {
+    ModifierGroup group = checked(staff, groupId, precondition);
+    if (archived == group.isArchived()) {
+      // Already as asked, so the menu revision and every client's ETag stay as they are.
       return group;
+    }
+    access.lock(group.getLocationId().orElse(null));
+    if (archived) {
+      group.archive(clock.instant());
+    } else {
+      group.restore();
     }
     return save(group);
   }
@@ -224,11 +227,12 @@ public class MenuModifiers {
   @Transactional
   public ModifierGroup archiveChoice(
       StaffMember staff, UUID groupId, UUID choiceId, IfMatch precondition) {
-    ModifierGroup group = editable(staff, groupId, precondition);
+    ModifierGroup group = checked(staff, groupId, precondition);
     ModifierChoice choice = choice(group, choiceId);
     if (choice.isArchived()) {
       return group;
     }
+    access.lock(group.getLocationId().orElse(null));
     choice.archive(clock.instant());
     checkLimits(group.getMinChoices(), max(group), group.activeChoiceCount());
     return save(group);
@@ -240,10 +244,12 @@ public class MenuModifiers {
    * @param staff the signed-in owner or manager
    * @param groupId the group
    * @return the rows, by choice and location
+   * @throws DomainException with {@link MenuErrorCode#MODIFIER_GROUP_NOT_SHARED} for a group that
+   *     belongs to one location
    */
   @Transactional(readOnly = true)
   public List<ModifierChoiceLocation> choiceLocations(StaffMember staff, UUID groupId) {
-    ModifierGroup group = group(groupId);
+    ModifierGroup group = shared(staff, groupId);
     List<UUID> choiceIds = group.getChoices().stream().map(ModifierChoice::getId).toList();
     return choiceLocations.findByChoiceIdInOrderByChoiceIdAscLocationIdAsc(choiceIds).stream()
         .filter(row -> staff.worksAt(row.getLocationId()))
@@ -371,13 +377,24 @@ public class MenuModifiers {
    */
   private void requireSharedChoiceAt(
       StaffMember staff, UUID groupId, UUID choiceId, UUID locationId) {
+    choice(shared(staff, groupId), choiceId);
+    access.requireLocation(staff, locationId);
+  }
+
+  /**
+   * A group shared by every location. For a location's own group, the worker must work at that
+   * location before they learn that it is not shared, so a manager cannot probe other locations'
+   * groups.
+   */
+  private ModifierGroup shared(StaffMember staff, UUID groupId) {
     ModifierGroup group = group(groupId);
-    if (group.getLocationId().isPresent()) {
+    Optional<UUID> owner = group.getLocationId();
+    if (owner.isPresent()) {
+      staff.requireWorksAt(owner.get());
       throw new DomainException(
           MenuErrorCode.MODIFIER_GROUP_NOT_SHARED, "Change a location's own group directly");
     }
-    choice(group, choiceId);
-    access.requireLocation(staff, locationId);
+    return group;
   }
 
   private ModifierGroup editable(StaffMember staff, UUID groupId, IfMatch precondition) {

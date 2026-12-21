@@ -18,6 +18,7 @@ import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -321,6 +322,20 @@ public class ModifierGroupController {
   @Operation(
       operationId = "listModifierChoiceLocations",
       summary = "List the locations' own availability for a shared group's choices")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content =
+          @Content(
+              array =
+                  @ArraySchema(schema = @Schema(implementation = ChoiceLocationResponse.class))))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The group belongs to one location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public List<ChoiceLocationResponse> choiceLocations(
       @AuthenticationPrincipal Jwt accessToken, @PathVariable UUID groupId) {
     return modifiers.choiceLocations(staff(accessToken), groupId).stream()

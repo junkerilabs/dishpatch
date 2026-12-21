@@ -111,6 +111,36 @@ class ModifierGroupE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void aLocationsOwnGroup_hasNoPerLocationAvailabilityToList() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant);
+    ApiSession owner = signIn(tenant, Role.OWNER);
+    String groupId =
+        post(
+                owner,
+                GROUPS,
+                Map.of(
+                    "locationId",
+                    location.toString(),
+                    "name",
+                    "Sauce",
+                    "minChoices",
+                    0,
+                    "choices",
+                    List.of(Map.of("name", "Mint"))))
+            .get("id")
+            .asString();
+
+    owner
+        .get("%s/%s/locations".formatted(GROUPS, groupId))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("MODIFIER_GROUP_NOT_SHARED");
+  }
+
+  @Test
   void manager_cannotAddSharedGroups() {
     Tenant tenant = newTenant();
     ApiSession manager = signIn(tenant, Role.MANAGER);

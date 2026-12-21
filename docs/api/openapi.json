@@ -9175,6 +9175,16 @@
             },
             "description" : "OK"
           },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The group belongs to one location"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {

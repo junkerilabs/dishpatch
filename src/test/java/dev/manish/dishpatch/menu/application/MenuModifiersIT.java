@@ -260,6 +260,39 @@ class MenuModifiersIT {
   }
 
   @Test
+  void archivingWhatIsAlreadySo_keepsTheVersionAndTheMenuRevision() {
+    ModifierGroup group = shared(new Limits(0, null));
+    UUID hot = group.getChoices().get(1).getId();
+    ModifierGroup changed =
+        as(() -> modifiers.archiveChoice(owner, group.getId(), hot, ifMatch(group.getVersion())));
+    final Revisions before = as(() -> revisions.current(main));
+
+    ModifierGroup stillActive =
+        as(() -> modifiers.archive(owner, group.getId(), ifMatch(changed.getVersion()), false));
+    ModifierGroup choiceStillArchived =
+        as(() -> modifiers.archiveChoice(owner, group.getId(), hot, ifMatch(changed.getVersion())));
+
+    assertThat(stillActive.getVersion()).isEqualTo(changed.getVersion());
+    assertThat(choiceStillArchived.getVersion()).isEqualTo(changed.getVersion());
+    assertThat(as(() -> revisions.current(main))).isEqualTo(before);
+  }
+
+  @Test
+  void choiceLocations_refuseOneLocationsGroup_onlyToWorkersThere() {
+    UUID airport = saveLocation("airport");
+    StaffMember manager = StaffMember.at(UUID.randomUUID(), Set.of(main));
+    ModifierGroup local =
+        as(() -> modifiers.create(owner, airport, "Sauce", new Limits(0, null), SPICE));
+
+    assertCode(
+        () -> modifiers.choiceLocations(owner, local.getId()),
+        MenuErrorCode.MODIFIER_GROUP_NOT_SHARED);
+    assertCode(
+        () -> modifiers.choiceLocations(manager, local.getId()),
+        LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
+  }
+
+  @Test
   void offer_setsTheItemsGroups_andRefusesGroupsItCannotHave() {
     UUID category = as(() -> categories.create(owner, null, "Mains", "")).getId();
     MenuItem item =
