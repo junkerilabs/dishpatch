@@ -146,6 +146,18 @@ The product owner answered or approved these entries on 2026-12-19.
 | [BR-022](business-rules-log.md#br-022-closed-for-today-follows-the-servers-date) | None: each row runs with the clock at the time checked, so the server's zone cannot change it |
 | [BR-023](business-rules-log.md#br-023-staff-can-move-an-unpaid-online-order-forward) | `unpaid-01` to `unpaid-05` |
 
+## Menu (KAN-91)
+
+| File | Rows | What it pins | Run by |
+| --- | --- | --- | --- |
+| `menu/public-menu.csv` | 10 | Which items a location's public menu shows, at what price and availability: shared items with location price and visibility overrides, items for one location only, hidden items and items sold out for a while | KAN-91 |
+
+Each row sets up one item and at most one override for location A, then reads the public menu of
+locations A and B. Rows whose `source` names the Dec 19 menu decision pin behaviour the product
+owner approved for the new backend (both menu models), not a legacy result. The public menu
+shows availability as `available`: `AVAILABLE` reads as `true`, and `SOLD_OUT` as `false` with
+`soldOutUntil` set when the row sells the item out for a while.
+
 ## Sign-in (KAN-68)
 
 | File | Rows | What it pins | Run by |
