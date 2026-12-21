@@ -123,6 +123,7 @@ class AuditLogIT {
       login(email, wrongPassword, null).andExpect(status().isUnauthorized());
     }
     login(email, password, null).andExpect(status().isUnauthorized());
+    login(email, wrongPassword, null).andExpect(status().isUnauthorized());
 
     assertThat(actions())
         .containsExactly(
@@ -132,6 +133,7 @@ class AuditLogIT {
             "SIGN_IN_FAILED",
             "SIGN_IN_FAILED",
             "ACCOUNT_LOCKED",
+            "SIGN_IN_WHILE_LOCKED",
             "SIGN_IN_WHILE_LOCKED");
   }
 
