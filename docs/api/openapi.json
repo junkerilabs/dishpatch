@@ -5671,7 +5671,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "balance, lifetimePoints, lastActivityAt, name or joinedAt, then asc or desc",
+          "description" : "balance, lifetimePoints, lastActivityAt, name or joinedAt; asc or desc",
           "in" : "query",
           "name" : "sort",
           "required" : false,
@@ -5746,6 +5746,102 @@
           }
         },
         "summary" : "Page the loyalty members",
+        "tags" : [ "loyalty-member-admin-controller" ]
+      }
+    },
+    "/api/v1/loyalty/members/export" : {
+      "get" : {
+        "operationId" : "exportLoyaltyMembers",
+        "parameters" : [ {
+          "description" : "Part of the member's name or email",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Only members in this tier",
+          "in" : "query",
+          "name" : "tierId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only members with no tier",
+          "in" : "query",
+          "name" : "withoutTier",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
+          "description" : "Only members with points (true) or none (false)",
+          "in" : "query",
+          "name" : "hasBalance",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "description" : "balance, lifetimePoints, lastActivityAt, name or joinedAt; asc or desc",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "balance,desc",
+            "pattern" : "[A-Za-z]+(,(asc|desc|ASC|DESC))?"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "At most 50,000 rows, in the order asked for"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A filter or sort is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Export the loyalty members as CSV",
         "tags" : [ "loyalty-member-admin-controller" ]
       }
     },
@@ -6118,7 +6214,7 @@
             "format" : "date"
           }
         }, {
-          "description" : "The IANA time zone the days are counted in",
+          "description" : "The IANA time zone the days are counted in; UTC when absent",
           "in" : "query",
           "name" : "timeZone",
           "required" : false,
@@ -6275,6 +6371,278 @@
         },
         "summary" : "Read the loyalty program",
         "tags" : [ "loyalty-program-controller" ]
+      }
+    },
+    "/api/v1/loyalty/redemptions" : {
+      "get" : {
+        "operationId" : "listLoyaltyRedemptions",
+        "parameters" : [ {
+          "description" : "The first local day",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last local day, inclusive",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The IANA time zone the days are counted in; UTC when absent",
+          "in" : "query",
+          "name" : "timeZone",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "UTC",
+            "maxLength" : 64,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Rewards or pay with points; absent for both",
+          "in" : "query",
+          "name" : "kind",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "REWARD", "POINTS" ]
+          }
+        }, {
+          "description" : "Only redemptions of this reward",
+          "in" : "query",
+          "name" : "rewardId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only this member's redemptions",
+          "in" : "query",
+          "name" : "userId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Part of the member's name or email",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Include redemptions given back; false when absent",
+          "in" : "query",
+          "name" : "includeReversed",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most rows on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 25,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RedemptionPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A filter, cursor or size is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the points members spent, newest first",
+        "tags" : [ "loyalty-ledger-controller" ]
+      }
+    },
+    "/api/v1/loyalty/redemptions/export" : {
+      "get" : {
+        "operationId" : "exportLoyaltyRedemptions",
+        "parameters" : [ {
+          "description" : "The first local day",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last local day, inclusive",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The IANA time zone the days are counted in; UTC when absent",
+          "in" : "query",
+          "name" : "timeZone",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "UTC",
+            "maxLength" : 64,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Rewards or pay with points; absent for both",
+          "in" : "query",
+          "name" : "kind",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "REWARD", "POINTS" ]
+          }
+        }, {
+          "description" : "Only redemptions of this reward",
+          "in" : "query",
+          "name" : "rewardId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only this member's redemptions",
+          "in" : "query",
+          "name" : "userId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Part of the member's name or email",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Include redemptions given back; false when absent",
+          "in" : "query",
+          "name" : "includeReversed",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "At most 50,000 rows, newest first"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A filter is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Export the points members spent as CSV, newest first",
+        "tags" : [ "loyalty-ledger-controller" ]
       }
     },
     "/api/v1/loyalty/rewards" : {
@@ -7342,6 +7710,286 @@
         },
         "summary" : "Change a loyalty tier",
         "tags" : [ "loyalty-tier-controller" ]
+      }
+    },
+    "/api/v1/loyalty/transactions" : {
+      "get" : {
+        "operationId" : "listLoyaltyTransactions",
+        "parameters" : [ {
+          "description" : "The first local day",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last local day, inclusive",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The IANA time zone the days are counted in; UTC when absent",
+          "in" : "query",
+          "name" : "timeZone",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "UTC",
+            "maxLength" : 64,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Kinds of change to include; none for every kind",
+          "in" : "query",
+          "name" : "type",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+            },
+            "uniqueItems" : true
+          }
+        }, {
+          "description" : "Only rows this campaign paid",
+          "in" : "query",
+          "name" : "campaignId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only rows that bought this reward",
+          "in" : "query",
+          "name" : "rewardId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only this member's rows",
+          "in" : "query",
+          "name" : "userId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Part of the member's name or email",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most rows on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 25,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LedgerPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A filter, cursor or size is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page every member's points history, newest first",
+        "tags" : [ "loyalty-ledger-controller" ]
+      }
+    },
+    "/api/v1/loyalty/transactions/export" : {
+      "get" : {
+        "operationId" : "exportLoyaltyTransactions",
+        "parameters" : [ {
+          "description" : "The first local day",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last local day, inclusive",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The IANA time zone the days are counted in; UTC when absent",
+          "in" : "query",
+          "name" : "timeZone",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "UTC",
+            "maxLength" : 64,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Kinds of change to include; none for every kind",
+          "in" : "query",
+          "name" : "type",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+            },
+            "uniqueItems" : true
+          }
+        }, {
+          "description" : "Only rows this campaign paid",
+          "in" : "query",
+          "name" : "campaignId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only rows that bought this reward",
+          "in" : "query",
+          "name" : "rewardId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only this member's rows",
+          "in" : "query",
+          "name" : "userId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Part of the member's name or email",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "At most 50,000 rows, newest first"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A filter is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Export every member's points history as CSV, newest first",
+        "tags" : [ "loyalty-ledger-controller" ]
       }
     },
     "/api/v1/me" : {
@@ -11816,6 +12464,59 @@
           },
           "largeItems" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "Redemption" : {
+        "type" : "object",
+        "properties" : {
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "REWARD", "POINTS" ]
+          },
+          "member" : {
+            "$ref" : "#/components/schemas/LedgerMember"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "pointsSpent" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "reversedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "rewardId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "rewardName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "RedemptionPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "redemptions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Redemption"
+            }
           }
         }
       },
