@@ -1,0 +1,249 @@
+package dev.manish.dishpatch.printing.infrastructure;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.hivemq.client.mqtt.MqttClient;
+import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
+import com.hivemq.client.mqtt.datatypes.MqttQos;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient.Mqtt3Publishes;
+import com.hivemq.client.mqtt.mqtt3.message.publish.Mqtt3Publish;
+import dev.manish.dishpatch.support.TestData;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.Key;
+import java.security.KeyStore;
+import java.security.cert.Certificate;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import javax.net.ssl.TrustManagerFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.utility.MountableFile;
+
+/**
+ * The staging and production broker configuration (KAN-205) with a throwaway certificate: clients
+ * connect only over TLS, each printer reads only its own command topic, and the worker role sends
+ * jobs and reads replies without the "#" it has in local development.
+ */
+class DeployBrokerIT {
+
+  private static final String WORKER = "dishpatch-worker";
+  private static final String WORKER_PASSWORD = TestData.password();
+  private static final String PRINTER = "DEPLOYPRINTER1";
+  private static final String OTHER_PRINTER = "DEPLOYPRINTER2";
+  private static final String PRINTER_PASSWORD = TestData.password();
+  private static final char[] STORE_PASSWORD = TestData.password().toCharArray();
+  private static final Duration QUIET = Duration.ofSeconds(1);
+
+  @TempDir static Path certificates;
+
+  private static GenericContainer<?> broker;
+  private static KeyStore keyStore;
+
+  @BeforeAll
+  static void start() throws Exception {
+    keyStore = selfSignedCertificate(certificates.resolve("broker.p12"));
+    Path fullchain = certificates.resolve("fullchain.pem");
+    Path privkey = certificates.resolve("privkey.pem");
+    Files.writeString(
+        fullchain, pem("CERTIFICATE", keyStore.getCertificate("broker").getEncoded()));
+    Key key = keyStore.getKey("broker", STORE_PASSWORD);
+    Files.writeString(privkey, pem("PRIVATE KEY", key.getEncoded()));
+
+    broker =
+        new GenericContainer<>(MosquittoContainer.IMAGE)
+            .withEnv("MQTT_WORKER_USERNAME", WORKER)
+            .withEnv("MQTT_WORKER_PASSWORD", WORKER_PASSWORD)
+            .withEnv(
+                "MQTT_PRINTER_ACCOUNTS",
+                "%s:%s %s:%s".formatted(PRINTER, PRINTER_PASSWORD, OTHER_PRINTER, PRINTER_PASSWORD))
+            .withCopyFileToContainer(
+                MountableFile.forHostPath("deploy/mosquitto/mosquitto.conf"),
+                "/mosquitto/config/mosquitto.conf")
+            .withCopyFileToContainer(
+                MountableFile.forHostPath("deploy/mosquitto/acl"), "/mosquitto/config/acl")
+            .withCopyFileToContainer(
+                MountableFile.forHostPath("docker/mosquitto/start.sh"),
+                "/mosquitto/config/start.sh")
+            // Readable by the broker's own user; on a real host only that user reads the key.
+            .withCopyFileToContainer(
+                MountableFile.forHostPath(fullchain, 0644), "/mosquitto/certs/fullchain.pem")
+            .withCopyFileToContainer(
+                MountableFile.forHostPath(privkey, 0644), "/mosquitto/certs/privkey.pem")
+            .withCreateContainerCmdModifier(
+                cmd -> cmd.withEntrypoint("/bin/sh", "/mosquitto/config/start.sh"))
+            .withExposedPorts(8883)
+            .waitingFor(Wait.forListeningPort())
+            .withStartupTimeout(Duration.ofSeconds(60));
+    broker.start();
+  }
+
+  @AfterAll
+  static void stop() {
+    if (broker != null) {
+      broker.stop();
+    }
+  }
+
+  @Test
+  void printer_receivesOnlyItsOwnJobs_andTheWorkerReadsItsReplies() throws Exception {
+    Mqtt3BlockingClient worker = connect(WORKER, WORKER_PASSWORD);
+    Mqtt3BlockingClient printer = connect(PRINTER, PRINTER_PASSWORD);
+    Mqtt3BlockingClient other = connect(OTHER_PRINTER, PRINTER_PASSWORD);
+    try (Mqtt3Publishes workerInbox = worker.publishes(MqttGlobalPublishFilter.ALL);
+        Mqtt3Publishes printerInbox = printer.publishes(MqttGlobalPublishFilter.ALL);
+        Mqtt3Publishes otherInbox = other.publishes(MqttGlobalPublishFilter.ALL)) {
+      worker.subscribeWith().topicFilter("PrintSuccess").qos(MqttQos.AT_LEAST_ONCE).send();
+      printer.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
+      // Refused by the access rules: another printer's command topic.
+      other.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
+
+      send(worker, "Prn" + PRINTER, "job");
+      assertThat(text(printerInbox.receive(5, TimeUnit.SECONDS))).contains("job");
+      assertThat(otherInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
+
+      send(printer, "PrintSuccess", "4;[" + PRINTER + "];9800;ticket");
+      assertThat(text(workerInbox.receive(5, TimeUnit.SECONDS))).contains("ticket");
+    } finally {
+      worker.disconnect();
+      printer.disconnect();
+      other.disconnect();
+    }
+  }
+
+  @Test
+  void worker_cannotReadPrinterCommandTopics() throws Exception {
+    Mqtt3BlockingClient worker = connect(WORKER, WORKER_PASSWORD);
+    Mqtt3BlockingClient printer = connect(PRINTER, PRINTER_PASSWORD);
+    try (Mqtt3Publishes workerInbox = worker.publishes(MqttGlobalPublishFilter.ALL)) {
+      worker.subscribeWith().topicFilter("#").qos(MqttQos.AT_LEAST_ONCE).send();
+
+      send(worker, "Prn" + PRINTER, "job");
+
+      assertThat(workerInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
+    } finally {
+      worker.disconnect();
+      printer.disconnect();
+    }
+  }
+
+  @Test
+  void client_withoutTls_isRefused() {
+    Mqtt3BlockingClient plain =
+        MqttClient.builder()
+            .useMqttVersion3()
+            .identifier("plain-" + UUID.randomUUID())
+            .serverHost(broker.getHost())
+            .serverPort(broker.getMappedPort(8883))
+            .buildBlocking();
+
+    assertThatThrownBy(() ->
+            plain
+                .connectWith()
+                .simpleAuth()
+                .username(WORKER)
+                .password(WORKER_PASSWORD.getBytes(StandardCharsets.UTF_8))
+                .applySimpleAuth()
+                .send())
+        .isInstanceOf(RuntimeException.class);
+  }
+
+  private static Mqtt3BlockingClient connect(String user, String password) throws Exception {
+    TrustManagerFactory trust =
+        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+    KeyStore trusted = KeyStore.getInstance(KeyStore.getDefaultType());
+    trusted.load(null, null);
+    Certificate certificate = keyStore.getCertificate("broker");
+    trusted.setCertificateEntry("broker", certificate);
+    trust.init(trusted);
+    Mqtt3BlockingClient client =
+        MqttClient.builder()
+            .useMqttVersion3()
+            .identifier(user + "-" + UUID.randomUUID())
+            .serverHost(broker.getHost())
+            .serverPort(broker.getMappedPort(8883))
+            .sslConfig()
+            .trustManagerFactory(trust)
+            .applySslConfig()
+            .buildBlocking();
+    client
+        .connectWith()
+        .simpleAuth()
+        .username(user)
+        .password(password.getBytes(StandardCharsets.UTF_8))
+        .applySimpleAuth()
+        .send();
+    return client;
+  }
+
+  private static void send(Mqtt3BlockingClient client, String topic, String payload) {
+    client
+        .publishWith()
+        .topic(topic)
+        .qos(MqttQos.AT_LEAST_ONCE)
+        .payload(payload.getBytes(StandardCharsets.US_ASCII))
+        .send();
+  }
+
+  private static String text(Optional<Mqtt3Publish> publish) {
+    return publish
+        .map(p -> new String(p.getPayloadAsBytes(), StandardCharsets.US_ASCII))
+        .orElse("");
+  }
+
+  /** Makes a self-signed certificate for localhost with the JDK's own keytool. */
+  private static KeyStore selfSignedCertificate(Path store) throws Exception {
+    Path keytool = Path.of(System.getProperty("java.home"), "bin", "keytool");
+    Process process =
+        new ProcessBuilder(
+                keytool.toString(),
+                "-genkeypair",
+                "-alias",
+                "broker",
+                "-keyalg",
+                "EC",
+                "-groupname",
+                "secp256r1",
+                "-dname",
+                "CN=localhost",
+                "-ext",
+                "SAN=dns:localhost,ip:127.0.0.1",
+                "-validity",
+                "2",
+                "-storetype",
+                "PKCS12",
+                "-keystore",
+                store.toString(),
+                "-storepass",
+                new String(STORE_PASSWORD))
+            .redirectErrorStream(true)
+            .start();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    if (process.waitFor() != 0) {
+      throw new IOException("keytool failed: %s".formatted(output));
+    }
+    KeyStore loaded = KeyStore.getInstance("PKCS12");
+    try (InputStream in = Files.newInputStream(store)) {
+      loaded.load(in, STORE_PASSWORD);
+    }
+    return loaded;
+  }
+
+  private static String pem(String type, byte[] der) {
+    String body =
+        Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(der);
+    return "-----BEGIN %s-----%n%s%n-----END %s-----%n".formatted(type, body, type);
+  }
+}
