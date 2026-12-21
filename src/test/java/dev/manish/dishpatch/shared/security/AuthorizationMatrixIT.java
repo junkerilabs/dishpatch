@@ -115,6 +115,12 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
+  /** A coupon that passes validation. */
+  private static final String SAMPLE_COUPON =
+      """
+      {"code":"SAVE10","type":"PERCENTAGE","percentOff":"10","validFrom":"2027-01-01T00:00:00Z"}\
+      """;
+
   /** Owners and managers, who organize the menu. */
   private static final Set<Caller> MENU_EDITORS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -467,7 +473,19 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
               PUBLIC,
-              json("id", "evt_test", "type", "payment_intent.succeeded")));
+              json("id", "evt_test", "type", "payment_intent.succeeded")),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/coupons/{couponId}",
+              EnumSet.of(Caller.OWNER),
+              SAMPLE_COUPON),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/coupons/{couponId}/archive", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/coupons/{couponId}/restore", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
