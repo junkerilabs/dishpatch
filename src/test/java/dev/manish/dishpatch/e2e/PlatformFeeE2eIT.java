@@ -27,7 +27,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
   private static final String TIERS = "/api/v1/platform/fees/tiers";
   private static final String RATES = "/api/v1/platform/fees/processing-rates";
 
-  /** The placeholder USD tier the migration seeds, in effect since 2026. */
+  /** The flat $1.00 USD tier the migration seeds, in effect since 2026. */
   private static final String SEEDED_TIER = "0194a000-0000-7000-8000-000000000001";
 
   /** Starts long after any test runs, so these rows never price an order. */
