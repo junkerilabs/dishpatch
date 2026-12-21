@@ -130,15 +130,16 @@ class IntegrationRepositoriesIT {
   }
 
   @Test
-  void redeliveredWebhook_isRefused_evenForAnotherRestaurant() {
+  void redeliveredWebhook_isRefused_evenAtAnotherLocation_butAnotherRestaurantKeepsItsOwnCopy() {
     String eventId = "evt_%s".formatted(UUID.randomUUID());
     saveReceived(owner(), saveLocation(owner()), eventId);
     final UUID otherLocation = saveLocation(other());
 
     assertThatThrownBy(() -> saveReceived(owner(), saveLocation(owner(), "second"), eventId))
         .isInstanceOf(DataIntegrityViolationException.class);
-    assertThatThrownBy(() -> saveReceived(other(), otherLocation, eventId))
-        .isInstanceOf(DataIntegrityViolationException.class);
+    // One Stripe account sends its events to every endpoint, so another restaurant on the same
+    // account receives the same id and must be able to store it.
+    saveReceived(other(), otherLocation, eventId);
     assertThat(
             inTransaction(
                 owner(),
