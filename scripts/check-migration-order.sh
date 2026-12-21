@@ -10,7 +10,8 @@ set -euo pipefail
 readonly DIR=src/main/resources/db/migration
 readonly BASE_SHA="${1:-}"
 
-versions() { sed -nE 's|^(.*/)?V([0-9][0-9._]*)__.*\.sql$|\2|p' | tr _ . | sort -V; }
+# Flyway treats V401, V401_0 and V401.0 as one version, so trailing zero parts are dropped.
+versions() { sed -nE 's|^(.*/)?V([0-9][0-9._]*)__.*\.sql$|\2|p' | tr _ . | sed -E 's/(\.0+)+$//' | sort -V; }
 
 duplicates=$(git ls-files "$DIR" | versions | uniq -d)
 if [ -n "$duplicates" ]; then

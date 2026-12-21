@@ -40,6 +40,9 @@ run_case no-new-migration 0 'true'
 run_case next-number 0 "echo 'select 1;' > $DIR/V401__next.sql"
 run_case lower-number 1 "echo 'select 1;' > $DIR/V208__lower.sql"
 run_case same-number 1 "echo 'select 1;' > $DIR/V400__again.sql"
+run_case duplicate-above-latest 1 "echo 'select 1;' > $DIR/V401__a.sql; echo 'select 1;' > $DIR/V401__b.sql"
+run_case same-version-with-zero-part 1 "echo 'select 1;' > $DIR/V401__a.sql; echo 'select 1;' > $DIR/V401_0__b.sql"
+run_case dotted-version-above-latest 0 "echo 'select 1;' > $DIR/V400_1__point.sql"
 run_case renamed-to-lower 1 "git mv $DIR/V400__latest.sql $DIR/V5__renamed.sql"
 run_case missing-base 1 'true' 1111111111111111111111111111111111111111
 run_case no-base 0 'true' 0000000000000000000000000000000000000000
