@@ -78,7 +78,8 @@ class CartChecksIT {
   @BeforeEach
   void createLocationsAndMenu() {
     tenants =
-        TwoTenants.create(tenantRepository, "cart-" + UUID.randomUUID().toString().substring(0, 8));
+        TwoTenants.create(
+            tenantRepository, "cart-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
     inOwner(() -> {
       Location main =
           locations.save(
@@ -133,9 +134,11 @@ class CartChecksIT {
     JdbcClient jdbc = JdbcClient.create(dataSource);
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : CartFixtures.TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    // The tenants stay: the audit log the location changes wrote is append-only.
   }
 
   @Test

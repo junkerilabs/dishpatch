@@ -92,7 +92,7 @@ class CartValidator implements CartChecks {
       DomainException below =
           new DomainException(
               CartErrorCode.BELOW_MINIMUM_ORDER,
-              "The minimum order is " + terms.minimum().amount().toPlainString());
+              "The minimum order is %s".formatted(terms.minimum().amount().toPlainString()));
       below.getBody().setProperty("minOrderAmount", terms.minimum().amount().toPlainString());
       throw below;
     }
@@ -142,7 +142,9 @@ class CartValidator implements CartChecks {
     }
     if (!item.available()) {
       throw refused(
-          CartErrorCode.ITEM_SOLD_OUT, item.name() + " is sold out", Map.of(ITEM_ID, item.id()));
+          CartErrorCode.ITEM_SOLD_OUT,
+          "%s is sold out".formatted(item.name()),
+          Map.of(ITEM_ID, item.id()));
     }
     Map<UUID, Choice> choiceById = new HashMap<>();
     for (Group group : item.groups()) {
@@ -157,15 +159,18 @@ class CartValidator implements CartChecks {
       if (choice == null) {
         throw refused(
             CartErrorCode.CHOICE_NOT_OFFERED,
-            "That choice is not offered with " + item.name(),
+            "That choice is not offered with %s".formatted(item.name()),
             where);
       }
       if (!picked.add(choiceId)) {
         throw refused(
-            CartErrorCode.CHOICE_REPEATED, choice.name() + " is picked more than once", where);
+            CartErrorCode.CHOICE_REPEATED,
+            "%s is picked more than once".formatted(choice.name()),
+            where);
       }
       if (!choice.available()) {
-        throw refused(CartErrorCode.CHOICE_SOLD_OUT, choice.name() + " is sold out", where);
+        throw refused(
+            CartErrorCode.CHOICE_SOLD_OUT, "%s is sold out".formatted(choice.name()), where);
       }
     }
     List<CheckedCart.Choice> choices = new ArrayList<>();
@@ -192,7 +197,7 @@ class CartValidator implements CartChecks {
         }
         throw refused(
             CartErrorCode.CHOICE_COUNT_INVALID,
-            "Pick " + limits(group) + " for " + group.name(),
+            "Pick %s for %s".formatted(limits(group), group.name()),
             where);
       }
     }
@@ -209,12 +214,12 @@ class CartValidator implements CartChecks {
   /** The group's limits in words, such as "1 to 2", "at least 1" or "1". */
   private static String limits(Group group) {
     if (group.maxChoices() == null) {
-      return "at least " + group.minChoices();
+      return "at least %d".formatted(group.minChoices());
     }
     if (group.maxChoices() == group.minChoices()) {
       return String.valueOf(group.minChoices());
     }
-    return group.minChoices() + " to " + group.maxChoices();
+    return "%d to %d".formatted(group.minChoices(), group.maxChoices());
   }
 
   /** A refusal whose problem document names what it is about. */

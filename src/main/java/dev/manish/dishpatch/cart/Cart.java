@@ -51,7 +51,7 @@ public record Cart(UUID locationId, Fulfillment fulfillment, Delivery delivery, 
     public Line {
       Objects.requireNonNull(itemId, "itemId");
       if (quantity < 1 || quantity > MAX_QUANTITY) {
-        throw new IllegalArgumentException("Quantity must be 1 to " + MAX_QUANTITY);
+        throw new IllegalArgumentException("Quantity must be 1 to %d".formatted(MAX_QUANTITY));
       }
       choiceIds = List.copyOf(choiceIds);
       Objects.requireNonNull(specialInstructions, "specialInstructions");
