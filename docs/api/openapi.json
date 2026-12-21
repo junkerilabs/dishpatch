@@ -10140,7 +10140,7 @@
             "type" : "string"
           },
           "lineTotal" : {
-            "type" : "number"
+            "type" : "string"
           },
           "modifiers" : {
             "type" : "array",
@@ -10156,7 +10156,7 @@
             "type" : "string"
           },
           "unitPrice" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -10170,7 +10170,7 @@
             "type" : "string"
           },
           "priceDelta" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -10285,7 +10285,7 @@
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
           },
           "total" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -10296,28 +10296,28 @@
             "type" : "string"
           },
           "deliveryFee" : {
-            "type" : "number"
+            "type" : "string"
           },
           "discount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunded" : {
-            "type" : "number"
+            "type" : "string"
           },
           "serviceFee" : {
-            "type" : "number"
+            "type" : "string"
           },
           "subtotal" : {
-            "type" : "number"
+            "type" : "string"
           },
           "tax" : {
-            "type" : "number"
+            "type" : "string"
           },
           "tip" : {
-            "type" : "number"
+            "type" : "string"
           },
           "total" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },

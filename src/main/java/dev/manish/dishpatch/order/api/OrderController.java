@@ -46,7 +46,7 @@ public class OrderController {
   static final String PATH = "/api/v1/orders";
 
   private static final String CUSTOMER_ROLE = "CUSTOMER";
-  private static final int DEFAULT_SIZE = 20;
+  private static final String DEFAULT_SIZE = "20";
   private static final int MAX_SIZE = 100;
 
   private final OrderQueries queries;
@@ -101,7 +101,7 @@ public class OrderController {
           @RequestParam(required = false)
           @Size(max = 200) String cursor,
       @Parameter(description = "The most orders on the page")
-          @RequestParam(defaultValue = "" + DEFAULT_SIZE)
+          @RequestParam(defaultValue = DEFAULT_SIZE)
           @Min(1) @Max(MAX_SIZE) int size,
       @AuthenticationPrincipal Jwt accessToken) {
     Filter filter =
