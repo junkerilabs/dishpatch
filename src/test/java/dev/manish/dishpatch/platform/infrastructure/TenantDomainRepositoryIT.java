@@ -51,7 +51,7 @@ class TenantDomainRepositoryIT {
     jdbc.sql(
             """
             insert into tenant_domains (id, tenant_id, domain, verification_token, verified_at) \
-            values (:id, :tenantId, :domain, :token, now())\
+            values (:id, :tenantId, :domain, :token, CURRENT_TIMESTAMP)\
             """)
         .param("id", UUID.randomUUID())
         .param("token", TestData.hex(32))
