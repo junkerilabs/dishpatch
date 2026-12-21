@@ -46,6 +46,25 @@ class MenuItemLocationOverrideTest {
   }
 
   @Test
+  void availabilityAt_soldOutUntilPassedTime_isAvailableAgain() {
+    MenuItemLocationOverride override =
+        new MenuItemLocationOverride(savedBrandWideItem(), LOCATION);
+    Instant until = Instant.parse("2027-01-01T00:00:00Z");
+
+    assertThat(override.availabilityAt(until)).isEmpty();
+
+    override.soldOutUntil(until);
+    assertThat(override.availabilityAt(until.minusSeconds(1))).contains(Availability.SOLD_OUT);
+    assertThat(override.availabilityAt(until)).contains(Availability.AVAILABLE);
+
+    override.soldOut();
+    assertThat(override.availabilityAt(until.plusSeconds(3600))).contains(Availability.SOLD_OUT);
+
+    override.makeAvailable(Availability.HIDDEN);
+    assertThat(override.availabilityAt(until)).contains(Availability.HIDDEN);
+  }
+
+  @Test
   void override_onLocationItem_isRefused() {
     MenuItem soup =
         MenuItem.forLocation(UUID.randomUUID(), LOCATION, "Soup", "", BigDecimal.ONE, 0);

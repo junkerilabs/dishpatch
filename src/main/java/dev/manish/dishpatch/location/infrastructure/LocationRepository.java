@@ -3,6 +3,8 @@ package dev.manish.dishpatch.location.infrastructure;
 import dev.manish.dishpatch.location.domain.Location;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.repository.Repository;
 
@@ -36,6 +38,14 @@ public interface LocationRepository extends Repository<Location, UUID> {
   Optional<Location> findById(UUID id);
 
   /**
+   * Tells whether the tenant has a location that is not archived.
+   *
+   * @param id the location id
+   * @return whether it exists and is active
+   */
+  boolean existsById(UUID id);
+
+  /**
    * Finds a location by its URL name, with its weekly hours.
    *
    * @param slug the slug, in lower case
@@ -43,6 +53,15 @@ public interface LocationRepository extends Repository<Location, UUID> {
    */
   @EntityGraph(attributePaths = "hours")
   Optional<Location> findBySlug(String slug);
+
+  /**
+   * Reads a page of the tenant's locations. Their weekly hours load in one batch when first read
+   * (the collection's batch size), not one query per location.
+   *
+   * @param pageable the page and sort
+   * @return the page
+   */
+  Page<Location> findAllBy(Pageable pageable);
 
   /**
    * Archives a location. Hibernate's soft delete sets {@code archived_at} instead of removing the

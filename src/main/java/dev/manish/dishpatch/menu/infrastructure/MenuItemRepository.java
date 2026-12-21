@@ -1,8 +1,6 @@
 package dev.manish.dishpatch.menu.infrastructure;
 
 import dev.manish.dishpatch.menu.domain.MenuItem;
-import dev.manish.dishpatch.shared.persistence.BoundedResult;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
@@ -33,16 +31,4 @@ public interface MenuItemRepository extends Repository<MenuItem, UUID> {
    * @return the row, or empty when the tenant has no such row
    */
   Optional<MenuItem> findById(UUID id);
-
-  /**
-   * A category's items, active ones by position and then archived ones by name.
-   *
-   * @param categoryId the category
-   * @return the items
-   */
-  @BoundedResult("a menu category holds tens of items")
-  List<MenuItem> findByCategoryIdOrderBySortOrderAscNameAsc(UUID categoryId);
-
-  /** Writes pending changes now, so the deferred position constraint is checked before commit. */
-  void flush();
 }

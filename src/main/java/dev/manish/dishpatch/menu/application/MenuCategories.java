@@ -3,16 +3,19 @@ package dev.manish.dishpatch.menu.application;
 import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuRevisions;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,20 +28,34 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class MenuCategories {
 
+  private static final String LOCATION_EXISTS =
+      "SELECT EXISTS (SELECT 1 FROM locations WHERE tenant_id = :tenantId AND id = :id)";
+
   private final MenuCategoryRepository categories;
-  private final MenuAccess access;
+  private final MenuRevisions revisions;
+  private final TenantJdbc jdbc;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
   /**
    * Creates the service.
    *
    * @param categories reads and saves categories
-   * @param access checks who may change what, and records each change
+   * @param revisions raises the menu revision
+   * @param jdbc checks that a location exists, since this module reads no location tables
+   * @param events publishes {@link MenuChanged}
    * @param clock the time an archive is stamped with
    */
-  MenuCategories(MenuCategoryRepository categories, MenuAccess access, Clock clock) {
+  MenuCategories(
+      MenuCategoryRepository categories,
+      MenuRevisions revisions,
+      TenantJdbc jdbc,
+      ApplicationEventPublisher events,
+      Clock clock) {
     this.categories = categories;
-    this.access = access;
+    this.revisions = revisions;
+    this.jdbc = jdbc;
+    this.events = events;
     this.clock = clock;
   }
 
@@ -54,7 +71,7 @@ public class MenuCategories {
    */
   @Transactional(readOnly = true)
   public List<MenuCategory> list(StaffMember staff, Optional<UUID> locationId) {
-    locationId.ifPresent(location -> access.requireLocation(staff, location));
+    locationId.ifPresent(location -> requireLocation(staff, location));
     return inScope(locationId.orElse(null));
   }
 
@@ -70,13 +87,18 @@ public class MenuCategories {
    */
   @Transactional
   public MenuCategory create(StaffMember staff, UUID locationId, String name, String description) {
-    access.requireEditor(staff, locationId);
-    MenuCategory category =
-        locationId == null
-            ? MenuCategory.brandWide(name, description, nextPosition(null))
-            : MenuCategory.forLocation(locationId, name, description, nextPosition(locationId));
+    MenuCategory category;
+    if (locationId == null) {
+      staff.requireEveryLocation();
+      lockMenu(null);
+      category = MenuCategory.brandWide(name, description, nextPosition(null));
+    } else {
+      requireLocation(staff, locationId);
+      lockMenu(locationId);
+      category = MenuCategory.forLocation(locationId, name, description, nextPosition(locationId));
+    }
     MenuCategory saved = categories.saveAndFlush(category);
-    access.changed(locationId);
+    changed(locationId);
     return saved;
   }
 
@@ -98,6 +120,7 @@ public class MenuCategories {
       Optional<String> name,
       Optional<String> description) {
     MenuCategory category = editable(staff, categoryId, precondition);
+    lockMenu(category.getLocationId().orElse(null));
     category.rename(
         name.orElse(category.getName()),
         description.orElseGet(() -> category.getDescription().orElse("")));
@@ -120,6 +143,7 @@ public class MenuCategories {
       return category;
     }
     UUID locationId = category.getLocationId().orElse(null);
+    lockMenu(locationId);
     category.archive(clock.instant());
     categories.flush();
     renumber(inScope(locationId).stream().filter(c -> !c.isArchived()).toList());
@@ -141,7 +165,9 @@ public class MenuCategories {
     if (!category.isArchived()) {
       return category;
     }
-    category.restore(nextPosition(category.getLocationId().orElse(null)));
+    UUID locationId = category.getLocationId().orElse(null);
+    lockMenu(locationId);
+    category.restore(nextPosition(locationId));
     return save(category);
   }
 
@@ -156,23 +182,33 @@ public class MenuCategories {
    */
   @Transactional
   public void reorder(StaffMember staff, UUID locationId, List<UUID> categoryIds) {
-    access.requireEditor(staff, locationId);
+    if (locationId == null) {
+      staff.requireEveryLocation();
+    } else {
+      requireLocation(staff, locationId);
+    }
+    lockMenu(locationId);
     List<MenuCategory> active = inScope(locationId).stream().filter(c -> !c.isArchived()).toList();
     List<UUID> activeIds = active.stream().map(MenuCategory::getId).toList();
     if (categoryIds.size() != activeIds.size()
         || !new HashSet<>(categoryIds).equals(new HashSet<>(activeIds))) {
       throw new DomainException(
           MenuErrorCode.CATEGORY_ORDER_MISMATCH,
-          "List every active category of this menu once; the menu may have changed since you read"
-              + " it");
+          "List each active category once; the menu may have changed since you read it");
     }
     renumber(
         categoryIds.stream()
             .map(id -> active.stream().filter(c -> c.getId().equals(id)).findFirst().orElseThrow())
             .toList());
-    access.changed(locationId);
+    changed(locationId);
   }
 
+  /**
+   * Gives categories the positions 0, 1, 2 and so on in the order given, changing only those that
+   * moved, then writes the changes so the deferred unique position constraint is checked now.
+   *
+   * @param inOrder the active categories of one menu, in their new order
+   */
   private void renumber(List<MenuCategory> inOrder) {
     for (int position = 0; position < inOrder.size(); position++) {
       MenuCategory category = inOrder.get(position);
@@ -183,27 +219,100 @@ public class MenuCategories {
     categories.flush();
   }
 
+  /**
+   * Finds a category the caller may change at the version they last read.
+   *
+   * @param staff the caller
+   * @param categoryId the category
+   * @param precondition the version from the caller's {@code If-Match}
+   * @return the category
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     category, or a scope or version refusal
+   */
   private MenuCategory editable(StaffMember staff, UUID categoryId, IfMatch precondition) {
     MenuCategory category =
-        categories.findById(categoryId).orElseThrow(() -> MenuAccess.notFound("No such category"));
-    access.requireEditorOf(staff, category.getLocationId().orElse(null));
+        categories
+            .findById(categoryId)
+            .orElseThrow(
+                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such category"));
+    category
+        .getLocationId()
+        .ifPresentOrElse(
+            location -> staff.requireWorksAt(location), () -> staff.requireEveryLocation());
     precondition.check(category.getVersion());
     return category;
   }
 
+  /**
+   * Raises a menu's revision before its categories are read or changed. The counter row stays
+   * locked until the transaction ends, so changes to the same menu run one after another: two new
+   * categories never get the same position, and a reorder never works from an outdated list.
+   *
+   * @param locationId the location whose own menu changes, or {@code null} for the brand-wide menu
+   */
+  private void lockMenu(UUID locationId) {
+    revisions.raise(locationId);
+  }
+
+  /**
+   * Saves a category and publishes the change of its menu.
+   *
+   * @param category the new or changed category
+   * @return the saved category
+   */
   private MenuCategory save(MenuCategory category) {
     MenuCategory saved = categories.saveAndFlush(category);
-    access.changed(category.getLocationId().orElse(null));
+    changed(category.getLocationId().orElse(null));
     return saved;
   }
 
+  /**
+   * Publishes {@link MenuChanged} inside the current transaction. The menu's revision was already
+   * raised by {@link #lockMenu}.
+   *
+   * @param locationId the location whose own menu changed, or {@code null} for the brand-wide menu
+   */
+  private void changed(UUID locationId) {
+    events.publishEvent(MenuChanged.at(locationId));
+  }
+
+  /**
+   * The categories of one menu, archived ones included.
+   *
+   * @param locationId the location, or {@code null} for the brand-wide menu
+   * @return active categories by position, then archived ones by name
+   */
   private List<MenuCategory> inScope(UUID locationId) {
     return locationId == null
         ? categories.findByLocationIdIsNullOrderBySortOrderAscNameAsc()
         : categories.findByLocationIdOrderBySortOrderAscNameAsc(locationId);
   }
 
+  /**
+   * The position after the last active category of a menu.
+   *
+   * @param locationId the location, or {@code null} for the brand-wide menu
+   * @return the number of active categories
+   */
   private int nextPosition(UUID locationId) {
     return (int) inScope(locationId).stream().filter(c -> !c.isArchived()).count();
+  }
+
+  /**
+   * Refuses a location the caller doesn't work at or the tenant doesn't have.
+   *
+   * @param staff the caller
+   * @param locationId the location
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     location, or a scope refusal
+   */
+  private void requireLocation(StaffMember staff, UUID locationId) {
+    staff.requireWorksAt(locationId);
+    boolean exists =
+        Boolean.TRUE.equals(
+            jdbc.sql(LOCATION_EXISTS).param("id", locationId).query(Boolean.class).single());
+    if (!exists) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such location");
+    }
   }
 }

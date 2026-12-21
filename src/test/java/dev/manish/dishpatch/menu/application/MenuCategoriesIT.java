@@ -21,10 +21,16 @@ import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Currency;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +62,8 @@ class MenuCategoriesIT {
 
   @BeforeEach
   void setUp() {
-    tenants = TwoTenants.create(tenantRepository, "menu-categories-" + UUID.randomUUID());
+    tenants =
+        TwoTenants.create(tenantRepository, "menu-categories-%s".formatted(UUID.randomUUID()));
     owner = StaffMember.owner(UUID.randomUUID());
     events.received.clear();
   }
@@ -77,6 +84,31 @@ class MenuCategoriesIT {
     assertThat(specials.getLocationId()).contains(main);
     assertThat(names(Optional.empty())).containsExactly("Drinks", "Sides");
     assertThat(names(Optional.of(main))).containsExactly("Specials");
+  }
+
+  @Test
+  void concurrentCreates_onTheSameMenu_getTheirOwnPositions() throws Exception {
+    CyclicBarrier start = new CyclicBarrier(2);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<MenuCategory>> created = new ArrayList<>();
+      for (String name : List.of("Drinks", "Sides")) {
+        created.add(
+            pool.submit(() -> {
+              start.await(10, TimeUnit.SECONDS);
+              return as(() -> categories.create(owner, null, name, ""));
+            }));
+      }
+      Set<Integer> positions = new HashSet<>();
+      for (Future<MenuCategory> category : created) {
+        positions.add(category.get(30, TimeUnit.SECONDS).getSortOrder().orElseThrow());
+      }
+
+      assertThat(positions).containsExactlyInAnyOrder(0, 1);
+      assertThat(revision(null)).isEqualTo(2);
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test
@@ -239,7 +271,10 @@ class MenuCategoriesIT {
   private List<String> positions(Optional<UUID> location) {
     List<String> out = new ArrayList<>();
     for (MenuCategory category : as(() -> categories.list(owner, location))) {
-      out.add(category.getName() + ":" + category.getSortOrder().map(String::valueOf).orElse("-"));
+      out.add(
+          "%s:%s"
+              .formatted(
+                  category.getName(), category.getSortOrder().map(String::valueOf).orElse("-")));
     }
     return out;
   }
@@ -247,8 +282,10 @@ class MenuCategoriesIT {
   private long revision(UUID location) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select revision from menu_revisions where tenant_id = ?"
-                + " and location_key = coalesce(?::uuid, '00000000-0000-0000-0000-000000000000')")
+            """
+            select revision from menu_revisions where tenant_id = ?
+            and location_key = coalesce(?::uuid, '00000000-0000-0000-0000-000000000000')\
+            """)
         .params(owner().getId(), location)
         .query(Long.class)
         .single();

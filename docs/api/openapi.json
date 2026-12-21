@@ -9,9 +9,690 @@
     "url" : "/"
   } ],
   "paths" : {
+    "/api/v1/admin/locations" : {
+      "get" : {
+        "operationId" : "listAdminLocations",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "name,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelAdminLocation"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the restaurant's locations for staff",
+        "tags" : [ "location-management-controller" ]
+      },
+      "post" : {
+        "operationId" : "createLocation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateLocationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminLocation"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              },
+              "Location" : {
+                "description" : "The new location",
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The slug is already used"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Open a location",
+        "tags" : [ "location-management-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}" : {
+      "delete" : {
+        "operationId" : "archiveLocation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Archive a location",
+        "tags" : [ "location-management-controller" ]
+      },
+      "get" : {
+        "operationId" : "getAdminLocation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminLocation"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location, or it is archived"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location for staff",
+        "tags" : [ "location-management-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateLocation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateLocationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminLocation"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change a location",
+        "tags" : [ "location-management-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/closure" : {
+      "delete" : {
+        "operationId" : "reopenLocation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminLocation"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "End a location's early closure",
+        "tags" : [ "location-management-controller" ]
+      },
+      "post" : {
+        "operationId" : "closeLocationEarly",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClosureRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminLocation"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The closure does not end within the next week"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Close a location early",
+        "tags" : [ "location-management-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/hours" : {
+      "put" : {
+        "operationId" : "replaceLocationHours",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WeeklyHoursRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdminLocation"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Replace a location's weekly hours",
+        "tags" : [ "location-management-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/special-hours/{date}" : {
+      "delete" : {
+        "operationId" : "removeSpecialHours",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "date",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Remove a location's hours for one date",
+        "tags" : [ "location-management-controller" ]
+      },
+      "put" : {
+        "operationId" : "setSpecialHours",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "date",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SpecialHoursRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Set a location's hours for one date",
+        "tags" : [ "location-management-controller" ]
+      }
+    },
     "/api/v1/audit-events" : {
       "get" : {
-        "operationId" : "list",
+        "operationId" : "listAuditEvents",
         "parameters" : [ {
           "description" : "Only this action, such as SIGN_IN_FAILED",
           "in" : "query",
@@ -737,6 +1418,1062 @@
         "tags" : [ "sign-in-controller" ]
       }
     },
+    "/api/v1/locations" : {
+      "get" : {
+        "operationId" : "listLocations",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "name,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelLocationSummary"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-None-Match",
+                "style" : "simple"
+              }
+            }
+          },
+          "304" : {
+            "description" : "Not modified since the If-None-Match tag"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The page or sort is not allowed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the restaurant's locations",
+        "tags" : [ "public-location-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}" : {
+      "get" : {
+        "operationId" : "getLocation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Location"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-None-Match",
+                "style" : "simple"
+              }
+            }
+          },
+          "304" : {
+            "description" : "Not modified since the If-None-Match tag"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location, or it is archived"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location",
+        "tags" : [ "public-location-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printer-settings" : {
+      "get" : {
+        "operationId" : "getPrinterSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterSettingsDocument"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The tenant has no such location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's print settings",
+        "tags" : [ "printer-settings-controller" ]
+      },
+      "put" : {
+        "operationId" : "replacePrinterSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PrinterSettingsDocument"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterSettingsDocument"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A setting is missing or out of range"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The tenant has no such location"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The settings changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Replace a location's print settings",
+        "tags" : [ "printer-settings-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers" : {
+      "get" : {
+        "operationId" : "listPrinters",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelPrinterResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The tenant has no such location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page a location's printers and whether each can print",
+        "tags" : [ "printer-controller" ]
+      },
+      "post" : {
+        "operationId" : "addPrinter",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddPrinterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterResponse"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "Location" : {
+                "description" : "The new printer",
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A detail is missing or malformed"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The tenant has no such location"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A printer with this CPU id has already been added"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add a printer to a location",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers/{printerId}" : {
+      "delete" : {
+        "operationId" : "removePrinter",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Remove a printer from a location",
+        "tags" : [ "printer-controller" ]
+      },
+      "get" : {
+        "operationId" : "getPrinter",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a printer and whether it can print",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/reviews" : {
+      "get" : {
+        "operationId" : "listReviews",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Include hidden reviews; managers and owners only",
+          "in" : "query",
+          "name" : "includeHidden",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 10,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "reviewedAt,DESC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelReviewResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The tenant has no such location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page a location's reviews, newest first",
+        "tags" : [ "review-controller" ]
+      },
+      "post" : {
+        "operationId" : "addReview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddReviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReviewResponse"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              },
+              "Location" : {
+                "description" : "The new review",
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A detail is missing or out of range"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The tenant has no such location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add a review to a location",
+        "tags" : [ "review-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/reviews/{reviewId}" : {
+      "delete" : {
+        "operationId" : "removeReview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reviewId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such review"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Remove a review",
+        "tags" : [ "review-controller" ]
+      },
+      "get" : {
+        "operationId" : "getReview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reviewId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReviewResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such review"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a review",
+        "tags" : [ "review-controller" ]
+      },
+      "patch" : {
+        "operationId" : "updateReview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reviewId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/merge-patch+json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviewChanges"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReviewResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such review"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The review changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Hide or show a review",
+        "tags" : [ "review-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/staff" : {
       "get" : {
         "operationId" : "staff",
@@ -934,7 +2671,7 @@
     },
     "/api/v1/me" : {
       "get" : {
-        "operationId" : "get",
+        "operationId" : "getProfile",
         "responses" : {
           "200" : {
             "content" : {
@@ -977,7 +2714,7 @@
         "tags" : [ "profile-controller" ]
       },
       "patch" : {
-        "operationId" : "update",
+        "operationId" : "updateProfile",
         "parameters" : [ {
           "in" : "header",
           "name" : "If-Match",
@@ -1056,6 +2793,327 @@
         },
         "summary" : "Change the signed-in user's profile",
         "tags" : [ "profile-controller" ]
+      }
+    },
+    "/api/v1/me/addresses" : {
+      "get" : {
+        "operationId" : "listAddresses",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "createdAt,DESC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelSavedAddress"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the signed-in customer's addresses",
+        "tags" : [ "address-controller" ]
+      },
+      "post" : {
+        "operationId" : "createAddress",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SavedAddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedAddress"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              },
+              "Location" : {
+                "description" : "The new address",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Save a new address",
+        "tags" : [ "address-controller" ]
+      }
+    },
+    "/api/v1/me/addresses/{addressId}" : {
+      "delete" : {
+        "operationId" : "deleteAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "addressId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Remove a saved address",
+        "tags" : [ "address-controller" ]
+      },
+      "get" : {
+        "operationId" : "getAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "addressId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedAddress"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The customer has no such address"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a saved address",
+        "tags" : [ "address-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "addressId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SavedAddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedAddress"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The address changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change a saved address",
+        "tags" : [ "address-controller" ]
       }
     },
     "/api/v1/me/email" : {
@@ -1478,1427 +3536,6 @@
         "tags" : [ "menu-category-controller" ]
       }
     },
-    "/api/v1/menu/items" : {
-      "get" : {
-        "operationId" : "listMenuItems",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "categoryId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/ItemResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List a category's items",
-        "tags" : [ "menu-item-controller" ]
-      },
-      "post" : {
-        "operationId" : "createMenuItem",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CreateItemRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ItemResponse"
-                }
-              }
-            },
-            "description" : "Created",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The category belongs to another location, or is archived"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Add an item at the end of a category",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/items/order" : {
-      "put" : {
-        "operationId" : "reorderMenuItems",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ReorderItemsRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "204" : {
-            "description" : "The items are in the new order"
-          },
-          "409" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The list is not every active item of the category once"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Put a category's items in a new order",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/items/{itemId}" : {
-      "patch" : {
-        "operationId" : "updateMenuItem",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/merge-patch+json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ItemPatch"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ItemResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Change an item's details or price",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/items/{itemId}/archive" : {
-      "post" : {
-        "operationId" : "archiveMenuItem",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ItemResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Take an item off the menu",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/items/{itemId}/availability" : {
-      "put" : {
-        "operationId" : "setMenuItemAvailability",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/AvailabilityRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ItemResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "A sold-out time without sold out, or one already past"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Mark an item available, hidden or sold out",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/items/{itemId}/locations" : {
-      "get" : {
-        "operationId" : "listMenuItemLocationSettings",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/LocationSettingsResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List the locations' own price and availability for a shared item",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/items/{itemId}/locations/{locationId}" : {
-      "delete" : {
-        "operationId" : "clearMenuItemLocationSettings",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "The location uses the item's own settings"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Use the item's own price and availability at a location again",
-        "tags" : [ "menu-item-controller" ]
-      },
-      "put" : {
-        "operationId" : "setMenuItemLocationSettings",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/LocationSettingsRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/LocationSettingsResponse"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The item belongs to one location, or the sold-out time is not valid"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Set a location's own price and availability for a shared item",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/items/{itemId}/modifier-groups" : {
-      "put" : {
-        "operationId" : "offerModifierGroups",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/OfferRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ItemResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "A group is archived or belongs to another location"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Set the groups an item offers",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/items/{itemId}/restore" : {
-      "post" : {
-        "operationId" : "restoreMenuItem",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "itemId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ItemResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Put an archived item back at the end of its category",
-        "tags" : [ "menu-item-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups" : {
-      "get" : {
-        "operationId" : "listModifierGroups",
-        "parameters" : [ {
-          "in" : "query",
-          "name" : "locationId",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/GroupResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List a location's or the shared groups",
-        "tags" : [ "modifier-group-controller" ]
-      },
-      "post" : {
-        "operationId" : "createModifierGroup",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CreateGroupRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/GroupResponse"
-                }
-              }
-            },
-            "description" : "Created",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The limits cannot be met with the group's choices"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Add a modifier group",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}" : {
-      "patch" : {
-        "operationId" : "updateModifierGroup",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/merge-patch+json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/GroupPatch"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/GroupResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Rename a group or change its limits",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}/archive" : {
-      "post" : {
-        "operationId" : "archiveModifierGroup",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/GroupResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Archive a modifier group",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}/choices" : {
-      "post" : {
-        "operationId" : "addModifierChoice",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ChoiceRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/GroupResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Add a choice to a group",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}" : {
-      "patch" : {
-        "operationId" : "updateModifierChoice",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "choiceId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/merge-patch+json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ChoicePatch"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/GroupResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Change a choice",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/archive" : {
-      "post" : {
-        "operationId" : "archiveModifierChoice",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "choiceId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/GroupResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The limits cannot be met with the group's choices"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Archive a choice",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}" : {
-      "delete" : {
-        "operationId" : "clearModifierChoiceLocation",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "choiceId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "The location uses the choice's own setting"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Use the choice's own availability at a location again",
-        "tags" : [ "modifier-group-controller" ]
-      },
-      "put" : {
-        "operationId" : "setModifierChoiceLocation",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "choiceId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ChoiceLocationRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ChoiceLocationResponse"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The group belongs to one location"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Set a location's own availability for a shared choice",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}/locations" : {
-      "get" : {
-        "operationId" : "listModifierChoiceLocations",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/ChoiceLocationResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List the locations' own availability for a shared group's choices",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
-    "/api/v1/menu/modifier-groups/{groupId}/restore" : {
-      "post" : {
-        "operationId" : "restoreModifierGroup",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "groupId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/GroupResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Bring an archived group back",
-        "tags" : [ "modifier-group-controller" ]
-      }
-    },
     "/api/v1/users/{userId}/locations" : {
       "get" : {
         "operationId" : "locations",
@@ -2950,6 +3587,226 @@
   },
   "components" : {
     "schemas" : {
+      "AddPrinterRequest" : {
+        "type" : "object",
+        "properties" : {
+          "cpuId" : {
+            "type" : "string",
+            "example" : "60A44C3B0F12",
+            "pattern" : "(?!Prn)[A-Za-z0-9_-]{1,64}"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Kitchen",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "role" : {
+            "type" : "string",
+            "enum" : [ "KITCHEN", "RECEIPT" ]
+          }
+        },
+        "required" : [ "cpuId", "name", "role" ]
+      },
+      "AddReviewRequest" : {
+        "type" : "object",
+        "properties" : {
+          "body" : {
+            "type" : "string",
+            "example" : "Best momo in town.",
+            "maxLength" : 5000,
+            "minLength" : 0
+          },
+          "rating" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 5,
+            "maximum" : 5,
+            "minimum" : 1
+          },
+          "reviewedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reviewerName" : {
+            "type" : "string",
+            "example" : "Priya S.",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "GOOGLE", "YELP", "OTHER" ]
+          }
+        },
+        "required" : [ "body", "rating", "reviewedAt", "reviewerName", "source" ]
+      },
+      "Address" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string"
+          },
+          "countryCode" : {
+            "type" : "string",
+            "example" : "US"
+          },
+          "line1" : {
+            "type" : "string"
+          },
+          "line2" : {
+            "type" : "string"
+          },
+          "postalCode" : {
+            "type" : "string"
+          },
+          "region" : {
+            "type" : "string"
+          }
+        }
+      },
+      "AddressRequest" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "countryCode" : {
+            "type" : "string",
+            "example" : "US",
+            "minLength" : 1,
+            "pattern" : "[A-Z]{2}"
+          },
+          "line1" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "line2" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "postalCode" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
+          "region" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "AdminLocation" : {
+        "type" : "object",
+        "properties" : {
+          "acceptingOrders" : {
+            "type" : "boolean"
+          },
+          "acceptsDelivery" : {
+            "type" : "boolean"
+          },
+          "acceptsPickup" : {
+            "type" : "boolean"
+          },
+          "address" : {
+            "$ref" : "#/components/schemas/Address"
+          },
+          "closedUntil" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "currency" : {
+            "type" : "string",
+            "example" : "USD"
+          },
+          "deliveryFee" : {
+            "type" : "string"
+          },
+          "deliveryMinOrderAmount" : {
+            "type" : "string"
+          },
+          "deliveryPreparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastOrderBufferMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "latitude" : {
+            "type" : "string"
+          },
+          "longitude" : {
+            "type" : "string"
+          },
+          "minOrderAmount" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "orderPrefix" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "pickupMinOrderAmount" : {
+            "type" : "string"
+          },
+          "pickupPreparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "preparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "privacyPolicy" : {
+            "type" : "string"
+          },
+          "serviceFee" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "$ref" : "#/components/schemas/LocationSettings"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "taxRate" : {
+            "type" : "string"
+          },
+          "termsOfService" : {
+            "type" : "string"
+          },
+          "timeZone" : {
+            "type" : "string"
+          },
+          "weeklyHours" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OpeningWindow"
+            }
+          }
+        }
+      },
       "AuditEventResponse" : {
         "type" : "object",
         "properties" : {
@@ -2988,20 +3845,6 @@
             "type" : "string"
           }
         }
-      },
-      "AvailabilityRequest" : {
-        "type" : "object",
-        "properties" : {
-          "availability" : {
-            "type" : "string",
-            "enum" : [ "AVAILABLE", "SOLD_OUT", "HIDDEN" ]
-          },
-          "soldOutUntil" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "required" : [ "availability" ]
       },
       "CategoryChanges" : {
         "type" : "object",
@@ -3082,84 +3925,12 @@
         },
         "required" : [ "currentPassword", "newPassword" ]
       },
-      "ChoiceLocationRequest" : {
+      "ClosureRequest" : {
         "type" : "object",
         "properties" : {
-          "available" : {
-            "type" : "boolean"
-          }
-        },
-        "required" : [ "available" ]
-      },
-      "ChoiceLocationResponse" : {
-        "type" : "object",
-        "properties" : {
-          "available" : {
-            "type" : "boolean"
-          },
-          "choiceId" : {
+          "until" : {
             "type" : "string",
-            "format" : "uuid"
-          },
-          "locationId" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }
-      },
-      "ChoicePatch" : {
-        "type" : "object",
-        "properties" : {
-          "available" : {
-            "type" : "boolean"
-          },
-          "name" : {
-            "type" : "string",
-            "maxLength" : 100,
-            "minLength" : 0,
-            "pattern" : "(?s).*\\S.*"
-          },
-          "priceDelta" : {
-            "type" : "string"
-          }
-        }
-      },
-      "ChoiceRequest" : {
-        "type" : "object",
-        "properties" : {
-          "name" : {
-            "type" : "string",
-            "maxLength" : 100,
-            "minLength" : 0
-          },
-          "priceDelta" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "name" ]
-      },
-      "ChoiceResponse" : {
-        "type" : "object",
-        "properties" : {
-          "archived" : {
-            "type" : "boolean"
-          },
-          "available" : {
-            "type" : "boolean"
-          },
-          "id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "name" : {
-            "type" : "string"
-          },
-          "position" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "priceDelta" : {
-            "type" : "string"
+            "format" : "date-time"
           }
         }
       },
@@ -3173,6 +3944,19 @@
           }
         },
         "required" : [ "token" ]
+      },
+      "Coordinates" : {
+        "type" : "object",
+        "properties" : {
+          "latitude" : {
+            "type" : "string",
+            "example" : "40.7128"
+          },
+          "longitude" : {
+            "type" : "string",
+            "example" : "-74.006"
+          }
+        }
       },
       "CreateCategoryRequest" : {
         "type" : "object",
@@ -3194,83 +3978,47 @@
         },
         "required" : [ "name" ]
       },
-      "CreateGroupRequest" : {
+      "CreateLocationRequest" : {
         "type" : "object",
         "properties" : {
-          "choices" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/ChoiceRequest"
-            },
-            "maxItems" : 50,
-            "minItems" : 0
+          "address" : {
+            "$ref" : "#/components/schemas/AddressRequest"
           },
-          "locationId" : {
+          "currency" : {
             "type" : "string",
-            "format" : "uuid"
-          },
-          "maxChoices" : {
-            "type" : "integer",
-            "format" : "int32",
-            "maximum" : 50,
-            "minimum" : 1
-          },
-          "minChoices" : {
-            "type" : "integer",
-            "format" : "int32",
-            "maximum" : 50,
-            "minimum" : 0
+            "example" : "USD",
+            "minLength" : 1,
+            "pattern" : "[A-Z]{3}"
           },
           "name" : {
             "type" : "string",
-            "maxLength" : 100,
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "orderPrefix" : {
+            "type" : "string",
+            "example" : "MS-",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
+          "phone" : {
+            "type" : "string",
+            "example" : "+12125550123"
+          },
+          "slug" : {
+            "type" : "string",
+            "example" : "main-street",
+            "minLength" : 1,
+            "pattern" : "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "example" : "America/New_York",
+            "maxLength" : 64,
             "minLength" : 0
           }
         },
-        "required" : [ "choices", "name" ]
-      },
-      "CreateItemRequest" : {
-        "type" : "object",
-        "properties" : {
-          "categoryId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "description" : {
-            "type" : "string",
-            "maxLength" : 1000,
-            "minLength" : 0
-          },
-          "imageUrl" : {
-            "type" : "string",
-            "maxLength" : 2048,
-            "minLength" : 0,
-            "pattern" : "https://\\S+"
-          },
-          "locationId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "name" : {
-            "type" : "string",
-            "maxLength" : 150,
-            "minLength" : 0
-          },
-          "price" : {
-            "type" : "string"
-          },
-          "tags" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string",
-              "maxLength" : 50,
-              "minLength" : 0
-            },
-            "maxItems" : 20,
-            "minItems" : 0
-          }
-        },
-        "required" : [ "categoryId", "name", "price" ]
+        "required" : [ "address", "currency", "name", "orderPrefix", "phone", "slug", "timeZone" ]
       },
       "ForgotPasswordRequest" : {
         "type" : "object",
@@ -3357,132 +4105,173 @@
           }
         }
       },
-      "ItemPatch" : {
+      "Location" : {
         "type" : "object",
         "properties" : {
-          "description" : {
-            "type" : "string",
-            "maxLength" : 1000,
-            "minLength" : 0
-          },
-          "imageUrl" : {
-            "type" : "string",
-            "maxLength" : 2048,
-            "minLength" : 0,
-            "pattern" : "https://\\S+"
-          },
-          "name" : {
-            "type" : "string",
-            "maxLength" : 150,
-            "minLength" : 0,
-            "pattern" : "(?s).*\\S.*"
-          },
-          "price" : {
-            "type" : "string"
-          },
-          "tags" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string",
-              "maxLength" : 50,
-              "minLength" : 0
-            },
-            "maxItems" : 20,
-            "minItems" : 0
-          }
-        }
-      },
-      "ItemResponse" : {
-        "type" : "object",
-        "properties" : {
-          "archived" : {
+          "acceptsDelivery" : {
             "type" : "boolean"
           },
-          "availability" : {
-            "type" : "string",
-            "enum" : [ "AVAILABLE", "SOLD_OUT", "HIDDEN" ]
+          "acceptsPickup" : {
+            "type" : "boolean"
           },
-          "categoryId" : {
+          "address" : {
+            "$ref" : "#/components/schemas/Address"
+          },
+          "coordinates" : {
+            "$ref" : "#/components/schemas/Coordinates"
+          },
+          "currency" : {
             "type" : "string",
-            "format" : "uuid"
+            "example" : "USD"
+          },
+          "deliveryFee" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "deliveryMinOrderAmount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "deliveryPreparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "description" : {
+            "type" : "string"
+          },
+          "email" : {
             "type" : "string"
           },
           "id" : {
             "type" : "string",
             "format" : "uuid"
           },
-          "imageUrl" : {
+          "minOrderAmount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "name" : {
             "type" : "string"
           },
-          "locationId" : {
+          "nextClosing" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "nextOpening" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "openNow" : {
+            "type" : "boolean"
+          },
+          "paymentMethods" : {
+            "$ref" : "#/components/schemas/PaymentMethods"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "pickupMinOrderAmount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "pickupPreparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "preparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "serviceFee" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "slug" : {
+            "type" : "string"
+          },
+          "socialLinks" : {
+            "$ref" : "#/components/schemas/SocialLinks"
+          },
+          "specialHours" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SpecialHours"
+            }
+          },
+          "taxRate" : {
+            "type" : "string",
+            "example" : "0.08875"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "example" : "America/New_York"
+          },
+          "tips" : {
+            "$ref" : "#/components/schemas/Tips"
+          },
+          "weeklyHours" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OpeningWindow"
+            }
+          }
+        }
+      },
+      "LocationSettings" : {
+        "type" : "object",
+        "properties" : {
+          "paymentMethods" : {
+            "$ref" : "#/components/schemas/PaymentMethods"
+          },
+          "sendOrderEmails" : {
+            "type" : "boolean"
+          },
+          "socialLinks" : {
+            "$ref" : "#/components/schemas/SocialLinks"
+          },
+          "tips" : {
+            "$ref" : "#/components/schemas/Tips"
+          }
+        }
+      },
+      "LocationSummary" : {
+        "type" : "object",
+        "properties" : {
+          "acceptsDelivery" : {
+            "type" : "boolean"
+          },
+          "acceptsPickup" : {
+            "type" : "boolean"
+          },
+          "address" : {
+            "$ref" : "#/components/schemas/Address"
+          },
+          "coordinates" : {
+            "$ref" : "#/components/schemas/Coordinates"
+          },
+          "id" : {
             "type" : "string",
             "format" : "uuid"
           },
           "name" : {
             "type" : "string"
           },
-          "position" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "price" : {
-            "type" : "string"
-          },
-          "soldOutUntil" : {
+          "nextClosing" : {
             "type" : "string",
             "format" : "date-time"
           },
-          "tags" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          },
-          "version" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        }
-      },
-      "LocationSettingsRequest" : {
-        "type" : "object",
-        "properties" : {
-          "availability" : {
-            "type" : "string",
-            "enum" : [ "AVAILABLE", "SOLD_OUT", "HIDDEN" ]
-          },
-          "price" : {
-            "type" : "string"
-          },
-          "soldOutUntil" : {
+          "nextOpening" : {
             "type" : "string",
             "format" : "date-time"
-          }
-        }
-      },
-      "LocationSettingsResponse" : {
-        "type" : "object",
-        "properties" : {
-          "availability" : {
-            "type" : "string",
-            "enum" : [ "AVAILABLE", "SOLD_OUT", "HIDDEN" ]
           },
-          "itemId" : {
-            "type" : "string",
-            "format" : "uuid"
+          "openNow" : {
+            "type" : "boolean"
           },
-          "locationId" : {
+          "phone" : {
             "type" : "string",
-            "format" : "uuid"
+            "example" : "+12125550123"
           },
-          "price" : {
+          "slug" : {
             "type" : "string"
           },
-          "soldOutUntil" : {
+          "timeZone" : {
             "type" : "string",
-            "format" : "date-time"
+            "example" : "America/New_York"
           }
         }
       },
@@ -3517,20 +4306,54 @@
           }
         }
       },
-      "OfferRequest" : {
+      "Money" : {
+        "type" : "object",
+        "description" : "An amount in a currency, written as decimal strings",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "example" : "12.50"
+          },
+          "currency" : {
+            "type" : "string",
+            "example" : "USD"
+          }
+        }
+      },
+      "OpeningWindow" : {
         "type" : "object",
         "properties" : {
-          "groupIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string",
-              "format" : "uuid"
-            },
-            "maxItems" : 50,
-            "minItems" : 0
+          "closesAt" : {
+            "type" : "string",
+            "example" : "17:00:00"
+          },
+          "day" : {
+            "type" : "string",
+            "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
+          },
+          "opensAt" : {
+            "type" : "string",
+            "example" : "09:00:00"
+          }
+        }
+      },
+      "OpeningWindowRequest" : {
+        "type" : "object",
+        "properties" : {
+          "closesAt" : {
+            "type" : "string",
+            "example" : "17:00:00"
+          },
+          "day" : {
+            "type" : "string",
+            "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
+          },
+          "opensAt" : {
+            "type" : "string",
+            "example" : "09:00:00"
           }
         },
-        "required" : [ "groupIds" ]
+        "required" : [ "closesAt", "day", "opensAt" ]
       },
       "PageMetadata" : {
         "type" : "object",
@@ -3554,6 +4377,21 @@
         },
         "required" : [ "number", "size", "totalElements", "totalPages" ]
       },
+      "PagedModelAdminLocation" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AdminLocation"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelAuditEventResponse" : {
         "type" : "object",
         "properties" : {
@@ -3561,6 +4399,21 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/AuditEventResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelLocationSummary" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/LocationSummary"
             }
           },
           "page" : {
@@ -3583,6 +4436,140 @@
           }
         },
         "required" : [ "content", "page" ]
+      },
+      "PagedModelPrinterResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PrinterResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelReviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReviewResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelSavedAddress" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SavedAddress"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PaymentMethods" : {
+        "type" : "object",
+        "properties" : {
+          "cashOnDelivery" : {
+            "type" : "boolean"
+          },
+          "cashOnPickup" : {
+            "type" : "boolean"
+          },
+          "online" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "PrinterResponse" : {
+        "type" : "object",
+        "properties" : {
+          "connection" : {
+            "type" : "string",
+            "enum" : [ "UNKNOWN", "ETHERNET", "WIFI", "CELLULAR" ]
+          },
+          "cpuId" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastSeenAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "online" : {
+            "type" : "boolean"
+          },
+          "problems" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "OUT_OF_PAPER", "COVER_OPEN", "CUTTER_ERROR", "OVERHEATED", "OTHER_ERROR" ]
+            }
+          },
+          "role" : {
+            "type" : "string",
+            "enum" : [ "KITCHEN", "RECEIPT" ]
+          }
+        }
+      },
+      "PrinterSettingsDocument" : {
+        "type" : "object",
+        "properties" : {
+          "autoPrint" : {
+            "type" : "string",
+            "enum" : [ "OFF", "ON_PLACED", "ON_ACCEPTED" ]
+          },
+          "charset" : {
+            "type" : "string",
+            "enum" : [ "ASCII", "WINDOWS_1252" ]
+          },
+          "codeTable" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 16,
+            "maximum" : 255,
+            "minimum" : 0
+          },
+          "customerCopies" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 1,
+            "maximum" : 5,
+            "minimum" : 0
+          },
+          "kitchenCopies" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 1,
+            "maximum" : 5,
+            "minimum" : 0
+          },
+          "receipt" : {
+            "$ref" : "#/components/schemas/ReceiptDocument"
+          }
+        },
+        "required" : [ "autoPrint", "charset", "codeTable", "customerCopies", "kitchenCopies", "receipt" ]
       },
       "Problem" : {
         "type" : "object",
@@ -3670,6 +4657,34 @@
           }
         }
       },
+      "ReceiptDocument" : {
+        "type" : "object",
+        "properties" : {
+          "footerText" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "fullCustomerName" : {
+            "type" : "boolean"
+          },
+          "headerText" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "hiddenSections" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "STORE_ADDRESS", "STORE_PHONE", "PLACED_TIME", "DUE_TIME", "CUSTOMER_PHONE", "DELIVERY_ADDRESS", "ITEM_PRICES", "ADD_ON_PRICES", "ITEM_NOTES", "ORDER_NOTES", "TOTALS_BREAKDOWN", "PAYMENT_STAMP" ]
+            }
+          },
+          "largeItems" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "RegisterRequest" : {
         "type" : "object",
         "properties" : {
@@ -3691,25 +4706,6 @@
           }
         },
         "required" : [ "email", "name", "password" ]
-      },
-      "ReorderItemsRequest" : {
-        "type" : "object",
-        "properties" : {
-          "categoryId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "itemIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string",
-              "format" : "uuid"
-            },
-            "maxItems" : 500,
-            "minItems" : 0
-          }
-        },
-        "required" : [ "categoryId", "itemIds" ]
       },
       "ReorderRequest" : {
         "type" : "object",
@@ -3746,6 +4742,255 @@
         },
         "required" : [ "password", "token" ]
       },
+      "ReviewChanges" : {
+        "type" : "object",
+        "properties" : {
+          "hidden" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ReviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "hidden" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "rating" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "reviewedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reviewerName" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "GOOGLE", "YELP", "OTHER" ]
+          }
+        }
+      },
+      "SavedAddress" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string"
+          },
+          "countryCode" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "instructions" : {
+            "type" : "string"
+          },
+          "isDefault" : {
+            "type" : "boolean"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "type" : "string"
+          },
+          "line1" : {
+            "type" : "string"
+          },
+          "line2" : {
+            "type" : "string"
+          },
+          "longitude" : {
+            "type" : "string"
+          },
+          "postalCode" : {
+            "type" : "string"
+          },
+          "region" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SavedAddressRequest" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "countryCode" : {
+            "type" : "string",
+            "example" : "US",
+            "minLength" : 1,
+            "pattern" : "[A-Z]{2}"
+          },
+          "instructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "isDefault" : {
+            "type" : "boolean"
+          },
+          "label" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
+          },
+          "line1" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "line2" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "postalCode" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
+          "region" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "SocialLinks" : {
+        "type" : "object",
+        "properties" : {
+          "facebook" : {
+            "type" : "string"
+          },
+          "instagram" : {
+            "type" : "string"
+          },
+          "website" : {
+            "type" : "string"
+          },
+          "x" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SocialLinksRequest" : {
+        "type" : "object",
+        "properties" : {
+          "facebook" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "https://\\S+"
+          },
+          "instagram" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "https://\\S+"
+          },
+          "website" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "https://\\S+"
+          },
+          "x" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "https://\\S+"
+          }
+        }
+      },
+      "SpecialHours" : {
+        "type" : "object",
+        "properties" : {
+          "closesAt" : {
+            "type" : "string",
+            "example" : "15:00:00"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "opensAt" : {
+            "type" : "string",
+            "example" : "11:00:00"
+          }
+        }
+      },
+      "SpecialHoursRequest" : {
+        "type" : "object",
+        "properties" : {
+          "closesAt" : {
+            "type" : "string",
+            "example" : "15:00:00"
+          },
+          "note" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "opensAt" : {
+            "type" : "string",
+            "example" : "11:00:00"
+          }
+        }
+      },
+      "Tips" : {
+        "type" : "object",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "percentages" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
+        }
+      },
+      "TipsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "percentages" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32",
+              "maximum" : 100,
+              "minimum" : 1
+            },
+            "maxItems" : 6,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "percentages" ]
+      },
       "TokenResponse" : {
         "type" : "object",
         "properties" : {
@@ -3761,6 +5006,113 @@
           }
         }
       },
+      "UpdateLocationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "acceptingOrders" : {
+            "type" : "boolean"
+          },
+          "acceptsDelivery" : {
+            "type" : "boolean"
+          },
+          "acceptsPickup" : {
+            "type" : "boolean"
+          },
+          "address" : {
+            "$ref" : "#/components/schemas/AddressRequest"
+          },
+          "deliveryFee" : {
+            "type" : "string"
+          },
+          "deliveryMinOrderAmount" : {
+            "type" : "string"
+          },
+          "deliveryPreparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1
+          },
+          "description" : {
+            "type" : "string",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "lastOrderBufferMinutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 240,
+            "minimum" : 0
+          },
+          "minOrderAmount" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "paymentMethods" : {
+            "$ref" : "#/components/schemas/PaymentMethods"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "pickupMinOrderAmount" : {
+            "type" : "string"
+          },
+          "pickupPreparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1
+          },
+          "preparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1
+          },
+          "privacyPolicy" : {
+            "type" : "string",
+            "maxLength" : 100000,
+            "minLength" : 0
+          },
+          "sendOrderEmails" : {
+            "type" : "boolean"
+          },
+          "serviceFee" : {
+            "type" : "string"
+          },
+          "socialLinks" : {
+            "$ref" : "#/components/schemas/SocialLinksRequest"
+          },
+          "taxRate" : {
+            "type" : "string",
+            "example" : "0.08875"
+          },
+          "termsOfService" : {
+            "type" : "string",
+            "maxLength" : 100000,
+            "minLength" : 0
+          },
+          "timeZone" : {
+            "type" : "string",
+            "maxLength" : 64,
+            "minLength" : 0
+          },
+          "tips" : {
+            "$ref" : "#/components/schemas/TipsRequest"
+          }
+        },
+        "required" : [ "address", "deliveryFee", "minOrderAmount", "name", "paymentMethods", "phone", "serviceFee", "socialLinks", "taxRate", "timeZone", "tips" ]
+      },
       "UserLocationsResponse" : {
         "type" : "object",
         "properties" : {
@@ -3772,6 +5124,20 @@
             }
           }
         }
+      },
+      "WeeklyHoursRequest" : {
+        "type" : "object",
+        "properties" : {
+          "windows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OpeningWindowRequest"
+            },
+            "maxItems" : 21,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "windows" ]
       }
     }
   }

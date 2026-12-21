@@ -1,8 +1,6 @@
 package dev.manish.dishpatch.menu.infrastructure;
 
 import dev.manish.dishpatch.menu.domain.MenuItemLocationOverride;
-import dev.manish.dishpatch.shared.persistence.BoundedResult;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
@@ -42,13 +40,4 @@ public interface MenuItemLocationOverrideRepository
    * @param override the override
    */
   void delete(MenuItemLocationOverride override);
-
-  /**
-   * The locations' own prices and availability for a shared item.
-   *
-   * @param itemId the item
-   * @return the overrides, by location
-   */
-  @BoundedResult("one row per location, and a restaurant has a handful of locations")
-  List<MenuItemLocationOverride> findByItemIdOrderByLocationId(UUID itemId);
 }

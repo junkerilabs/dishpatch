@@ -19,6 +19,7 @@ public record MenuChanged(Optional<UUID> locationId) {
    * @return the event
    */
   public static MenuChanged at(UUID locationId) {
+    // skipcq: JAVA-W1035 a record with one field, not a class of static members
     return new MenuChanged(Optional.ofNullable(locationId));
   }
 }

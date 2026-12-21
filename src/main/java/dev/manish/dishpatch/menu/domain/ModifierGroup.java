@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.menu.domain;
 
-import dev.manish.dishpatch.menu.ModifierRules;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -30,7 +29,7 @@ import org.hibernate.annotations.OptimisticLock;
 public class ModifierGroup extends TenantOwnedEntity {
 
   private static final int NAME_MAX = 100;
-  private static final int CHOICES_MAX = ModifierRules.CHOICES_MAX;
+  private static final int CHOICES_MAX = 50;
 
   private UUID locationId;
 
@@ -224,24 +223,5 @@ public class ModifierGroup extends TenantOwnedEntity {
    */
   public long getVersion() {
     return version;
-  }
-
-  /**
-   * One of the group's choices.
-   *
-   * @param choiceId the choice
-   * @return the choice, or empty when the group has none with that id
-   */
-  public Optional<ModifierChoice> choice(UUID choiceId) {
-    return choices.stream().filter(choice -> choiceId.equals(choice.getId())).findFirst();
-  }
-
-  /**
-   * How many choices customers can still be offered.
-   *
-   * @return the number of choices that are not archived
-   */
-  public int activeChoiceCount() {
-    return (int) choices.stream().filter(choice -> !choice.isArchived()).count();
   }
 }

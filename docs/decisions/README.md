@@ -22,3 +22,4 @@ from the [template](template.md).
 | [0014](0014-built-in-timeouts-and-retry.md) | Spring's built-in timeouts and retry for outbound calls; no circuit breaker library | Accepted |
 | [0015](0015-golden-scenarios-without-capture.md) | Golden scenarios as plain JUnit parameterized tests, with expected values from the legacy tests and code; no capture tool | Accepted |
 | [0016](0016-rate-limits-in-memory.md) | Rate limiting with Bucket4j in memory while there is one instance | Accepted |
+| [0017](0017-pricing-rounding.md) | One pricing calculator: tax rounded once, half up, total added from rounded parts | Accepted |
