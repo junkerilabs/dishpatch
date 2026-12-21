@@ -39,6 +39,10 @@ class PlanTest {
         .isThrownBy(() -> new Plan.Terms("A", BigDecimal.ONE, USD, -1));
     assertThatIllegalArgumentException()
         .isThrownBy(() -> new Plan.Terms(null, BigDecimal.ONE, USD, 0));
+    assertThatIllegalArgumentException()
+        .isThrownBy(
+            () -> new Plan.Terms("A", new BigDecimal("1.234"), Currency.getInstance("KWD"), 0))
+        .withMessageContaining("at most 2 decimals");
   }
 
   @Test

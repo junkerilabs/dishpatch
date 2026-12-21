@@ -127,6 +127,9 @@ public class Plan extends AuditedEntity {
    */
   public record Terms(String name, BigDecimal price, Currency currency, int trialDays) {
 
+    /** The plans table keeps two decimals, the scale of the currencies the platform bills in. */
+    private static final int MAX_PRICE_DECIMALS = 2;
+
     /**
      * Checks the terms and sets the price to the currency's scale.
      *
@@ -143,6 +146,11 @@ public class Plan extends AuditedEntity {
         throw new IllegalArgumentException("A plan's price is zero or more");
       }
       int scale = Math.max(currency.getDefaultFractionDigits(), 0);
+      if (scale > MAX_PRICE_DECIMALS) {
+        throw new IllegalArgumentException(
+            "Plans are priced in currencies with at most %d decimals, not %s"
+                .formatted(MAX_PRICE_DECIMALS, currency));
+      }
       if (price.stripTrailingZeros().scale() > scale) {
         throw new IllegalArgumentException(
             "The price has more decimals than %s has".formatted(currency));

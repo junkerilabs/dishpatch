@@ -72,10 +72,14 @@ public record BillingState(State state, String warning, Integer daysLeft) {
     return new BillingState(State.ACTIVE, null, days);
   }
 
-  /** Whole days until a time, rounded up, so the last hours still count as a day. */
+  /**
+   * Whole days until a time: rounded up while it is ahead, so the last hours still count as a day,
+   * and rounded down once it has passed, so a period that ended an hour ago is already over.
+   */
   private static int daysUntil(Instant time, Instant now) {
     long seconds = Duration.between(now, time).toSeconds();
-    return (int) Math.ceilDiv(seconds, DAY_SECONDS);
+    return (int)
+        (seconds < 0 ? Math.floorDiv(seconds, DAY_SECONDS) : Math.ceilDiv(seconds, DAY_SECONDS));
   }
 
   /** Where a location's billing stands. */
