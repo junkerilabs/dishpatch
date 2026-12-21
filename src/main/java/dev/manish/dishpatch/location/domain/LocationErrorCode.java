@@ -21,6 +21,12 @@ public enum LocationErrorCode implements ErrorCode {
   /** Another zone of the location already has the name. */
   DELIVERY_ZONE_NAME_TAKEN(HttpStatus.CONFLICT, "Delivery zone name already used"),
 
+  /** The location already has as many announcements as it may. */
+  ANNOUNCEMENT_LIMIT_REACHED(HttpStatus.CONFLICT, "Too many announcements"),
+
+  /** An announcement has no text, or ends before it starts. */
+  INVALID_ANNOUNCEMENT(HttpStatus.BAD_REQUEST, "Invalid announcement"),
+
   /** The location already has as many zones as it may. */
   DELIVERY_ZONE_LIMIT_REACHED(HttpStatus.CONFLICT, "Too many delivery zones"),
 

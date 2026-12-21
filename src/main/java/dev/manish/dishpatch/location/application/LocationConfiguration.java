@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.infrastructure.AnnouncementRepository;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneMatches;
 import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
@@ -7,6 +8,7 @@ import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
+import dev.manish.dishpatch.shared.media.ImageUploads;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +49,20 @@ class LocationConfiguration {
       SpecialHoursRepository specialHours,
       ApplicationEventPublisher events) {
     return new LocationManagement(locations, specialHours, events, CLOCK);
+  }
+
+  /**
+   * The location photo use cases.
+   *
+   * @param locations the location table
+   * @param uploads signs, checks and deletes uploads
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationImages locationImages(
+      LocationRepository locations, ImageUploads uploads, ApplicationEventPublisher events) {
+    return new LocationImages(locations, uploads, events);
   }
 
   /**
@@ -120,5 +136,21 @@ class LocationConfiguration {
     TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
     readOnly.setReadOnly(true);
     return new DeliveryZones(zones, matches, locations, geocoder, events, readOnly);
+  }
+
+  /**
+   * Location announcements.
+   *
+   * @param announcements the announcement table
+   * @param locations the location table
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  Announcements announcements(
+      AnnouncementRepository announcements,
+      LocationRepository locations,
+      ApplicationEventPublisher events) {
+    return new Announcements(announcements, locations, events, CLOCK);
   }
 }

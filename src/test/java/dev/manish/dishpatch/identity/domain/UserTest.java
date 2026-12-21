@@ -3,10 +3,13 @@ package dev.manish.dishpatch.identity.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class UserTest {
 
@@ -74,5 +77,52 @@ class UserTest {
 
     assertThat(user.getStatus()).isEqualTo(UserStatus.DISABLED);
     assertThat(user.domainEvents()).isEmpty();
+  }
+
+  @Test
+  void changeStaffRole_keepsTheCustomerRoleAndLeavesOneStaffRole() {
+    User user = new User(email, "{noop}x", "A", Role.CUSTOMER);
+    user.grant(Role.STAFF);
+
+    user.changeStaffRole(Role.OWNER);
+
+    assertThat(user.getRoles()).containsExactlyInAnyOrder(Role.CUSTOMER, Role.OWNER);
+    assertThat(user.getStaffRole()).contains(Role.OWNER);
+    assertThatThrownBy(() -> user.changeStaffRole(Role.CUSTOMER))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void enable_afterDisable_letsTheUserInAndIsAudited() {
+    User user = new User(email, "{noop}x", "A", Role.STAFF);
+    ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
+    user.disable();
+
+    user.enable();
+    user.enable();
+
+    assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
+    assertThat(user.domainEvents())
+        .filteredOn(AuditEvent.class::isInstance)
+        .extracting(event -> ((AuditEvent) event).action())
+        .containsExactly("USER_DISABLED", "USER_ENABLED");
+  }
+
+  @Test
+  void enable_beforeTheFirstSave_recordsNothing() {
+    User user = new User(email, "{noop}x", "A", Role.STAFF);
+    user.disable();
+    user.enable();
+
+    assertThat(user.domainEvents()).isEmpty();
+    assertThat(new User(TestData.email(), "{noop}x", "B", Role.CUSTOMER).getStaffRole()).isEmpty();
+  }
+
+  @Test
+  void role_coversItselfAndTheRolesBelow() {
+    assertThat(Role.OWNER.covers(Role.MANAGER)).isTrue();
+    assertThat(Role.MANAGER.covers(Role.MANAGER)).isTrue();
+    assertThat(Role.STAFF.covers(Role.MANAGER)).isFalse();
+    assertThat(Role.CUSTOMER.isStaff()).isFalse();
   }
 }

@@ -164,6 +164,19 @@ class LocationTest {
     assertThat(location.getClosedUntil()).contains(until);
   }
 
+  @Test
+  void changeImage_returnsTheReplacedPhotoToDelete() {
+    Location location = location("photo");
+
+    assertThat(location.changeImage("f/a", "https://img/a.png")).isEmpty();
+    assertThat(location.getImageUrl()).contains("https://img/a.png");
+    assertThat(location.changeImage("f/a", "https://img/a.png")).isEmpty();
+    assertThat(location.changeImage("f/b", "https://img/b.png")).contains("f/a");
+    assertThat(location.removeImage()).contains("f/b");
+    assertThat(location.getImageUrl()).isEmpty();
+    assertThat(location.removeImage()).isEmpty();
+  }
+
   private static Location location(String slug) {
     return new Location(
         slug,

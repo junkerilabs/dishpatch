@@ -1,6 +1,9 @@
 package dev.manish.dishpatch.shared.security;
 
+import dev.manish.dishpatch.shared.web.PublicClientKeys;
+import java.util.Map;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.service.registry.ImportHttpServices;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -34,5 +37,17 @@ class TurnstileConfiguration implements WebMvcConfigurer {
     if (properties.enabled()) {
       registry.addInterceptor(new TurnstileInterceptor(client, properties));
     }
+  }
+
+  /**
+   * The site key for the storefront's client configuration, while the checks run.
+   *
+   * @return the key as {@code turnstileSiteKey}, or nothing when the checks are off
+   */
+  @Bean
+  PublicClientKeys turnstileClientKeys() {
+    Map<String, String> keys =
+        properties.enabled() ? Map.of("turnstileSiteKey", properties.siteKey()) : Map.of();
+    return () -> keys;
   }
 }

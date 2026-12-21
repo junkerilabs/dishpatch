@@ -11,6 +11,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
@@ -18,12 +19,14 @@ import dev.manish.dishpatch.support.TwoTenants;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.http.server.LocalTestWebServer;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.authentication.password.CompromisedPasswordChecker;
 import org.springframework.security.authentication.password.CompromisedPasswordDecision;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -46,8 +49,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = "db-scheduler.polling-interval=200ms")
-@AutoConfigureRestTestClient
-@Import({PostgresContainerConfiguration.class, ApiE2eTest.Settings.class, StripeStub.class})
+@Import({
+  PostgresContainerConfiguration.class,
+  ApiE2eTest.Settings.class,
+  FakeImageStore.Config.class,
+  StripeStub.class
+})
 abstract class ApiE2eTest {
 
   /** The password of every account the tests save or sign up. */
@@ -114,6 +121,18 @@ abstract class ApiE2eTest {
    */
   @TestConfiguration(proxyBeanMethods = false)
   static class Settings {
+
+    /**
+     * The tests' HTTP client, on the JDK client. A browser keeps no cookie jar the tests do not
+     * control, and Spring would otherwise pick Apache HttpClient, which Cloudinary's SDK brings and
+     * which stores cookies itself, so one session's CSRF cookie would leak into another.
+     */
+    @Bean
+    RestTestClient restTestClient(ApplicationContext context) {
+      return RestTestClient.bindToServer(new JdkClientHttpRequestFactory())
+          .uriBuilderFactory(LocalTestWebServer.obtain(context).uriBuilderFactory())
+          .build();
+    }
 
     @Bean(initMethod = "start", destroyMethod = "stop")
     GreenMail greenMail() {

@@ -14,6 +14,7 @@ import java.util.UUID;
  * @param id the location id
  * @param slug the URL name
  * @param name the name customers read
+ * @param imageUrl the photo's {@code https} address, left out when there is none
  * @param address the street address
  * @param phone the phone number in E.164 form
  * @param coordinates where it is on the map, left out before the address is geocoded
@@ -29,6 +30,7 @@ public record LocationSummaryResponse(
     UUID id,
     String slug,
     String name,
+    String imageUrl,
     AddressResponse address,
     @Schema(example = "+12125550123") String phone,
     CoordinatesResponse coordinates,
@@ -45,6 +47,7 @@ public record LocationSummaryResponse(
         location.id(),
         location.slug(),
         location.name(),
+        location.imageUrl(),
         AddressResponse.of(location.address()),
         location.phone(),
         CoordinatesResponse.of(location),

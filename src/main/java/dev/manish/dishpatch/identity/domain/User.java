@@ -14,6 +14,7 @@ import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -22,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.OptimisticLock;
 import org.springframework.data.domain.AfterDomainEventPublication;
 import org.springframework.data.domain.DomainEvents;
@@ -60,6 +62,8 @@ public class User extends TenantOwnedEntity {
   private Instant lockedUntil; // skipcq: JAVA-E1065 read from the column by Hibernate
 
   @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
+  // A page of users loads its roles in one query per page, not one per user.
+  @BatchSize(size = 100)
   // Roles live in their own table, so without this a role change alone would not raise version.
   @OptimisticLock(excluded = false)
   private Set<UserRole> roles = new HashSet<>();
@@ -287,6 +291,45 @@ public class User extends TenantOwnedEntity {
       UUID id = getId();
       if (id != null) {
         domainEvents.add(AuditEvent.onUser("USER_DISABLED", id));
+      }
+    }
+  }
+
+  /** Lets a disabled user sign in again. Their old sessions stay ended. */
+  public void enable() {
+    if (status != UserStatus.ACTIVE) {
+      status = UserStatus.ACTIVE;
+      UUID id = getId();
+      if (id != null) {
+        domainEvents.add(AuditEvent.onUser("USER_ENABLED", id));
+      }
+    }
+  }
+
+  /**
+   * The highest staff role the user holds.
+   *
+   * @return owner, manager or staff, or empty for a customer only
+   */
+  public Optional<Role> getStaffRole() {
+    return getRoles().stream().filter(Role::isStaff).max(Comparator.naturalOrder());
+  }
+
+  /**
+   * Makes the user's staff role the given one, removing any other staff role. A customer role is
+   * kept. Each grant and removal is audited and ends the user's sessions.
+   *
+   * @param role owner, manager or staff
+   * @throws IllegalArgumentException when the role is not a staff role
+   */
+  public void changeStaffRole(Role role) {
+    if (!Objects.requireNonNull(role, "role").isStaff()) {
+      throw new IllegalArgumentException("Not a staff role: %s".formatted(role));
+    }
+    grant(role);
+    for (Role held : List.copyOf(getRoles())) {
+      if (held.isStaff() && held != role) {
+        revoke(held);
       }
     }
   }

@@ -133,6 +133,23 @@ class AuthorizationMatrixIT {
 
   private static final String PRINTER_SETTINGS = "/api/v1/locations/{locationId}/printer-settings";
 
+  private static final String LOYALTY = "/api/v1/loyalty";
+
+  /** Loyalty settings that pass validation. */
+  private static final String LOYALTY_SETTINGS =
+      """
+      {"enabled": true, "pointsPerDollar": "1.00", "pointsDiscountEnabled": true,
+       "redeemPoints": 100, "redeemValue": "5.00", "minRedeemPoints": 100,
+       "maxRedeemPercent": 50, "signupBonus": 0, "tiersEnabled": false,
+       "tierWindowMonths": 12, "expiryEnabled": false, "expiryMonths": 12, "locationIds": []}
+      """;
+
+  /** A loyalty tier that passes validation. */
+  private static final String LOYALTY_TIER =
+      """
+      {"name": "Gold", "minPoints": 500, "earnMultiplier": "1.50", "active": true}
+      """;
+
   /** Routes that accept operator tokens only, taken from the token filter's own pattern. */
   private static final String PLATFORM_PREFIX =
       AccessTokenConfiguration.PLATFORM_PATHS.replace("**", "");
@@ -142,6 +159,10 @@ class AuthorizationMatrixIT {
 
   /** A password the policy accepts; the leaked-password check is stubbed below. */
   private static final String PASSWORD = TestData.password();
+
+  /** An announcement that passes validation. */
+  private static final String ANNOUNCEMENT =
+      json("title", "Closed Monday", "body", "We are closed for the holiday.");
 
   /** A customer address that passes validation. */
   private static final String ADDRESS =
@@ -237,6 +258,27 @@ class AuthorizationMatrixIT {
               TENANT_ACCOUNTS,
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/client-config", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/branding",
+              OWNERS,
+              json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users/invitations",
+              MANAGERS,
+              json("email", TestData.email(), "name", TestData.fullName(), "role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/admin/users/{userId}/role", MANAGERS, json("role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/status",
+              MANAGERS,
+              json("status", "ACTIVE")),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
@@ -248,6 +290,23 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/delivery-check",
               PUBLIC,
               DELIVERY_CHECK),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/announcements", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/announcements", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/announcements",
+              MANAGERS,
+              ANNOUNCEMENT),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              MANAGERS,
+              ANNOUNCEMENT),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
@@ -283,6 +342,14 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/maps-config", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/image-uploads", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/image",
+              MANAGERS,
+              json("publicId", "dishpatch/matrix/locations/missing")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/image", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
@@ -400,6 +467,15 @@ class AuthorizationMatrixIT {
                "receipt": {"headerText": "", "footerText": "", "fullCustomerName": false,
                            "largeItems": false, "hiddenSections": []}}
               """),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/settings", MANAGERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/settings", OWNERS, LOYALTY_SETTINGS),
+          new Endpoint(
+              HttpMethod.GET, LOYALTY + "/stats", MANAGERS, "?from=2026-12-01&to=2026-12-02"),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/tiers", MANAGERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/tiers", OWNERS, LOYALTY_TIER),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/tiers/{tierId}", MANAGERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/tiers/{tierId}", OWNERS, LOYALTY_TIER),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/tiers/{tierId}", OWNERS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment",

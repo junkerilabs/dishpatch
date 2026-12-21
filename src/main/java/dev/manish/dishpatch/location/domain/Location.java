@@ -87,6 +87,10 @@ public class Location extends TenantOwnedEntity {
 
   private String privacyPolicy;
 
+  private String imageUrl;
+
+  private String imagePublicId;
+
   @OneToMany(mappedBy = "location", cascade = CascadeType.ALL, orphanRemoval = true)
   // Hours live in their own table, so without this a change to the hours alone would not raise
   // the version that If-Match checks.
@@ -416,5 +420,40 @@ public class Location extends TenantOwnedEntity {
    */
   public long getVersion() {
     return version;
+  }
+
+  /**
+   * The location's photo.
+   *
+   * @return the {@code https} address, or empty when it has none
+   */
+  public Optional<String> getImageUrl() {
+    return Optional.ofNullable(imageUrl);
+  }
+
+  /**
+   * Shows a new photo.
+   *
+   * @param publicId the photo's id in the image store
+   * @param url the {@code https} address it is served at
+   * @return the id of the photo it replaces, to delete; empty when there was none
+   */
+  public Optional<String> changeImage(String publicId, String url) {
+    Optional<String> replaced = Optional.ofNullable(imagePublicId);
+    this.imagePublicId = Objects.requireNonNull(publicId, "publicId");
+    this.imageUrl = Objects.requireNonNull(url, "url");
+    return replaced.filter(previous -> !previous.equals(publicId));
+  }
+
+  /**
+   * Stops showing a photo.
+   *
+   * @return the id of the photo removed, to delete; empty when there was none
+   */
+  public Optional<String> removeImage() {
+    Optional<String> removed = Optional.ofNullable(imagePublicId);
+    this.imagePublicId = null;
+    this.imageUrl = null;
+    return removed;
   }
 }

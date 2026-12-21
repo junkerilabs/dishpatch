@@ -1,11 +1,20 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
+import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Reads and saves users. */
 public interface UserRepository extends Repository<User, UUID> {
@@ -69,4 +78,64 @@ public interface UserRepository extends Repository<User, UUID> {
    */
   @EntityGraph(attributePaths = "roles")
   Optional<User> findByEmail(String email);
+
+  /**
+   * How many active owners the restaurant has, for the last-owner guard.
+   *
+   * @return the count
+   */
+  @Query(
+      """
+      select count(distinct u) from User u join u.roles r
+      where r.role = dev.manish.dishpatch.identity.domain.Role.OWNER
+        and u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE
+      """)
+  long countActiveOwners();
+
+  /**
+   * Locks the rows of the restaurant's active owners until the transaction ends, in id order so two
+   * callers never wait on each other. The last-owner guard takes this lock before {@link
+   * #countActiveOwners()}, so two owners demoting or disabling each other run one after the other.
+   *
+   * <p>It returns ids, not users: the caller and the target are already loaded, and a locked read
+   * of a row another transaction changed meanwhile would clash with those copies.
+   *
+   * @return the active owners' ids
+   */
+  @BoundedResult("a restaurant has a handful of owners")
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      """
+      select u.id from User u join u.roles r
+      where r.role = dev.manish.dishpatch.identity.domain.Role.OWNER
+        and u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE
+      order by u.id
+      """)
+  List<UUID> lockActiveOwners();
+
+  /**
+   * A page of users matching the staff list's filters. A filter passed as null matches everyone.
+   *
+   * @param role only users holding this role
+   * @param status only users in this status
+   * @param pattern a lower-case {@code LIKE} pattern, with {@code \\} as the escape, that the name
+   *     or email must match
+   * @param pageable the page and sort
+   * @return the page
+   */
+  @Query(
+      """
+      select u from User u
+      where (:status is null or u.status = :status)
+        and (:role is null
+          or exists (select r from UserRole r where r.user = u and r.role = :role))
+        and (:pattern is null
+          or lower(u.name) like :pattern escape '\\'
+          or u.email like :pattern escape '\\')
+      """)
+  Page<User> search(
+      @Param("role") Role role,
+      @Param("status") UserStatus status,
+      @Param("pattern") String pattern,
+      Pageable pageable);
 }

@@ -1,14 +1,17 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.InvitationMail;
 import dev.manish.dishpatch.identity.PasswordChangedMail;
 import dev.manish.dishpatch.identity.PasswordResetMail;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +70,35 @@ public class PasswordEmails {
                   .toUriString();
           return new PasswordResetMail(user.getEmail(), user.getName(), link, expiresAt);
         });
+  }
+
+  /**
+   * Issues an invitation token, a reset token that lives longer, and builds the invitation email.
+   *
+   * @param userId the invited user
+   * @param invitations the invitation page and how long a link works
+   * @return the email, or empty when the user is gone, disabled or no longer staff
+   */
+  @Transactional
+  public Optional<InvitationMail> issueInvitation(UUID userId, InvitationProperties invitations) {
+    Instant now = clock.instant();
+    return activeUser(userId)
+        .flatMap(user -> user.getStaffRole().map(role -> invitation(user, role, invitations, now)));
+  }
+
+  private InvitationMail invitation(
+      User user, Role role, InvitationProperties invitations, Instant now) {
+    tokens.spendUnusedForUser(user.getId(), now);
+    String value = OpaqueTokens.generate();
+    Instant expiresAt = now.plus(invitations.tokenTimeToLive());
+    tokens.save(new PasswordResetToken(user.getId(), OpaqueTokens.hash(value), expiresAt));
+    String link =
+        UriComponentsBuilder.fromUri(invitations.url())
+            .queryParam("token", value)
+            .build()
+            .toUriString();
+    return new InvitationMail(
+        user.getEmail(), user.getName(), role.name().toLowerCase(Locale.ROOT), link, expiresAt);
   }
 
   /**
