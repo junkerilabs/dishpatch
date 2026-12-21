@@ -94,9 +94,9 @@ public class CouponUses {
     CouponStats counts =
         jdbc.sql(
                 """
-                select count(*) filter (where status = 'RESERVED') as held,
-                       count(*) filter (where status = 'USED') as used,
-                       count(*) filter (where status = 'RELEASED') as released
+                select coalesce(sum(case when status = 'RESERVED' then 1 else 0 end), 0) as held,
+                       coalesce(sum(case when status = 'USED' then 1 else 0 end), 0) as used,
+                       coalesce(sum(case when status = 'RELEASED' then 1 else 0 end), 0) as released
                   from coupon_redemptions
                  where tenant_id = :tenantId and coupon_id = :couponId
                 """)

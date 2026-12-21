@@ -16,30 +16,43 @@ import org.springframework.stereotype.Repository;
  * Sums one location's orders per day in its own time zone (KAN-212), in one aggregate statement on
  * the orders by location and time index. Cancelled orders and refunds are counted apart from sales,
  * and a card order whose payment never arrived is no sale.
+ *
+ * <p>The statement is standard SQL with bound values, except AT TIME ZONE for the local day. A
+ * portable form needs each order's local day stored when it is placed; that belongs with the
+ * post-launch card that moves all queries to portable SQL.
  */
 @Repository
 public class OrderAnalyticsQueries {
 
+  // Standard SQL apart from AT TIME ZONE, which turns each order's time into the location's local
+  // day; no portable SQL does that, so it is the one database-specific part (see the class notes).
   static final String DAILY =
       """
-      SELECT (placed_at AT TIME ZONE :zone)::date AS day,
+      SELECT day,
              fulfillment,
              currency,
-             count(*) FILTER (WHERE status <> 'CANCELLED' AND NOT unpaid) AS orders,
-             coalesce(sum(total) FILTER (WHERE status <> 'CANCELLED' AND NOT unpaid), 0) AS sales,
-             count(*) FILTER (WHERE status = 'CANCELLED') AS cancelled_orders,
-             coalesce(sum(total) FILTER (WHERE status = 'CANCELLED'), 0) AS cancelled_amount,
-             coalesce(sum(refunded_amount), 0) AS refunded
-        FROM (SELECT o.*,
-                     (o.payment_method = 'ONLINE'
-                      AND o.payment_status IN ('PENDING', 'FAILED')) AS unpaid
+             SUM(CASE WHEN counted = 1 THEN 1 ELSE 0 END) AS orders,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN total END), 0) AS sales,
+             SUM(CASE WHEN cancelled = 1 THEN 1 ELSE 0 END) AS cancelled_orders,
+             COALESCE(SUM(CASE WHEN cancelled = 1 THEN total END), 0) AS cancelled_amount,
+             COALESCE(SUM(refunded_amount), 0) AS refunded
+        FROM (SELECT CAST(o.placed_at AT TIME ZONE :zone AS DATE) AS day,
+                     o.fulfillment,
+                     o.currency,
+                     o.total,
+                     o.refunded_amount,
+                     CASE WHEN o.status = 'CANCELLED' THEN 1 ELSE 0 END AS cancelled,
+                     CASE WHEN o.status <> 'CANCELLED'
+                           AND NOT (o.payment_method = 'ONLINE'
+                                    AND o.payment_status IN ('PENDING', 'FAILED'))
+                          THEN 1 ELSE 0 END AS counted
                 FROM orders o
                WHERE o.tenant_id = :tenantId
                  AND o.location_id = :locationId
                  AND o.placed_at >= :fromInstant
                  AND o.placed_at < :toInstant) AS o
-       GROUP BY 1, 2, 3
-       ORDER BY 1, 2, 3
+       GROUP BY day, fulfillment, currency
+       ORDER BY day, fulfillment, currency
       """;
 
   static final String LOCATIONS_WITH_ORDERS =
