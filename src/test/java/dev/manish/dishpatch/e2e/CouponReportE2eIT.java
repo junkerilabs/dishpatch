@@ -51,9 +51,13 @@ class CouponReportE2eIT extends ApiE2eTest {
     Tenant tenant = newTenant();
     UUID location = saveLocation(tenant);
     UUID coupon = OrderFixtures.saveCoupon(JdbcClient.create(dataSource), tenant.getId());
-    final UUID held = use(tenant, location, coupon, "MS-1");
-    UUID kept = use(tenant, location, coupon, "MS-2");
-    UUID givenBack = use(tenant, location, coupon, "MS-3");
+    OrderMenu menu =
+        TwoTenants.as(
+            tenant,
+            () -> transactions.execute(status -> OrderMenu.save(categories, items, groups)));
+    final UUID held = use(tenant, location, menu, coupon, "MS-1");
+    UUID kept = use(tenant, location, menu, coupon, "MS-2");
+    UUID givenBack = use(tenant, location, menu, coupon, "MS-3");
     inTenant(
         tenant,
         () -> {
@@ -61,10 +65,10 @@ class CouponReportE2eIT extends ApiE2eTest {
           usage.release(givenBack);
         });
     ApiSession owner = signedIn(tenant, Role.OWNER);
-    String reports = "/api/v1/coupons/" + coupon;
+    String reports = "/api/v1/coupons/%s".formatted(coupon);
 
     owner
-        .get(reports + "/stats")
+        .get("%s/stats".formatted(reports))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -79,18 +83,19 @@ class CouponReportE2eIT extends ApiE2eTest {
         .jsonPath("$.discounts[0].amount")
         .isEqualTo(2.0);
 
-    JsonNode first = json(owner, reports + "/uses?size=2");
+    JsonNode first = json(owner, "%s/uses?size=2".formatted(reports));
     assertThat(first.get("content")).hasSize(2);
     assertThat(first.get("content").get(0).get("orderId").asString())
         .isEqualTo(givenBack.toString());
-    JsonNode second = json(owner, reports + "/uses?size=2&cursor=" + first.get("next").asString());
+    JsonNode second =
+        json(owner, "%s/uses?size=2&cursor=%s".formatted(reports, first.get("next").asString()));
     assertThat(second.get("content")).hasSize(1);
     assertThat(second.get("content").get(0).get("orderId").asString()).isEqualTo(held.toString());
     assertThat(second.has("next")).isFalse();
 
     String csv =
         owner
-            .get(reports + "/uses/export")
+            .get("%s/uses/export".formatted(reports))
             .expectStatus()
             .isOk()
             .expectHeader()
@@ -100,7 +105,7 @@ class CouponReportE2eIT extends ApiE2eTest {
             .getResponseBody();
     assertThat(csv)
         .startsWith("usedAt,orderId,customerId,status,discount,currency\r\n")
-        .contains(kept + ",,USED,2.00,USD")
+        .contains("%s,,USED,2.00,USD".formatted(kept))
         .hasLineCount(4);
   }
 
@@ -111,14 +116,14 @@ class CouponReportE2eIT extends ApiE2eTest {
     ApiSession owner = signedIn(tenant, Role.OWNER);
 
     owner
-        .get("/api/v1/coupons/" + UUID.randomUUID() + "/stats")
+        .get("/api/v1/coupons/%s/stats".formatted(UUID.randomUUID()))
         .expectStatus()
         .isNotFound()
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("NOT_FOUND");
     owner
-        .get("/api/v1/coupons/" + coupon + "/uses?cursor=nonsense")
+        .get("/api/v1/coupons/%s/uses?cursor=nonsense".formatted(coupon))
         .expectStatus()
         .isBadRequest()
         .expectBody()
@@ -132,16 +137,15 @@ class CouponReportE2eIT extends ApiE2eTest {
     UUID coupon = OrderFixtures.saveCoupon(JdbcClient.create(dataSource), tenant.getId());
     ApiSession manager = signedIn(tenant, Role.MANAGER);
 
-    manager.get("/api/v1/coupons/" + coupon + "/stats").expectStatus().isForbidden();
-    manager.get("/api/v1/coupons/" + coupon + "/uses/export").expectStatus().isForbidden();
+    manager.get("/api/v1/coupons/%s/stats".formatted(coupon)).expectStatus().isForbidden();
+    manager.get("/api/v1/coupons/%s/uses/export".formatted(coupon)).expectStatus().isForbidden();
   }
 
-  private UUID use(Tenant tenant, UUID location, UUID coupon, String number) {
+  private UUID use(Tenant tenant, UUID location, OrderMenu menu, UUID coupon, String number) {
     return TwoTenants.as(
         tenant,
         () ->
             transactions.execute(status -> {
-              OrderMenu menu = OrderMenu.save(categories, items, groups);
               UUID order =
                   orders
                       .save(

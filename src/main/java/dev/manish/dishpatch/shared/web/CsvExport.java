@@ -83,7 +83,7 @@ public final class CsvExport {
     if (cell instanceof CharSequence text
         && !text.isEmpty()
         && FORMULA_STARTS.indexOf(text.charAt(0)) >= 0) {
-      return "'" + text;
+      return "'%s".formatted(text);
     }
     return cell;
   }
