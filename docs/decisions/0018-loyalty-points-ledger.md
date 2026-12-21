@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-21
-- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-130
+- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131
 
 ## Context
 
@@ -115,6 +115,22 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   `TIER_REMOVED` when the old tier was archived or switched off, otherwise `QUALIFIED` or
   `DOWNGRADED` by threshold. Tiers are put in a new order by moving their thresholds; each change
   must leave the thresholds unique, so two tiers swap in two steps.
+- **Rewards and campaigns.** Deleting one archives it, so the ledger rows and orders that name it
+  keep pointing at it; restoring brings it back paused, so staff check it before members see it.
+  Only the values a type uses are kept (a free item's item, an amount off, a percent off and its
+  cap; a multiplier, or bonus points and, for item bonuses, items), and the others are cleared, as
+  legacy did. A list's status is worked out in the query in the same order as `Reward.status`
+  (archived, expired, sold out, paused, scheduled, active) and `Campaign.status` (archived, ended,
+  paused, scheduled, active), so a status filter pages correctly. A reward's redemptions count only
+  those not given back. Name searches match `%`, `_` and `\` literally. Items belong to the menu
+  module, which loyalty may not call, so the foreign key to `menu_items` is the check that an item
+  exists.
+- **Campaign overlap.** Campaigns may overlap freely; nothing refuses two at once. When several
+  apply to an order the rules engine decides: only the best multiplier applies, every item bonus
+  adds up, and only the biggest first-order bonus applies; birthday campaigns are paid by the
+  nightly job, once per campaign per year. Start and end are instants, which the UI works out from
+  the restaurant's local dates (tenants have no time zone of their own); days of the week are
+  matched in the time zone of the order's location.
 
 ### Legacy mistakes fixed
 
@@ -132,7 +148,8 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 | Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; the count comes with KAN-122 and KAN-123 |
 | First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock | Lock here; the order hook comes with KAN-123 |
 | The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | KAN-124 |
-| Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped; `to` is an inclusive date | KAN-127 |
+| Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |
+| A reward that had been used was archived but one never used was deleted | Always archived; restore brings it back paused | `LoyaltyRewards`, `LoyaltyCampaigns` |
 
 ## Consequences
 

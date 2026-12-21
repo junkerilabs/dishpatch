@@ -47,6 +47,9 @@ public enum LoyaltyErrorCode implements ErrorCode {
   /** The tier a change names does not exist, or is archived. */
   LOYALTY_TIER_UNKNOWN(HttpStatus.UNPROCESSABLE_CONTENT, "That tier doesn't exist"),
 
+  /** A menu item a change names does not exist in the tenant. */
+  LOYALTY_MENU_ITEM_UNKNOWN(HttpStatus.UNPROCESSABLE_CONTENT, "That menu item doesn't exist"),
+
   /** A location a change names does not exist, or is archived. */
   LOYALTY_LOCATION_UNKNOWN(HttpStatus.UNPROCESSABLE_CONTENT, "That location doesn't exist"),
 
