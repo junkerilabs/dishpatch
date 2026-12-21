@@ -125,7 +125,8 @@ public class SignInService {
     }
     RefreshTokens.Rotation rotation =
         refreshTokens.rotate(refreshToken).orElseThrow(SignInService::invalidRefreshToken);
-    Optional<SignInUser> user = accounts.loadById(rotation.userId()).filter(SignInUser::isEnabled);
+    Optional<SignInUser> user =
+        accounts.loadById(rotation.subjectId()).filter(SignInUser::isEnabled);
     if (user.isEmpty()) {
       refreshTokens.endSession(rotation.familyId());
       throw invalidRefreshToken();

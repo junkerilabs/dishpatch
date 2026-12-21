@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
+import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -11,12 +12,14 @@ class AuditConfiguration {
   /**
    * Writes audit entries from published events.
    *
-   * @param entries the audit table
+   * @param entries the tenants' audit table
+   * @param platformEntries the platform's audit table, for operator actions outside a tenant
    * @return the event listener
    */
   @Bean
-  AuditRecorder auditRecorder(AuditEntryRepository entries) {
-    return new AuditRecorder(entries);
+  AuditRecorder auditRecorder(
+      AuditEntryRepository entries, PlatformAuditEntryRepository platformEntries) {
+    return new AuditRecorder(entries, platformEntries);
   }
 
   /**
