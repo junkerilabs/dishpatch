@@ -126,9 +126,10 @@ src/test/java/dev/manish/dishpatch   unit tests (*Test) and integration tests (*
 config/checkstyle                    Checkstyle rules and suppressions
 deploy                               Compose file and settings template for staging and production
 docker                               configuration for the local services in docker-compose.yml
+load-tests                           Gatling load tests and their one-command runner (docs/operations/performance.md)
 docs/decisions                       architecture decision records
 docs/legacy-review.md                what the legacy review found and which story fixes it
-docs/operations                      runbooks: environments, branch protection, container image, scanning, tokens
+docs/operations                      runbooks: environments, branch protection, container image, scanning, tokens, performance
 Dockerfile                           production container image
 .github/workflows                    CI pipeline
 ```
