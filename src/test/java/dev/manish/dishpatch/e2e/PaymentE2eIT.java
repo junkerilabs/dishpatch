@@ -67,6 +67,8 @@ class PaymentE2eIT extends ApiE2eTest {
           .isEqualTo("%s_secret_e2e".formatted(intentId))
           .jsonPath("$.publishableKey")
           .isEqualTo(StripeStub.PUBLISHABLE_KEY)
+          .jsonPath("$.stripeAccount")
+          .isEqualTo(StripeStub.accountId(location))
           .jsonPath("$.status")
           .isEqualTo("REQUIRES_PAYMENT_METHOD")
           .jsonPath("$.amount")
@@ -79,6 +81,7 @@ class PaymentE2eIT extends ApiE2eTest {
         1,
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
             .withHeader("Idempotency-Key", equalTo("order-%s-payment-1".formatted(order)))
+            .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
             .withRequestBody(containing("amount=250"))
             .withRequestBody(containing("currency=usd")));
   }
@@ -119,6 +122,28 @@ class PaymentE2eIT extends ApiE2eTest {
         .expectStatus()
         .is2xxSuccessful();
     boss.post(path(order), Map.of()).expectStatus().isOk();
+  }
+
+  @Test
+  void locationStillOnboarding_takesNoCardPayment_andStripeIsNotCalled() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant, false);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+
+    ana.post(path(order), Map.of())
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENTS_NOT_CONFIGURED");
+    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/payment_intents")));
   }
 
   @Test

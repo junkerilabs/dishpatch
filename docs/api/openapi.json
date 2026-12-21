@@ -14359,11 +14359,15 @@
           },
           "publishableKey" : {
             "type" : "string",
-            "description" : "The location's Stripe.js key; empty when the location saved none"
+            "description" : "Dishpatch's Stripe.js key"
           },
           "status" : {
             "type" : "string",
             "enum" : [ "REQUIRES_PAYMENT_METHOD", "REQUIRES_CONFIRMATION", "REQUIRES_ACTION", "PROCESSING", "REQUIRES_CAPTURE", "CANCELED", "SUCCEEDED" ]
+          },
+          "stripeAccount" : {
+            "type" : "string",
+            "description" : "The restaurant's connected account, passed to Stripe.js as stripeAccount"
           }
         }
       },
