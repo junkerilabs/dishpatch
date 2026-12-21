@@ -151,6 +151,22 @@ class AuthorizationMatrixIT {
        "tierWindowMonths": 12, "expiryEnabled": false, "expiryMonths": 12, "locationIds": []}
       """;
 
+  /** A reward that passes validation, with a minimum tier no tenant has, so nothing is saved. */
+  private static final String LOYALTY_REWARD =
+      """
+      {"name": "Free momo", "type": "AMOUNT_OFF", "pointsCost": 100, "amountOff": "5.00",
+       "minTierId": "%s", "locationIds": [], "active": true, "displayOrder": 0}
+      """
+          .formatted(UUID.randomUUID());
+
+  /** A campaign that passes validation, with a minimum tier no tenant has, so nothing is saved. */
+  private static final String LOYALTY_CAMPAIGN =
+      """
+      {"name": "Double points", "type": "MULTIPLIER", "multiplier": "2.00", "menuItemIds": [],
+       "locationIds": [], "daysOfWeek": ["SATURDAY"], "minTierId": "%s", "active": true}
+      """
+          .formatted(UUID.randomUUID());
+
   /** A loyalty tier that passes validation. */
   private static final String LOYALTY_TIER =
       """
@@ -533,6 +549,19 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, LOYALTY + "/tiers/{tierId}", MANAGERS),
           new Endpoint(HttpMethod.PUT, LOYALTY + "/tiers/{tierId}", OWNERS, LOYALTY_TIER),
           new Endpoint(HttpMethod.DELETE, LOYALTY + "/tiers/{tierId}", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/rewards", MANAGERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/rewards", OWNERS, LOYALTY_REWARD),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/rewards/{rewardId}", MANAGERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/rewards/{rewardId}", OWNERS, LOYALTY_REWARD),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/rewards/{rewardId}", OWNERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/rewards/{rewardId}/restore", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/campaigns", MANAGERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/campaigns", OWNERS, LOYALTY_CAMPAIGN),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/campaigns/{campaignId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT, LOYALTY + "/campaigns/{campaignId}", OWNERS, LOYALTY_CAMPAIGN),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/campaigns/{campaignId}", OWNERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/campaigns/{campaignId}/restore", OWNERS),
           new Endpoint(
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
