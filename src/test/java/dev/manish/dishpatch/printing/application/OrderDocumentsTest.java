@@ -1,0 +1,186 @@
+package dev.manish.dishpatch.printing.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.printing.domain.Dropoff;
+import dev.manish.dishpatch.printing.domain.DueTime;
+import dev.manish.dishpatch.printing.domain.Fulfillment;
+import dev.manish.dishpatch.printing.domain.PaymentState;
+import dev.manish.dishpatch.printing.domain.PrintableItem;
+import dev.manish.dishpatch.printing.domain.PrintableOrder;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Currency;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class OrderDocumentsTest {
+
+  private static final ZoneId ZONE = ZoneId.of("America/Chicago");
+  private static final Instant PLACED = Instant.parse("2026-12-19T23:10:00Z");
+  private static final DueTime DUE = new DueTime.At(Instant.parse("2026-12-19T23:40:00Z"));
+
+  @Test
+  void from_guestPickup_copiesTheOrderAsPlaced() {
+    OrderView order =
+        order(
+            Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),
+            Optional.empty(),
+            OrderView.Payment.PAID,
+            money("0.00"));
+
+    PrintableOrder document = OrderDocuments.from(order, ZONE, Locale.US, DUE);
+
+    assertThat(document.orderNumber()).isEqualTo("DT-1042");
+    assertThat(document.fulfillment()).isEqualTo(Fulfillment.PICKUP);
+    assertThat(document.placedAt()).isEqualTo(PLACED);
+    assertThat(document.due()).isEqualTo(DUE);
+    assertThat(document.zone()).isEqualTo(ZONE);
+    assertThat(document.locale()).isEqualTo(Locale.US);
+    assertThat(document.currency()).isEqualTo(Currency.getInstance("USD"));
+    assertThat(document.customer())
+        .isEqualTo(new PrintableOrder.Customer("Ana Silva", "+12175550123"));
+    assertThat(document.delivery()).isEqualTo(PrintableOrder.Delivery.NONE);
+    assertThat(document.notes()).isEqualTo("Ring the bell");
+    assertThat(document.paymentState()).isEqualTo(PaymentState.PAID);
+    assertThat(document.items())
+        .containsExactly(
+            new PrintableItem(
+                "Pad Thai",
+                2,
+                new BigDecimal("13.50"),
+                List.of(
+                    new PrintableItem.AddOn("Chicken", new BigDecimal("2.00")),
+                    new PrintableItem.AddOn("No peanuts", BigDecimal.ZERO)),
+                "Extra spicy"),
+            new PrintableItem("Spring Rolls", 1, new BigDecimal("6.00"), List.of(), ""));
+    assertThat(document.totals())
+        .isEqualTo(
+            new PrintableOrder.Totals(
+                new BigDecimal("33.00"),
+                new BigDecimal("0.00"),
+                new BigDecimal("1.00"),
+                new BigDecimal("2.72"),
+                new BigDecimal("3.30"),
+                new BigDecimal("4.00"),
+                new BigDecimal("37.42"),
+                new BigDecimal("0.00")));
+  }
+
+  @Test
+  void from_delivery_printsTheAddressInLinesWithTheDriversNote() {
+    OrderView withSuite =
+        order(
+            Optional.empty(),
+            Optional.of(
+                new OrderView.Address(
+                    "12 Elm St", "Apt 4B", "Springfield", "IL", "62704", "US", "Side door")),
+            OrderView.Payment.PAID,
+            money("0.00"));
+    OrderView withoutSuite =
+        order(
+            Optional.empty(),
+            Optional.of(
+                new OrderView.Address("12 Elm St", " ", "Springfield", "IL", "62704", "US", "")),
+            OrderView.Payment.PAID,
+            money("0.00"));
+
+    PrintableOrder document = OrderDocuments.from(withSuite, ZONE, Locale.US, DUE);
+
+    assertThat(document.fulfillment()).isEqualTo(Fulfillment.DELIVERY);
+    assertThat(document.delivery())
+        .isEqualTo(
+            new PrintableOrder.Delivery(
+                List.of("12 Elm St", "Apt 4B", "Springfield, IL 62704"),
+                Dropoff.UNSPECIFIED,
+                "Side door"));
+    assertThat(OrderDocuments.from(withoutSuite, ZONE, Locale.US, DUE).delivery().addressLines())
+        .containsExactly("12 Elm St", "Springfield, IL 62704");
+  }
+
+  @Test
+  void from_signedInCustomer_printsWithoutTheirName() {
+    OrderView order =
+        order(Optional.empty(), Optional.empty(), OrderView.Payment.PAID, money("0.00"));
+
+    assertThat(OrderDocuments.from(order, ZONE, Locale.US, new DueTime.Unknown()).customer())
+        .isEqualTo(new PrintableOrder.Customer("", ""));
+  }
+
+  @Test
+  void from_refundedOrder_carriesTheRefundAndTheRefundedStamp() {
+    OrderView order =
+        order(Optional.empty(), Optional.empty(), OrderView.Payment.REFUNDED, money("37.42"));
+
+    PrintableOrder document = OrderDocuments.from(order, ZONE, Locale.US, DUE);
+
+    assertThat(document.totals().refunded()).isEqualByComparingTo("37.42");
+    assertThat(document.paymentState()).isEqualTo(PaymentState.REFUNDED);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "PAID, PAID",
+    "AWAITING_CARD_PAYMENT, PENDING",
+    "CASH_DUE, COLLECT_CASH",
+    "PARTIALLY_REFUNDED, REFUNDED",
+    "REFUNDED, REFUNDED"
+  })
+  void from_eachPaymentState_stampsWhatStaffMustDo(OrderView.Payment payment, PaymentState stamp) {
+    OrderView order = order(Optional.empty(), Optional.empty(), payment, money("0.00"));
+
+    assertThat(OrderDocuments.from(order, ZONE, Locale.US, DUE).paymentState()).isEqualTo(stamp);
+  }
+
+  private static OrderView order(
+      Optional<OrderView.Guest> guest,
+      Optional<OrderView.Address> address,
+      OrderView.Payment payment,
+      Money refunded) {
+    return new OrderView(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        "DT-1042",
+        OrderStatus.PENDING,
+        PLACED,
+        guest.isPresent() ? Optional.empty() : Optional.of(UUID.randomUUID()),
+        guest,
+        address,
+        List.of(
+            new OrderView.Line(
+                "Pad Thai",
+                2,
+                new BigDecimal("13.50"),
+                new BigDecimal("27.00"),
+                List.of(
+                    new OrderView.Modifier("Protein", "Chicken", new BigDecimal("2.00")),
+                    new OrderView.Modifier("Allergies", "No peanuts", BigDecimal.ZERO)),
+                "Extra spicy"),
+            new OrderView.Line(
+                "Spring Rolls", 1, new BigDecimal("6.00"), new BigDecimal("6.00"), List.of(), "")),
+        new OrderView.Totals(
+            money("33.00"),
+            money("3.30"),
+            money("2.72"),
+            money("1.00"),
+            money("0.00"),
+            money("4.00"),
+            money("37.42"),
+            refunded),
+        payment,
+        "Ring the bell");
+  }
+
+  private static Money money(String amount) {
+    return Money.of(amount, "USD");
+  }
+}
