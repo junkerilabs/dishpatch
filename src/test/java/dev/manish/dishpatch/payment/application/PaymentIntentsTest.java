@@ -36,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class PaymentIntentsTest {
@@ -102,6 +103,40 @@ class PaymentIntentsTest {
 
     assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_ACTION);
     assertThat(live.getStatus()).isEqualTo(PaymentStatus.REQUIRES_ACTION);
+    verify(stripe, never()).create(any(), anyString());
+  }
+
+  @Test
+  void liveAttemptSavedMeanwhileByAnotherRequest_isTheAnswer() {
+    order(OrderStatus.PENDING, true, true);
+    Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_ACTION));
+    when(payments.saveAndFlush(live))
+        .thenThrow(new ObjectOptimisticLockingFailureException(Payment.class, live.getId()));
+
+    PaymentStart start = intents.start(orderId, customer);
+
+    assertThat(start.paymentId()).isEqualTo(live.getId());
+    verify(stripe, never()).create(any(), anyString());
+  }
+
+  @Test
+  void zeroTotalOrders_takeNoCardPayment() {
+    when(orders.find(orderId))
+        .thenReturn(
+            Optional.of(
+                new PayableOrder(
+                    orderId,
+                    locationId,
+                    "MS-1",
+                    Optional.of(customerId),
+                    OrderStatus.PENDING,
+                    true,
+                    true,
+                    Money.of("0.00", "USD"))));
+
+    assertRefused(customer, PaymentErrorCode.PAYMENT_NOT_NEEDED);
     verify(stripe, never()).create(any(), anyString());
   }
 

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -74,7 +75,7 @@ public class PaymentIntents {
     if (latest.isPresent() && latest.get().isLive()) {
       Payment payment = latest.get();
       Intent intent = stripe.retrieve(order.locationId(), payment.getExternalId());
-      Payment current = inTransaction(() -> refresh(payment.getId(), intent));
+      Payment current = refreshed(payment.getId(), intent);
       if (current.isLive()) {
         return started(current, intent);
       }
@@ -110,9 +111,26 @@ public class PaymentIntents {
           PaymentErrorCode.PAYMENT_NOT_NEEDED,
           "This order is paid in cash or was cancelled, so it takes no card payment.");
     }
+    if (order.total().amount().signum() <= 0) {
+      throw new DomainException(
+          PaymentErrorCode.PAYMENT_NOT_NEEDED,
+          "This order's total is zero, so there is nothing to pay.");
+    }
     if (!order.awaitingPayment()) {
       throw new DomainException(
           PaymentErrorCode.ORDER_ALREADY_PAID, "This order's payment has already arrived.");
+    }
+  }
+
+  /**
+   * Saves the status Stripe reported. When another request saved the same attempt first, its row
+   * holds the status Stripe reported to it, so that row is the answer.
+   */
+  private Payment refreshed(UUID paymentId, Intent intent) {
+    try {
+      return inTransaction(() -> refresh(paymentId, intent));
+    } catch (OptimisticLockingFailureException savedMeanwhile) {
+      return payments.findById(paymentId).orElseThrow(PaymentIntents::notFound);
     }
   }
 

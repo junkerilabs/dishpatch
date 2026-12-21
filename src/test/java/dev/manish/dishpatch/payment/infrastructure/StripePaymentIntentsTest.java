@@ -76,7 +76,7 @@ class StripePaymentIntentsTest {
                 new IntegrationCredentials(
                     location,
                     IntegrationProvider.STRIPE,
-                    Map.of(StripeClients.PUBLISHABLE_KEY, PUBLISHABLE_KEY),
+                    Map.of(StripeClients.PUBLISHABLE_KEY_FIELD, PUBLISHABLE_KEY),
                     Map.of(StripeClients.SECRET_KEY_FIELD, SECRET_KEY))));
     StripeProperties properties =
         new StripeProperties(

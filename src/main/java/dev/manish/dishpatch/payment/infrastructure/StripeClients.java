@@ -30,7 +30,7 @@ public class StripeClients {
   static final String SECRET_KEY_FIELD = "secretKey";
 
   /** The setting that holds the key a browser uses with Stripe.js. */
-  static final String PUBLISHABLE_KEY = "publishableKey";
+  static final String PUBLISHABLE_KEY_FIELD = "publishableKey";
 
   private static final Logger LOG = LoggerFactory.getLogger(StripeClients.class);
   private static final int MAX_CLIENTS = 10_000;
@@ -122,7 +122,7 @@ public class StripeClients {
       builder.setApiBase(properties.apiBase());
     }
     return new StripeAccount(
-        builder.build(), credentials.settings().getOrDefault(PUBLISHABLE_KEY, ""));
+        builder.build(), credentials.settings().getOrDefault(PUBLISHABLE_KEY_FIELD, ""));
   }
 
   private static DomainException notConfigured() {
