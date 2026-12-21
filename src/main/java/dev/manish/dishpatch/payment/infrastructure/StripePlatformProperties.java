@@ -50,6 +50,7 @@ public record StripePlatformProperties(
    * test page.
    */
   public StripePlatformProperties {
+    connectClientId = connectClientId == null ? "" : connectClientId;
     if (present(secretKey) && !secretKey.matches(SK_FORMAT)) {
       throw new IllegalArgumentException(SECRET_KEY_ERROR);
     }
@@ -59,8 +60,8 @@ public record StripePlatformProperties(
     if (present(connectWebhookSecret) && !connectWebhookSecret.matches(WHSEC_FORMAT)) {
       throw new IllegalArgumentException(WEBHOOK_SECRET_ERROR.formatted("connectWebhookSecret"));
     }
-    if (secretKey != null
-        && publishableKey != null
+    if (present(secretKey)
+        && present(publishableKey)
         && secretKey.contains(LIVE) != publishableKey.contains(LIVE)) {
       throw new IllegalArgumentException(ONE_MODE_MESSAGE);
     }

@@ -120,6 +120,22 @@ class StripePlatformPropertiesTest {
   }
 
   @Test
+  void liveSecretKey_withNoPublishableKey_namesTheMissingSetting() {
+    runner
+        .withPropertyValues(PREFIX + "secret-key=sk_live_stub", PREFIX + "publishable-key=")
+        .run(context -> {
+          String failure = failureText(context.getStartupFailure());
+          assertThat(failure).contains("publishableKey").doesNotContain("both be test keys");
+        });
+  }
+
+  @Test
+  void connectClientId_isEmptyWhenUnset() {
+    runner.run(context ->
+        assertThat(context.getBean(StripePlatformProperties.class).connectClientId()).isEmpty());
+  }
+
+  @Test
   void refusesToStart_whenOneKeyIsLiveAndOneIsTest() {
     runner
         .withPropertyValues(PREFIX + "publishable-key=pk_live_stub")
