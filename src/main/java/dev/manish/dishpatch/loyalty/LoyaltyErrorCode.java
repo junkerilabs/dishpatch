@@ -57,7 +57,10 @@ public enum LoyaltyErrorCode implements ErrorCode {
   LOYALTY_ARCHIVED(HttpStatus.CONFLICT, "Restore it before changing it"),
 
   /** A report's dates or time zone are not valid. */
-  LOYALTY_INVALID_PERIOD(HttpStatus.BAD_REQUEST, "The period is not valid");
+  LOYALTY_INVALID_PERIOD(HttpStatus.BAD_REQUEST, "The period is not valid"),
+
+  /** A history cursor that this API did not hand out, or that was changed. */
+  LOYALTY_CURSOR_INVALID(HttpStatus.BAD_REQUEST, "Invalid page cursor");
 
   private final HttpStatus status;
   private final String title;

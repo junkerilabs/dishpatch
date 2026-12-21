@@ -130,8 +130,9 @@ public class SecurityConfiguration {
 
   /**
    * Storefront reads anyone may make without signing in: published restaurant data such as
-   * locations, their reviews and menus. Only {@code GET}; changes to the same resources need an
-   * access token, and handlers still state who may see what, for example hidden reviews.
+   * locations, their reviews and menus, and the loyalty program. Only {@code GET}; changes to the
+   * same resources need an access token, and handlers still state who may see what, for example
+   * hidden reviews.
    */
   private static final String[] PUBLIC_API_READS = {
     "/api/v1/client-config",
@@ -140,7 +141,8 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/announcements",
     "/api/v1/locations/*/reviews",
     "/api/v1/locations/*/menu",
-    "/api/v1/locations/*/menu/items"
+    "/api/v1/locations/*/menu/items",
+    "/api/v1/loyalty/program"
   };
 
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
@@ -148,7 +150,7 @@ public class SecurityConfiguration {
 
   /** A signed-in customer's own data, such as saved addresses; staff accounts have none. */
   private static final String[] CUSTOMER_PATHS = {
-    "/api/v1/me/addresses", "/api/v1/me/addresses/**"
+    "/api/v1/me/addresses", "/api/v1/me/addresses/**", "/api/v1/loyalty/me", "/api/v1/loyalty/me/**"
   };
 
   /** Administration that creates what only an owner may: a new location. */

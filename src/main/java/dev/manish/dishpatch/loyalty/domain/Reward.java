@@ -89,7 +89,7 @@ public record Reward(
     if (!availableAt(check.now())) {
       refusal = Refusal.NOT_AVAILABLE;
     } else if (!locationIds.isEmpty()
-        && check.locationId().filter(locationIds::contains).isEmpty()) {
+        && check.locationId().filter(id -> !locationIds.contains(id)).isPresent()) {
       refusal = Refusal.WRONG_LOCATION;
     } else if (maxRedemptions != null && check.redemptions() >= maxRedemptions) {
       refusal = Refusal.SOLD_OUT;
@@ -215,7 +215,10 @@ public record Reward(
   public enum Refusal {
     /** Switched off, archived, or outside its dates. */
     NOT_AVAILABLE(true),
-    /** Offered only at other locations, or no location was given. */
+    /**
+     * Offered only at other locations. When no location is known, such as a member browsing the
+     * catalog, the reward is listed: legacy hid every reward limited to some locations then.
+     */
     WRONG_LOCATION(true),
     /** Every redemption is taken. */
     SOLD_OUT(true),
@@ -251,7 +254,8 @@ public record Reward(
    * The member and the moment a reward is checked for.
    *
    * @param now the time of the check
-   * @param locationId the location the member is ordering from, or empty when unknown
+   * @param locationId the location the member is ordering from, or empty when unknown, which skips
+   *     the location check
    * @param redemptions the reward's redemptions that were not reversed, by every member
    * @param memberRedemptions this member's redemptions of it that were not reversed
    * @param balance the member's balance
