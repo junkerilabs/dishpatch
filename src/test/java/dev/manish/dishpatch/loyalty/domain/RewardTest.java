@@ -260,4 +260,47 @@ class RewardTest {
       default -> RETIRED;
     };
   }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "archived wins over everything, true, true, -1, 9, ARCHIVED",
+    "past its end, false, true, -1, 0, EXPIRED",
+    "every redemption taken, false, true, 1, 5, SOLD_OUT",
+    "switched off, false, false, 1, 0, PAUSED",
+    "not started, false, true, 2, 0, SCHEDULED",
+    "offered now, false, true, 1, 4, ACTIVE"
+  })
+  void status_isCheckedInStaffOrder(
+      String description,
+      boolean archived,
+      boolean active,
+      int window,
+      long redemptions,
+      Reward.Status expected) {
+    Instant now = Instant.parse("2026-12-21T10:00:00Z");
+    // window -1: ended an hour ago; 1: running; 2: starts in an hour.
+    Instant startsAt = window == 2 ? now.plusSeconds(3600) : now.minusSeconds(7200);
+    Instant endsAt = window == -1 ? now.minusSeconds(3600) : now.plusSeconds(7200);
+    Reward reward =
+        new Reward(
+            UUID.randomUUID(),
+            "Free momo",
+            Reward.Type.AMOUNT_OFF,
+            100,
+            null,
+            new BigDecimal("2.00"),
+            null,
+            null,
+            null,
+            null,
+            Set.of(),
+            startsAt,
+            endsAt,
+            5,
+            null,
+            active,
+            archived);
+
+    assertThat(reward.status(now, redemptions)).as(description).isEqualTo(expected);
+  }
 }
