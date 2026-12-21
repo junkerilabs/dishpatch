@@ -54,7 +54,7 @@ public class PrinterSettings extends TenantOwnedEntity {
    */
   public PrinterSettings(UUID locationId, PrintOptions options) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    replace(options);
+    apply(options);
   }
 
   /**
@@ -62,7 +62,12 @@ public class PrinterSettings extends TenantOwnedEntity {
    *
    * @param options the new options, already checked
    */
-  public final void replace(PrintOptions options) {
+  public void replace(PrintOptions options) {
+    apply(options);
+  }
+
+  /** Copies the options in; private, so the constructor calls no method a proxy overrides. */
+  private void apply(PrintOptions options) {
     this.autoPrint = options.autoPrint();
     this.customerCopies = options.customerCopies();
     this.kitchenCopies = options.kitchenCopies();
