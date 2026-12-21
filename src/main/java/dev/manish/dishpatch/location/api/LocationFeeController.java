@@ -2,6 +2,8 @@ package dev.manish.dishpatch.location.api;
 
 import dev.manish.dishpatch.location.application.LocationFees;
 import dev.manish.dishpatch.location.application.LocationFees.FeeSetting;
+import dev.manish.dishpatch.location.application.LocationFees.OwnerFees;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -112,7 +114,7 @@ public class LocationFeeController {
   @PreAuthorize("hasRole('OWNER')")
   @Operation(operationId = "getOwnLocationFeePayer", summary = "See who pays your location's fees")
   public OwnerFeeResponse getForOwner(@PathVariable UUID locationId) {
-    return new OwnerFeeResponse(fees.forOwner(locationId));
+    return OwnerFeeResponse.of(fees.forOwner(locationId));
   }
 
   private static ResponseEntity<FeeSettingResponse> withVersion(FeeSetting setting) {
@@ -132,8 +134,43 @@ public class LocationFeeController {
    * Who pays the fees, as an owner sees it.
    *
    * @param feePayer who pays the fees; only a Dishpatch operator changes it
+   * @param dishpatchFeeTiers the Dishpatch fee tiers in effect; only an operator changes them
    */
-  public record OwnerFeeResponse(FeePayer feePayer) {}
+  public record OwnerFeeResponse(FeePayer feePayer, TiersResponse dishpatchFeeTiers) {
+
+    static OwnerFeeResponse of(OwnerFees fees) {
+      return new OwnerFeeResponse(fees.feePayer(), TiersResponse.of(fees.dishpatchFeeTiers()));
+    }
+  }
+
+  /**
+   * The Dishpatch fee tiers in effect for a location (KAN-237).
+   *
+   * @param locationOwn whether a Dishpatch operator set tiers for this location; otherwise the
+   *     platform default applies
+   * @param tiers the tiers, lowest threshold first; above the top tier its fee applies
+   */
+  public record TiersResponse(boolean locationOwn, List<TierLine> tiers) {
+
+    static TiersResponse of(FeeTiers tiers) {
+      return new TiersResponse(
+          tiers.locationOwn(),
+          tiers.tiers().stream()
+              .map(tier ->
+                  new TierLine(tier.foodSubtotalFrom().amount(), tier.dishpatchFee().amount()))
+              .toList());
+    }
+  }
+
+  /**
+   * One tier.
+   *
+   * @param foodSubtotalFrom the lowest food subtotal after discounts the tier covers
+   * @param dishpatchFee the Dishpatch fee for those orders
+   */
+  public record TierLine(
+      @Schema(example = "25.00") BigDecimal foodSubtotalFrom,
+      @Schema(example = "1.00") BigDecimal dishpatchFee) {}
 
   /**
    * A location's fee setting.
@@ -143,9 +180,14 @@ public class LocationFeeController {
    * @param options every fee payer and whether it may be chosen now
    * @param previews each available option on a $40.00 order at the location's current tier and
    *     rate; empty when fees are not configured for its currency
+   * @param dishpatchFeeTiers the Dishpatch fee tiers in effect for the location
    */
   public record FeeSettingResponse(
-      FeePayer feePayer, long version, List<OptionResponse> options, List<Preview> previews) {
+      FeePayer feePayer,
+      long version,
+      List<OptionResponse> options,
+      List<Preview> previews,
+      TiersResponse dishpatchFeeTiers) {
 
     static FeeSettingResponse of(FeeSetting setting) {
       return new FeeSettingResponse(
@@ -154,7 +196,8 @@ public class LocationFeeController {
           setting.options().stream()
               .map(option -> new OptionResponse(option.feePayer(), option.available()))
               .toList(),
-          setting.previews().stream().map(Preview::of).toList());
+          setting.previews().stream().map(Preview::of).toList(),
+          TiersResponse.of(setting.dishpatchFeeTiers()));
     }
   }
 
@@ -171,7 +214,7 @@ public class LocationFeeController {
    *
    * @param feePayer the option
    * @param customerPays what the card is charged
-   * @param onlineOrderingFee what the customer pays on top of the order
+   * @param serviceFee what the customer pays on top of the order
    * @param estimatedProcessingFee the card processor's estimated fee
    * @param dishpatchFee the Dishpatch fee
    * @param restaurantKeeps what the restaurant keeps by this estimate
@@ -179,7 +222,7 @@ public class LocationFeeController {
   public record Preview(
       FeePayer feePayer,
       @Schema(example = "41.00") BigDecimal customerPays,
-      @Schema(example = "1.00") BigDecimal onlineOrderingFee,
+      @Schema(example = "1.00") BigDecimal serviceFee,
       @Schema(example = "1.49") BigDecimal estimatedProcessingFee,
       @Schema(example = "1.00") BigDecimal dishpatchFee,
       @Schema(example = "38.51") BigDecimal restaurantKeeps) {
@@ -188,7 +231,7 @@ public class LocationFeeController {
       return new Preview(
           fees.payer(),
           fees.charge().amount(),
-          fees.onlineOrderingFee().amount(),
+          fees.serviceFee().amount(),
           fees.estimatedProcessingFee().amount(),
           fees.dishpatchFee().amount(),
           fees.restaurantKeeps().amount());

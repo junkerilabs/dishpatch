@@ -27,7 +27,7 @@ Payments are direct charges on each location's connected account, created with o
 
 - Connected accounts are v2 accounts with Stripe as fee collector and loss collector and the full
   Stripe Dashboard. These are fixed for an account once it is created.
-- Dishpatch's fee is charged as `application_fee_amount`, worked out by `OnlineOrderingFees`
+- Dishpatch's fee is charged as `application_fee_amount`, worked out by `ServiceFees`
   (ADR 0017 rounding, long cents). Cash and $0 orders carry no fee but are counted.
 - A refund returns the matching share of the application fee (`refund_application_fee=true`);
   refunds made in the restaurant's Dashboard sync back by webhook and Dishpatch returns its share
