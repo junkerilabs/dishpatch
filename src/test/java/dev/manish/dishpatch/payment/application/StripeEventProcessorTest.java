@@ -11,7 +11,9 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeEvents;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
@@ -34,8 +36,10 @@ class StripeEventProcessorTest {
   private final IntegrationEventRepository events = mock(IntegrationEventRepository.class);
   private final StripeEvents stripeEvents = mock(StripeEvents.class);
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
+  private final RefundSettlement refunds = mock(RefundSettlement.class);
   private final StripeEventProcessor processor =
-      new StripeEventProcessor(events, stripeEvents, settlement, Clock.fixed(NOW, ZoneOffset.UTC));
+      new StripeEventProcessor(
+          events, stripeEvents, settlement, refunds, Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID id = UUID.randomUUID();
 
   @Test
@@ -64,6 +68,35 @@ class StripeEventProcessorTest {
 
     verify(settlement).dispute("pi_1", "fraudulent");
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+  }
+
+  @Test
+  void refundEvents_goThroughRefundSettlement() {
+    ReportedRefund report =
+        new ReportedRefund(Optional.empty(), "re_1", RefundStatus.SUCCEEDED, Optional.empty());
+    final IntegrationEvent known = stored("refund.updated");
+    when(stripeEvents.read(any(), any())).thenReturn(new StripeEvents.Data.RefundUpdate(report));
+    when(refunds.settle(report)).thenReturn(RefundSettlement.Outcome.SUCCEEDED);
+    processor.process(id);
+
+    final IntegrationEvent unknown = stored("refund.updated");
+    when(refunds.settle(report)).thenReturn(RefundSettlement.Outcome.UNKNOWN);
+    processor.process(id);
+
+    assertThat(known.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    assertThat(unknown.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+  }
+
+  @Test
+  void disputesOfUnknownPayments_areIgnored() {
+    final IntegrationEvent event = stored("charge.dispute.created");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.DisputeOpened("pi_9", "dp_9", "fraudulent"));
+    when(settlement.dispute("pi_9", "fraudulent")).thenReturn(Settlement.UNKNOWN);
+
+    processor.process(id);
+
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
   }
 
   @Test

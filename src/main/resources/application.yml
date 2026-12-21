@@ -271,6 +271,16 @@ dishpatch:
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
 
+  abandoned-orders:
+    # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
+    # the legacy system. Each run checks at most batch-size orders per restaurant.
+    after: 12h
+    batch-size: 100
+    interval: 5m
+    enabled: true
+
+  # refunds.owner-approval-above: refunds above this amount, in the order's currency, need an
+  # owner (KAN-117). Left unset, managers refund any amount at their own locations.
   stripe:
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
