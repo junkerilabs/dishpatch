@@ -20,7 +20,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 /** The legacy "modern receipt" tests, plus golden prints for each kind of order. */
 class CustomerReceiptTest {
 
-  private static final PrinterProfile PROFILE = PrinterProfile.LEGACY_80MM;
+  private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB;
 
   private static List<ReceiptLine> print(PrintableOrder order, ReceiptOptions options) {
     return CustomerReceipt.lines(

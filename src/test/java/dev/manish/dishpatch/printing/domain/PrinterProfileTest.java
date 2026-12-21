@@ -10,9 +10,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 class PrinterProfileTest {
 
   @Test
-  void legacy80mm_holds44ColumnsInside528Dots() {
-    assertThat(PrinterProfile.LEGACY_80MM.columns()).isEqualTo(44);
-    assertThat(PrinterProfile.LEGACY_80MM.printAreaDots()).isEqualTo(528);
+  void hsposHsC830ulwb_holds44ColumnsInside528Dots() {
+    assertThat(PrinterProfile.HSPOS_HS_C830ULWB.name()).isEqualTo("HSPOS HS-C830ULWB 80 mm");
+    assertThat(PrinterProfile.HSPOS_HS_C830ULWB.columns()).isEqualTo(44);
+    assertThat(PrinterProfile.HSPOS_HS_C830ULWB.printAreaDots()).isEqualTo(528);
   }
 
   @ParameterizedTest
