@@ -11,6 +11,7 @@ import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import jakarta.mail.internet.MimeMessage;
 import java.time.Duration;
@@ -43,7 +44,8 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
     final StaffMember owner = StaffMember.owner(saveUser(tenant, ownerEmail, Role.OWNER).getId());
     ApiSession ownerSession = browser(tenant);
     ownerSession.signIn(ownerEmail, PASSWORD);
-    String settingsPath = "/api/v1/locations/" + location + "/email-settings";
+    String settingsPath = settingsPath(location);
+    String replyTo = TestData.email();
 
     ownerSession
         .get(settingsPath)
@@ -63,16 +65,13 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
                 "orderReady", true,
                 "orderOutForDelivery", true,
                 "orderCancelled", true,
-                "replyTo", "hello@mainstreet.test"),
+                "replyTo", replyTo),
             headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
         .expectStatus()
         .isOk()
         .expectHeader()
         .valueEquals(HttpHeaders.ETAG, "\"1\"");
-    ownerSession
-        .get("/api/v1/locations/" + UUID.randomUUID() + "/email-settings")
-        .expectStatus()
-        .isNotFound();
+    ownerSession.get(settingsPath(UUID.randomUUID())).expectStatus().isNotFound();
 
     String customerEmail = newEmail();
     UUID customer = saveUser(tenant, customerEmail, Role.CUSTOMER).getId();
@@ -81,11 +80,13 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
     move(tenant, owner, first, OrderStatus.CONFIRMED, 0);
     move(tenant, owner, first, OrderStatus.OUT_FOR_DELIVERY, 1);
     MimeMessage onItsWay =
-        mailbox().await("Your order " + number(first) + " is on its way", customerEmail);
-    assertThat(text(onItsWay)).contains("is on its way");
-    assertThat(onItsWay.getReplyTo()[0].toString()).isEqualTo("hello@mainstreet.test");
+        mailbox().await("Your order %s is on its way".formatted(number(first)), customerEmail);
+    assertThat(text(onItsWay))
+        .contains("is on its way")
+        .contains("Placed Saturday, December 19 at 12:00 PM EST");
+    assertThat(onItsWay.getReplyTo()[0].toString()).isEqualTo(replyTo);
     assertThat(subjects())
-        .noneMatch(subject -> subject.equals("Your order " + number(first) + " is accepted"));
+        .noneMatch(subject -> subject.equals("Your order %s is accepted".formatted(number(first))));
 
     ApiSession customerSession = browser(tenant);
     customerSession.signIn(customerEmail, PASSWORD);
@@ -108,10 +109,12 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
     UUID second = order(tenant, location, customer);
     move(tenant, owner, second, OrderStatus.OUT_FOR_DELIVERY, 0);
     move(tenant, owner, second, OrderStatus.CANCELLED, 1);
-    mailbox().await("Your order " + number(second) + " is cancelled", customerEmail);
+    // A cancellation is sent even though the customer turned order updates off.
+    mailbox().await("Your order %s is cancelled".formatted(number(second)), customerEmail);
     await().atMost(Duration.ofSeconds(30)).until(() -> pendingEmailTasks(second) == 0);
     assertThat(subjects())
-        .noneMatch(subject -> subject.equals("Your order " + number(second) + " is on its way"));
+        .noneMatch(
+            subject -> subject.equals("Your order %s is on its way".formatted(number(second))));
 
     String managerEmail = newEmail();
     saveUser(tenant, managerEmail, Role.MANAGER);
@@ -126,8 +129,12 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
         .isEqualTo("LOCATION_NOT_ASSIGNED");
   }
 
+  private static String settingsPath(UUID location) {
+    return "/api/v1/locations/%s/email-settings".formatted(location);
+  }
+
   private UUID order(Tenant tenant, UUID location, UUID customer) {
-    String number = "SE-" + UUID.randomUUID().toString().substring(0, 8);
+    String number = "SE-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
     return stripeOrders.save(
         tenant, cola -> OrderFixtures.customerDelivery(location, customer, cola, number));
   }
@@ -151,7 +158,7 @@ class OrderStatusEmailE2eIT extends ApiE2eTest {
   private long pendingEmailTasks(UUID order) {
     return JdbcClient.create(dataSource)
         .sql("select count(*) from scheduled_tasks where task_instance like :order")
-        .param("order", order + "-%")
+        .param("order", "%s-%%".formatted(order))
         .query(Long.class)
         .single();
   }

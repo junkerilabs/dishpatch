@@ -17,7 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Emails a customer when their order is accepted, ready to pick up, out for delivery or cancelled
  * (KAN-106), when its location sends that update. A signed-in customer who turned order updates off
- * still hears about a cancellation, because it changes what they pay.
+ * still hears about a cancellation, because it changes what they pay. Each email shows when the
+ * order was placed, in the location's time zone.
  */
 @Service
 public class OrderStatusMailer {
@@ -79,6 +80,7 @@ public class OrderStatusMailer {
     if (recipient.isEmpty() || turnedOff(recipient.get(), email.get())) {
       return;
     }
+    Optional<LocationProfile> location = locations.find(order.locationId());
     mailer.send(
         new MailMessage(
             recipient.get().email(),
@@ -87,8 +89,8 @@ public class OrderStatusMailer {
             Map.of(
                 "name", recipient.get().name(),
                 "orderNumber", order.orderNumber(),
-                "locationName",
-                    locations.find(order.locationId()).map(LocationProfile::name).orElse(""),
+                "locationName", location.map(LocationProfile::name).orElse(""),
+                "placedAt", OrderConfirmationMailer.placedAt(order, location),
                 "update", email.get().name(),
                 "link", recipient.get().link().orElse("")),
             choice.replyTo().orElse(null)));

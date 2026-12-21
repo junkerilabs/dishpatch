@@ -33,6 +33,7 @@ class OrderConfirmationMailerTest {
 
   private static final String GUEST_EMAIL = TestData.email();
   private static final String CUSTOMER_EMAIL = TestData.email();
+  private static final String REPLY_TO = TestData.email();
   private static final Instant PLACED_AT = Instant.parse("2027-03-15T23:30:00Z");
 
   private final OrderLookup orders = mock(OrderLookup.class);
@@ -60,13 +61,13 @@ class OrderConfirmationMailerTest {
     when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
     when(links.issueLink(order.id())).thenReturn("tok-en");
     when(settings.forLocation(order.locationId()))
-        .thenReturn(new Choice(true, true, true, true, Optional.of("hello@harbor.test")));
+        .thenReturn(new Choice(true, true, true, true, Optional.of(REPLY_TO)));
 
     mailer.send(order.id());
 
     MailMessage sent = sent();
     assertThat(sent.to()).isEqualTo(GUEST_EMAIL);
-    assertThat(sent.replyTo()).isEqualTo("hello@harbor.test");
+    assertThat(sent.replyTo()).isEqualTo(REPLY_TO);
     assertThat(sent.subject()).isEqualTo("Your order MS-7 is placed");
     assertThat(sent.template()).isEqualTo("order-confirmation");
     Map<String, Object> variables = sent.variables();
