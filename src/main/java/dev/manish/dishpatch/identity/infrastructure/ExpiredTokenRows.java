@@ -62,4 +62,16 @@ public class ExpiredTokenRows {
         .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
         .update();
   }
+
+  /**
+   * Deletes platform operators' refresh tokens that expired before the cutoff.
+   *
+   * @param cutoff rows that expired before this are deleted
+   * @return how many were deleted
+   */
+  public int deleteOperatorRefreshTokensExpiredBefore(Instant cutoff) {
+    return jdbc.acrossTenants("DELETE FROM operator_refresh_tokens WHERE expires_at < ?")
+        .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
+        .update();
+  }
 }

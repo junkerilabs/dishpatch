@@ -5,7 +5,6 @@ import dev.manish.dishpatch.identity.domain.RefreshTokenReused;
 import dev.manish.dishpatch.identity.domain.UserAccessChanged;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,21 +14,13 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Sign-in sessions held as refresh tokens: 32 random bytes the client keeps in a cookie, stored
- * only as their SHA-256 hash. Each refresh exchanges the token for a new one in the same family. A
- * token presented again after it was exchanged ends the whole family, because only a copy could
- * still be using it; within a short grace window it is taken as a second tab refreshing at the same
- * moment.
- */
+/** Tenant users' sign-in sessions, held as rotating refresh tokens ({@link TokenFamilies}). */
 public class RefreshTokens {
 
   private static final Logger LOG = LoggerFactory.getLogger(RefreshTokens.class);
 
   private final RefreshTokenRepository tokens;
-  private final ApplicationEventPublisher events;
-  private final Duration timeToLive;
-  private final Duration reuseGrace;
+  private final TokenFamilies families;
   private final Clock clock;
 
   /**
@@ -46,83 +37,79 @@ public class RefreshTokens {
       SignInProperties properties,
       Clock clock) {
     this.tokens = tokens;
-    this.events = events;
-    this.timeToLive = properties.refreshTokenTimeToLive();
-    this.reuseGrace = properties.refreshTokenReuseGrace();
     this.clock = clock;
+    this.families =
+        new TokenFamilies(
+            new TokenFamilies.Store() {
+              @Override
+              public Optional<RefreshToken> findLocked(String tokenHash) {
+                return tokens.findLockedByTokenHash(tokenHash);
+              }
+
+              @Override
+              public void save(UUID userId, UUID familyId, String tokenHash, Instant expiresAt) {
+                tokens.save(new RefreshToken(userId, familyId, tokenHash, expiresAt));
+              }
+
+              @Override
+              public void revokeFamily(UUID familyId, Instant now) {
+                tokens.revokeFamily(familyId, now);
+              }
+            },
+            properties.refreshTokenTimeToLive(),
+            properties.refreshTokenReuseGrace(),
+            clock,
+            (userId, familyId) -> {
+              LOG.warn("Refresh token reused; ended session {} of user {}", familyId, userId);
+              events.publishEvent(new RefreshTokenReused(userId, familyId));
+            });
   }
 
   /**
-   * Starts a new session for a user who just signed in.
+   * Starts a session for a user who just signed in.
    *
    * @param user the user
    * @return the token value for the cookie and when it expires
    */
   @Transactional
   public IssuedRefreshToken startSession(SignInUser user) {
-    return issue(user.getId(), UUID.randomUUID(), clock.instant());
+    return families.start(user.getId());
   }
 
   /**
-   * Exchanges a presented token for the next one in its session. Commits even when it refuses, so a
-   * session ended because of reuse stays ended.
+   * Exchanges a token for the next one in its family.
    *
    * @param value the token value from the cookie
    * @return the next token and whose session it is, or empty when the token is unknown, expired,
-   *     revoked or reused
+   *     revoked, or was reused
    */
   @Transactional
   public Optional<Rotation> rotate(String value) {
-    Instant now = clock.instant();
-    Optional<RefreshToken> found = tokens.findLockedByTokenHash(OpaqueTokens.hash(value));
-    if (found.isEmpty()) {
-      return Optional.empty();
-    }
-    RefreshToken token = found.get();
-    if (token.getRevokedAt().isPresent() || !now.isBefore(token.getExpiresAt())) {
-      return Optional.empty();
-    }
-    Optional<Instant> usedAt = token.getUsedAt();
-    if (usedAt.isPresent() && now.isAfter(usedAt.get().plus(reuseGrace))) {
-      tokens.revokeFamily(token.getFamilyId(), now);
-      LOG.warn(
-          "Refresh token reused; ended session {} of user {}",
-          token.getFamilyId(),
-          token.getUserId());
-      events.publishEvent(new RefreshTokenReused(token.getUserId(), token.getFamilyId()));
-      return Optional.empty();
-    }
-    if (usedAt.isEmpty()) {
-      token.markUsed(now);
-    }
-    IssuedRefreshToken next = issue(token.getUserId(), token.getFamilyId(), now);
-    return Optional.of(new Rotation(token.getUserId(), token.getFamilyId(), next));
+    return families.rotate(value);
   }
 
   /**
-   * Ends the session a token belongs to, on logout. An unknown token changes nothing.
+   * Ends the session a token belongs to; an unknown token is ignored.
    *
    * @param value the token value from the cookie
    */
   @Transactional
   public void endSession(String value) {
-    tokens
-        .findByTokenHash(OpaqueTokens.hash(value))
-        .ifPresent(token -> tokens.revokeFamily(token.getFamilyId(), clock.instant()));
+    families.end(value);
   }
 
   /**
-   * Ends one session by its id.
+   * Ends a session.
    *
    * @param familyId the session
    */
   @Transactional
   public void endSession(UUID familyId) {
-    tokens.revokeFamily(familyId, clock.instant());
+    families.end(familyId);
   }
 
   /**
-   * Ends every session of a user, on logout everywhere.
+   * Ends every session of a user.
    *
    * @param userId the user
    */
@@ -132,8 +119,7 @@ public class RefreshTokens {
   }
 
   /**
-   * Ends every session of a user whose password, roles or status changed. Runs inside the
-   * transaction that saved the change, so both commit or neither does.
+   * Ends every session of a user whose password, roles or status changed.
    *
    * @param event the change
    */
@@ -144,22 +130,7 @@ public class RefreshTokens {
   }
 
   /**
-   * Creates and stores a new refresh token in a family.
-   *
-   * @param userId the user the token signs in
-   * @param familyId the session the token belongs to
-   * @param now the time of issue
-   * @return the token value for the client and when it expires
-   */
-  private IssuedRefreshToken issue(UUID userId, UUID familyId, Instant now) {
-    String value = OpaqueTokens.generate();
-    Instant expiresAt = now.plus(timeToLive);
-    tokens.save(new RefreshToken(userId, familyId, OpaqueTokens.hash(value), expiresAt));
-    return new IssuedRefreshToken(value, expiresAt);
-  }
-
-  /**
-   * A refresh token as handed to the client.
+   * A new refresh token. {@link #toString()} leaves the value out, so it never reaches a log.
    *
    * @param value the random value; never logged
    * @param expiresAt when it stops being accepted
@@ -173,11 +144,11 @@ public class RefreshTokens {
   }
 
   /**
-   * The result of a refresh.
+   * A successful exchange.
    *
-   * @param userId whose session it is
+   * @param subjectId whose session it is: the user or operator id
    * @param familyId the session
    * @param next the token that replaces the presented one
    */
-  public record Rotation(UUID userId, UUID familyId, IssuedRefreshToken next) {}
+  public record Rotation(UUID subjectId, UUID familyId, IssuedRefreshToken next) {}
 }

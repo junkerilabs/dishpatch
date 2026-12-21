@@ -48,7 +48,11 @@ class SchemaConventionsIT {
    * table here is a reviewed decision rather than something a migration can do by leaving the
    * column out. Plans are the platform's offer to every tenant (KAN-162).
    */
-  private static final String GLOBAL_TABLES = "('tenants', 'plans')";
+  private static final String GLOBAL_TABLES =
+      """
+      ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
+      'platform_audit_events')\
+      """;
 
   /**
    * Foreign keys between two tenant-owned tables that do not carry {@code tenant_id} across, as

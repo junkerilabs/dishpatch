@@ -7,9 +7,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import dev.manish.dishpatch.identity.domain.ActorType;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
+import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
+import dev.manish.dishpatch.identity.domain.PlatformAuditEntry;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
+import dev.manish.dishpatch.identity.infrastructure.PlatformAuditEntryRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
@@ -41,7 +45,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 class AuditRecorderTest {
 
   private final AuditEntryRepository entries = mock();
-  private final AuditRecorder recorder = new AuditRecorder(entries);
+  private final PlatformAuditEntryRepository platformEntries = mock();
+  private final AuditRecorder recorder = new AuditRecorder(entries, platformEntries);
 
   @AfterEach
   void clearCaller() {
@@ -53,6 +58,70 @@ class AuditRecorderTest {
     recorder.onAuditEvent(AuditEvent.onUser("PASSWORD_CHANGED", UUID.randomUUID()));
 
     verifyNoInteractions(entries);
+  }
+
+  @Test
+  void onAuditEvent_operatorOnTenant_goesToThatTenantsLogMarkedOperator() {
+    UUID operatorId = UUID.randomUUID();
+    SecurityContextHolder.getContext().setAuthentication(operator(operatorId));
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(AuditEvent.onUser("PASSWORD_CHANGED", UUID.randomUUID()));
+    }
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.OPERATOR);
+    assertThat(saved().getActorId()).contains(operatorId);
+    verifyNoInteractions(platformEntries);
+  }
+
+  @Test
+  void onAuditEvent_operatorOutsideTenant_goesToThePlatformLog() {
+    UUID operatorId = UUID.randomUUID();
+    SecurityContextHolder.getContext().setAuthentication(operator(operatorId));
+
+    recorder.onAuditEvent(
+        new AuditEvent("PLAN_CHANGED", AuditEvent.Outcome.SUCCESS, null, "plan", "p-1"));
+
+    ArgumentCaptor<PlatformAuditEntry> entry = ArgumentCaptor.captor();
+    verify(platformEntries).save(entry.capture());
+    assertThat(entry.getValue().getActorId()).contains(operatorId);
+    assertThat(entry.getValue().getAction()).isEqualTo("PLAN_CHANGED");
+    assertThat(entry.getValue().getOutcome()).isEqualTo(AuditEvent.Outcome.SUCCESS);
+    assertThat(entry.getValue().getTargetType()).contains("plan");
+    assertThat(entry.getValue().getTargetId()).contains("p-1");
+    assertThat(entry.getValue().getRequest().clientIp()).isNull();
+    verifyNoInteractions(entries);
+  }
+
+  @Test
+  void onOperatorAuditEvent_isRecordedInThePlatformLogWithTheOperator() {
+    UUID operatorId = UUID.randomUUID();
+
+    recorder.onOperatorAuditEvent(
+        new OperatorAuditEvent(
+            new AuditEvent(
+                "OPERATOR_SIGN_IN_SUCCEEDED",
+                AuditEvent.Outcome.SUCCESS,
+                operatorId,
+                "operator",
+                operatorId.toString()),
+            operatorId));
+
+    ArgumentCaptor<PlatformAuditEntry> entry = ArgumentCaptor.captor();
+    verify(platformEntries).save(entry.capture());
+    assertThat(entry.getValue().getActorId()).contains(operatorId);
+    verifyNoInteractions(entries);
+  }
+
+  @Test
+  void onAuditEvent_staffInTenant_isMarkedUser() {
+    SecurityContextHolder.getContext().setAuthentication(staff(UUID.randomUUID().toString()));
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(AuditEvent.onUser("PASSWORD_CHANGED", UUID.randomUUID()));
+    }
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.USER);
   }
 
   @Test
@@ -224,6 +293,11 @@ class AuditRecorderTest {
   private static Authentication staff(String name) {
     return UsernamePasswordAuthenticationToken.authenticated(
         name, null, List.of(new SimpleGrantedAuthority("ROLE_STAFF")));
+  }
+
+  private static Authentication operator(UUID id) {
+    return UsernamePasswordAuthenticationToken.authenticated(
+        id.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_OPERATOR")));
   }
 
   private static AuthorizationDeniedEvent<Object> denied(Authentication caller, Object source) {

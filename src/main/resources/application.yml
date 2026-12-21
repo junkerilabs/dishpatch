@@ -152,13 +152,19 @@ dishpatch:
     access-tokens:
       # The issuer access tokens name, normally the API's public URL. Each audience adds a suffix.
       issuer: ${ACCESS_TOKEN_ISSUER:http://localhost:8080}
-      # How long an access token is valid (1m to 1h).
+      # How long a tenant user's access token is valid (1m to 1h).
       time-to-live: ${ACCESS_TOKEN_TTL:15m}
+      # How long a platform operator's access token is valid (1m to 15m).
+      operator-time-to-live: ${OPERATOR_ACCESS_TOKEN_TTL:5m}
       # Signing secrets per audience, newest first, comma separated. No defaults: the application
       # does not start without them. Tests set throwaway values in src/test/resources/config.
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
       staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
       operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
+    platform-access:
+      # Networks (CIDR, comma separated) platform operator routes answer from, such as an office
+      # or VPN range. Empty means any address.
+      allowed-networks: ${PLATFORM_ALLOWED_NETWORKS:}
     turnstile:
       # Cloudflare Turnstile bot checks on sign-up, forgot password, and sign-in after refused
       # attempts. The default secret is Cloudflare's test key that passes every token; the prod
@@ -184,6 +190,14 @@ dishpatch:
       # How long a used refresh token is still exchanged, so two tabs refreshing together stay
       # signed in; after that, presenting it again ends the session as a likely stolen copy.
       refresh-token-reuse-grace: ${REFRESH_TOKEN_REUSE_GRACE:10s}
+    operator-sign-in:
+      # Platform operators lock sooner and for longer than tenant users.
+      lockout:
+        threshold: ${OPERATOR_LOCKOUT_THRESHOLD:3}
+        first-lock: ${OPERATOR_LOCKOUT_FIRST:5m}
+        max-lock: ${OPERATOR_LOCKOUT_MAX:24h}
+      # How long an operator session lasts without a refresh (1h to 1d).
+      refresh-token-time-to-live: ${OPERATOR_REFRESH_TOKEN_TTL:8h}
     password-reset:
       # The web app page that takes the new password; the email links to it with ?token=...
       url: ${PASSWORD_RESET_URL:http://localhost:5173/reset-password}
@@ -223,6 +237,12 @@ dishpatch:
         method: POST
         path: /api/v1/auth/login
         capacity: ${RATE_LIMIT_SIGN_IN:10}
+        period: 1m
+      # Operators can do the most, so their sign-in gets fewer tries per address.
+      - name: operator-sign-in
+        method: POST
+        path: /api/v1/platform/auth/login
+        capacity: ${RATE_LIMIT_OPERATOR_SIGN_IN:5}
         period: 1m
       - name: sign-up
         method: POST
