@@ -31,10 +31,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * A placed order's confirmation over a real SMTP server (KAN-105): one email, sent once the card
- * payment arrives, however often the events are seen, the order as it was written, amounts in
- * dollars and the time in the location's zone, and for a guest a link that opens the order
- * (KAN-208).
+ * A placed order's confirmation over a real SMTP server (KAN-105): one email however often the
+ * events are seen, the order as it was written, amounts in dollars and the time it was placed in
+ * the location's zone, and for a guest a link that opens the order (KAN-208). A card order is
+ * confirmed only once its payment arrives; a cash order as soon as it is placed.
  */
 class OrderConfirmationE2eIT extends ApiE2eTest {
 
@@ -51,11 +51,11 @@ class OrderConfirmationE2eIT extends ApiE2eTest {
   @Autowired private DataSource dataSource;
 
   @Test
-  void guest_isConfirmedOnce_andTheLinkInTheEmailOpensTheOrder() {
+  void guestsCardOrder_isConfirmedOnceAfterPayment_andTheLinkInTheEmailOpensTheOrder() {
     Tenant tenant = newTenant();
     final UUID location = stripeAccounts.saveLocation(tenant);
     final UUID coupon = OrderFixtures.saveCoupon(JdbcClient.create(dataSource), tenant.getId());
-    String number = "GC-" + UUID.randomUUID().toString().substring(0, 8);
+    String number = orderNumber("GC");
 
     UUID order =
         place(
@@ -63,8 +63,10 @@ class OrderConfirmationE2eIT extends ApiE2eTest {
             menu ->
                 OrderFixtures.guestPickup(
                     location, menu.burgerId(), menu.colaId(), menu.cheeseId(), number, coupon));
+    assertNotConfirmed(order, number);
+    pay(tenant, order);
 
-    String email = text(mailbox().await("Your order " + number + " is placed", "ana@example.com"));
+    String email = text(mailbox().await(subject(number), OrderFixtures.GUEST_EMAIL));
     assertThat(email)
         .contains("Hi Ana,")
         .contains("ready to pick up")
@@ -79,57 +81,107 @@ class OrderConfirmationE2eIT extends ApiE2eTest {
         .param("id", order)
         .update();
     browser(tenant)
-        .get("/api/v1/orders/lookup/" + Mailbox.find(TOKEN, email))
+        .get("/api/v1/orders/lookup/%s".formatted(Mailbox.find(TOKEN, email)))
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.orderNumber")
         .isEqualTo(number);
-    assertThat(Arrays.stream(smtp.getReceivedMessages()).filter(m -> subject(m).contains(number)))
-        .hasSize(1);
+    assertThat(received(number)).isEqualTo(1);
   }
 
   @Test
-  void signedInCustomer_isConfirmedAtTheirAccountsAddress_withoutLink() {
+  void signedInCustomersCardOrder_isConfirmedAfterPaymentAtTheirAccountsAddress_withoutLink() {
     Tenant tenant = newTenant();
     final UUID location = stripeAccounts.saveLocation(tenant);
     String address = newEmail();
     final UUID customer = saveUser(tenant, address, Role.CUSTOMER).getId();
-    String number = "SC-" + UUID.randomUUID().toString().substring(0, 8);
+    String number = orderNumber("SC");
 
-    place(
-        tenant,
-        menu -> OrderFixtures.customerPickupPaidOnline(location, customer, menu.colaId(), number));
+    UUID order =
+        place(
+            tenant,
+            menu ->
+                OrderFixtures.customerPickupPaidOnline(location, customer, menu.colaId(), number));
+    assertNotConfirmed(order, number);
+    pay(tenant, order);
 
-    assertThat(text(mailbox().await("Your order " + number + " is placed", address)))
+    assertThat(text(mailbox().await(subject(number), address)))
         .contains("Cola")
         .doesNotContain("Check your order");
+    assertThat(received(number)).isEqualTo(1);
   }
 
+  @Test
+  void cashOrder_isConfirmedOnceWhenPlaced_withoutAnyPayment() {
+    Tenant tenant = newTenant();
+    final UUID location = stripeAccounts.saveLocation(tenant);
+    String address = newEmail();
+    final UUID customer = saveUser(tenant, address, Role.CUSTOMER).getId();
+    String number = orderNumber("CC");
+
+    place(
+        tenant, menu -> OrderFixtures.customerDelivery(location, customer, menu.colaId(), number));
+
+    assertThat(text(mailbox().await(subject(number), address)))
+        .contains("on its way")
+        .contains("Cola")
+        .contains("Saturday, December 19 at 12:00 PM EST");
+    assertThat(received(number)).isEqualTo(1);
+  }
+
+  /** Writes the order and publishes its placement twice, as a repeated event would. */
   private UUID place(Tenant tenant, Function<OrderMenu, NewOrder> order) {
-    UUID id =
-        TwoTenants.as(
-            tenant,
-            () ->
-                transactions.execute(status -> {
-                  OrderMenu menu = OrderMenu.save(categories, items, groups);
-                  Order saved = orders.saveAndFlush(Order.place(order.apply(menu)));
-                  OrderPlaced placed =
-                      new OrderPlaced(saved.getId(), saved.getLocationId(), saved.getPlacedAt());
-                  events.publishEvent(placed);
-                  events.publishEvent(placed);
-                  return saved.getId();
-                }));
-    // Paid by card: the confirmation waits for the payment, reported twice as providers may.
+    return TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              OrderMenu menu = OrderMenu.save(categories, items, groups);
+              Order saved = orders.saveAndFlush(Order.place(order.apply(menu)));
+              OrderPlaced placed =
+                  new OrderPlaced(saved.getId(), saved.getLocationId(), saved.getPlacedAt());
+              events.publishEvent(placed);
+              events.publishEvent(placed);
+              return saved.getId();
+            }));
+  }
+
+  /** Records the card payment twice, as payment providers may report it. */
+  private void pay(Tenant tenant, UUID order) {
     for (int report = 0; report < 2; report++) {
       TwoTenants.as(
-          tenant,
-          () ->
-              transactions.execute(status -> {
-                return statuses.recordPaymentReceived(id);
-              }));
+          tenant, () -> transactions.execute(status -> statuses.recordPaymentReceived(order)));
     }
-    return id;
+  }
+
+  /** No confirmation is waiting to go out for the order, and none has gone. */
+  private void assertNotConfirmed(UUID order, String number) {
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    """
+                    select count(*) from scheduled_tasks
+                    where task_name = 'notification-order-confirmation' and task_instance = :id
+                    """)
+                .param("id", order.toString())
+                .query(Long.class)
+                .single())
+        .isZero();
+    assertThat(received(number)).isZero();
+  }
+
+  private long received(String number) {
+    return Arrays.stream(smtp.getReceivedMessages())
+        .filter(m -> subject(m).contains(number))
+        .count();
+  }
+
+  private static String orderNumber(String prefix) {
+    return "%s-%s".formatted(prefix, UUID.randomUUID().toString().substring(0, 8));
+  }
+
+  private static String subject(String number) {
+    return "Your order %s is placed".formatted(number);
   }
 
   private static String subject(MimeMessage message) {
