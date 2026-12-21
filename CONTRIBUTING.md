@@ -387,7 +387,8 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   applied, so a lower number merged later breaks every existing database. CI fails a pull request
   that adds a migration at or below the base branch's highest, or two migrations with one number;
   update from `main` and renumber, even after the review has passed. Never renumber a migration
-  that is already on `main`. Migrations up to `V400` keep their old numbers.
+  that is already on `main`. Migrations up to `V400` keep their old numbers. Run
+  `scripts/check-migration-order.sh origin/main` before pushing to catch it early.
 - Forward-only: no down migrations, and never edit a migration that has been applied anywhere. A
   bad migration is fixed by a new one.
 - Changes that the running version would break on use expand and contract: add, write both,
