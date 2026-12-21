@@ -29,12 +29,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentSettlement {
 
   private static final Logger LOG = LoggerFactory.getLogger(PaymentSettlement.class);
-  private static final Clock CLOCK = Clock.systemUTC();
   private static final String TARGET = "payment";
 
   private final PaymentRepository payments;
   private final PayableOrders orders;
   private final ApplicationEventPublisher events;
+  private final Clock clock;
 
   /**
    * Creates the service.
@@ -42,12 +42,17 @@ public class PaymentSettlement {
    * @param payments reads and saves payments
    * @param orders reads orders and records their payments
    * @param events publishes audit events
+   * @param clock dates the flags it raises
    */
   PaymentSettlement(
-      PaymentRepository payments, PayableOrders orders, ApplicationEventPublisher events) {
+      PaymentRepository payments,
+      PayableOrders orders,
+      ApplicationEventPublisher events,
+      Clock clock) {
     this.payments = payments;
     this.orders = orders;
     this.events = events;
+    this.clock = clock;
   }
 
   /**
@@ -75,7 +80,7 @@ public class PaymentSettlement {
     List<PaymentMismatch> mismatches =
         PaymentVerification.mismatches(reported, order, TenantContext.require());
     if (!mismatches.isEmpty()) {
-      if (payment.flag(PaymentMismatch.describe(mismatches), CLOCK.instant())) {
+      if (payment.flag(PaymentMismatch.describe(mismatches), clock.instant())) {
         audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
       }
       payments.saveAndFlush(payment);
@@ -108,7 +113,7 @@ public class PaymentSettlement {
     Payment payment = stored.get();
     if (payment.flag(
         "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
-        CLOCK.instant())) {
+        clock.instant())) {
       payments.saveAndFlush(payment);
     }
     audit("PAYMENT_DISPUTED", AuditEvent.Outcome.FAILURE, payment);

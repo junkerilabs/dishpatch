@@ -126,7 +126,26 @@ class StripePaymentIntentsTest {
         get(urlPathEqualTo("/v1/payment_intents/pi_1"))
             .willReturn(json(INTENT.replace("requires_payment_method", "succeeded"))));
 
-    assertThat(intents.retrieve(location, "pi_1").status()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(intents.retrieve(location, "pi_1"))
+        .hasValueSatisfying(
+            intent -> assertThat(intent.status()).isEqualTo(PaymentStatus.SUCCEEDED));
+  }
+
+  @Test
+  void retrieve_ofAnIntentTheAccountNoLongerHas_isEmpty() {
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/payment_intents/pi_gone"))
+            .willReturn(
+                aResponse()
+                    .withStatus(404)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"error":{"type":"invalid_request_error","code":"resource_missing",\
+                        "message":"No such payment_intent"}}
+                        """)));
+
+    assertThat(intents.retrieve(location, "pi_gone")).isEmpty();
   }
 
   @Test

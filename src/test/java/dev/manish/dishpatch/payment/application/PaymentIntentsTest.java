@@ -99,7 +99,7 @@ class PaymentIntentsTest {
     order(OrderStatus.PENDING, true, true);
     Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     when(stripe.retrieve(locationId, "pi_1"))
-        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_ACTION));
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_ACTION)));
 
     PaymentStart start = intents.start(orderId, customer);
 
@@ -113,7 +113,7 @@ class PaymentIntentsTest {
     order(OrderStatus.PENDING, true, true);
     Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
     when(stripe.retrieve(locationId, "pi_1"))
-        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_ACTION));
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_ACTION)));
     when(payments.saveAndFlush(live))
         .thenThrow(new ObjectOptimisticLockingFailureException(Payment.class, live.getId()));
 
@@ -146,13 +146,29 @@ class PaymentIntentsTest {
   void attemptCancelledAtStripe_startsTheNextAttempt() {
     order(OrderStatus.PENDING, true, true);
     final Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
-    when(stripe.retrieve(locationId, "pi_1")).thenReturn(intent("pi_1", PaymentStatus.CANCELED));
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.CANCELED)));
     when(stripe.create(any(), anyString()))
         .thenReturn(intent("pi_2", PaymentStatus.REQUIRES_PAYMENT_METHOD));
 
     intents.start(orderId, customer);
 
     assertThat(live.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    verify(stripe).create(any(), eq("order-%s-payment-2".formatted(orderId)));
+  }
+
+  @Test
+  void attemptStripeNoLongerHas_endsAsCancelled_andStartsTheNextAttempt() {
+    order(OrderStatus.PENDING, true, true);
+    final Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(locationId, "pi_1")).thenReturn(Optional.empty());
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_2", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    PaymentStart start = intents.start(orderId, customer);
+
+    assertThat(live.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
     verify(stripe).create(any(), eq("order-%s-payment-2".formatted(orderId)));
   }
 

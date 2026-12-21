@@ -6,6 +6,7 @@ import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
@@ -74,10 +75,13 @@ public class PaymentIntents {
     Optional<Payment> latest = payments.findFirstByOrderIdOrderByAttemptDesc(orderId);
     if (latest.isPresent() && latest.get().isLive()) {
       Payment payment = latest.get();
-      Intent intent = stripe.retrieve(order.locationId(), payment.getExternalId());
-      Payment current = refreshed(payment.getId(), intent);
-      if (current.isLive()) {
-        return started(current, intent);
+      Optional<Intent> intent = stripe.retrieve(order.locationId(), payment.getExternalId());
+      // An intent the location's account no longer has can never be paid, so it ends like a
+      // cancelled one and the next attempt starts.
+      Payment current =
+          refreshed(payment.getId(), intent.map(Intent::status).orElse(PaymentStatus.CANCELED));
+      if (current.isLive() && intent.isPresent()) {
+        return started(current, intent.get());
       }
     }
     int attempt = latest.map(payment -> payment.getAttempt() + 1).orElse(1);
@@ -126,17 +130,17 @@ public class PaymentIntents {
    * Saves the status Stripe reported. When another request saved the same attempt first, its row
    * holds the status Stripe reported to it, so that row is the answer.
    */
-  private Payment refreshed(UUID paymentId, Intent intent) {
+  private Payment refreshed(UUID paymentId, PaymentStatus status) {
     try {
-      return inTransaction(() -> refresh(paymentId, intent));
+      return inTransaction(() -> refresh(paymentId, status));
     } catch (OptimisticLockingFailureException savedMeanwhile) {
       return payments.findById(paymentId).orElseThrow(PaymentIntents::notFound);
     }
   }
 
-  private Payment refresh(UUID paymentId, Intent intent) {
+  private Payment refresh(UUID paymentId, PaymentStatus status) {
     Payment payment = payments.findById(paymentId).orElseThrow(PaymentIntents::notFound);
-    payment.update(intent.status());
+    payment.update(status);
     return payments.saveAndFlush(payment);
   }
 

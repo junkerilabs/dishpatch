@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
+import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.PaymentIntent;
 import com.stripe.net.RequestOptions;
@@ -13,6 +14,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Currency;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +28,9 @@ import org.springframework.stereotype.Component;
 public class StripePaymentIntents {
 
   private static final Logger LOG = LoggerFactory.getLogger(StripePaymentIntents.class);
+
+  /** Stripe's error code for an object its account does not have. */
+  private static final String RESOURCE_MISSING = "resource_missing";
 
   private final StripeClients clients;
 
@@ -80,13 +85,21 @@ public class StripePaymentIntents {
    *
    * @param locationId the location whose account owns it
    * @param intentId the intent
-   * @return the intent
+   * @return the intent, or empty when the location's Stripe account no longer has it, such as after
+   *     the location moved to another account or from test to live keys
    * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
-  public Intent retrieve(UUID locationId, String intentId) {
+  public Optional<Intent> retrieve(UUID locationId, String intentId) {
     try {
-      return view(clients.account(locationId).client().v1().paymentIntents().retrieve(intentId));
+      return Optional.of(
+          view(clients.account(locationId).client().v1().paymentIntents().retrieve(intentId)));
+    } catch (InvalidRequestException e) {
+      if (RESOURCE_MISSING.equals(e.getCode())) {
+        LOG.warn("Stripe has no payment {} (request {})", intentId, e.getRequestId());
+        return Optional.empty();
+      }
+      throw failed("read payment %s".formatted(intentId), e);
     } catch (StripeException e) {
       throw failed("read payment %s".formatted(intentId), e);
     }

@@ -19,6 +19,9 @@ import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,7 +42,10 @@ class PaymentSettlementTest {
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final PayableOrders orders = mock(PayableOrders.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-  private final PaymentSettlement settlement = new PaymentSettlement(payments, orders, events);
+  private static final Instant NOW = Instant.parse("2026-12-21T10:30:00Z");
+
+  private final PaymentSettlement settlement =
+      new PaymentSettlement(payments, orders, events, Clock.fixed(NOW, ZoneOffset.UTC));
   private Payment payment;
   private TenantContext.Scope tenant;
 
@@ -75,6 +81,7 @@ class PaymentSettlementTest {
         .isEqualTo(Settlement.FLAGGED);
 
     assertThat(payment.getFlagReason()).isPresent();
+    assertThat(payment.getFlaggedAt()).contains(NOW);
     verify(orders, never()).markPaid(any());
     AuditEvent event = audited();
     assertThat(event.action()).isEqualTo("PAYMENT_FLAGGED");
