@@ -22,7 +22,11 @@ answer Stripe from a stub, so CI needs none of these to run the test suite.
 
 Register two endpoints in Developers > Webhooks:
 
-- `https://<api host>/webhooks/stripe/connect`, listening to events on connected accounts.
+- `https://<api host>/webhooks/stripe/connect`, listening to events on connected accounts:
+  `payment_intent.*`, `charge.dispute.created`, `refund.*`, `charge.refund.updated`,
+  `account.updated` and `account.application.deauthorized`. The last two keep each location's
+  account status current: when Stripe turns charges off or the restaurant disconnects, online card
+  checkout is refused and cash ordering still works.
 - `https://<api host>/webhooks/stripe/platform`, listening to events on your account
   (`application_fee.created`, `application_fee.refunded`).
 

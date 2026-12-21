@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
  * Paying for an order by card over real HTTP (KAN-111, KAN-119), with Stripe's API stubbed: the
@@ -144,6 +146,63 @@ class PaymentE2eIT extends ApiE2eTest {
         .jsonPath("$.code")
         .isEqualTo("PAYMENTS_NOT_CONFIGURED");
     stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/payment_intents")));
+  }
+
+  @Test
+  void stripeTurningChargesOff_blocksCardCheckout_untilTurnedBackOn_andDisconnectingBlocksIt() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    final UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    stubIntent();
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    long now = Instant.now().getEpochSecond();
+
+    StripeStub.deliverFrom(ana, location, accountUpdated(location, false, now + 10))
+        .expectStatus()
+        .isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    notConfigured(ana.post(path(order), Map.of()));
+
+    // An older report delivered late changes nothing; a newer one turns charges back on.
+    StripeStub.deliverFrom(ana, location, accountUpdated(location, true, now + 5))
+        .expectStatus()
+        .isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    notConfigured(ana.post(path(order), Map.of()));
+    StripeStub.deliverFrom(ana, location, accountUpdated(location, true, now + 20))
+        .expectStatus()
+        .isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    ana.post(path(order), Map.of()).expectStatus().isOk();
+
+    String deauthorized =
+        """
+        {"id":"evt_%s","object":"event","type":"account.application.deauthorized",\
+        "created":%d,"data":{"object":{"id":"ca_e2e","object":"application"}}}\
+        """
+            .formatted(TestData.hex(24), now + 30);
+    StripeStub.deliverFrom(ana, location, deauthorized).expectStatus().isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    UUID secondOrder =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
+    notConfigured(ana.post(path(secondOrder), Map.of()));
+    assertThat(
+            jdbc.sql(
+                    "select disconnected_at is not null from payment_accounts where location_id ="
+                        + " ?")
+                .param(location)
+                .query(Boolean.class)
+                .single())
+        .isTrue();
   }
 
   @Test
@@ -299,6 +358,27 @@ class PaymentE2eIT extends ApiE2eTest {
         .param(tenant.getId())
         .query(Long.class)
         .single();
+  }
+
+  private static String accountUpdated(UUID location, boolean chargesEnabled, long created) {
+    String event =
+        """
+        {"id":"evt_%s","object":"event","type":"account.updated","created":%d,\
+        "data":{"object":{"id":"%s","object":"account","charges_enabled":%s,\
+        "payouts_enabled":%s,"details_submitted":true,\
+        "requirements":{"past_due":[],"currently_due":[]}}}}\
+        """;
+    return event.formatted(
+        TestData.hex(24), created, StripeStub.accountId(location), chargesEnabled, chargesEnabled);
+  }
+
+  private static void notConfigured(ResponseSpec response) {
+    response
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENTS_NOT_CONFIGURED");
   }
 
   private static String disputed(String intentId) {
