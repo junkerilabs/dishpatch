@@ -133,6 +133,7 @@ dishpatch:
     cloudinary-url: ${CLOUDINARY_URL:}
     max-size: ${MEDIA_MAX_SIZE:5MB}
     max-dimension: ${MEDIA_MAX_DIMENSION:6000}
+    cloudinary-timeout: ${MEDIA_CLOUDINARY_TIMEOUT:10s}
   location:
     maps:
       # Google Maps keys. The server key geocodes addresses and never leaves the server; without

@@ -6,6 +6,7 @@ import com.cloudinary.api.exceptions.NotFound;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,16 +20,23 @@ class CloudinaryImageStore implements ImageStore {
 
   private final Cloudinary cloudinary;
   private final Clock clock;
+  private final int timeoutSeconds;
 
   /**
    * Creates the store.
    *
    * @param cloudinary the SDK client, configured with the account
    * @param clock the source of signing times
+   * @param timeout the longest wait for Cloudinary to connect or answer, in whole seconds: the
+   *     SDK's HTTP client (cloudinary-http5) reads its timeout settings as seconds
    */
-  CloudinaryImageStore(Cloudinary cloudinary, Clock clock) {
+  CloudinaryImageStore(Cloudinary cloudinary, Clock clock, Duration timeout) {
     this.cloudinary = cloudinary;
     this.clock = clock;
+    this.timeoutSeconds = Math.toIntExact(timeout.toSeconds());
+    // The SDK takes the timeout two ways: its upload API reads the account's setting when each
+    // call's client is built, and its Admin API reads it from each call's options (below).
+    cloudinary.config.timeout = timeoutSeconds;
   }
 
   @Override
@@ -54,7 +62,10 @@ class CloudinaryImageStore implements ImageStore {
   public Optional<StoredImage> find(String publicId) {
     ApiResponse resource;
     try {
-      resource = cloudinary.api().resource(publicId, Map.of("resource_type", "image"));
+      resource =
+          cloudinary
+              .api()
+              .resource(publicId, Map.of("resource_type", "image", "timeout", timeoutSeconds));
     } catch (NotFound e) {
       return Optional.empty();
     } catch (Exception e) {
@@ -77,7 +88,9 @@ class CloudinaryImageStore implements ImageStore {
       answer =
           cloudinary
               .uploader()
-              .destroy(publicId, Map.of("resource_type", "image", "invalidate", true));
+              .destroy(
+                  publicId,
+                  Map.of("resource_type", "image", "invalidate", true, "timeout", timeoutSeconds));
     } catch (IOException e) {
       throw unavailable("delete", e);
     }

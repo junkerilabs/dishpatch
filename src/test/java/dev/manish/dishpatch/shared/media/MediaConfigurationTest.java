@@ -7,11 +7,16 @@ import static org.mockito.Mockito.mock;
 import com.github.kagkarlsson.scheduler.task.ExecutionContext;
 import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
+import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.TestData;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 
@@ -36,6 +41,48 @@ class MediaConfigurationTest {
   void imageStore_withAnAccount_isCloudinary() {
     assertThat(configuration.imageStore(properties(account(TestData.secret("", 27)))))
         .isInstanceOf(CloudinaryImageStore.class);
+  }
+
+  @Test
+  void imageStore_withAnAccount_givesUpOnSlowCloudinary() throws IOException {
+    HttpServer slow = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    slow.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+    slow.createContext(
+        "/",
+        exchange -> {
+          try {
+            Thread.sleep(Duration.ofSeconds(5));
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          exchange.close();
+        });
+    slow.start();
+    try {
+      String account =
+          "%s?upload_prefix=http://127.0.0.1:%d"
+              .formatted(account(TestData.secret("", 27)), slow.getAddress().getPort());
+      ImageStore store =
+          configuration.imageStore(
+              new MediaProperties(
+                  account,
+                  "root",
+                  List.of("png"),
+                  DataSize.ofMegabytes(5),
+                  6000,
+                  Duration.ofSeconds(1)));
+
+      long started = System.nanoTime();
+      assertThatThrownBy(() -> store.find("f/a"))
+          .extracting(e -> ((DomainException) e).code())
+          .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
+      // At least most of the 1-second timeout, so a timeout in the wrong unit can't pass.
+      assertThat(Duration.ofNanos(System.nanoTime() - started))
+          .isGreaterThanOrEqualTo(Duration.ofMillis(900))
+          .isLessThan(Duration.ofSeconds(4));
+    } finally {
+      slow.stop(0);
+    }
   }
 
   @Test
@@ -68,6 +115,7 @@ class MediaConfigurationTest {
   }
 
   private static MediaProperties properties(String url) {
-    return new MediaProperties(url, "root", List.of("png"), DataSize.ofMegabytes(5), 6000);
+    return new MediaProperties(
+        url, "root", List.of("png"), DataSize.ofMegabytes(5), 6000, Duration.ofSeconds(10));
   }
 }
