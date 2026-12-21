@@ -19,6 +19,15 @@ tinkey create-keyset --key-template AES256_GCM --out-format json --out keyset.js
 Put the file's contents into `SECRETS_KEYSET` in the environment's secret store, then delete the
 file. Never commit a key set. Each environment gets its own.
 
+For a local `.env` without Tinkey, Python 3 makes the same one-key AES256-GCM key set (32 random
+bytes from the operating system):
+
+```sh
+python3 -c 'import base64,json,secrets; i=secrets.randbelow(2**31-1)+1; k=base64.b64encode(b"\x1a\x20"+secrets.token_bytes(32)).decode(); print(json.dumps({"primaryKeyId":i,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":k,"keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":i,"outputPrefixType":"TINK"}]},separators=(",",":")))'
+```
+
+Paste the printed line after `SECRETS_KEYSET=` in `.env`, without quotes.
+
 ## Rotate the key
 
 1. Add a new key and make it the primary one:

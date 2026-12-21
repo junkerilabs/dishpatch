@@ -12,7 +12,7 @@ import org.springframework.http.HttpMethod;
 /** An owner invites a manager, who joins and signs in, over real HTTP (KAN-70). */
 class UserManagementE2eIT extends ApiE2eTest {
 
-  private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+  private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @Test
   void owner_invitesManager_whoChoosesPasswordAndSignsIn() {
@@ -41,7 +41,7 @@ class UserManagementE2eIT extends ApiE2eTest {
     ApiSession nina = browser(tenant);
     nina.post(
             "/api/v1/auth/password/reset",
-            Map.of("token", Mailbox.find(TOKEN, mail), "password", chosenPassword))
+            Map.of("token", Mailbox.find(TOKEN_PARAM, mail), "password", chosenPassword))
         .expectStatus()
         .isNoContent();
     nina.signIn(invited, chosenPassword);
