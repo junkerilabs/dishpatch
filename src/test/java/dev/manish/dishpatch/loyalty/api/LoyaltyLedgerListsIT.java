@@ -235,10 +235,10 @@ class LoyaltyLedgerListsIT {
         lines(export(get(LOYALTY + "/members/export").param("sort", "name,asc")));
     assertThat(members.get(0))
         .isEqualTo(
-            "Member ID,Name,Email,Tier,Balance,Lifetime points,Last activity,Points expire,"
-                .concat("Joined,Left"));
+            "Member ID,Name,Email,Tier,Balance,Points owed,Lifetime points,Last activity,"
+                .concat("Points expire,Joined,Left"));
     assertThat(members).hasSize(3);
-    assertThat(members.get(1)).startsWith(ana.toString()).contains(",800,900,");
+    assertThat(members.get(1)).startsWith(ana.toString()).contains(",800,0,900,");
     assertThat(members.get(2)).startsWith(cy.toString());
 
     List<String> redemptions = lines(export(get(LOYALTY + "/redemptions/export")));

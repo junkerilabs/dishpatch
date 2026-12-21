@@ -13,10 +13,10 @@ import java.util.UUID;
 /**
  * A signed-in customer in the loyalty program, made a member on their first earn or redemption.
  *
- * <p>The balance, lifetime points and last activity belong to the ledger: one conditional statement
- * changes them in the same transaction as each ledger row, so the entity only reads them and saving
- * a member loaded earlier can never undo a posting made since. They are as of when the member was
- * loaded.
+ * <p>The balance, lifetime points, last activity and points owed belong to the ledger: conditional
+ * statements change them in the same transaction as each ledger row, so the entity only reads them
+ * and saving a member loaded earlier can never undo a posting made since. They are as of when the
+ * member was loaded.
  *
  * <p>Not final: Hibernate subclasses it for lazy references.
  */
@@ -35,6 +35,9 @@ public class LoyaltyMember extends TenantOwnedEntity {
 
   @Column(insertable = false, updatable = false)
   private Instant lastActivityAt; // skipcq: JAVA-E1065 read from the column by Hibernate
+
+  @Column(insertable = false, updatable = false)
+  private int pointsOwed; // skipcq: JAVA-E1065 read from the column by Hibernate
 
   // Set by the tier refresh and staff overrides (KAN-127); left_at by opting out (KAN-125).
   private UUID tierId; // skipcq: JAVA-E1065 read from the column by Hibernate
@@ -73,6 +76,16 @@ public class LoyaltyMember extends TenantOwnedEntity {
    */
   public int getLifetimePoints() {
     return lifetimePoints;
+  }
+
+  /**
+   * The points the member owes: what refunds took back after the member had spent them (BR-015).
+   * The balance never goes below zero; the member's next earnings pay these back first.
+   *
+   * @return the points owed, zero or more
+   */
+  public int getPointsOwed() {
+    return pointsOwed;
   }
 
   /**

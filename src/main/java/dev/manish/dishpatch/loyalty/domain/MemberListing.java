@@ -14,6 +14,7 @@ import java.util.UUID;
  * @param accountActive whether their account can sign in; false once it is disabled
  * @param joinedAt when they became a member
  * @param balance the points they can spend
+ * @param pointsOwed the points they owe from refunds of points already spent (BR-015)
  * @param lifetimePoints the points earned all time
  * @param lastActivityAt the last earn, bonus, redemption or adjustment, or {@code null}
  * @param leftAt when they opted out, or {@code null} while in the program
@@ -30,6 +31,7 @@ public record MemberListing(
     boolean accountActive,
     Instant joinedAt,
     int balance,
+    int pointsOwed,
     int lifetimePoints,
     Instant lastActivityAt,
     Instant leftAt,

@@ -1,0 +1,415 @@
+package dev.manish.dishpatch.loyalty.application;
+
+import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
+import dev.manish.dishpatch.loyalty.LoyaltyOrders;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Quote;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes.QuoteRequest;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes.RewardOption;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Selection;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Unavailable;
+import dev.manish.dishpatch.loyalty.domain.EarnBreakdown;
+import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
+import dev.manish.dishpatch.loyalty.domain.LedgerEntry.Source;
+import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
+import dev.manish.dishpatch.loyalty.domain.LoyaltyMember;
+import dev.manish.dishpatch.loyalty.domain.LoyaltyOrder;
+import dev.manish.dishpatch.loyalty.domain.LoyaltyOrder.Status;
+import dev.manish.dishpatch.loyalty.domain.LoyaltySettings;
+import dev.manish.dishpatch.loyalty.infrastructure.LedgerEntryRepository;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyMemberRepository;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyOrderRepository;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
+import dev.manish.dishpatch.loyalty.infrastructure.MemberBalances;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.util.EnumSet;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Spends, earns, takes back and gives back points on orders (KAN-123, KAN-124, BR-015), through
+ * {@link LoyaltyLedger} only.
+ *
+ * <p>Locks, always in this order so two calls never wait on each other: an order's loyalty record,
+ * then the member, then a reward. Placement locks the member before it reads their balance or
+ * decides whether this is their first order, so two orders at once take turns and only one can be
+ * the first; it locks the chosen reward before counting its redemptions, so two members at once
+ * cannot both buy the last one. It then asks {@link LoyaltyQuotes} with the same request, so the
+ * order spends and promises exactly what the checkout quote showed.
+ *
+ * <p>Reversal rows point at the rows they reverse, and a row is reversed at most once (V428), so a
+ * second cancel or refund finds nothing left to reverse.
+ */
+@Service
+public class LoyaltyOrderService implements LoyaltyOrders {
+
+  private static final Set<LedgerEntry.Type> EARNED =
+      EnumSet.of(
+          LedgerEntry.Type.EARN, LedgerEntry.Type.CAMPAIGN_BONUS, LedgerEntry.Type.SIGNUP_BONUS);
+  private static final Set<LedgerEntry.Type> SPENT = EnumSet.of(LedgerEntry.Type.REDEEM);
+
+  private static final String PAID_WITH_POINTS = "Paid with points";
+  private static final String WELCOME_BONUS = "Welcome bonus";
+  private static final String OWED_PAID = "Points owed from a refunded order";
+  private static final String CANCELLED = "Order cancelled";
+  private static final String REFUNDED = "Order refunded";
+
+  private final ProgramReads reads;
+  private final LoyaltyQuotes quotes;
+  private final LoyaltyLedger ledger;
+  private final MemberBalances balances;
+  private final LoyaltyMemberRepository members;
+  private final LoyaltyRewardRepository rewards;
+  private final LoyaltyOrderRepository orders;
+  private final LedgerEntryRepository entries;
+  private final TierRefresh tiers;
+
+  /**
+   * Creates the service.
+   *
+   * @param reads reads the program
+   * @param quotes works out what a choice takes off and what an order earns
+   * @param ledger posts points
+   * @param balances makes and locks members, and reads and moves their points owed
+   * @param members reads whether a member left the program
+   * @param rewards locks a chosen reward
+   * @param orders keeps loyalty's record of each order
+   * @param entries finds an order's rows still to reverse
+   * @param tiers refreshes a member's tier once their points moved
+   */
+  LoyaltyOrderService(
+      ProgramReads reads,
+      LoyaltyQuotes quotes,
+      LoyaltyLedger ledger,
+      MemberBalances balances,
+      LoyaltyMemberRepository members,
+      LoyaltyRewardRepository rewards,
+      LoyaltyOrderRepository orders,
+      LedgerEntryRepository entries,
+      TierRefresh tiers) {
+    this.reads = reads;
+    this.quotes = quotes;
+    this.ledger = ledger;
+    this.balances = balances;
+    this.members = members;
+    this.rewards = rewards;
+    this.orders = orders;
+    this.entries = entries;
+    this.tiers = tiers;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Placed place(OrderLoyalty request) {
+    Placed none = Placed.none(request.subtotalAfterCoupon());
+    boolean chose = request.rewardId() != null || request.redeemPoints() != 0;
+    if (request.customerId() == null || !reads.program().settings().runsAt(request.locationId())) {
+      if (chose) {
+        refuseInvalid(request, quotes.quote(quoteRequest(request, false)));
+      }
+      return none;
+    }
+    UUID memberId =
+        balances
+            .memberFor(request.customerId())
+            .orElseThrow(() ->
+                new DomainException(
+                    LoyaltyErrorCode.LOYALTY_MEMBER_NOT_FOUND,
+                    "No user %s to make a member of.".formatted(request.customerId())));
+    balances.lock(memberId);
+    if (request.rewardId() != null) {
+      rewards.findLockedById(request.rewardId());
+    }
+    boolean firstOrder = !orders.existsByMemberIdAndStatusNot(memberId, Status.REVERSED);
+    Quote quote = quotes.quote(quoteRequest(request, firstOrder));
+    refuseInvalid(request, quote);
+    if (!quote.enabled() || quote.member() == null || quote.member().left()) {
+      return none;
+    }
+    Selection selection = quote.selection();
+    Money discount = selection == null ? none.discount() : selection.discount();
+    int spent = spend(request, memberId, quote);
+    orders.saveAndFlush(
+        LoyaltyOrder.place(
+            new LoyaltyOrder.Placement(
+                request.orderId(),
+                memberId,
+                request.locationId(),
+                breakdown(quote.earn()),
+                firstOrder,
+                spent,
+                request.rewardId(),
+                discount)));
+    return new Placed(discount, spent, request.rewardId(), quote.earn());
+  }
+
+  @Override
+  @Transactional
+  public Earned earn(UUID orderId) {
+    Optional<LoyaltyOrder> found =
+        orders.findLockedByOrderId(orderId).filter(order -> order.getStatus() == Status.PLACED);
+    if (found.isEmpty()) {
+      return Earned.NONE;
+    }
+    LoyaltyOrder order = found.get();
+    UUID memberId = order.getMemberId();
+    balances.lock(memberId);
+    if (members.findById(memberId).map(LoyaltyMember::hasLeft).orElse(true)) {
+      return Earned.NONE;
+    }
+    int earned = 0;
+    for (EarnBreakdown.Row row : order.getEarnBreakdown().rows()) {
+      LedgerPosting posting =
+          LedgerPosting.of(memberId, type(row.kind()), row.points(), Source.ORDER, orderId)
+              .withOrder(orderId)
+              .withReason(row.label(), null);
+      if (row.campaignId() != null) {
+        posting = posting.withKey(row.campaignId().toString()).withCampaign(row.campaignId());
+      }
+      ledger.post(posting);
+      earned += row.points();
+    }
+    earned += signupBonus(order, earned);
+    final int recovered = recoverOwed(memberId, orderId, earned);
+    order.earned();
+    orders.saveAndFlush(order);
+    tiers.refreshMember(memberId);
+    return new Earned(earned, recovered);
+  }
+
+  @Override
+  @Transactional
+  public Reversed cancel(UUID orderId) {
+    return reverse(orderId, Source.ORDER, orderId, true, CANCELLED);
+  }
+
+  @Override
+  @Transactional
+  public Reversed refund(UUID orderId, UUID refundId, boolean fullRefund) {
+    return reverse(orderId, Source.REFUND, refundId, fullRefund, REFUNDED);
+  }
+
+  /**
+   * Gives back what the order spent, when asked, and then takes back what it earned (BR-015). Spent
+   * points go back first, so the take-back can use them before anything becomes owed.
+   */
+  private Reversed reverse(
+      UUID orderId, Source source, UUID sourceId, boolean restoreSpent, String reason) {
+    Optional<LoyaltyOrder> found = orders.findLockedByOrderId(orderId);
+    if (found.isEmpty()) {
+      return Reversed.NONE;
+    }
+    LoyaltyOrder order = found.get();
+    UUID memberId = order.getMemberId();
+    balances.lock(memberId);
+    int restored = 0;
+    if (restoreSpent) {
+      for (LedgerEntry spent : entries.findUnreversed(orderId, SPENT)) {
+        ledger.post(
+            reversal(
+                    spent,
+                    LedgerEntry.Type.REDEEM_REVERSAL,
+                    -spent.getPoints(),
+                    source,
+                    sourceId,
+                    reason)
+                .withReward(spent.getRewardId().orElse(null)));
+        restored -= spent.getPoints();
+      }
+    }
+    if (order.getStatus() == Status.REVERSED) {
+      return new Reversed(0, 0, restored);
+    }
+    int taken = 0;
+    int owed = 0;
+    if (order.getStatus() == Status.EARNED) {
+      int balance = points(memberId).balance();
+      for (LedgerEntry earned : entries.findUnreversed(orderId, EARNED)) {
+        int take = Math.min(balance, earned.getPoints());
+        if (take > 0) {
+          LedgerEntry.Type type =
+              earned.getType() == LedgerEntry.Type.SIGNUP_BONUS
+                  ? LedgerEntry.Type.SIGNUP_BONUS_REVERSAL
+                  : LedgerEntry.Type.EARN_REVERSAL;
+          ledger.post(
+              reversal(earned, type, -take, source, sourceId, reason)
+                  .withCampaign(earned.getCampaignId().orElse(null)));
+          balance -= take;
+          taken += take;
+        }
+        owed += earned.getPoints() - take;
+      }
+      if (owed > 0) {
+        balances.addOwed(memberId, owed);
+      }
+    }
+    order.reversed(owed);
+    orders.saveAndFlush(order);
+    if (taken > 0) {
+      tiers.refreshMember(memberId);
+    }
+    return new Reversed(taken, owed, restored);
+  }
+
+  /** Posts the points the order spends, if any, and says how many. */
+  private int spend(OrderLoyalty request, UUID memberId, Quote quote) {
+    Selection selection = quote.selection();
+    if (selection == null) {
+      return 0;
+    }
+    LedgerPosting posting;
+    int points;
+    if (selection.rewardId() == null) {
+      points = selection.redeemPoints();
+      posting =
+          LedgerPosting.of(
+                  memberId, LedgerEntry.Type.REDEEM, -points, Source.ORDER, request.orderId())
+              .withReason(PAID_WITH_POINTS, null);
+    } else {
+      // A reward that can be used is listed in the quote, with its cost.
+      RewardOption reward =
+          quote.rewards().stream()
+              .filter(option -> option.id().equals(selection.rewardId()))
+              .findFirst()
+              .orElseThrow();
+      points = reward.pointsCost();
+      posting =
+          LedgerPosting.of(
+                  memberId, LedgerEntry.Type.REDEEM, -points, Source.ORDER, request.orderId())
+              .withReward(reward.id())
+              .withReason(reward.name(), null);
+    }
+    ledger.post(posting.withOrder(request.orderId()));
+    return points;
+  }
+
+  /**
+   * Pays the signup bonus with the member's first earning order, once per member: a bonus taken
+   * back with its order is not paid again. Paid only while the program still offers one here.
+   */
+  private int signupBonus(LoyaltyOrder order, int earned) {
+    LoyaltySettings settings = reads.program().settings();
+    int bonus = settings.getSignupBonus();
+    if (earned == 0 || bonus == 0 || !settings.runsAt(order.getLocationId())) {
+      return 0;
+    }
+    UUID memberId = order.getMemberId();
+    LedgerPosting posting =
+        LedgerPosting.of(memberId, LedgerEntry.Type.SIGNUP_BONUS, bonus, Source.MEMBER, memberId)
+            .withOrder(order.getOrderId())
+            .withReason(WELCOME_BONUS, null);
+    if (entries.findByKey(posting.key()).isPresent()) {
+      return 0;
+    }
+    ledger.post(posting);
+    return bonus;
+  }
+
+  /** Pays back points the member owes from what the order just earned (BR-015). */
+  private int recoverOwed(UUID memberId, UUID orderId, int earned) {
+    int recovered = Math.min(points(memberId).owed(), earned);
+    if (recovered > 0) {
+      ledger.post(
+          LedgerPosting.of(
+                  memberId, LedgerEntry.Type.OWED_RECOVERY, -recovered, Source.ORDER, orderId)
+              .withOrder(orderId)
+              .withReason(OWED_PAID, null));
+      balances.addOwed(memberId, -recovered);
+    }
+    return recovered;
+  }
+
+  private MemberBalances.Points points(UUID memberId) {
+    return balances
+        .points(memberId)
+        .orElseThrow(() ->
+            new IllegalStateException("Member %s disappeared while locked".formatted(memberId)));
+  }
+
+  private static LedgerPosting reversal(
+      LedgerEntry original,
+      LedgerEntry.Type type,
+      int points,
+      Source source,
+      UUID sourceId,
+      String reason) {
+    UUID orderId = original.getOrderId().orElseThrow();
+    return LedgerPosting.of(original.getMemberId(), type, points, source, sourceId)
+        .withKey(original.getId().toString())
+        .withOrder(orderId)
+        .reversing(original.getId())
+        .withReason(reason, null);
+  }
+
+  private static QuoteRequest quoteRequest(OrderLoyalty request, boolean firstOrder) {
+    return new QuoteRequest(
+        request.customerId(),
+        request.locationId(),
+        request.zone(),
+        request.lines(),
+        request.subtotalAfterCoupon(),
+        request.rewardId(),
+        request.redeemPoints(),
+        firstOrder);
+  }
+
+  private static EarnBreakdown breakdown(LoyaltyQuotes.Earn earn) {
+    return new EarnBreakdown(
+        earn.rows().stream()
+            .map(row ->
+                new EarnBreakdown.Row(
+                    EarnBreakdown.Kind.valueOf(row.kind()),
+                    row.points(),
+                    row.campaignId(),
+                    row.label()))
+            .toList());
+  }
+
+  private static LedgerEntry.Type type(EarnBreakdown.Kind kind) {
+    return switch (kind) {
+      case EARN -> LedgerEntry.Type.EARN;
+      case CAMPAIGN_BONUS -> LedgerEntry.Type.CAMPAIGN_BONUS;
+    };
+  }
+
+  /** Refuses an order whose choice the quote could not use; a quote only reports it. */
+  private static void refuseInvalid(OrderLoyalty request, Quote quote) {
+    Selection selection = quote.selection();
+    if (selection == null || selection.error() == null) {
+      return;
+    }
+    throw new DomainException(
+        code(selection.error()),
+        "The loyalty choice on order %s cannot be used: %s"
+            .formatted(request.orderId(), selection.error()));
+  }
+
+  private static LoyaltyErrorCode code(Unavailable why) {
+    return switch (why) {
+      case PROGRAM_OFF -> LoyaltyErrorCode.LOYALTY_PROGRAM_OFF;
+      case SIGN_IN_REQUIRED -> LoyaltyErrorCode.LOYALTY_SIGN_IN_REQUIRED;
+      case MEMBERSHIP_LEFT -> LoyaltyErrorCode.LOYALTY_MEMBERSHIP_LEFT;
+      case REWARD_AND_POINTS -> LoyaltyErrorCode.LOYALTY_REWARD_AND_POINTS;
+      case NOT_ENOUGH_POINTS -> LoyaltyErrorCode.LOYALTY_INSUFFICIENT_POINTS;
+      case POINTS_DISABLED -> LoyaltyErrorCode.LOYALTY_POINTS_DISABLED;
+      case POINTS_NOT_POSITIVE -> LoyaltyErrorCode.LOYALTY_POINTS_NOT_POSITIVE;
+      case POINTS_NOT_IN_BLOCKS -> LoyaltyErrorCode.LOYALTY_POINTS_NOT_IN_BLOCKS;
+      case POINTS_BELOW_MINIMUM -> LoyaltyErrorCode.LOYALTY_POINTS_BELOW_MINIMUM;
+      case POINTS_OVER_LIMIT -> LoyaltyErrorCode.LOYALTY_POINTS_OVER_LIMIT;
+      case REWARD_UNKNOWN,
+          NOT_AVAILABLE,
+          WRONG_LOCATION,
+          SOLD_OUT,
+          TIER_REQUIRED,
+          MEMBER_LIMIT,
+          BELOW_MIN_SUBTOTAL,
+          NOTHING_TO_DISCOUNT ->
+          LoyaltyErrorCode.LOYALTY_REWARD_UNAVAILABLE;
+    };
+  }
+}
