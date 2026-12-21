@@ -94,10 +94,12 @@ public class PlatformFeeController {
   @GetMapping(TIERS)
   @PreAuthorize("hasRole('OPERATOR')")
   @Operation(operationId = "listPlatformFeeTiers", summary = "List Dishpatch fee tiers")
-  public List<TierResponse> tiers(
+  public List<FeeTierResponse> tiers(
       @RequestParam(defaultValue = DEFAULT_CURRENCY) @Pattern(regexp = CURRENCY) String currency) {
     Instant now = clock.instant();
-    return fees.tiers(currency(currency)).stream().map(tier -> TierResponse.of(tier, now)).toList();
+    return fees.tiers(currency(currency)).stream()
+        .map(tier -> FeeTierResponse.of(tier, now))
+        .toList();
   }
 
   /**
@@ -117,13 +119,13 @@ public class PlatformFeeController {
         @Header(name = HttpHeaders.LOCATION, description = "The new tier"),
         @Header(name = HttpHeaders.ETAG, description = "Send it back in If-Match")
       },
-      content = @Content(schema = @Schema(implementation = TierResponse.class)))
-  public ResponseEntity<TierResponse> addTier(
-      @AuthenticationPrincipal Jwt operator, @Valid @RequestBody TierRequest request) {
+      content = @Content(schema = @Schema(implementation = FeeTierResponse.class)))
+  public ResponseEntity<FeeTierResponse> addTier(
+      @AuthenticationPrincipal Jwt operator, @Valid @RequestBody FeeTierRequest request) {
     PlatformFeeTier tier = fees.addTier(request.toChange(), operatorId(operator));
     return ResponseEntity.created(URI.create("%s/%s".formatted(TIERS, tier.getId())))
         .eTag(IfMatch.etag(tier.getVersion()).formattedTag())
-        .body(TierResponse.of(tier, clock.instant()));
+        .body(FeeTierResponse.of(tier, clock.instant()));
   }
 
   /**
@@ -140,16 +142,16 @@ public class PlatformFeeController {
   @Operation(
       operationId = "changePlatformFeeTier",
       summary = "Correct a Dishpatch fee tier that has not taken effect")
-  public ResponseEntity<TierResponse> changeTier(
+  public ResponseEntity<FeeTierResponse> changeTier(
       @AuthenticationPrincipal Jwt operator,
       @PathVariable UUID id,
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
-      @Valid @RequestBody TierRequest request) {
+      @Valid @RequestBody FeeTierRequest request) {
     PlatformFeeTier tier =
         fees.changeTier(id, IfMatch.require(ifMatch), request.toChange(), operatorId(operator));
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(tier.getVersion()).formattedTag())
-        .body(TierResponse.of(tier, clock.instant()));
+        .body(FeeTierResponse.of(tier, clock.instant()));
   }
 
   /**
@@ -323,7 +325,7 @@ public class PlatformFeeController {
    * @param dishpatchFee the Dishpatch fee for those orders
    * @param effectiveFrom when it takes effect, not before now; missing means now
    */
-  public record TierRequest(
+  public record FeeTierRequest(
       @Schema(example = "USD") @NotNull @Pattern(regexp = CURRENCY) String currency,
       @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal foodSubtotalFrom,
       @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal dishpatchFee,
@@ -376,7 +378,7 @@ public class PlatformFeeController {
    * @param createdBy the operator who added it, or missing for a migration
    * @param version the version to send back in {@code If-Match}
    */
-  public record TierResponse(
+  public record FeeTierResponse(
       UUID id,
       String currency,
       @Schema(example = "25.00") BigDecimal foodSubtotalFrom,
@@ -386,8 +388,8 @@ public class PlatformFeeController {
       UUID createdBy,
       long version) {
 
-    static TierResponse of(PlatformFeeTier tier, Instant now) {
-      return new TierResponse(
+    static FeeTierResponse of(PlatformFeeTier tier, Instant now) {
+      return new FeeTierResponse(
           tier.getId(),
           tier.getCurrency(),
           tier.getFoodSubtotalFrom().amount(),

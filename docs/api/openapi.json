@@ -10120,7 +10120,7 @@
                 "schema" : {
                   "type" : "array",
                   "items" : {
-                    "$ref" : "#/components/schemas/TierResponse"
+                    "$ref" : "#/components/schemas/FeeTierResponse"
                   }
                 }
               }
@@ -10157,7 +10157,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/TierRequest"
+                "$ref" : "#/components/schemas/FeeTierRequest"
               }
             }
           },
@@ -10168,7 +10168,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/TierResponse"
+                  "$ref" : "#/components/schemas/FeeTierResponse"
                 }
               }
             },
@@ -10232,7 +10232,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/TierRequest"
+                "$ref" : "#/components/schemas/FeeTierRequest"
               }
             }
           },
@@ -10243,7 +10243,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/TierResponse"
+                  "$ref" : "#/components/schemas/FeeTierResponse"
                 }
               }
             },
@@ -12092,6 +12092,62 @@
           "radiusMeters" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "FeeTierRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "example" : "USD",
+            "pattern" : "[A-Z]{3}"
+          },
+          "dishpatchFee" : {
+            "type" : "string"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "foodSubtotalFrom" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "currency", "dishpatchFee", "foodSubtotalFrom" ]
+      },
+      "FeeTierResponse" : {
+        "type" : "object",
+        "properties" : {
+          "createdBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "dishpatchFee" : {
+            "type" : "string",
+            "example" : "1.00"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "foodSubtotalFrom" : {
+            "type" : "string",
+            "example" : "25.00"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "inEffect" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
@@ -14761,23 +14817,30 @@
       "TierRequest" : {
         "type" : "object",
         "properties" : {
-          "currency" : {
-            "type" : "string",
-            "example" : "USD",
-            "pattern" : "[A-Z]{3}"
+          "active" : {
+            "type" : "boolean"
           },
-          "dishpatchFee" : {
+          "benefits" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 0
+          },
+          "earnMultiplier" : {
             "type" : "string"
           },
-          "effectiveFrom" : {
-            "type" : "string",
-            "format" : "date-time"
+          "minPoints" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 10000000,
+            "minimum" : 0
           },
-          "foodSubtotalFrom" : {
-            "type" : "string"
+          "name" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
           }
         },
-        "required" : [ "currency", "dishpatchFee", "foodSubtotalFrom" ]
+        "required" : [ "active", "earnMultiplier", "minPoints", "name" ]
       },
       "TierResponse" : {
         "type" : "object",
