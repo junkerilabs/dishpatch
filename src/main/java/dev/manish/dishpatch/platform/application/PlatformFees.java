@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.platform.application;
 
 import dev.manish.dishpatch.platform.FeeSchedules;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.platform.domain.PlatformFeeTier;
 import dev.manish.dishpatch.platform.domain.ProcessingRate;
@@ -17,11 +19,13 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
@@ -82,8 +86,23 @@ public class PlatformFees implements FeeSchedules {
    */
   @Transactional(readOnly = true)
   public List<PlatformFeeTier> tiers(Currency currency) {
-    return tiers.findByCurrencyOrderByEffectiveFromDescFoodSubtotalFromAsc(
-        currency.getCurrencyCode(), Limit.of(MAX_LISTED));
+    return tiers.findPlatformTiers(currency.getCurrencyCode(), Limit.of(MAX_LISTED));
+  }
+
+  /**
+   * One location's own tiers, newest start first (KAN-237).
+   *
+   * @param location the location
+   * @param currency the location's currency
+   * @return up to {@value #MAX_LISTED} tiers
+   */
+  @Transactional(readOnly = true)
+  public List<PlatformFeeTier> locationTiers(LocationRef location, Currency currency) {
+    return tiers.findLocationTiers(
+        location.tenantId(),
+        location.locationId(),
+        currency.getCurrencyCode(),
+        Limit.of(MAX_LISTED));
   }
 
   /**
@@ -99,6 +118,7 @@ public class PlatformFees implements FeeSchedules {
     PlatformFeeTier tier =
         tiers.saveAndFlush(
             new PlatformFeeTier(
+                Optional.empty(),
                 change.foodSubtotalFrom(),
                 change.dishpatchFee(),
                 change.effectiveFrom().orElse(now),
@@ -119,7 +139,11 @@ public class PlatformFees implements FeeSchedules {
    */
   @Transactional
   public PlatformFeeTier changeTier(UUID id, IfMatch ifMatch, TierChange change, UUID operatorId) {
-    PlatformFeeTier tier = tiers.findById(id).orElseThrow(() -> notFound("fee tier", id));
+    PlatformFeeTier tier =
+        tiers
+            .findById(id)
+            .filter(found -> found.getLocation().isEmpty())
+            .orElseThrow(() -> notFound("fee tier", id));
     ifMatch.check(tier.getVersion());
     Instant now = clock.instant();
     tier.change(
@@ -127,6 +151,73 @@ public class PlatformFees implements FeeSchedules {
     PlatformFeeTier saved = tiers.saveAndFlush(tier);
     audit("PLATFORM_FEE_TIER_CHANGED", operatorId, TIER, id);
     return saved;
+  }
+
+  /**
+   * Sets one location's own Dishpatch fee table from a start (KAN-237). The table replaces the
+   * platform default for that location as a whole; an empty table sends the location back to the
+   * platform default from its start. A table not yet in effect with the same start is replaced; one
+   * in effect never changes.
+   *
+   * @param location the location
+   * @param currency the location's currency
+   * @param effectiveFrom when the table takes effect, or empty for now
+   * @param table the tiers, each with its threshold and fee; thresholds must differ
+   * @param operatorId the operator setting it
+   * @return the saved rows, lowest threshold first
+   */
+  public List<PlatformFeeTier> setLocationTiers(
+      LocationRef location,
+      Currency currency,
+      Optional<Instant> effectiveFrom,
+      List<FeeTier> table,
+      UUID operatorId) {
+    long thresholds =
+        table.stream().map(tier -> tier.foodSubtotalFrom().amount()).distinct().count();
+    if (thresholds != table.size()) {
+      throw new DomainException(
+          PlatformFeeErrorCode.FEE_ROW_INVALID, "Each tier needs its own threshold.");
+    }
+    return inScope(
+        Optional.of(location),
+        () -> {
+          Instant now = clock.instant();
+          Instant start = effectiveFrom.orElse(now);
+          List<PlatformFeeTier> replaced =
+              tiers.findLocationSchedule(
+                  location.tenantId(),
+                  location.locationId(),
+                  currency.getCurrencyCode(),
+                  start,
+                  Limit.of(MAX_LISTED));
+          replaced.forEach(row -> {
+            if (row.isInEffect(now)) {
+              throw new DomainException(
+                  PlatformFeeErrorCode.FEE_ROW_IN_EFFECT,
+                  "The table starting %s is in effect and never changes.".formatted(start));
+            }
+            tiers.delete(row);
+          });
+          tiers.flush();
+          List<FeeTier> rows =
+              table.isEmpty()
+                  ? List.of(new FeeTier(Money.zero(currency), null))
+                  : table.stream()
+                      .sorted(Comparator.comparing(tier -> tier.foodSubtotalFrom().amount()))
+                      .toList();
+          List<PlatformFeeTier> saved;
+          try {
+            saved =
+                rows.stream()
+                    .map(tier -> saveTier(location, tier, start, operatorId, now))
+                    .toList();
+          } catch (DataIntegrityViolationException unknownLocation) {
+            throw new DomainException(
+                PlatformFeeErrorCode.FEE_ROW_INVALID, "The tenant has no such location.");
+          }
+          audit("LOCATION_FEE_TIERS_SET", operatorId, "location_fee_tiers", location.locationId());
+          return saved;
+        });
   }
 
   /**
@@ -219,19 +310,92 @@ public class PlatformFees implements FeeSchedules {
     }
   }
 
+  private PlatformFeeTier saveTier(
+      LocationRef location, FeeTier tier, Instant start, UUID operatorId, Instant now) {
+    return tiers.saveAndFlush(
+        new PlatformFeeTier(
+            Optional.of(location),
+            tier.foodSubtotalFrom(),
+            Optional.ofNullable(tier.dishpatchFee()),
+            start,
+            operatorId,
+            now));
+  }
+
   @Override
   @Transactional(readOnly = true)
   public Money tierFee(Money foodSubtotal, Instant at) {
-    String currency = foodSubtotal.currency().getCurrencyCode();
-    Instant scheduleStart =
-        tiers
-            .findFirstByCurrencyAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(currency, at)
-            .orElseThrow(() -> notConfigured(currency))
+    return covering(platformSchedule(foodSubtotal.currency(), at), foodSubtotal);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Money tierFee(UUID tenantId, UUID locationId, Money foodSubtotal, Instant at) {
+    return covering(
+        schedule(tenantId, locationId, foodSubtotal.currency(), at).tiers(), foodSubtotal);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public FeeTiers dishpatchFeeTiers(UUID tenantId, UUID locationId, Currency currency, Instant at) {
+    try {
+      return schedule(tenantId, locationId, currency, at);
+    } catch (DomainException notConfigured) {
+      if (notConfigured.code() != PlatformFeeErrorCode.FEES_NOT_CONFIGURED) {
+        throw notConfigured;
+      }
+      return new FeeTiers(false, List.of());
+    }
+  }
+
+  /**
+   * The location's own schedule in effect, unless it has none or its latest row sends it back to
+   * the platform default.
+   */
+  private FeeTiers schedule(UUID tenantId, UUID locationId, Currency currency, Instant at) {
+    String code = currency.getCurrencyCode();
+    Optional<PlatformFeeTier> own =
+        tiers.findLocationScheduleRow(tenantId, locationId, code, at, Limit.of(1)).stream()
+            .findFirst();
+    if (own.isPresent() && own.get().getDishpatchFee().isPresent()) {
+      List<FeeTier> table =
+          tiers
+              .findLocationSchedule(
+                  tenantId, locationId, code, own.get().getEffectiveFrom(), Limit.of(MAX_LISTED))
+              .stream()
+              .flatMap(PlatformFees::asFeeTier)
+              .toList();
+      return new FeeTiers(true, table);
+    }
+    return new FeeTiers(false, platformSchedule(currency, at));
+  }
+
+  private List<FeeTier> platformSchedule(Currency currency, Instant at) {
+    String code = currency.getCurrencyCode();
+    Instant start =
+        tiers.findPlatformScheduleRow(code, at, Limit.of(1)).stream()
+            .findFirst()
+            .orElseThrow(() -> notConfigured(code))
             .getEffectiveFrom();
-    return tiers.findCovering(currency, scheduleStart, foodSubtotal.amount(), Limit.of(1)).stream()
-        .findFirst()
-        .map(PlatformFeeTier::getDishpatchFee)
-        .orElseGet(() -> Money.zero(foodSubtotal.currency()));
+    return tiers.findPlatformSchedule(code, start, Limit.of(MAX_LISTED)).stream()
+        .flatMap(PlatformFees::asFeeTier)
+        .toList();
+  }
+
+  /** The fee of the highest threshold at or below the subtotal; above the top tier, its fee. */
+  private static Money covering(List<FeeTier> table, Money foodSubtotal) {
+    Money fee = Money.zero(foodSubtotal.currency());
+    for (FeeTier tier : table) {
+      if (tier.foodSubtotalFrom().isGreaterThan(foodSubtotal)) {
+        break;
+      }
+      fee = tier.dishpatchFee();
+    }
+    return fee;
+  }
+
+  private static Stream<FeeTier> asFeeTier(PlatformFeeTier tier) {
+    return tier.getDishpatchFee().map(fee -> new FeeTier(tier.getFoodSubtotalFrom(), fee)).stream();
   }
 
   @Override
@@ -267,11 +431,12 @@ public class PlatformFees implements FeeSchedules {
    * A tier's values.
    *
    * @param foodSubtotalFrom the lowest food subtotal the tier covers
-   * @param dishpatchFee the Dishpatch fee for those orders
+   * @param dishpatchFee the Dishpatch fee for those orders; empty only for a location's row that
+   *     sends it back to the platform default
    * @param effectiveFrom when it takes effect, or empty for now
    */
   public record TierChange(
-      Money foodSubtotalFrom, Money dishpatchFee, Optional<Instant> effectiveFrom) {}
+      Money foodSubtotalFrom, Optional<Money> dishpatchFee, Optional<Instant> effectiveFrom) {}
 
   /**
    * A processing rate's values.

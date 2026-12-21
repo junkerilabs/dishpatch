@@ -5,11 +5,12 @@ import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.FeeSchedules;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
-import dev.manish.dishpatch.pricing.OnlineOrderingFees;
 import dev.manish.dishpatch.pricing.ProcessingFee;
+import dev.manish.dishpatch.pricing.ServiceFees;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -130,11 +131,12 @@ public class LocationFees {
    * Who pays the fees at one of the caller's locations, for its owner to read.
    *
    * @param locationId the location
-   * @return the fee payer
+   * @return the fee payer and the Dishpatch fee tiers in effect
    */
   @Transactional(readOnly = true)
-  public FeePayer forOwner(UUID locationId) {
-    return load(locationId).getFeePayer();
+  public OwnerFees forOwner(UUID locationId) {
+    Location location = load(locationId);
+    return new OwnerFees(location.getFeePayer(), tiers(location));
   }
 
   private FeeSetting setting(Location location) {
@@ -142,7 +144,14 @@ public class LocationFees {
         location.getFeePayer(),
         location.getVersion(),
         Arrays.stream(FeePayer.values()).map(payer -> new Option(payer, available(payer))).toList(),
-        previews(location));
+        previews(location),
+        tiers(location));
+  }
+
+  /** The Dishpatch fee tiers in effect for the location: its own, or the platform default. */
+  private FeeTiers tiers(Location location) {
+    return schedules.dishpatchFeeTiers(
+        TenantContext.require(), location.getId(), location.getCurrency(), clock.instant());
   }
 
   /**
@@ -160,10 +169,12 @@ public class LocationFees {
               FeeSchedules.CARD,
               location.getCurrency(),
               now);
-      var fee = schedules.dishpatchFee(order, order, true, now);
+      var fee =
+          schedules.dishpatchFee(
+              TenantContext.require(), location.getId(), order, order, true, now);
       return Arrays.stream(FeePayer.values())
           .filter(this::available)
-          .map(payer -> OnlineOrderingFees.calculate(payer, fee, rate, order))
+          .map(payer -> ServiceFees.calculate(payer, fee, rate, order))
           .toList();
     } catch (DomainException notConfigured) {
       if (notConfigured.code() != PlatformFeeErrorCode.FEES_NOT_CONFIGURED) {
@@ -200,9 +211,23 @@ public class LocationFees {
    * @param version the version to send back in {@code If-Match}
    * @param options every fee payer and whether it may be chosen now
    * @param previews each available option on a $40.00 order; empty when fees are not configured
+   * @param dishpatchFeeTiers the Dishpatch fee tiers in effect: the location's own or the platform
+   *     default
    */
   public record FeeSetting(
-      FeePayer feePayer, long version, List<Option> options, List<FeeBreakdown> previews) {}
+      FeePayer feePayer,
+      long version,
+      List<Option> options,
+      List<FeeBreakdown> previews,
+      FeeTiers dishpatchFeeTiers) {}
+
+  /**
+   * A location's fees, as its owner sees them.
+   *
+   * @param feePayer who pays the fees; only a Dishpatch operator changes it
+   * @param dishpatchFeeTiers the Dishpatch fee tiers in effect; only an operator changes them
+   */
+  public record OwnerFees(FeePayer feePayer, FeeTiers dishpatchFeeTiers) {}
 
   /**
    * A fee payer and whether it may be chosen now.

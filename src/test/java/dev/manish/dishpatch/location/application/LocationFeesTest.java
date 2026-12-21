@@ -17,6 +17,8 @@ import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.FeeSchedules;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
@@ -32,6 +34,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.assertj.core.groups.Tuple;
@@ -72,8 +75,11 @@ class LocationFeesTest {
         .thenAnswer(call -> call.<TransactionCallback<?>>getArgument(0).doInTransaction(null));
     when(schedules.processingFee(eq(TENANT), any(), eq(FeeSchedules.CARD), any(), eq(NOW)))
         .thenReturn(new ProcessingFee(new BigDecimal("0.029"), usd("0.30")));
-    when(schedules.dishpatchFee(usd("40.00"), usd("40.00"), true, NOW))
+    when(schedules.dishpatchFee(
+            eq(TENANT), any(), eq(usd("40.00")), eq(usd("40.00")), eq(true), eq(NOW)))
         .thenReturn(DishpatchFee.of(usd("1.00")));
+    when(schedules.dishpatchFeeTiers(eq(TENANT), any(), any(), eq(NOW)))
+        .thenReturn(new FeeTiers(false, List.of(new FeeTier(usd("0.00"), usd("1.00")))));
   }
 
   @Test
@@ -98,7 +104,7 @@ class LocationFeesTest {
     FeeSetting setting = fees(true).forOperator(TENANT, LOCATION);
 
     assertThat(setting.options()).contains(new Option(FeePayer.CUSTOMER_ALL, true));
-    assertThat(setting.previews().get(2).onlineOrderingFee()).isEqualTo(usd("2.53"));
+    assertThat(setting.previews().get(2).serviceFee()).isEqualTo(usd("2.53"));
     assertThat(setting.previews().get(2).restaurantKeeps()).isEqualTo(usd("40.00"));
   }
 
@@ -148,7 +154,8 @@ class LocationFeesTest {
 
   @Test
   void feesNotConfigured_leaveThePreviewEmpty() {
-    when(schedules.dishpatchFee(usd("40.00"), usd("40.00"), true, NOW))
+    when(schedules.dishpatchFee(
+            eq(TENANT), any(), eq(usd("40.00")), eq(usd("40.00")), eq(true), eq(NOW)))
         .thenThrow(new DomainException(PlatformFeeErrorCode.FEES_NOT_CONFIGURED, "none"));
 
     assertThat(fees(false).forOperator(TENANT, LOCATION).previews()).isEmpty();

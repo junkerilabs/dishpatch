@@ -6,6 +6,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.time.Instant;
 import java.util.Currency;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -31,6 +32,20 @@ public interface FeeSchedules {
   Money tierFee(Money foodSubtotal, Instant at);
 
   /**
+   * The Dishpatch fee of the tier covering an order at one location (KAN-237): the location's own
+   * tier table when an operator gave it one in effect, otherwise the platform default.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @param foodSubtotal the food subtotal after discounts
+   * @param at when the order is priced
+   * @return the Dishpatch fee, in the subtotal's currency
+   * @throws DomainException with {@link PlatformFeeErrorCode#FEES_NOT_CONFIGURED} when no tier has
+   *     started for the currency
+   */
+  Money tierFee(UUID tenantId, UUID locationId, Money foodSubtotal, Instant at);
+
+  /**
    * The Dishpatch fee policy for an order (KAN-218): no fee on cash or zero-total orders, which
    * have no card charge, and otherwise the tier's fee. A monthly plan that waives the fee joins
    * here later (KAN-233).
@@ -44,6 +59,28 @@ public interface FeeSchedules {
    *     needs a tier and none has started for the currency
    */
   default DishpatchFee dishpatchFee(Money foodSubtotal, Money baseTotal, boolean card, Instant at) {
+    return dishpatchFee(null, null, foodSubtotal, baseTotal, card, at);
+  }
+
+  /**
+   * The Dishpatch fee policy for an order at one location: as {@link #dishpatchFee(Money, Money,
+   * boolean, Instant)}, with the location's own tiers when it has them (KAN-237).
+   *
+   * @param tenantId the location's tenant, or {@code null} for the platform default
+   * @param locationId the location, or {@code null} for the platform default
+   * @param foodSubtotal the food subtotal after discounts
+   * @param baseTotal the total before the service fee
+   * @param card whether the customer pays online by card
+   * @param at when the order is priced
+   * @return the fee, or no fee with the reason
+   */
+  default DishpatchFee dishpatchFee(
+      UUID tenantId,
+      UUID locationId,
+      Money foodSubtotal,
+      Money baseTotal,
+      boolean card,
+      Instant at) {
     Money zero = Money.zero(baseTotal.currency());
     if (!card) {
       return DishpatchFee.none(DishpatchFee.NoFee.CASH, zero);
@@ -51,8 +88,23 @@ public interface FeeSchedules {
     if (baseTotal.amount().signum() == 0) {
       return DishpatchFee.none(DishpatchFee.NoFee.ZERO_TOTAL, zero);
     }
-    return DishpatchFee.of(tierFee(foodSubtotal, at));
+    return DishpatchFee.of(
+        locationId == null
+            ? tierFee(foodSubtotal, at)
+            : tierFee(tenantId, locationId, foodSubtotal, at));
   }
+
+  /**
+   * The tier table in effect for a location (KAN-237), lowest threshold first: its own when an
+   * operator gave it one, otherwise the platform default.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @param currency the location's currency
+   * @param at the time
+   * @return the tiers, and whether they are the location's own; no tiers when none has started
+   */
+  FeeTiers dishpatchFeeTiers(UUID tenantId, UUID locationId, Currency currency, Instant at);
 
   /**
    * The processing rate in effect for a payment at a location: its own rate for the method, then
@@ -69,4 +121,21 @@ public interface FeeSchedules {
    */
   ProcessingFee processingFee(
       UUID tenantId, UUID locationId, String paymentMethod, Currency currency, Instant at);
+
+  /**
+   * One tier of a Dishpatch fee table.
+   *
+   * @param foodSubtotalFrom the lowest food subtotal the tier covers
+   * @param dishpatchFee the Dishpatch fee for those orders
+   */
+  record FeeTier(Money foodSubtotalFrom, Money dishpatchFee) {}
+
+  /**
+   * The tier table in effect for a location.
+   *
+   * @param locationOwn whether an operator set these tiers for the location, rather than the
+   *     platform default applying
+   * @param tiers the tiers, lowest threshold first; above the top tier its fee applies
+   */
+  record FeeTiers(boolean locationOwn, List<FeeTier> tiers) {}
 }

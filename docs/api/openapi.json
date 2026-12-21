@@ -8662,6 +8662,141 @@
         "tags" : [ "platform-fee-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fee-tiers" : {
+      "get" : {
+        "operationId" : "listLocationFeeTiers",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "currency",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "USD",
+            "pattern" : "[A-Z]{3}"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TierResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a location's own Dishpatch fee tiers",
+        "tags" : [ "platform-fee-controller" ]
+      },
+      "put" : {
+        "operationId" : "setLocationFeeTiers",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LocationTiersRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TierResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Set a location's own Dishpatch fee table from a start",
+        "tags" : [ "platform-fee-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees" : {
       "get" : {
         "operationId" : "getLocationFeeSetting",
@@ -10279,6 +10414,9 @@
       "FeeSettingResponse" : {
         "type" : "object",
         "properties" : {
+          "dishpatchFeeTiers" : {
+            "$ref" : "#/components/schemas/TiersResponse"
+          },
           "feePayer" : {
             "type" : "string",
             "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
@@ -10709,6 +10847,29 @@
           }
         }
       },
+      "LocationTiersRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "example" : "USD",
+            "pattern" : "[A-Z]{3}"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tiers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TierLineRequest"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "currency", "tiers" ]
+      },
       "LoginRequest" : {
         "type" : "object",
         "properties" : {
@@ -11000,6 +11161,9 @@
       "OwnerFeeResponse" : {
         "type" : "object",
         "properties" : {
+          "dishpatchFeeTiers" : {
+            "$ref" : "#/components/schemas/TiersResponse"
+          },
           "feePayer" : {
             "type" : "string",
             "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
@@ -11300,13 +11464,13 @@
             "type" : "string",
             "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
           },
-          "onlineOrderingFee" : {
-            "type" : "string",
-            "example" : "1.00"
-          },
           "restaurantKeeps" : {
             "type" : "string",
             "example" : "38.51"
+          },
+          "serviceFee" : {
+            "type" : "string",
+            "example" : "1.00"
           }
         }
       },
@@ -12537,6 +12701,31 @@
           }
         }
       },
+      "TierLine" : {
+        "type" : "object",
+        "properties" : {
+          "dishpatchFee" : {
+            "type" : "string",
+            "example" : "1.00"
+          },
+          "foodSubtotalFrom" : {
+            "type" : "string",
+            "example" : "25.00"
+          }
+        }
+      },
+      "TierLineRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dishpatchFee" : {
+            "type" : "string"
+          },
+          "foodSubtotalFrom" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "dishpatchFee", "foodSubtotalFrom" ]
+      },
       "TierRequest" : {
         "type" : "object",
         "properties" : {
@@ -12592,6 +12781,20 @@
           "version" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "TiersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "locationOwn" : {
+            "type" : "boolean"
+          },
+          "tiers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TierLine"
+            }
           }
         }
       },
