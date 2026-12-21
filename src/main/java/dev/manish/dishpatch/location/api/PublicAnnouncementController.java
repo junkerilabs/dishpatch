@@ -52,6 +52,7 @@ public class PublicAnnouncementController {
   public ResponseEntity<List<AnnouncementResponse>> list(@PathVariable UUID locationId) {
     return ResponseEntity.ok()
         .cacheControl(PublicLocationController.CACHE)
+        .varyBy(PublicLocationController.TENANT_HEADER)
         .body(announcements.showing(locationId).stream().map(AnnouncementResponse::of).toList());
   }
 }

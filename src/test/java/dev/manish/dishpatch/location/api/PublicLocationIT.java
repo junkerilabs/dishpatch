@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -77,6 +78,7 @@ class PublicLocationIT {
     MvcResult result =
         mvc.perform(get("/api/v1/locations").header("X-Tenant", tenant.getSlug()))
             .andExpect(status().isOk())
+            .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
             .andExpect(matchesContract())
             .andExpect(jsonPath("$.content[0].id").value(downtown.toString()))
             .andExpect(jsonPath("$.content[0].openNow").value(false))
@@ -133,6 +135,7 @@ class PublicLocationIT {
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=60, public"))
+        .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
         .andExpect(header().exists(HttpHeaders.ETAG))
         .andExpect(jsonPath("$.timeZone").value("America/New_York"))
         .andExpect(jsonPath("$.currency").value("USD"))
