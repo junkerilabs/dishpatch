@@ -20,13 +20,15 @@ answer Stripe from a stub, so CI needs none of these to run the test suite.
 
 ## Webhook endpoints
 
-Register two endpoints in Developers > Webhooks once KAN-217 is deployed:
+Register two endpoints in Developers > Webhooks:
 
 - `https://<api host>/webhooks/stripe/connect`, listening to events on connected accounts.
 - `https://<api host>/webhooks/stripe/platform`, listening to events on your account
   (`application_fee.created`, `application_fee.refunded`).
 
-Each endpoint has its own signing secret; copy each into its variable above. For local work, the
+Each endpoint has its own signing secret; copy each into its variable above. The app finds the
+location from the connected account the event names; an event for an account no location has is
+kept aside, not processed ([runbook](runbooks.md#stripe-webhook-failures-and-replays)). For local work, the
 Stripe CLI can forward events: `stripe listen --forward-connect-to localhost:8080/webhooks/stripe/connect`
 prints a signing secret for that session.
 

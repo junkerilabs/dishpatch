@@ -46,9 +46,10 @@ class SchemaConventionsIT {
   /**
    * Tables that belong to no tenant. Every other table must carry {@code tenant_id}, so adding a
    * table here is a reviewed decision rather than something a migration can do by leaving the
-   * column out. Plans are the platform's offer to every tenant (KAN-162).
+   * column out. Plans are the platform's offer to every tenant (KAN-162). Unrouted Stripe events
+   * name no connected account Dishpatch knows, so they have no tenant yet (KAN-217).
    */
-  private static final String GLOBAL_TABLES = "('tenants', 'plans')";
+  private static final String GLOBAL_TABLES = "('tenants', 'plans', 'stripe_unrouted_events')";
 
   /**
    * Foreign keys between two tenant-owned tables that do not carry {@code tenant_id} across, as
