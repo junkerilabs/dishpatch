@@ -59,6 +59,8 @@ services:
       ACCESS_TOKEN_CUSTOMER_KEYS: ${ACCESS_TOKEN_CUSTOMER_KEYS:?Set ACCESS_TOKEN_CUSTOMER_KEYS in deploy/.env}
       ACCESS_TOKEN_STAFF_KEYS: ${ACCESS_TOKEN_STAFF_KEYS:?Set ACCESS_TOKEN_STAFF_KEYS in deploy/.env}
       ACCESS_TOKEN_OPERATOR_KEYS: ${ACCESS_TOKEN_OPERATOR_KEYS:?Set ACCESS_TOKEN_OPERATOR_KEYS in deploy/.env}
+      # Cloudflare Turnstile's secret key for this site; the prod profile has no default.
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in deploy/.env}
       # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are
       # encrypted with. STARTTLS is required unless MAIL_STARTTLS=false.
       MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
