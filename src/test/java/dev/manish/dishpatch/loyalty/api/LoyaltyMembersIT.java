@@ -140,6 +140,14 @@ class LoyaltyMembersIT {
   }
 
   @Test
+  void firstJoin_isAudited() throws Exception {
+    as(customer, post(ME + "/join")).andExpect(jsonPath("$.status").value("JOINED"));
+    as(customer, post(ME + "/join")).andExpect(jsonPath("$.status").value("JOINED"));
+
+    assertThat(auditActions()).containsExactly("LOYALTY_MEMBER_JOINED");
+  }
+
+  @Test
   void customerWhoNeverEarned_canLeaveAndJoin_butAnUnknownAccountCannot() throws Exception {
     as(customer, post(ME + "/leave")).andExpect(jsonPath("$.status").value("LEFT"));
     as(customer, post(ME + "/join")).andExpect(jsonPath("$.status").value("JOINED"));

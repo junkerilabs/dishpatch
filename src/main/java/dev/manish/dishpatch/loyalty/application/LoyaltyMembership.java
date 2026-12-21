@@ -106,7 +106,8 @@ public class LoyaltyMembership {
   }
 
   /**
-   * Joins the program, or joins again after leaving. Joining twice changes nothing.
+   * Joins the program, or joins again after leaving. Joining twice changes nothing; a first join
+   * and a join after leaving are audited.
    *
    * @param userId the signed-in customer
    * @return their standing after joining
@@ -114,8 +115,9 @@ public class LoyaltyMembership {
    */
   @Transactional
   public MemberView join(UUID userId) {
+    boolean firstTime = members.findByUserId(userId).isEmpty();
     LoyaltyMember member = ledger.memberFor(userId);
-    if (member.rejoin()) {
+    if (member.rejoin() || firstTime) {
       audit("LOYALTY_MEMBER_JOINED", member);
     }
     return me(userId);
