@@ -1,18 +1,15 @@
 package dev.manish.dishpatch.loyalty.api;
 
-import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.HistoryEntry;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.HistoryPage;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.MemberReward;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.MemberRewards;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.MemberView;
-import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.Position;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.Status;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyReward;
 import dev.manish.dishpatch.loyalty.domain.Reward;
-import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -23,10 +20,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
-import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -157,10 +151,10 @@ public class LoyaltyMemberController {
         membership.history(
             userId(accessToken),
             type == null ? Set.of() : type,
-            cursor == null ? null : LedgerCursor.read(cursor),
+            cursor == null ? null : PageCursor.position(cursor),
             size);
     return new TransactionPageResponse(
-        page.entries(), page.next() == null ? null : LedgerCursor.write(page.next()));
+        page.entries(), page.next() == null ? null : PageCursor.write(page.next()));
   }
 
   /**
@@ -284,59 +278,6 @@ public class LoyaltyMemberController {
           reward.unlocked(),
           reward.reason(),
           reward.pointsNeeded());
-    }
-  }
-
-  /**
-   * The opaque cursor of the history: the last row a page showed, as its time and id, in URL-safe
-   * Base64, the same shape as the order list's cursor (KAN-97). It carries no secret; a cursor that
-   * does not decode is refused.
-   */
-  static final class LedgerCursor {
-
-    private static final char SEPARATOR = '~';
-
-    private LedgerCursor() {}
-
-    /**
-     * Writes a page's end as a cursor.
-     *
-     * @param position the last row the page showed
-     * @return the cursor
-     */
-    static String write(Position position) {
-      String plain = "%s%c%s".formatted(position.createdAt(), SEPARATOR, position.id());
-      return Base64.getUrlEncoder()
-          .withoutPadding()
-          .encodeToString(plain.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /**
-     * Reads a cursor this API handed out.
-     *
-     * @param cursor the cursor
-     * @return the last row the previous page showed
-     * @throws DomainException with {@link LoyaltyErrorCode#LOYALTY_CURSOR_INVALID} when it does not
-     *     decode
-     */
-    static Position read(String cursor) {
-      try {
-        String plain = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
-        int split = plain.indexOf(SEPARATOR);
-        if (split < 0) {
-          throw invalid();
-        }
-        return new Position(
-            Instant.parse(plain.substring(0, split)), UUID.fromString(plain.substring(split + 1)));
-      } catch (IllegalArgumentException | DateTimeParseException notOurs) {
-        throw invalid();
-      }
-    }
-
-    private static DomainException invalid() {
-      return new DomainException(
-          LoyaltyErrorCode.LOYALTY_CURSOR_INVALID,
-          "Use the nextCursor value from the previous page");
     }
   }
 }

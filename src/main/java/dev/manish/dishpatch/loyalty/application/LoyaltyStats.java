@@ -11,7 +11,6 @@ import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyStatsQueries.Period;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -70,18 +69,15 @@ public class LoyaltyStats {
    */
   @Transactional(readOnly = true)
   public ProgramStats report(LocalDate from, LocalDate to, String timeZone) {
-    ZoneId zone = zone(timeZone);
+    ZoneId zone = DayRange.zone(timeZone);
     if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
       throw new DomainException(
           LoyaltyErrorCode.LOYALTY_INVALID_PERIOD,
           "The period must start on or before its end and cover at most %d days."
               .formatted(MAX_DAYS));
     }
-    Period period =
-        new Period(
-            from.atStartOfDay(zone).toInstant(),
-            to.plusDays(1).atStartOfDay(zone).toInstant(),
-            zone);
+    DayRange range = DayRange.of(from, to, timeZone);
+    Period period = new Period(range.from(), range.to(), zone);
     List<Day> days = queries.daily(period);
     long issued = days.stream().mapToLong(Day::issued).sum();
     long redeemed = days.stream().mapToLong(Day::redeemed).sum();
@@ -119,15 +115,6 @@ public class LoyaltyStats {
             .map(
                 reward -> new RewardCount(reward.rewardId(), reward.redemptions(), reward.points()))
             .toList());
-  }
-
-  private static ZoneId zone(String timeZone) {
-    try {
-      return ZoneId.of(timeZone);
-    } catch (DateTimeException e) {
-      throw new DomainException(
-          LoyaltyErrorCode.LOYALTY_INVALID_PERIOD, "Unknown time zone %s".formatted(timeZone));
-    }
   }
 
   /**

@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -149,7 +148,8 @@ public class LoyaltyMembership {
    * @return the page; empty for a customer who never earned
    */
   @Transactional(readOnly = true)
-  public HistoryPage history(UUID userId, Set<LedgerEntry.Type> types, Position after, int size) {
+  public HistoryPage history(
+      UUID userId, Set<LedgerEntry.Type> types, LedgerPosition after, int size) {
     LoyaltyMember member = members.findByUserId(userId).orElse(null);
     if (member == null) {
       return new HistoryPage(List.of(), null);
@@ -184,9 +184,9 @@ public class LoyaltyMembership {
                     row.getRewardId().map(rewardNames::get).orElse(null),
                     row.getCreatedAt()))
             .toList();
-    Position next =
+    LedgerPosition next =
         window.hasNext() && !rows.isEmpty()
-            ? new Position(rows.getLast().getCreatedAt(), rows.getLast().getId())
+            ? new LedgerPosition(rows.getLast().getCreatedAt(), rows.getLast().getId())
             : null;
     return new HistoryPage(page, next);
   }
@@ -392,27 +392,12 @@ public class LoyaltyMembership {
   public record NextTier(UUID id, String name, int minPoints, int pointsNeeded) {}
 
   /**
-   * Where a page of history ended: the last row's time and id.
-   *
-   * @param createdAt when the row was written
-   * @param id the row
-   */
-  public record Position(Instant createdAt, UUID id) {
-
-    /** Checks the parts. */
-    public Position {
-      Objects.requireNonNull(createdAt, "createdAt");
-      Objects.requireNonNull(id, "id");
-    }
-  }
-
-  /**
    * One page of history.
    *
    * @param entries the rows, newest first
    * @param next where the page ended, or {@code null} on the last page
    */
-  public record HistoryPage(List<HistoryEntry> entries, Position next) {
+  public record HistoryPage(List<HistoryEntry> entries, LedgerPosition next) {
 
     /** Copies the rows. */
     public HistoryPage {

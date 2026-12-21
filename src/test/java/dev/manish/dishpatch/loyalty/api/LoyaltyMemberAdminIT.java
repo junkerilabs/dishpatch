@@ -1,0 +1,586 @@
+package dev.manish.dishpatch.loyalty.api;
+
+import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import dev.manish.dishpatch.loyalty.application.LoyaltyLedger;
+import dev.manish.dishpatch.loyalty.application.TierRefresh;
+import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
+import dev.manish.dishpatch.loyalty.domain.LedgerEntry.Source;
+import dev.manish.dishpatch.loyalty.domain.LedgerEntry.Type;
+import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Loyalty members for staff through the whole filter chain against Postgres (KAN-127): the list
+ * with its filters, sorts and cursors, a member's page and history, manual adjustments as audited
+ * ledger rows within each role's limit and never below zero, tier overrides with their audit rows,
+ * owners and managers only, and each restaurant seeing only its own members.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(PostgresContainerConfiguration.class)
+class LoyaltyMemberAdminIT {
+
+  private static final String LOYALTY = "/api/v1/loyalty";
+  private static final String MEMBERS = LOYALTY + "/members";
+
+  private static final String TIERS_ON =
+      """
+      {"enabled": true, "pointsPerDollar": "1.00", "pointsDiscountEnabled": true,
+       "redeemPoints": 100, "redeemValue": "5.00", "minRedeemPoints": 100,
+       "maxRedeemPercent": 50, "signupBonus": 0, "tiersEnabled": true,
+       "tierWindowMonths": 0, "expiryEnabled": true, "expiryMonths": 12, "locationIds": []}
+      """;
+
+  @Autowired private MockMvc mvc;
+  @Autowired private TenantRepository tenantRepository;
+  @Autowired private AccessTokenIssuer tokens;
+  @Autowired private LoyaltyLedger ledger;
+  @Autowired private TierRefresh refresh;
+  @Autowired private DataSource dataSource;
+  @Autowired private JsonMapper json;
+
+  private JdbcClient jdbc;
+  private TwoTenants tenants;
+  private Tenant tenant;
+  private UUID owner;
+  private UUID manager;
+
+  @BeforeEach
+  void setUp() {
+    jdbc = JdbcClient.create(dataSource);
+    tenants =
+        TwoTenants.create(
+            tenantRepository, "lma-%s".formatted(UUID.randomUUID().toString().substring(0, 8)));
+    tenant = tenants.owner();
+    owner = user(tenant, TestData.fullName());
+    manager = user(tenant, TestData.fullName());
+  }
+
+  @Test
+  void list_pagesByCursorInTheSortAskedFor() throws Exception {
+    UUID first = member(400);
+    UUID second = member(300);
+    UUID third = member(200);
+
+    String body =
+        staff("MANAGER", get(MEMBERS).param("size", "2"))
+            .andExpect(status().isOk())
+            .andExpect(matchesContract())
+            .andExpect(jsonPath("$.members", hasSize(2)))
+            .andExpect(jsonPath("$.members[0].userId").value(first.toString()))
+            .andExpect(jsonPath("$.members[0].balance").value(400))
+            .andExpect(jsonPath("$.members[0].email").exists())
+            .andExpect(jsonPath("$.members[0].joinedAt").exists())
+            .andExpect(jsonPath("$.members[0].expiresAt").doesNotExist())
+            .andExpect(jsonPath("$.members[1].userId").value(second.toString()))
+            .andExpect(jsonPath("$.nextCursor").exists())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String cursor = json.readTree(body).get("nextCursor").asString();
+
+    staff("MANAGER", get(MEMBERS).param("size", "2").param("cursor", cursor))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.members", hasSize(1)))
+        .andExpect(jsonPath("$.members[0].userId").value(third.toString()))
+        .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    staff("MANAGER", get(MEMBERS).param("sort", "balance,asc").param("size", "1"))
+        .andExpect(jsonPath("$.members[0].userId").value(third.toString()));
+    // A cursor made for one sort is refused for another.
+    staff("MANAGER", get(MEMBERS).param("sort", "name,asc").param("cursor", cursor))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("LOYALTY_CURSOR_INVALID"));
+    staff("MANAGER", get(MEMBERS).param("sort", "email,asc")).andExpect(status().isBadRequest());
+    staff("MANAGER", get(MEMBERS).param("size", "101")).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void list_sortsByNameAcrossPages_withoutRegardToCase() throws Exception {
+    String suffix = TestData.hex(6);
+    UUID bea = memberNamed("bea %s".formatted(suffix), 10);
+    UUID ana = memberNamed("Ana %s".formatted(suffix), 10);
+    UUID cy = memberNamed("Cy %s".formatted(suffix), 10);
+
+    String body =
+        staff("OWNER", get(MEMBERS).param("sort", "name,asc").param("size", "2"))
+            .andExpect(jsonPath("$.members[0].userId").value(ana.toString()))
+            .andExpect(jsonPath("$.members[1].userId").value(bea.toString()))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String cursor = json.readTree(body).get("nextCursor").asString();
+
+    staff(
+            "OWNER",
+            get(MEMBERS).param("sort", "name,asc").param("size", "2").param("cursor", cursor))
+        .andExpect(jsonPath("$.members", hasSize(1)))
+        .andExpect(jsonPath("$.members[0].userId").value(cy.toString()));
+  }
+
+  @Test
+  void list_filtersByEscapedSearchBalanceAndTier() throws Exception {
+    owner(put(LOYALTY + "/settings").header(HttpHeaders.IF_MATCH, "\"0\"").content(TIERS_ON))
+        .andExpect(status().isOk());
+    final String gold = tier("Gold", 500);
+    String token = TestData.hex(8);
+    UUID percent = memberNamed("%s 100%% Club".formatted(token), 600);
+    final UUID plain = memberNamed("%s 1000 Club".formatted(token), 0);
+    final UUID other = member(50);
+    TwoTenants.as(tenant, refresh::refreshAll);
+
+    // % and _ match themselves, not any text.
+    staff("MANAGER", get(MEMBERS).param("search", "%s 100%%".formatted(token)))
+        .andExpect(jsonPath("$.members", hasSize(1)))
+        .andExpect(jsonPath("$.members[0].userId").value(percent.toString()));
+    staff("MANAGER", get(MEMBERS).param("search", "%s 1_0".formatted(token)))
+        .andExpect(jsonPath("$.members").isEmpty());
+    staff("MANAGER", get(MEMBERS).param("search", token.toUpperCase(Locale.ROOT)))
+        .andExpect(jsonPath("$.members", hasSize(2)));
+    staff("MANAGER", get(MEMBERS).param("search", token).param("hasBalance", "false"))
+        .andExpect(jsonPath("$.members", hasSize(1)))
+        .andExpect(jsonPath("$.members[0].userId").value(plain.toString()));
+    staff("MANAGER", get(MEMBERS).param("tierId", gold))
+        .andExpect(jsonPath("$.members", hasSize(1)))
+        .andExpect(jsonPath("$.members[0].userId").value(percent.toString()))
+        .andExpect(jsonPath("$.members[0].tierName").value("Gold"))
+        .andExpect(jsonPath("$.members[0].tierOverridden").value(false))
+        .andExpect(jsonPath("$.members[0].expiresAt").exists());
+    staff("MANAGER", get(MEMBERS).param("withoutTier", "true"))
+        .andExpect(jsonPath("$.members", hasSize(2)))
+        .andExpect(jsonPath("$.members[?(@.userId == '%s')]".formatted(other)).exists());
+    staff("MANAGER", get(MEMBERS).param("withoutTier", "true").param("tierId", gold))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("LOYALTY_INVALID_FILTER"));
+  }
+
+  @Test
+  void get_showsWhoTheMemberIsTheirStandingAndEtag_and404ForNonMembers() throws Exception {
+    String name = TestData.fullName();
+    UUID user = memberNamed(name, 250);
+
+    staff("MANAGER", get(MEMBERS + "/" + user))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
+        .andExpect(jsonPath("$.userId").value(user.toString()))
+        .andExpect(jsonPath("$.name").value(name))
+        .andExpect(jsonPath("$.standing.balance").value(250))
+        .andExpect(jsonPath("$.standing.status").value("JOINED"))
+        .andExpect(jsonPath("$.rewardsRedeemed").value(0))
+        .andExpect(jsonPath("$.tierChanges").isEmpty())
+        .andExpect(jsonPath("$.tierOverride").doesNotExist());
+
+    staff("MANAGER", get(MEMBERS + "/" + user(tenant, TestData.fullName())))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("LOYALTY_MEMBER_NOT_FOUND"));
+  }
+
+  @Test
+  void transactions_showStaffNotes_filterByTypeAndInclusiveDates_andPageByCursor()
+      throws Exception {
+    UUID user = member(500);
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(-40, "Late order")))
+        .andExpect(status().isOk());
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(15, "Thanks")))
+        .andExpect(status().isOk());
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+    String body =
+        staff("MANAGER", get(MEMBERS + "/" + user + "/transactions").param("size", "2"))
+            .andExpect(status().isOk())
+            .andExpect(matchesContract())
+            .andExpect(jsonPath("$.transactions", hasSize(2)))
+            .andExpect(jsonPath("$.transactions[0].type").value("ADJUSTMENT"))
+            .andExpect(jsonPath("$.transactions[0].points").value(15))
+            .andExpect(jsonPath("$.transactions[0].internalNote").value("Checked by phone"))
+            .andExpect(jsonPath("$.transactions[0].createdBy").value(owner.toString()))
+            .andExpect(jsonPath("$.transactions[0].createdByName").exists())
+            .andExpect(jsonPath("$.transactions[0].member.userId").value(user.toString()))
+            .andExpect(jsonPath("$.nextCursor").exists())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String cursor = json.readTree(body).get("nextCursor").asString();
+
+    staff(
+            "MANAGER",
+            get(MEMBERS + "/" + user + "/transactions").param("size", "2").param("cursor", cursor))
+        .andExpect(jsonPath("$.transactions", hasSize(1)))
+        .andExpect(jsonPath("$.transactions[0].type").value("EARN"))
+        .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    staff("MANAGER", get(MEMBERS + "/" + user + "/transactions").param("type", "EARN"))
+        .andExpect(jsonPath("$.transactions", hasSize(1)));
+    // A date-only "to" includes that whole day.
+    staff(
+            "MANAGER",
+            get(MEMBERS + "/" + user + "/transactions")
+                .param("from", today.toString())
+                .param("to", today.toString()))
+        .andExpect(jsonPath("$.transactions", hasSize(3)));
+    staff(
+            "MANAGER",
+            get(MEMBERS + "/" + user + "/transactions").param("to", today.minusDays(1).toString()))
+        .andExpect(jsonPath("$.transactions").isEmpty());
+    staff(
+            "MANAGER",
+            get(MEMBERS + "/" + user + "/transactions")
+                .param("from", today.toString())
+                .param("to", today.minusDays(1).toString()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("LOYALTY_INVALID_PERIOD"));
+    staff("MANAGER", get(MEMBERS + "/" + UUID.randomUUID() + "/transactions"))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void adjust_postsAuditedLedgerRow_andMakesUserMember() throws Exception {
+    UUID user = user(tenant, TestData.fullName());
+
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(1000, "Welcome back")))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.points").value(1000))
+        .andExpect(jsonPath("$.balanceAfter").value(1000))
+        .andExpect(jsonPath("$.reason").value("Welcome back"))
+        .andExpect(jsonPath("$.internalNote").value("Checked by phone"));
+
+    Map<String, Object> row =
+        jdbc.sql(
+                """
+                select e.entry_type, e.source_type, e.points, e.created_by, m.balance
+                  from loyalty_ledger_entries e
+                  join loyalty_members m on m.id = e.member_id
+                 where m.tenant_id = :tenantId and m.user_id = :userId
+                """)
+            .param("tenantId", tenant.getId())
+            .param("userId", user)
+            .query()
+            .singleRow();
+    assertThat(row)
+        .containsEntry("entry_type", "ADJUSTMENT")
+        .containsEntry("source_type", "ADJUSTMENT")
+        .containsEntry("points", 1000)
+        .containsEntry("created_by", owner)
+        .containsEntry("balance", 1000);
+    assertThat(auditActions()).containsExactly("LOYALTY_POINTS_ADJUSTED");
+    assertThat(auditActors()).containsExactly(owner);
+  }
+
+  @Test
+  void adjust_isLimitedForManagers_butNotForOwners() throws Exception {
+    UUID user = member(0);
+    int limit = AdjustmentLimit.MANAGER_POINTS;
+
+    staff(
+            "MANAGER",
+            post(MEMBERS + "/" + user + "/adjustments").content(adjustment(limit, "Sorry")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.balanceAfter").value(limit));
+    staff(
+            "MANAGER",
+            post(MEMBERS + "/" + user + "/adjustments").content(adjustment(limit + 1, "Sorry")))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOYALTY_ADJUSTMENT_OVER_LIMIT"));
+    staff(
+            "MANAGER",
+            post(MEMBERS + "/" + user + "/adjustments").content(adjustment(-limit - 1, "Oops")))
+        .andExpect(jsonPath("$.code").value("LOYALTY_ADJUSTMENT_OVER_LIMIT"));
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(limit + 1, "Gift")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.balanceAfter").value(2 * limit + 1));
+
+    assertThat(auditActions()).hasSize(2);
+  }
+
+  @Test
+  void adjust_neverTakesTheBalanceBelowZero_andRefusesZeroOrNoReason() throws Exception {
+    UUID user = member(120);
+
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(-121, "Correction")))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("LOYALTY_INSUFFICIENT_POINTS"))
+        .andExpect(jsonPath("$.detail").value("Can't remove 121 points; the balance is 120."));
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(-120, "Correction")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.balanceAfter").value(0));
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(0, "Nothing")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    owner(post(MEMBERS + "/" + user + "/adjustments").content(adjustment(10, " ")))
+        .andExpect(status().isBadRequest());
+    owner(post(MEMBERS + "/" + UUID.randomUUID() + "/adjustments").content(adjustment(10, "Who")))
+        .andExpect(status().isNotFound());
+
+    assertThat(auditActions()).containsExactly("LOYALTY_POINTS_ADJUSTED");
+  }
+
+  @Test
+  void tierOverride_setAndClear_needTheEtag_areRecordedAndAudited() throws Exception {
+    owner(put(LOYALTY + "/settings").header(HttpHeaders.IF_MATCH, "\"0\"").content(TIERS_ON))
+        .andExpect(status().isOk());
+    String gold = tier("Gold", 500);
+    String platinum = tier("Platinum", 1000);
+    UUID user = member(600);
+    // Settle the background refresh the new tiers scheduled, so the version stays put.
+    TwoTenants.as(tenant, refresh::refreshAll);
+    long version = version(user);
+    String until =
+        Instant.now()
+            .plus(30, ChronoUnit.DAYS)
+            .truncatedTo(ChronoUnit.SECONDS)
+            .plusMillis(123)
+            .toString();
+
+    owner(override(user, etag(version + 1), platinum, until))
+        .andExpect(status().isPreconditionFailed());
+    owner(override(user, etag(version), platinum, until))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, etag(version + 1)))
+        .andExpect(jsonPath("$.standing.tier.id").value(platinum))
+        .andExpect(jsonPath("$.tierOverride.tierId").value(platinum))
+        .andExpect(jsonPath("$.tierOverride.tierName").value("Platinum"))
+        .andExpect(jsonPath("$.tierOverride.until").value(until))
+        .andExpect(jsonPath("$.tierOverride.inForce").value(true))
+        .andExpect(jsonPath("$.tierChanges[0].reason").value("OVERRIDE_SET"))
+        .andExpect(jsonPath("$.tierChanges[0].fromTierId").value(gold))
+        .andExpect(jsonPath("$.tierChanges[0].toTierId").value(platinum))
+        .andExpect(jsonPath("$.tierChanges[0].note").value("VIP guest"))
+        .andExpect(jsonPath("$.tierChanges[0].createdBy").value(owner.toString()));
+    staff("MANAGER", get(MEMBERS).param("tierId", platinum))
+        .andExpect(jsonPath("$.members[0].tierOverridden").value(true));
+
+    owner(delete(MEMBERS + "/" + user + "/tier-override").param("note", "Season over"))
+        .andExpect(status().isPreconditionRequired());
+    owner(
+            delete(MEMBERS + "/" + user + "/tier-override")
+                .header(HttpHeaders.IF_MATCH, etag(version + 1))
+                .param("note", "Season over"))
+        .andExpect(status().isNoContent());
+    staff("MANAGER", get(MEMBERS + "/" + user))
+        .andExpect(header().string(HttpHeaders.ETAG, etag(version + 2)))
+        .andExpect(jsonPath("$.standing.tier.id").value(gold))
+        .andExpect(jsonPath("$.tierOverride").doesNotExist())
+        .andExpect(jsonPath("$.tierChanges[0].reason").value("OVERRIDE_CLEARED"))
+        .andExpect(jsonPath("$.tierChanges[0].fromTierId").value(platinum))
+        .andExpect(jsonPath("$.tierChanges[0].toTierId").value(gold))
+        .andExpect(jsonPath("$.tierChanges[0].note").value("Season over"));
+
+    assertThat(auditActions())
+        .containsExactly("LOYALTY_TIER_OVERRIDE_SET", "LOYALTY_TIER_OVERRIDE_CLEARED");
+  }
+
+  @Test
+  void tierOverride_needsActiveTierFutureEndAndOwner() throws Exception {
+    String gold = tier("Gold", 500);
+    String archived = tier("Bronze", 100);
+    owner(delete(LOYALTY + "/tiers/" + archived).header(HttpHeaders.IF_MATCH, "\"0\""))
+        .andExpect(status().isNoContent());
+    UUID user = member(10);
+    String past = Instant.now().minus(1, ChronoUnit.HOURS).toString();
+
+    owner(override(user, "\"0\"", archived, null))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("LOYALTY_TIER_UNKNOWN"));
+    owner(override(user, "\"0\"", UUID.randomUUID().toString(), null))
+        .andExpect(jsonPath("$.code").value("LOYALTY_TIER_UNKNOWN"));
+    owner(override(user, "\"0\"", gold, past))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("LOYALTY_OVERRIDE_END_PAST"));
+    staff("MANAGER", override(user, "\"0\"", gold, null)).andExpect(status().isForbidden());
+    owner(override(UUID.randomUUID(), "\"0\"", gold, null)).andExpect(status().isNotFound());
+
+    assertThat(auditActions()).isEmpty();
+  }
+
+  @Test
+  void members_areForOwnersAndManagersOnly_andKeptApartByRestaurant() throws Exception {
+    UUID user = member(80);
+
+    mvc.perform(get(MEMBERS).header("X-Tenant", tenant.getSlug()))
+        .andExpect(status().isUnauthorized());
+    staff("STAFF", get(MEMBERS)).andExpect(status().isForbidden());
+    staff("STAFF", post(MEMBERS + "/" + user + "/adjustments").content(adjustment(5, "Hi")))
+        .andExpect(status().isForbidden());
+
+    Tenant other = tenants.other();
+    UUID otherOwner = user(other, TestData.fullName());
+    staffIn(other, otherOwner, "OWNER", get(MEMBERS + "/" + user)).andExpect(status().isNotFound());
+    staffIn(other, otherOwner, "OWNER", get(MEMBERS))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.members").isEmpty());
+    staffIn(
+            other,
+            otherOwner,
+            "OWNER",
+            post(MEMBERS + "/" + user + "/adjustments").content(adjustment(5, "Hi")))
+        .andExpect(status().isNotFound());
+  }
+
+  private MockHttpServletRequestBuilder override(
+      UUID user, String etag, String tierId, String until) {
+    return put(MEMBERS + "/" + user + "/tier-override")
+        .header(HttpHeaders.IF_MATCH, etag)
+        .content(
+            """
+            {"tierId": "%s", "until": %s, "note": "VIP guest"}
+            """
+                .formatted(tierId, until == null ? "null" : "\"%s\"".formatted(until)));
+  }
+
+  private long version(UUID user) throws Exception {
+    String etag =
+        staff("MANAGER", get(MEMBERS + "/" + user))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getHeader(HttpHeaders.ETAG);
+    return Long.parseLong(etag.replace("\"", ""));
+  }
+
+  private static String etag(long version) {
+    return "\"%d\"".formatted(version);
+  }
+
+  private static String adjustment(int points, String reason) {
+    String body =
+        """
+        {"points": %d, "reason": "%s", "internalNote": "Checked by phone"}
+        """;
+    return body.formatted(points, reason);
+  }
+
+  private String tier(String name, int minPoints) throws Exception {
+    String body =
+        owner(
+                post(LOYALTY + "/tiers")
+                    .content(
+                        """
+                        {"name": "%s", "minPoints": %d, "earnMultiplier": "1.50", "active": true}
+                        """
+                            .formatted(name, minPoints)))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return json.readTree(body).get("id").asString();
+  }
+
+  private UUID member(int points) {
+    return memberNamed(TestData.fullName(), points);
+  }
+
+  private UUID memberNamed(String name, int points) {
+    UUID user = user(tenant, name);
+    TwoTenants.as(
+        tenant,
+        () -> {
+          UUID member = ledger.memberFor(user).getId();
+          return points == 0
+              ? null
+              : ledger.post(
+                  LedgerPosting.of(member, Type.EARN, points, Source.ORDER, UUID.randomUUID()));
+        });
+    return user;
+  }
+
+  private List<String> auditActions() {
+    return jdbc.sql(
+            """
+            select action from audit_events
+             where tenant_id = :tenantId and target_type = 'loyalty_member'
+               and action <> 'LOYALTY_MEMBER_JOINED'
+             order by created_at, id
+            """)
+        .param("tenantId", tenant.getId())
+        .query(String.class)
+        .list();
+  }
+
+  private List<UUID> auditActors() {
+    return jdbc.sql(
+            """
+            select actor_id from audit_events
+             where tenant_id = :tenantId and target_type = 'loyalty_member'
+             order by created_at, id
+            """)
+        .param("tenantId", tenant.getId())
+        .query(UUID.class)
+        .list();
+  }
+
+  private ResultActions owner(MockHttpServletRequestBuilder request) throws Exception {
+    return staffIn(tenant, owner, "OWNER", request);
+  }
+
+  private ResultActions staff(String role, MockHttpServletRequestBuilder request) throws Exception {
+    return staffIn(tenant, "OWNER".equals(role) ? owner : manager, role, request);
+  }
+
+  private ResultActions staffIn(
+      Tenant in, UUID user, String role, MockHttpServletRequestBuilder request) throws Exception {
+    String token =
+        tokens.issueForTenant(TokenAudience.STAFF, user, in.getId(), List.of(role)).value();
+    return mvc.perform(
+        request
+            .header("X-Tenant", in.getSlug())
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
+            .contentType(MediaType.APPLICATION_JSON)
+            .with(csrf()));
+  }
+
+  private UUID user(Tenant owner, String name) {
+    UUID user = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into users (id, tenant_id, email, password_hash, name)
+            values (:id, :tenantId, :email, 'not-a-real-hash', :name)
+            """)
+        .param("id", user)
+        .param("tenantId", owner.getId())
+        .param("email", TestData.email())
+        .param("name", name)
+        .update();
+    return user;
+  }
+}

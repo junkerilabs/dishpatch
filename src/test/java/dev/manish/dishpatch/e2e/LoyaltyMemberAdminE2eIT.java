@@ -1,0 +1,163 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Over real HTTP (KAN-127): a customer joins, a manager finds them in the member list, reads their
+ * page, gives them points and reads their history, and an owner puts them in a tier and clears it.
+ */
+class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
+
+  private static final String LOYALTY = "/api/v1/loyalty";
+  private static final String MEMBERS = LOYALTY + "/members";
+
+  @Test
+  void managerAdjustsPoints_andOwnerSetsAndClearsTier() {
+    Tenant tenant = newTenant();
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    String managerEmail = newEmail();
+    saveUser(tenant, managerEmail, Role.MANAGER);
+    String customerEmail = newEmail();
+    final UUID customerId = saveUser(tenant, customerEmail, Role.CUSTOMER).getId();
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    ApiSession manager = browser(tenant);
+    manager.signIn(managerEmail, PASSWORD);
+    ApiSession customer = browser(tenant);
+    customer.signIn(customerEmail, PASSWORD);
+
+    owner
+        .send(HttpMethod.PUT, LOYALTY + "/settings", settings(), h -> h.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+    String tier = id(owner, LOYALTY + "/tiers", tier());
+    customer.post(LOYALTY + "/me/join", null).expectStatus().isOk();
+    String member = MEMBERS + "/" + customerId;
+
+    manager
+        .get(MEMBERS + "?search=" + customerEmail)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.members[0].userId")
+        .isEqualTo(customerId.toString())
+        .jsonPath("$.members[0].balance")
+        .isEqualTo(0);
+    manager
+        .post(member + "/adjustments", Map.of("points", 200, "reason", "Sorry for the wait"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.balanceAfter")
+        .isEqualTo(200);
+    manager
+        .get(member + "/transactions")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.transactions[0].type")
+        .isEqualTo("ADJUSTMENT")
+        .jsonPath("$.transactions[0].reason")
+        .isEqualTo("Sorry for the wait");
+    String etag = etag(manager, member);
+
+    manager
+        .send(
+            HttpMethod.PUT,
+            member + "/tier-override",
+            Map.of("tierId", tier, "note", "VIP guest"),
+            h -> h.setIfMatch(etag))
+        .expectStatus()
+        .isForbidden();
+    owner
+        .send(
+            HttpMethod.PUT,
+            member + "/tier-override",
+            Map.of("tierId", tier, "note", "VIP guest"),
+            h -> h.setIfMatch(etag))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.standing.tier.id")
+        .isEqualTo(tier)
+        .jsonPath("$.tierOverride.inForce")
+        .isEqualTo(true);
+    owner
+        .send(
+            HttpMethod.DELETE,
+            member + "/tier-override",
+            null,
+            h -> h.setIfMatch(etag(owner, member)))
+        .expectStatus()
+        .isNoContent();
+    manager
+        .get(member)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.tierChanges[0].reason")
+        .isEqualTo("OVERRIDE_CLEARED")
+        .jsonPath("$.standing.balance")
+        .isEqualTo(200);
+  }
+
+  private static String etag(ApiSession session, String member) {
+    String etag =
+        session
+            .get(member)
+            .expectStatus()
+            .isOk()
+            .returnResult()
+            .getResponseHeaders()
+            .getFirst(HttpHeaders.ETAG);
+    assertThat(etag).isNotNull();
+    return etag;
+  }
+
+  private static Map<String, Object> settings() {
+    return Map.ofEntries(
+        Map.entry("enabled", true),
+        Map.entry("pointsPerDollar", "1.00"),
+        Map.entry("pointsDiscountEnabled", true),
+        Map.entry("redeemPoints", 100),
+        Map.entry("redeemValue", "5.00"),
+        Map.entry("minRedeemPoints", 100),
+        Map.entry("maxRedeemPercent", 50),
+        Map.entry("signupBonus", 0),
+        Map.entry("tiersEnabled", true),
+        Map.entry("tierWindowMonths", 12),
+        Map.entry("expiryEnabled", false),
+        Map.entry("expiryMonths", 12),
+        Map.entry("locationIds", List.of()));
+  }
+
+  private static Map<String, Object> tier() {
+    return Map.of(
+        "name", TestData.title(), "minPoints", 1000, "earnMultiplier", "2.00", "active", true);
+  }
+
+  private static String id(ApiSession session, String path, Map<String, ?> body) {
+    byte[] response =
+        session
+            .post(path, body)
+            .expectStatus()
+            .isCreated()
+            .expectBody()
+            .returnResult()
+            .getResponseBody();
+    assertThat(response).isNotNull();
+    return JsonMapper.shared().readTree(response).get("id").asString();
+  }
+}
