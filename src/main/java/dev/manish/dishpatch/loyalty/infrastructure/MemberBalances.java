@@ -18,13 +18,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class MemberBalances {
 
-  // The user is read from users, so a user of another tenant, or none, creates no member.
+  // The user is read from the identity module's published view, so a user of another tenant, or
+  // none, creates no member.
   private static final String CREATE =
       """
       INSERT INTO loyalty_members (id, tenant_id, user_id)
-      SELECT :id, u.tenant_id, u.id
-        FROM users u
-       WHERE u.tenant_id = :tenantId AND u.id = :userId
+      SELECT :id, u.tenant_id, u.user_id
+        FROM identity_user_directory u
+       WHERE u.tenant_id = :tenantId AND u.user_id = :userId
       ON CONFLICT (tenant_id, user_id) DO NOTHING
       """;
 

@@ -134,6 +134,48 @@ class TenantJdbcIT {
   }
 
   @Test
+  void batchUpdate_runsEachRowForTheBoundTenantOnly() {
+    String rename =
+        "update tenancy_probes set name = :name where tenant_id = :tenantId and name = :old";
+    try (TenantContext.Scope scope = TenantContext.open(pasta)) {
+      int[] counts =
+          tenantJdbc.batchUpdate(
+              rename,
+              List.of(
+                  Map.of("old", "carbonara", "name", "cacio e pepe"),
+                  Map.of("old", "al pastor", "name", "renamed")));
+
+      assertThat(counts).containsExactly(1, 0);
+      assertThat(tenantJdbc.sql(NAMES).query(String.class).list())
+          .containsExactly("cacio e pepe", "lasagna");
+      assertThat(tenantJdbc.batchUpdate(rename, List.of())).isEmpty();
+    }
+    try (TenantContext.Scope scope = TenantContext.open(tacos)) {
+      assertThat(tenantJdbc.sql(NAMES).query(String.class).list()).containsExactly("al pastor");
+    }
+  }
+
+  @Test
+  void batchUpdate_refusesTheTenantInRows_missingPredicate_andNoTenant() {
+    String rename = "update tenancy_probes set name = :name where tenant_id = :tenantId";
+    List<Map<String, Object>> takeover = List.of(Map.of("name", "x", "tenantId", tacos));
+    assertThatThrownBy(() -> tenantJdbc.batchUpdate(rename, List.of(Map.of("name", "x"))))
+        .isInstanceOf(IllegalStateException.class);
+    try (TenantContext.Scope scope = TenantContext.open(pasta)) {
+      assertThatThrownBy(() -> tenantJdbc.batchUpdate(rename, takeover))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining(":tenantId");
+      assertThatThrownBy(() ->
+              tenantJdbc.batchUpdate(
+                  "update tenancy_probes set name = :name", List.of(Map.of("name", "x"))))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    try (TenantContext.Scope scope = TenantContext.open(tacos)) {
+      assertThat(tenantJdbc.sql(NAMES).query(String.class).list()).containsExactly("al pastor");
+    }
+  }
+
+  @Test
   void springExceptions_passThroughUnchanged() {
     try (TenantContext.Scope scope = TenantContext.open(pasta)) {
       assertThatThrownBy(() ->

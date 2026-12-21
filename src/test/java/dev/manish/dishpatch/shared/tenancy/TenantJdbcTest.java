@@ -62,4 +62,21 @@ class TenantJdbcTest {
       assertThatIllegalArgumentException().isThrownBy(() -> spec.params(values));
     }
   }
+
+  @Test
+  void batchUpdate_bindsTheTenantIntoEveryRow() {
+    JdbcClient.BatchSpec batch = mock(JdbcClient.BatchSpec.class, RETURNS_SELF);
+    when(jdbc.sql(SQL)).thenReturn(statement);
+    when(statement.batch()).thenReturn(batch);
+    when(batch.update()).thenReturn(new int[] {1, 1});
+    UUID tenantId = UUID.randomUUID();
+
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      assertThat(tenantJdbc.batchUpdate(SQL, List.of(Map.of("name", "a"), Map.of("name", "b"))))
+          .containsExactly(1, 1);
+    }
+
+    verify(batch).entry(Map.of("name", "a", "tenantId", tenantId));
+    verify(batch).entry(Map.of("name", "b", "tenantId", tenantId));
+  }
 }

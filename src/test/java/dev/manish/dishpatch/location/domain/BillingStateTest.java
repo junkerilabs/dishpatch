@@ -31,6 +31,8 @@ class BillingStateTest {
     assertThat(expired.state()).isEqualTo(State.TRIAL_EXPIRED);
     assertThat(expired.daysLeft()).isEqualTo(-2);
     assertThat(expired.warning()).contains("trial has ended");
+    assertThat(state(SubscriptionStatus.TRIALING, NOW.minus(Duration.ofHours(1))).state())
+        .isEqualTo(State.TRIAL_EXPIRED);
   }
 
   @Test
@@ -41,6 +43,9 @@ class BillingStateTest {
     BillingState due = state(SubscriptionStatus.ACTIVE, null, days(-1));
     assertThat(due.state()).isEqualTo(State.RENEWAL_DUE);
     assertThat(due.warning()).contains("renew");
+    BillingState justDue = state(SubscriptionStatus.ACTIVE, null, NOW.minus(Duration.ofHours(1)));
+    assertThat(justDue.state()).isEqualTo(State.RENEWAL_DUE);
+    assertThat(justDue.daysLeft()).isEqualTo(-1);
   }
 
   @Test
