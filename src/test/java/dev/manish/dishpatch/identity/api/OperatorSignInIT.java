@@ -20,10 +20,15 @@ import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -170,6 +176,36 @@ class OperatorSignInIT {
             .list();
     assertThat(hashes).hasSize(10).allMatch(hash -> hash.startsWith("{bcrypt}"));
     assertThat(hashes).noneMatch(hash -> codes.stream().anyMatch(hash::contains));
+  }
+
+  @Test
+  void enrolment_startedTwiceAtOnce_keepsOneAuthenticator() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    CountDownLatch go = new CountDownLatch(1);
+    List<Future<Integer>> answers = new ArrayList<>();
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      for (int i = 0; i < 2; i++) {
+        answers.add(
+            pool.submit(() -> {
+              go.await();
+              return secondStep("/enrolment", passwordStep, null)
+                  .andReturn()
+                  .getResponse()
+                  .getStatus();
+            }));
+      }
+      go.countDown();
+      for (Future<Integer> answer : answers) {
+        assertThat(answer.get()).isEqualTo(HttpStatus.OK.value());
+      }
+    }
+
+    assertThat(
+            jdbc.sql("select count(*) from operator_totp_enrolments where operator_id = ?")
+                .param(operator.getId())
+                .query(Integer.class)
+                .single())
+        .isEqualTo(1);
   }
 
   @Test

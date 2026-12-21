@@ -47,3 +47,7 @@ CREATE TRIGGER trg_operator_recovery_codes_set_updated_at
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 CREATE INDEX ix_operator_recovery_codes_operator_id ON operator_recovery_codes (operator_id);
+
+-- Sessions started before this change passed only the password step. Refreshing one would now
+-- give a token that claims both steps, so every operator signs in again, this time with the code.
+DELETE FROM operator_refresh_tokens;

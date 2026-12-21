@@ -142,10 +142,13 @@ public class OperatorSignInService {
    */
   public Enrolment startEnrolment(UUID operatorId) {
     Operator operator = signingIn(operatorId);
-    if (authenticators.isEnrolled(operatorId)) {
-      throw alreadySetUp();
-    }
-    return authenticators.start(operatorId, operator.getEmail());
+    return transactions.execute(status -> {
+      lockOperator(operatorId);
+      if (authenticators.isEnrolled(operatorId)) {
+        throw alreadySetUp();
+      }
+      return authenticators.start(operatorId, operator.getEmail());
+    });
   }
 
   /**
@@ -160,13 +163,16 @@ public class OperatorSignInService {
    */
   public ConfirmedSignIn confirmEnrolment(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
-    if (authenticators.isEnrolled(operatorId)) {
-      throw alreadySetUp();
-    }
+    Optional<List<String>> confirmed =
+        transactions.execute(status -> {
+          lockOperator(operatorId);
+          if (authenticators.isEnrolled(operatorId)) {
+            throw alreadySetUp();
+          }
+          return authenticators.confirm(operatorId, code);
+        });
     List<String> recoveryCodes =
-        authenticators
-            .confirm(operatorId, code)
-            .orElseThrow(() -> wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator));
+        confirmed.orElseThrow(() -> wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator));
     auditOperator("OPERATOR_TOTP_ENROLLED", Outcome.SUCCESS, operatorId, operatorId);
     return new ConfirmedSignIn(complete(operatorId), recoveryCodes);
   }
@@ -310,6 +316,15 @@ public class OperatorSignInService {
           IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
     }
     return operator.get();
+  }
+
+  /**
+   * Locks the operator's row until the transaction ends, so setting up and confirming an
+   * authenticator run one after the other: two set-up requests at once cannot both add an
+   * authenticator, and a confirmation cannot land between a set-up's check and its write.
+   */
+  private void lockOperator(UUID operatorId) {
+    operators.findLockedById(operatorId);
   }
 
   /** Finishes signing in: clears the lockout count and starts the session. */
