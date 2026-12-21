@@ -3,19 +3,13 @@ package dev.manish.dishpatch.order.api;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.OrderQueries.Position;
 import dev.manish.dishpatch.shared.error.DomainException;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
-import java.util.Base64;
-import java.util.UUID;
+import dev.manish.dishpatch.shared.web.TimeIdCursor;
 
 /**
  * The opaque cursor of the order list (KAN-97): the last order a page showed, as its placed time
  * and id, in URL-safe Base64. It carries no secret; a cursor that does not decode is refused.
  */
 final class OrderCursor {
-
-  private static final char SEPARATOR = '~';
 
   private OrderCursor() {}
 
@@ -26,10 +20,7 @@ final class OrderCursor {
    * @return the cursor
    */
   static String write(Position position) {
-    String plain = position.placedAt().toString() + SEPARATOR + position.id();
-    return Base64.getUrlEncoder()
-        .withoutPadding()
-        .encodeToString(plain.getBytes(StandardCharsets.UTF_8));
+    return new TimeIdCursor(position.placedAt(), position.id()).encode();
   }
 
   /**
@@ -41,17 +32,9 @@ final class OrderCursor {
    *     decode
    */
   static Position read(String cursor) {
-    try {
-      String plain = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
-      int split = plain.indexOf(SEPARATOR);
-      if (split < 0) {
-        throw invalid();
-      }
-      return new Position(
-          Instant.parse(plain.substring(0, split)), UUID.fromString(plain.substring(split + 1)));
-    } catch (IllegalArgumentException | DateTimeParseException notOurs) {
-      throw invalid();
-    }
+    return TimeIdCursor.decode(cursor)
+        .map(end -> new Position(end.at(), end.id()))
+        .orElseThrow(OrderCursor::invalid);
   }
 
   private static DomainException invalid() {
