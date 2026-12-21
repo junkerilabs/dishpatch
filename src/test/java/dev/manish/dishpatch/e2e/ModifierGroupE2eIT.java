@@ -124,6 +124,20 @@ class ModifierGroupE2eIT extends ApiE2eTest {
         .isEqualTo("OWNERS_ONLY");
   }
 
+  @Test
+  void owner_isAskedForTheFewestChoices_whenTheBodyLeavesItOut() {
+    Tenant tenant = newTenant();
+    ApiSession owner = signIn(tenant, Role.OWNER);
+
+    owner
+        .post(GROUPS, Map.of("name", "Spice", "choices", List.of()))
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("VALIDATION_FAILED");
+  }
+
   private ApiSession signIn(Tenant tenant, Role role) {
     String email = newEmail();
     saveUser(tenant, email, role);

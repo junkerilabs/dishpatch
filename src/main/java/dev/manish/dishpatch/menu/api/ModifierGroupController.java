@@ -454,7 +454,7 @@ public class ModifierGroupController {
   public record CreateGroupRequest(
       UUID locationId,
       @NotBlank @Size(max = 100) String name,
-      @Min(0) @Max(MAX) int minChoices,
+      @NotNull @Min(0) @Max(MAX) Integer minChoices,
       @Min(1) @Max(MAX) Integer maxChoices,
       @NotNull @Size(max = MAX) List<@NotNull @Valid ChoiceRequest> choices) {}
 

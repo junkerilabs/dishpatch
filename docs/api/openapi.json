@@ -6352,7 +6352,7 @@
             "minLength" : 0
           }
         },
-        "required" : [ "choices", "name" ]
+        "required" : [ "choices", "minChoices", "name" ]
       },
       "CreateItemRequest" : {
         "type" : "object",
