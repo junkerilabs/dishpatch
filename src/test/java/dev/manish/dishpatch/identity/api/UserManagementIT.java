@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.api;
 import static dev.manish.dishpatch.support.Mailbox.text;
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -15,11 +16,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
+import dev.manish.dishpatch.identity.application.StaffManagement;
+import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -30,6 +34,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -52,6 +62,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Owners and managers manage the restaurant's users (KAN-70). */
@@ -78,6 +89,8 @@ class UserManagementIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private StaffManagement staffManagement;
+  @Autowired private TransactionTemplate transaction;
 
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
 
@@ -242,6 +255,87 @@ class UserManagementIT {
   }
 
   @Test
+  void caller_demotedToStaffSinceTheTokenWasIssued_isRefusedOnInviteAndList() throws Exception {
+    String token = tokenOf(manager);
+    as(owner, put(rolePath(manager.getId())).content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isOk());
+
+    mvc.perform(
+            authorized(post(INVITATIONS).content(invite(TestData.email(), "New", "STAFF")), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+    mvc.perform(authorized(get(USERS), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+  }
+
+  @Test
+  void caller_disabledSinceTheTokenWasIssued_isRefusedOnListAndGet() throws Exception {
+    String token = tokenOf(manager);
+    as(owner, put(statusPath(manager.getId())).content(disabled())).andExpect(status().isOk());
+
+    mvc.perform(authorized(get(USERS), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+    mvc.perform(authorized(get(userPath(staff.getId())), token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+  }
+
+  @Test
+  void disabledOwner_canBeDemoted_whileOneActiveOwnerStays() throws Exception {
+    User second = save(TestData.email(), "Otto Owner", Role.OWNER);
+    as(owner, put(statusPath(second.getId())).content(disabled())).andExpect(status().isOk());
+
+    as(owner, put(rolePath(second.getId())).content("{\"role\": \"STAFF\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.roles[0]").value("STAFF"));
+  }
+
+  @Test
+  void owners_demotingEachOtherAtOnce_keepOneActiveOwner() throws Exception {
+    User second = save(TestData.email(), "Otto Owner", Role.OWNER);
+    CountDownLatch passed = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      // The first demotion holds its transaction open after passing the last-owner guard.
+      final Future<User> first =
+          pool.submit(() ->
+              asTenant(() ->
+                  transaction.execute(status -> {
+                    User demoted =
+                        staffManagement.changeRole(owner.getId(), second.getId(), Role.MANAGER);
+                    passed.countDown();
+                    awaitQuietly(release);
+                    return demoted;
+                  })));
+      assertThat(passed.await(30, TimeUnit.SECONDS)).isTrue();
+      // The second one, the other way round, must wait on the owners' lock, then count again.
+      final Future<User> reverse =
+          pool.submit(() ->
+              asTenant(
+                  () -> staffManagement.changeRole(second.getId(), owner.getId(), Role.MANAGER)));
+      awaitLockWaiter();
+      release.countDown();
+
+      assertThat(first.get(30, TimeUnit.SECONDS).getStaffRole()).contains(Role.MANAGER);
+      assertThatThrownBy(() -> reverse.get(30, TimeUnit.SECONDS))
+          .isInstanceOf(ExecutionException.class)
+          .cause()
+          .isInstanceOf(DomainException.class)
+          .extracting(e -> ((DomainException) e).code())
+          .isEqualTo(IdentityErrorCode.LAST_OWNER);
+      assertThat(
+              asTenant(() -> users.findWithRolesById(owner.getId())).orElseThrow().getStaffRole())
+          .contains(Role.OWNER);
+    } finally {
+      release.countDown();
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
   void unknownUser_isNotFound() throws Exception {
     UUID unknown = UUID.randomUUID();
     as(manager, get(userPath(unknown)))
@@ -249,6 +343,36 @@ class UserManagementIT {
         .andExpect(matchesContract());
     as(manager, put(rolePath(unknown)).content("{\"role\": \"STAFF\"}"))
         .andExpect(status().isNotFound());
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) {
+    try {
+      latch.await(30, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  /** Waits until another session waits on a row lock in the users table. */
+  private void awaitLockWaiter() throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+    while (System.nanoTime() < deadline) {
+      long waiting =
+          JdbcClient.create(dataSource)
+              .sql(
+                  """
+                  select count(*) from pg_stat_activity
+                  where wait_event_type = 'Lock' and pid <> pg_backend_pid()
+                    and lower(query) like '%users%'
+                  """)
+              .query(Long.class)
+              .single();
+      if (waiting > 0) {
+        return;
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("The second owner change never waited on the owners' lock");
   }
 
   private ResultActions as(User caller, MockHttpServletRequestBuilder request) throws Exception {

@@ -71,7 +71,8 @@ public class Announcements {
   }
 
   /**
-   * Adds an announcement.
+   * Adds an announcement. The location's row is locked before the count, so two adds at once cannot
+   * both pass the limit.
    *
    * @param locationId the location
    * @param content what it says and when it shows
@@ -81,7 +82,9 @@ public class Announcements {
    */
   @Transactional
   public Announcement create(UUID locationId, Announcement.Content content) {
-    requireLocation(locationId);
+    if (locations.findLockedById(locationId).isEmpty()) {
+      throw noLocation(locationId);
+    }
     if (announcements.countByLocationId(locationId) >= Announcement.MAX_PER_LOCATION) {
       throw new DomainException(
           LocationErrorCode.ANNOUNCEMENT_LIMIT_REACHED,
@@ -117,17 +120,24 @@ public class Announcements {
    *
    * @param locationId the location
    * @param id the announcement
+   * @param precondition the version the caller read
    */
   @Transactional
-  public void delete(UUID locationId, UUID id) {
-    announcements.delete(load(locationId, id));
+  public void delete(UUID locationId, UUID id, IfMatch precondition) {
+    Announcement announcement = load(locationId, id);
+    precondition.check(announcement.getVersion());
+    announcements.delete(announcement);
     audit("ANNOUNCEMENT_DELETED", id);
   }
 
   private void requireLocation(UUID id) {
     if (locations.findById(id).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id));
+      throw noLocation(id);
     }
+  }
+
+  private static DomainException noLocation(UUID id) {
+    return new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id));
   }
 
   private Announcement load(UUID locationId, UUID id) {

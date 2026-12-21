@@ -22,11 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
  * Owners and managers manage the restaurant's users (KAN-70): list them, invite staff, change staff
  * roles, and disable or enable accounts.
  *
- * <p>The guard rails, in one place: the caller's own account is read from the database, never from
- * the access token, so a demotion counts at once. Nobody acts on their own account here. Nobody
- * gives a role above their own or acts on a user who ranks above them. The restaurant always keeps
- * one active owner. A role change or a disable ends the user's sessions (through {@link User}) and
- * is written to the audit log.
+ * <p>The guard rails, in one place: every use case reads the caller's own account from the
+ * database, never from the access token, and needs it active with a manager or owner role, so a
+ * demotion or a disable counts at once. Nobody acts on their own account here. Nobody gives a role
+ * above their own or acts on a user who ranks above them. The restaurant always keeps one active
+ * owner, checked under a lock on the owners' rows so two owners cannot demote each other at the
+ * same moment. A role change or a disable ends the user's sessions (through {@link User}) and is
+ * written to the audit log.
  */
 public class StaffManagement {
 
@@ -61,12 +63,16 @@ public class StaffManagement {
   /**
    * A page of the restaurant's users.
    *
+   * @param callerId the signed-in owner or manager
    * @param search the filters
    * @param pageable the page, already checked against the sort allow-list
    * @return the users
+   * @throws DomainException with {@code ROLE_CHANGE_NOT_ALLOWED} when the caller is no longer an
+   *     active owner or manager
    */
   @Transactional(readOnly = true)
-  public Page<User> list(UserSearch search, Pageable pageable) {
+  public Page<User> list(UUID callerId, UserSearch search, Pageable pageable) {
+    callerRole(callerId);
     Page<User> page = users.search(search.role(), search.status(), search.pattern(), pageable);
     // Loads the roles inside the transaction, in one batch, for the response.
     page.forEach(User::getRoles);
@@ -76,12 +82,15 @@ public class StaffManagement {
   /**
    * One user.
    *
+   * @param callerId the signed-in owner or manager
    * @param id the user id
    * @return the user with their roles
-   * @throws DomainException with {@code NOT_FOUND} when there is none
+   * @throws DomainException with {@code NOT_FOUND} when there is none, or {@code
+   *     ROLE_CHANGE_NOT_ALLOWED} when the caller is no longer an active owner or manager
    */
   @Transactional(readOnly = true)
-  public User get(UUID id) {
+  public User get(UUID callerId, UUID id) {
+    callerRole(callerId);
     return load(id);
   }
 
@@ -166,12 +175,16 @@ public class StaffManagement {
     return users.saveAndFlush(user);
   }
 
+  /**
+   * The caller's staff role as the database has it now, refusing anyone below an active manager.
+   */
   private Role callerRole(UUID callerId) {
     return users
         .findWithRolesById(callerId)
         .filter(caller -> caller.getStatus() == UserStatus.ACTIVE)
         .flatMap(User::getStaffRole)
-        .orElseThrow(() -> notAllowed("Only active staff manage users"));
+        .filter(role -> role.covers(Role.MANAGER))
+        .orElseThrow(() -> notAllowed("Only active owners and managers manage users"));
   }
 
   private static void requireNotSelf(UUID callerId, UUID id) {
@@ -193,8 +206,17 @@ public class StaffManagement {
     }
   }
 
+  /**
+   * Refuses to demote or disable the last active owner. The active owners' rows are locked first,
+   * so a second owner change waits for the first to commit; the count, a new statement after the
+   * lock, then sees what the first one changed.
+   */
   private void requireAnotherOwner(User owner) {
-    if (owner.getStatus() == UserStatus.ACTIVE && users.countActiveOwners() <= 1) {
+    if (owner.getStatus() != UserStatus.ACTIVE) {
+      return;
+    }
+    users.lockActiveOwners();
+    if (users.countActiveOwners() <= 1) {
       throw new DomainException(
           IdentityErrorCode.LAST_OWNER, "The restaurant must keep at least one active owner");
     }
