@@ -24,6 +24,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -242,13 +243,18 @@ class PaymentE2eIT extends ApiE2eTest {
         .single();
   }
 
-  /** Saves the fixture menu and an order of its cola. */
+  /** Each restaurant's fixture menu, saved with its first order; a restaurant has one menu. */
+  private final Map<UUID, OrderMenu> menus = new HashMap<>();
+
+  /** Saves an order of the fixture menu's cola, and the menu with the restaurant's first order. */
   private UUID saveOrder(Tenant tenant, Function<UUID, NewOrder> order) {
     return TwoTenants.as(
         tenant,
         () ->
             transactions.execute(status -> {
-              OrderMenu menu = OrderMenu.save(categories, items, groups);
+              OrderMenu menu =
+                  menus.computeIfAbsent(
+                      tenant.getId(), id -> OrderMenu.save(categories, items, groups));
               return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
             }));
   }
