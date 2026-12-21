@@ -144,7 +144,7 @@ public class AccessTokenConfiguration {
     timestamps.setClock(clock);
     timestamps.setAllowEmptyExpiryClaim(false);
     Collection<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
-    validators.add(new JwtTypeValidator(AccessTokenIssuer.TOKEN_TYPE));
+    validators.add(new JwtTypeValidator(AccessTokenIssuer.JWT_TYPE));
     validators.add(timestamps);
     validators.add(new JwtIssuerValidator(audience.issuer(properties.issuer())));
     validators.add(new JwtAudienceValidator(audience.claimValue()));

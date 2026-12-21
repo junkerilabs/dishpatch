@@ -9,6 +9,15 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The new password is shorter than the minimum. */
   PASSWORD_TOO_SHORT(HttpStatus.BAD_REQUEST, "Password too short"),
 
+  /** Another account of the restaurant already uses the email. */
+  USER_ALREADY_EXISTS(HttpStatus.CONFLICT, "An account with this email exists"),
+
+  /** The change would leave the restaurant with no active owner. */
+  LAST_OWNER(HttpStatus.CONFLICT, "The restaurant needs an owner"),
+
+  /** The caller may not give this role, or act on this user or on themselves. */
+  ROLE_CHANGE_NOT_ALLOWED(HttpStatus.FORBIDDEN, "Role change not allowed"),
+
   /** The new password is longer than the hashing scheme can take. */
   PASSWORD_TOO_LONG(HttpStatus.BAD_REQUEST, "Password too long"),
 

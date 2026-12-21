@@ -38,7 +38,7 @@ public record PrintOptions(
           1,
           0,
           ReceiptCharset.ASCII,
-          PrinterProfile.LEGACY_80MM.defaultCodeTable(),
+          PrinterProfile.HSPOS_HS_C830ULWB.defaultCodeTable(),
           ReceiptOptions.DEFAULT);
 
   /** Refuses a missing or out-of-range value. */

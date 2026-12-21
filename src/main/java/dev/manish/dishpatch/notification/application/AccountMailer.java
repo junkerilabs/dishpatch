@@ -3,6 +3,7 @@ package dev.manish.dishpatch.notification.application;
 import dev.manish.dishpatch.identity.AccountMail;
 import dev.manish.dishpatch.identity.EmailChangeMail;
 import dev.manish.dishpatch.identity.EmailChangedMail;
+import dev.manish.dishpatch.identity.InvitationMail;
 import dev.manish.dishpatch.identity.PasswordChangedMail;
 import dev.manish.dishpatch.identity.PasswordResetMail;
 import java.time.Duration;
@@ -11,8 +12,8 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
- * Sends identity's account emails with the {@code password-reset}, {@code password-changed}, {@code
- * email-change} and {@code email-changed} templates.
+ * Sends identity's account emails with the {@code password-reset}, {@code invitation}, {@code
+ * password-changed}, {@code email-change} and {@code email-changed} templates.
  */
 @Service
 public class AccountMailer implements AccountMail {
@@ -37,6 +38,17 @@ public class AccountMailer implements AccountMail {
             "Reset your password",
             "password-reset",
             Map.of("name", mail.name(), "link", mail.link(), "minutes", minutes)));
+  }
+
+  @Override
+  public void sendInvitation(InvitationMail mail) {
+    long days = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toDays());
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "You're invited to join the team",
+            "invitation",
+            Map.of("name", mail.name(), "role", mail.role(), "link", mail.link(), "days", days)));
   }
 
   @Override

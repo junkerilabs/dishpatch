@@ -15,6 +15,13 @@ public interface AccountMail {
   void sendPasswordReset(PasswordResetMail mail);
 
   /**
+   * Invites a person to the restaurant's staff, with the link where they choose a password.
+   *
+   * @param mail the recipient, the role and the link
+   */
+  void sendInvitation(InvitationMail mail);
+
+  /**
    * Tells a user their password was changed, so they notice when it was not them.
    *
    * @param mail the recipient
