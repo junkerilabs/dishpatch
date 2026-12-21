@@ -8,6 +8,13 @@ import dev.manish.dishpatch.location.domain.LocationIntegration;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationIntegrationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
@@ -17,6 +24,8 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
@@ -80,7 +89,7 @@ class StripeStub {
                     locations
                         .save(
                             new Location(
-                                "main",
+                                "main-%s".formatted(TestData.hex(6)),
                                 "Main Street",
                                 new PostalAddress(
                                     "1 Main St", null, "New York", "NY", "10001", "US"),
@@ -108,6 +117,46 @@ class StripeStub {
           plain,
           LocationIntegrations.secretContext(
               tenant.getId(), location, IntegrationProvider.STRIPE, name));
+    }
+  }
+
+  @Bean
+  Orders stripeOrders(
+      OrderRepository orders,
+      MenuCategoryRepository categories,
+      MenuItemRepository items,
+      ModifierGroupRepository groups,
+      TransactionTemplate transactions) {
+    return new Orders(orders, categories, items, groups, transactions, new ConcurrentHashMap<>());
+  }
+
+  /** Saves orders sold from the fixture menu, one menu per restaurant. */
+  record Orders(
+      OrderRepository orders,
+      MenuCategoryRepository categories,
+      MenuItemRepository items,
+      ModifierGroupRepository groups,
+      TransactionTemplate transactions,
+      Map<UUID, OrderMenu> menus) {
+
+    /**
+     * Saves an order of the fixture menu's cola, saving the menu the first time a restaurant needs
+     * it.
+     *
+     * @param tenant the restaurant
+     * @param order the order, given the cola's id
+     * @return the order id
+     */
+    UUID save(Tenant tenant, Function<UUID, NewOrder> order) {
+      return TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(status -> {
+                OrderMenu menu =
+                    menus.computeIfAbsent(
+                        tenant.getId(), id -> OrderMenu.save(categories, items, groups));
+                return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
+              }));
     }
   }
 }

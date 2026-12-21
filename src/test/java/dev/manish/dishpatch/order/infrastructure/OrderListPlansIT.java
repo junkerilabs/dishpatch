@@ -23,8 +23,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 class OrderListPlansIT {
 
   private static final String LIST =
-      "SELECT o.id FROM orders o WHERE o.tenant_id = '%s' %s"
-          + " ORDER BY o.placed_at DESC, o.id DESC LIMIT 21";
+      """
+      EXPLAIN SELECT o.id FROM orders o WHERE o.tenant_id = '%s' %s
+       ORDER BY o.placed_at DESC, o.id DESC LIMIT 21
+      """;
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TransactionTemplate transaction;
@@ -34,10 +36,10 @@ class OrderListPlansIT {
       delimiter = '|',
       value = {
         "every location | | ix_orders_tenant_id_placed_at_id",
-        "one location | AND o.location_id = '%s' | ix_orders_tenant_id_location_id_placed_at",
-        "a customer | AND o.customer_id = '%s' | ix_orders_tenant_id_customer_id_placed_at",
+        "one location | AND o.location_id = '%s' | ix_orders_tenant_id_location_id_placed_at_id",
+        "a customer | AND o.customer_id = '%s' | ix_orders_tenant_id_customer_id_placed_at_id",
         "a later page | AND o.location_id = '%s' AND o.placed_at < now()"
-            + " | ix_orders_tenant_id_location_id_placed_at"
+            + " | ix_orders_tenant_id_location_id_placed_at_id"
       })
   void eachListShape_readsFromItsIndex(String shape, String filter, String index) {
     String where = filter == null ? "" : filter.formatted(UUID.randomUUID());
@@ -46,7 +48,7 @@ class OrderListPlansIT {
     List<String> plan =
         transaction.execute(status -> {
           jdbc.execute("SET LOCAL enable_seqscan = off");
-          return jdbc.queryForList("EXPLAIN " + sql, String.class);
+          return jdbc.queryForList(sql, String.class);
         });
 
     assertThat(String.join("\n", plan)).as(shape).contains(index);

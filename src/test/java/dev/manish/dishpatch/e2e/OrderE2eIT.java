@@ -34,7 +34,7 @@ class OrderE2eIT extends ApiE2eTest {
     UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     List<UUID> all = new ArrayList<>();
     for (int i = 0; i < 3; i++) {
-      all.add(order(tenant, main, customer, "MS-" + i));
+      all.add(order(tenant, main, customer, "MS-%d".formatted(i)));
     }
     all.add(order(tenant, harbor, customer, "HB-1"));
     ApiSession owner = signedIn(tenant, Role.OWNER);
@@ -42,7 +42,12 @@ class OrderE2eIT extends ApiE2eTest {
     List<String> seen = new ArrayList<>();
     String cursor = null;
     do {
-      JsonNode page = read(owner, PATH + "?size=3" + (cursor == null ? "" : "&cursor=" + cursor));
+      JsonNode page =
+          read(
+              owner,
+              cursor == null
+                  ? "%s?size=3".formatted(PATH)
+                  : "%s?size=3&cursor=%s".formatted(PATH, cursor));
       page.get("orders").forEach(order -> seen.add(order.get("id").asString()));
       cursor = page.hasNonNull("nextCursor") ? page.get("nextCursor").asString() : null;
     } while (cursor != null);
@@ -56,7 +61,7 @@ class OrderE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/locations/" + harbor + "/staff/" + manager,
+            "/api/v1/locations/%s/staff/%s".formatted(harbor, manager),
             null,
             headers -> {})
         .expectStatus()
@@ -66,14 +71,14 @@ class OrderE2eIT extends ApiE2eTest {
     JsonNode harborOnly = read(boss, PATH);
     assertThat(harborOnly.get("orders")).hasSize(1);
     assertThat(harborOnly.get("orders").get(0).get("orderNumber").asString()).isEqualTo("HB-1");
-    boss.get(PATH + "?locationId=" + main)
+    boss.get("%s?locationId=%s".formatted(PATH, main))
         .expectStatus()
         .isForbidden()
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("LOCATION_NOT_ASSIGNED");
-    boss.get(PATH + "/" + all.get(0)).expectStatus().isNotFound();
-    boss.get(PATH + "/" + all.get(3))
+    boss.get("%s/%s".formatted(PATH, all.get(0))).expectStatus().isNotFound();
+    boss.get("%s/%s".formatted(PATH, all.get(3)))
         .expectStatus()
         .isOk()
         .expectHeader()
@@ -103,16 +108,17 @@ class OrderE2eIT extends ApiE2eTest {
     assertThat(mine.get("orders")).hasSize(1);
     assertThat(mine.get("orders").get(0).get("id").asString()).isEqualTo(theirs.toString());
     assertThat(mine.hasNonNull("nextCursor")).isFalse();
-    customer.get(PATH + "/" + theirs).expectStatus().isOk();
-    customer.get(PATH + "/" + someoneElses).expectStatus().isNotFound();
+    customer.get("%s/%s".formatted(PATH, theirs)).expectStatus().isOk();
+    customer.get("%s/%s".formatted(PATH, someoneElses)).expectStatus().isNotFound();
 
     ApiSession owner = signedIn(tenant, Role.OWNER);
-    assertThat(read(owner, PATH + "?orderNumber=MS-2").get("orders")).hasSize(1);
-    assertThat(read(owner, PATH + "?status=CONFIRMED").get("orders")).isEmpty();
-    assertThat(read(owner, PATH + "?fulfillment=PICKUP").get("orders")).hasSize(2);
-    assertThat(read(owner, PATH + "?fulfillment=DELIVERY").get("orders")).isEmpty();
+    assertThat(read(owner, "%s?orderNumber=MS-2".formatted(PATH)).get("orders")).hasSize(1);
+    assertThat(read(owner, "%s?status=CONFIRMED".formatted(PATH)).get("orders")).isEmpty();
+    assertThat(read(owner, "%s?fulfillment=PICKUP".formatted(PATH)).get("orders")).hasSize(2);
+    assertThat(read(owner, "%s?fulfillment=DELIVERY".formatted(PATH)).get("orders")).isEmpty();
     assertThat(
-            read(owner, PATH + "?from=2000-01-01T00:00:00Z&to=2001-01-01T00:00:00Z").get("orders"))
+            read(owner, "%s?from=2000-01-01T00:00:00Z&to=2001-01-01T00:00:00Z".formatted(PATH))
+                .get("orders"))
         .isEmpty();
   }
 
@@ -122,14 +128,14 @@ class OrderE2eIT extends ApiE2eTest {
     ApiSession owner = signedIn(tenant, Role.OWNER);
 
     owner
-        .get(PATH + "?cursor=bm8tc2VwYXJhdG9y")
+        .get("%s?cursor=bm8tc2VwYXJhdG9y".formatted(PATH))
         .expectStatus()
         .isBadRequest()
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("ORDER_CURSOR_INVALID");
     owner
-        .get(PATH + "?size=101")
+        .get("%s?size=101".formatted(PATH))
         .expectStatus()
         .isBadRequest()
         .expectBody()
