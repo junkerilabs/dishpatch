@@ -1,11 +1,20 @@
 # Topic access rules for the local broker.
 #
 # The worker role publishes print jobs and reads printer replies and heartbeats. Locally it may
-# use every topic; per-printer accounts and rules that limit each printer to its own command,
-# reply and heartbeat topics are added with the printing stories (KAN-138, KAN-205) once the
-# topic layout is fixed.
+# use every topic.
 #
-# A client that matches no rule here is refused every topic.
+# Each printer signs in with an account named after its printer id (the CPU id its self-test page
+# shows). It may read only its own command topic, Prn followed by that id, and write its replies
+# and heartbeats. Staging and production use the same layout (KAN-205).
+#
+# A client that matches no rule here is refused every topic. Pattern lines apply to every account
+# (plain topic lines before the first user line would apply only to anonymous clients). The broker
+# warns at start that the reply and heartbeat patterns hold no %u; that is expected, since every
+# printer shares those two topics.
+
+pattern read Prn%u
+pattern write PrintSuccess
+pattern write heartbeat
 
 user ${MQTT_WORKER_USERNAME}
 topic readwrite #

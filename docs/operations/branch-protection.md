@@ -51,9 +51,8 @@ To queue a pull request, use "Merge when ready" on the pull request, or enable a
 squash method through the API.
 
 `Aiven integration tests` comes from `.github/workflows/integration-db.yml`. It runs the migrations
-and the integration tests against the shared Aiven PostgreSQL 18 server on every pull request and
-after every merge (see `integration-database.md`). It is not required yet; add it to the list once
-it has passed reliably.
+and the integration tests against a shared hosted PostgreSQL 18 server (Aiven or Neon) on every
+pull request and after every merge (see `integration-database.md`). It is required.
 
 ## Related repository settings
 
@@ -68,7 +67,8 @@ it has passed reliably.
 Dependabot pull requests too. Dependabot workflows read only the Dependabot secrets, so `SONAR_TOKEN` and
 `DEEPSOURCE_DSN` are stored under both **Settings > Secrets and variables > Actions** and
 **Settings > Secrets and variables > Dependabot**. See `sonarcloud-token.md` for rotation.
-`DATABASE_URL`, which `Aiven integration tests` needs, is stored in both places too.
+`DATABASE_URL`, `NEON_URL` and `SUPABASE_URL`, the servers `Aiven integration tests` runs on, can be
+stored in both places too; a server whose secret is missing there is left out of Dependabot's runs.
 
 ## Changing the check names
 

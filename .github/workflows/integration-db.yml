@@ -1,18 +1,18 @@
 name: Aiven integration
 
-# Runs the Flyway migrations and the database and API integration tests against the shared Aiven
-# PostgreSQL 18 database, the same major version the pull request build's throwaway container runs
-# (PostgresContainerConfiguration.POSTGRES_MAJOR). Every run gets its own empty database and its own
-# application login on the Aiven server, created here and dropped at the end, so runs never see each
-# other's data and the migrations always start from empty. Spring Boot validates the applied
+# Runs the Flyway migrations and the database and API integration tests against a shared hosted
+# PostgreSQL 18 server (Aiven or one of two Neon projects), the same major version the pull request build's throwaway
+# container runs (PostgresContainerConfiguration.POSTGRES_MAJOR). Every run gets its own empty
+# database and its own application login on that server, created here and dropped at the end, so
+# runs never see each other's data and the migrations always start from empty. Spring Boot validates the applied
 # migrations on every start, and DishpatchApplicationIT checks the server's major version and that no
 # migration is left pending.
 #
 # It runs on pull requests, so it can be made a required check, and after every merge to main.
-# The DATABASE_URL secret holds the server's admin service URI exactly as the Aiven console shows
-# it (the postgres:// form, with the login, host, port, database and sslmode=require).
-# Dependabot pull requests read Dependabot secrets only, so the secret is needed there too
-# (docs/operations/branch-protection.md).
+# Each server's admin connection URI, copied from the provider's console, is in a secret:
+# DATABASE_URL (Aiven), NEON_URL (Neon) and SUPABASE_URL (a second Neon project; the secret kept its
+# first name). A server whose secret is missing is left out, which is how Dependabot pull requests, which read Dependabot secrets only,
+# fall back to whichever servers are stored there (docs/operations/branch-protection.md).
 on:
   push:
     branches: [main]
@@ -22,25 +22,61 @@ on:
 
 permissions: {}
 
-# Pull request runs take turns: one at a time across all pull requests, and a running one is never
-# cancelled. Runs for main (merges and manual runs) take turns in their own line, so a waiting pull
-# request run never drops a run for main. GitHub keeps one waiting run per line: a newer one replaces
-# it, and the replaced run shows as cancelled until it is run again.
-concurrency:
-  # Fork pull requests (which skip the job) get a line per fork, so they never replace a waiting run.
-  group: >-
-    ${{ github.event_name == 'pull_request'
-    && format('aiven-integration-pull-requests-{0}', github.event.pull_request.head.repo.full_name)
-    || format('aiven-integration-{0}', github.ref) }}
-  cancel-in-progress: false
-
+# Each run takes one server, picked from the pull request number (or the run number for merges and
+# manual runs) so runs spread evenly. Runs on the same server take turns, because each free plan has
+# too few connections for two runs at once; runs on different servers go at the same time. A
+# running one is never cancelled, and waiting runs queue in order (up to 100) instead of the newest
+# replacing the one before it, because this check is required and a replaced run would leave its
+# pull request blocked. Aiven's queue keeps the name it had before, so no run overlaps one still on
+# the old setting.
+#
+# To run it again for a pull request without pushing, start it by hand on the pull request's branch
+# (Actions tab, Aiven integration, Run workflow; or gh workflow run integration-db.yml --ref BRANCH).
+# That run tests the branch as it is, not merged with main, and its result counts as the check on
+# the branch's latest commit.
 jobs:
-  integration:
-    name: Aiven integration tests
-    # Fork pull requests get no secrets.
+  pick:
+    name: Pick a test database
+    # Fork pull requests get no secrets, so they skip both jobs.
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      database: ${{ steps.pick.outputs.database }}
+    steps:
+      - id: pick
+        env:
+          HAS_AIVEN: ${{ secrets.DATABASE_URL != '' }}
+          HAS_NEON: ${{ secrets.NEON_URL != '' }}
+          HAS_NEON_2: ${{ secrets.SUPABASE_URL != '' }}
+          NUMBER: ${{ github.event.pull_request.number || github.run_number }}
+        run: |
+          servers=()
+          if [ "$HAS_AIVEN" = true ]; then servers+=(aiven); fi
+          if [ "$HAS_NEON" = true ]; then servers+=(neon); fi
+          if [ "$HAS_NEON_2" = true ]; then servers+=(neon-2); fi
+          if [ "${#servers[@]}" -eq 0 ]; then
+            echo "::error::None of DATABASE_URL, NEON_URL or SUPABASE_URL is set. Dependabot pull requests need them as Dependabot secrets too."
+            exit 1
+          fi
+          database="${servers[NUMBER % ${#servers[@]}]}"
+          echo "database=${database}" >> "$GITHUB_OUTPUT"
+          echo "Test database: ${database}" >> "$GITHUB_STEP_SUMMARY"
+
+  integration:
+    # Still named for Aiven because the main ruleset requires this check by name
+    # (docs/operations/branch-protection.md, Changing the check names).
+    name: Aiven integration tests
+    needs: pick
+    concurrency:
+      group: >-
+        ${{ needs.pick.outputs.database == 'aiven'
+        && format('aiven-integration-pull-requests-{0}', github.repository)
+        || format('integration-db-{0}', needs.pick.outputs.database) }}
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -56,30 +92,35 @@ jobs:
           java-version: "21"
           cache: maven
 
-      # Turns the Aiven URI into libpq variables for psql and the JDBC settings the application
+      # Turns the connection string into libpq variables for psql and the JDBC settings the application
       # reads. The password is masked before it is written anywhere.
       - name: Read the database secret
         env:
-          AIVEN_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TEST_DATABASE_URL: >-
+            ${{ needs.pick.outputs.database == 'neon' && secrets.NEON_URL
+            || needs.pick.outputs.database == 'neon-2' && secrets.SUPABASE_URL
+            || secrets.DATABASE_URL }}
         run: |
-          if [ -z "$AIVEN_DATABASE_URL" ]; then
-            echo "::error::The DATABASE_URL secret is not set. Dependabot pull requests need it as a Dependabot secret too."
-            exit 1
-          fi
           python3 -I - <<'PY'
           import os, urllib.parse
-          url = urllib.parse.urlsplit(os.environ["AIVEN_DATABASE_URL"].strip())
+          url = urllib.parse.urlsplit(os.environ["TEST_DATABASE_URL"].strip())
           if url.scheme not in ("postgres", "postgresql") or not (url.username and url.password and url.hostname):
-              print("::error::DATABASE_URL must be the service URI from the Aiven console, in the postgres:// form with the login and host.")
+              print("::error::The database secret must be the connection URI from the provider's console, with the login and host.")
               raise SystemExit(1)
+          host = url.hostname
+          # Flyway's lock and the tests need a session of their own, which Neon's pooler (PgBouncer in
+          # transaction mode) doesn't keep. Neon's pooled host is the direct one with -pooler added to
+          # the endpoint ID, so the run connects to the direct host instead.
+          host = host.replace("-pooler.", ".", 1)
           user = urllib.parse.unquote(url.username)
           password = urllib.parse.unquote(url.password)
           print(f"::add-mask::{password}")
           # The repository is public, so its logs are too: the host stays out of them as well.
           print(f"::add-mask::{url.hostname}")
+          print(f"::add-mask::{host}")
           sslmode = urllib.parse.parse_qs(url.query).get("sslmode", ["require"])[0]
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"PGHOST={url.hostname}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
+              env.write(f"PGHOST={host}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
               env.write(f"PGPASSWORD={password}\nPGSSLMODE={sslmode}\n")
               env.write(f"PGDATABASE={url.path.lstrip('/') or 'defaultdb'}\n")
           PY
@@ -114,9 +155,10 @@ jobs:
       - name: Record the server
         env:
           RUN_DATABASE: ${{ steps.db.outputs.name }}
+          TEST_SERVER: ${{ needs.pick.outputs.database }}
         run: |
           {
-            echo "## Aiven database"
+            echo "## Test database: ${TEST_SERVER}"
             echo
             echo '```'
             psql -v ON_ERROR_STOP=1 --no-psqlrc --dbname "$RUN_DATABASE" -A -t -F ': ' -c "
@@ -168,7 +210,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: aiven-test-reports
+          name: integration-test-reports
           path: |
             target/surefire-reports/
             target/failsafe-reports/
