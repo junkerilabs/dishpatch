@@ -6,8 +6,11 @@ import dev.manish.dishpatch.location.infrastructure.DeliveryZoneRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
+import dev.manish.dishpatch.location.infrastructure.SubscriptionEventRepository;
+import dev.manish.dishpatch.platform.PlanCatalog;
 import dev.manish.dishpatch.shared.media.ImageUploads;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -52,6 +55,26 @@ class LocationConfiguration {
   }
 
   /**
+   * Each location's plan and billing state.
+   *
+   * @param locations the location table
+   * @param subscriptions the billing records
+   * @param events the billing history
+   * @param plans the platform's plans
+   * @param audit publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  LocationBilling locationBilling(
+      LocationRepository locations,
+      LocationSubscriptionRepository subscriptions,
+      SubscriptionEventRepository events,
+      PlanCatalog plans,
+      ApplicationEventPublisher audit) {
+    return new LocationBilling(locations, subscriptions, events, plans, audit, CLOCK);
+  }
+
+  /**
    * The location photo use cases.
    *
    * @param locations the location table
@@ -63,16 +86,6 @@ class LocationConfiguration {
   LocationImages locationImages(
       LocationRepository locations, ImageUploads uploads, ApplicationEventPublisher events) {
     return new LocationImages(locations, uploads, events);
-  }
-
-  /**
-   * The rule method security checks for location-scoped endpoints, named {@code locationAccess}.
-   *
-   * @return the rule
-   */
-  @Bean(LocationAccess.NAME)
-  LocationAccess locationAccess() {
-    return new LocationAccess();
   }
 
   /**

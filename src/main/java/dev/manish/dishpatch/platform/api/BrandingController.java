@@ -54,7 +54,7 @@ public class BrandingController {
       responseCode = "200",
       description = "OK",
       headers = @Header(name = HttpHeaders.ETAG, description = "Send it back in If-Match"))
-  public ResponseEntity<BrandingResponse> get() {
+  public ResponseEntity<BrandingResponse> getBranding() {
     return withVersion(storefronts.tenant());
   }
 
@@ -89,7 +89,7 @@ public class BrandingController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<BrandingResponse> update(
+  public ResponseEntity<BrandingResponse> updateBranding(
       @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
       @Valid @RequestBody BrandingRequest request) {
     return withVersion(storefronts.changeBranding(IfMatch.require(ifMatch), request.toBranding()));

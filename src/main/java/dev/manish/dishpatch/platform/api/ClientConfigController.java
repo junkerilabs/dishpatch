@@ -53,7 +53,7 @@ public class ClientConfigController {
       responseCode = "304",
       description = "Not modified since the ETag in If-None-Match",
       content = @Content)
-  public ResponseEntity<ClientConfigResponse> get() {
+  public ResponseEntity<ClientConfigResponse> getClientConfig() {
     return ResponseEntity.ok()
         .cacheControl(CACHE)
         .body(ClientConfigResponse.of(storefronts.clientConfig()));

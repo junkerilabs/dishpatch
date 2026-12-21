@@ -109,6 +109,54 @@ class PlatformFeeE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void operator_correctsPlatformRateBeforeItStarts() {
+    String id =
+        operator(List.of("OPERATOR"))
+            .post(RATES, rate("correct_me", "0.029", "0.30"))
+            .expectStatus()
+            .isCreated()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody()
+            .get("id")
+            .toString();
+
+    operator(List.of("OPERATOR"))
+        .send(
+            HttpMethod.PUT,
+            "%s/%s".formatted(RATES, id),
+            rate("correct_me", "0.025", "0.20"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .valueEquals(HttpHeaders.ETAG, "\"1\"")
+        .expectBody()
+        .jsonPath("$.rate")
+        .isEqualTo("0.025")
+        .jsonPath("$.fixedFee")
+        .isEqualTo("0.20");
+  }
+
+  @Test
+  void unknownCurrency_andAmountFinerThanTheCurrency_areRefused() {
+    operator(List.of("OPERATOR"))
+        .get(TIERS + "?currency=XYZ")
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("FEE_ROW_INVALID");
+    operator(List.of("OPERATOR"))
+        .post(TIERS, tier("JPY", "2500.50", "100"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("FEE_ROW_INVALID");
+  }
+
+  @Test
   void rate_ofZeroIsAccepted_andOneOrMoreIsRefused() {
     operator(List.of("OPERATOR"))
         .post(RATES, rate("zero_rate", "0", "0.00"))

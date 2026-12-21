@@ -2,6 +2,8 @@ package dev.manish.dishpatch.location.api;
 
 import dev.manish.dishpatch.location.application.LocationImages;
 import dev.manish.dishpatch.shared.media.UploadTicket;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -14,6 +16,8 @@ import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,24 +35,28 @@ import org.springframework.web.bind.annotation.RestController;
 public class LocationImageController {
 
   private final LocationImages images;
+  private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param images the photo use cases
+   * @param managedLocations reads the locations a manager works at
    */
-  public LocationImageController(LocationImages images) {
+  public LocationImageController(LocationImages images, ManagedLocations managedLocations) {
     this.images = images;
+    this.managedLocations = managedLocations;
   }
 
   /**
    * Signs one photo upload for a location.
    *
    * @param locationId the location
+   * @param accessToken the caller's token
    * @return the parameters to post with the file
    */
   @PostMapping("/image-uploads")
-  @PreAuthorize(LocationManagementController.CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "signLocationImageUpload", summary = "Sign a location photo upload")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
@@ -58,7 +66,9 @@ public class LocationImageController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public UploadTicketResponse sign(@PathVariable UUID locationId) {
+  public UploadTicketResponse signLocationImageUpload(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return UploadTicketResponse.of(images.ticket(locationId));
   }
 
@@ -67,10 +77,11 @@ public class LocationImageController {
    *
    * @param locationId the location
    * @param request the upload's id
+   * @param accessToken the caller's token
    * @return the location with its new {@code ETag}
    */
   @PutMapping("/image")
-  @PreAuthorize(LocationManagementController.CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "setLocationImage", summary = "Show an uploaded photo on a location")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
@@ -80,8 +91,11 @@ public class LocationImageController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<AdminLocationResponse> attach(
-      @PathVariable UUID locationId, @Valid @RequestBody ImageRequest request) {
+  public ResponseEntity<AdminLocationResponse> setLocationImage(
+      @PathVariable UUID locationId,
+      @Valid @RequestBody ImageRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return LocationManagementController.respond(images.attach(locationId, request.publicId()));
   }
 
@@ -89,14 +103,22 @@ public class LocationImageController {
    * Removes a location's photo.
    *
    * @param locationId the location
+   * @param accessToken the caller's token
    * @return the location with its new {@code ETag}
    */
   @DeleteMapping("/image")
-  @PreAuthorize(LocationManagementController.CAN_MANAGE)
+  @PreAuthorize("hasRole('MANAGER')")
   @Operation(operationId = "removeLocationImage", summary = "Remove a location's photo")
   @ApiResponse(responseCode = "200", description = "OK")
-  public ResponseEntity<AdminLocationResponse> remove(@PathVariable UUID locationId) {
+  public ResponseEntity<AdminLocationResponse> removeLocationImage(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return LocationManagementController.respond(images.remove(locationId));
+  }
+
+  /** Managers act only at their own locations (BR-007). */
+  private void worksAt(Jwt accessToken, UUID locationId) {
+    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
   }
 
   /**

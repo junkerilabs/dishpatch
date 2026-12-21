@@ -163,6 +163,30 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   tier refresh moves too) in `If-Match`, write one `loyalty_tier_changes` row (`OVERRIDE_SET` or
   `OVERRIDE_CLEARED`, from and to the tier in force, with the note and the staff member) and are
   audited. Clearing a member with no override changes nothing.
+- **Ledger and redemption lists and exports** (`GET /transactions`, `/redemptions`, each with
+  `/export`, and `GET /members/export`, owners and managers, KAN-128). The lists read every
+  member's rows newest first by keyset on `(created_at, id)`, with the cursor shape of the member
+  history, filtered by local days in a named time zone (`to` inclusive), type, campaign, reward,
+  member and the member's name or email. A redemption is a `REDEEM` row, on a reward or as pay
+  with points, given back when a row reverses it (the rule the reward caps count by); those given
+  back are left out unless asked for. Loyalty may not read orders (ADR 0002), so a redemption
+  names its order by id and shows no order number, total or discount, and cannot be filtered by
+  location. The lists are plain SQL (`LedgerReports`, `MemberDirectory`) rather than Spring Data
+  `Window` queries, because every row needs names from other tables, the member's from the
+  identity module's `identity_user_directory` view; only the filters in use reach the SQL, so the
+  planner can match them to an index. V424 adds
+  `(tenant_id, created_at DESC, id DESC)` on the ledger and the same on `REDEEM` rows only; one
+  member's rows use the member's index. `LedgerQueryPlansIT` seeds 6,000 rows, gathers statistics
+  and checks that PostgreSQL reads each list from its index without sorting.
+- **CSV.** Apache Commons CSV (1.14.1, not managed by the Spring Boot parent) writes RFC 4180 rows
+  through a `StreamingResponseBody`, so rows go to the client as the database returns them, in the
+  request's tenant, on Spring MVC's async thread. An export holds at most 50,000 rows, the first
+  in the list's order, as legacy; narrow the filters for more. A text cell that starts with `=`,
+  `+`, `-`, `@`, a tab or a carriage return gets a leading single quote, so a spreadsheet shows it
+  as text rather than running a formula; numbers stay numbers. The filters are checked and the
+  export audited (`LOYALTY_MEMBERS_EXPORTED`, `LOYALTY_TRANSACTIONS_EXPORTED`,
+  `LOYALTY_REDEMPTIONS_EXPORTED`) before the first row is written, so a bad filter is a 400, not a
+  broken file. Files are `loyalty-<name>-<UTC date>.csv`, sent with `Cache-Control: no-store`.
 
 ### Public program, quotes and member self-service
 

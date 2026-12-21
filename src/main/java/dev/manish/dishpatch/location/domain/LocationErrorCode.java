@@ -42,10 +42,13 @@ public enum LocationErrorCode implements ErrorCode {
   /** Google Maps could not be reached or refused the request. */
   MAPS_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Maps service unavailable"),
 
-  /**
-   * The customer paying every fee (option 3) stays off until a lawyer reviews the wording
-   * (KAN-228).
-   */
+  /** The plan does not exist, or is no longer offered to locations not already on it. */
+  PLAN_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "Plan not available"),
+
+  /** A billing change is not allowed, such as a note that is too long. */
+  INVALID_BILLING(HttpStatus.BAD_REQUEST, "Invalid billing change"),
+
+  /** Fee-payer option 3 stays off until an operator turns its platform flag on (KAN-228). */
   FEE_PAYER_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This fee payer is not available");
 
   private final HttpStatus status;
