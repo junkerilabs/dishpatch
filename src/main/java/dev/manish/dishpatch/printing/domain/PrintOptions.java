@@ -52,16 +52,15 @@ public record PrintOptions(
     if (receipt.headerText().length() > MAX_RECEIPT_TEXT_LENGTH
         || receipt.footerText().length() > MAX_RECEIPT_TEXT_LENGTH) {
       throw invalid(
-          "receipt.headerText and receipt.footerText must be at most "
-              + MAX_RECEIPT_TEXT_LENGTH
-              + " characters.");
+          "receipt.headerText and receipt.footerText must be at most %d characters."
+              .formatted(MAX_RECEIPT_TEXT_LENGTH));
     }
   }
 
   /** Refuses a missing value. */
   private static void required(Object value, String field) {
     if (value == null) {
-      throw invalid(field + " is required.");
+      throw invalid("%s is required.".formatted(field));
     }
   }
 
