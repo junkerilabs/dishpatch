@@ -86,7 +86,7 @@ class PrinterControllerIT {
         .andExpect(jsonPath("$.content[0].id").value(id))
         .andExpect(jsonPath("$.page.totalElements").value(1))
         .andExpect(matchesContract());
-    mvc.perform(as(owner, "STAFF", get(printers(owner) + "/" + id)))
+    mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.name").value("Kitchen"))
         .andExpect(matchesContract());
@@ -99,7 +99,7 @@ class PrinterControllerIT {
 
     sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "1803", ""));
 
-    mvc.perform(as(owner, "STAFF", get(printers(owner) + "/" + id)))
+    mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.online").value(true))
         .andExpect(jsonPath("$.lastSeenAt").isNotEmpty())
@@ -110,7 +110,7 @@ class PrinterControllerIT {
 
     sightings.record(new PrinterMessage(PrinterMessage.Type.OFFLINE, cpuId, "", ""));
 
-    mvc.perform(as(owner, "STAFF", get(printers(owner) + "/" + id)))
+    mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
         .andExpect(jsonPath("$.online").value(false))
         .andExpect(jsonPath("$.problems[0]").value("OUT_OF_PAPER"));
   }
@@ -167,17 +167,18 @@ class PrinterControllerIT {
                 "OWNER",
                 delete("/api/v1/locations/{l}/printers/{p}", other.locationId(), id)))
         .andExpect(status().isNotFound());
-    mvc.perform(as(owner, "STAFF", get(printers(owner) + "/" + id))).andExpect(status().isOk());
+    mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
+        .andExpect(status().isOk());
   }
 
   @Test
   void remove_asManager_deletesThePrinter() throws Exception {
     String id = addedId(owner, newCpuId());
 
-    mvc.perform(as(owner, "MANAGER", delete(printers(owner) + "/" + id)))
+    mvc.perform(as(owner, "MANAGER", delete(PRINTER, owner.locationId(), id)))
         .andExpect(status().isNoContent());
 
-    mvc.perform(as(owner, "STAFF", get(printers(owner) + "/" + id)))
+    mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"))
         .andExpect(matchesContract());
@@ -203,16 +204,18 @@ class PrinterControllerIT {
     return new Tenant(id, slug, TestLocations.insert(jdbc, id));
   }
 
+  private static final String PRINTER = "/api/v1/locations/{locationId}/printers/{printerId}";
+
   private static String newCpuId() {
     return UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
   }
 
   private static String printers(Tenant tenant) {
-    return "/api/v1/locations/" + tenant.locationId() + "/printers";
+    return "/api/v1/locations/%s/printers".formatted(tenant.locationId());
   }
 
   private static org.hamcrest.Matcher<String> startsWithPrinters(Tenant tenant) {
-    return org.hamcrest.Matchers.startsWith(printers(tenant) + "/");
+    return org.hamcrest.Matchers.startsWith("%s/".formatted(printers(tenant)));
   }
 
   private ResultActions add(Tenant tenant, String role, String cpuId, String name, String kind)
@@ -249,6 +252,6 @@ class PrinterControllerIT {
     return request
         .with(csrf())
         .header("X-Tenant", tenant.slug())
-        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token));
   }
 }
