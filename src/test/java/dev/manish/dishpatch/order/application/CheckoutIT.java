@@ -134,7 +134,7 @@ class CheckoutIT {
     assertThat(again.detail().order().id()).isEqualTo(orderId);
     assertThat(count("orders")).isOne();
     // Two burgers at 9.50 and a cola at 2.50 make 21.50; the coupon takes 2.00; tax is 8% of
-    // 19.50, 1.56; the service fee is 1.00; the tip is 3.00.
+    // 19.50, 1.56; the service fee is 1.00; the tip is 3.00; so the total is 25.06.
     assertThat(
             jdbc.sql(
                     """
@@ -154,7 +154,7 @@ class CheckoutIT {
                         rs.getString("order_number"),
                         rs.getString("coupon_code")))
                 .single())
-        .containsExactly("21.50", "2.00", "1.56", "1.00", "3.00", "23.06", "MS-1", code);
+        .containsExactly("21.50", "2.00", "1.56", "1.00", "3.00", "25.06", "MS-1", code);
     assertThat(
             jdbc.sql(
                     """
