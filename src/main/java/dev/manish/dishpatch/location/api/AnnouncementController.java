@@ -142,15 +142,32 @@ public class AnnouncementController {
    *
    * @param locationId the location
    * @param announcementId the announcement
+   * @param ifMatch the {@code ETag} from the last read
    * @return an empty 204
    */
   @DeleteMapping("/{announcementId}")
   @PreAuthorize(LocationManagementController.CAN_MANAGE)
   @Operation(operationId = "deleteAnnouncement", summary = "Remove an announcement")
   @ApiResponse(responseCode = "204", description = "No Content")
+  @ApiResponse(
+      responseCode = "412",
+      description = "The announcement changed since the If-Match version was read",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "428",
+      description = "The If-Match header is missing",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<Void> delete(
-      @PathVariable UUID locationId, @PathVariable UUID announcementId) {
-    announcements.delete(locationId, announcementId);
+      @PathVariable UUID locationId,
+      @PathVariable UUID announcementId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
+    announcements.delete(locationId, announcementId, IfMatch.require(ifMatch));
     return ResponseEntity.noContent().build();
   }
 }
