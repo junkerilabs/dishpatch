@@ -21,6 +21,7 @@ import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -102,7 +103,9 @@ class OrderRepositoriesIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
+      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+          .param("ids", ids)
+          .update();
     }
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
@@ -139,7 +142,7 @@ class OrderRepositoriesIT {
   @Test
   void save_customerDeliveryOrder_keepsTheCustomerAndAddress() {
     UUID customer =
-        inOwner(() -> users.save(new User("ana@example.com", HASH, "Ana", Role.CUSTOMER)).getId());
+        inOwner(() -> users.save(new User(TestData.email(), HASH, "Ana", Role.CUSTOMER)).getId());
 
     UUID id =
         inOwner(() ->
@@ -214,16 +217,20 @@ class OrderRepositoriesIT {
   void sequenceTable_countsPerLocation() {
     UUID tenant = tenants.owner().getId();
     jdbc.sql(
-            "insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)"
-                + " values (:id, :t, :l, current_date)")
+            """
+            insert into order_number_sequences (id, tenant_id, location_id, last_issued_on)
+            values (:id, :t, :l, current_date)\
+            """)
         .param("id", UUID.randomUUID())
         .param("t", tenant)
         .param("l", locationId)
         .update();
     long next =
         jdbc.sql(
-                "update order_number_sequences set last_number = last_number + 1"
-                    + " where tenant_id = :t and location_id = :l returning last_number")
+                """
+                update order_number_sequences set last_number = last_number + 1
+                where tenant_id = :t and location_id = :l returning last_number\
+                """)
             .param("t", tenant)
             .param("l", locationId)
             .query(Long.class)

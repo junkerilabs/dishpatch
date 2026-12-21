@@ -39,6 +39,28 @@ class IntegrationEventTest {
   }
 
   @Test
+  void received_keepsNullFieldsOfTheProviderBody() {
+    Map<String, Object> payload = new HashMap<>();
+    payload.put("id", "evt_1");
+    payload.put("customer", null);
+
+    IntegrationEvent event =
+        IntegrationEvent.received(
+            LOCATION, IntegrationProvider.STRIPE, "evt_1", "charge.refunded", payload);
+
+    assertThat(event.getPayload()).containsEntry("customer", null).containsEntry("id", "evt_1");
+  }
+
+  @Test
+  void finish_withoutTime_leavesTheEventWaiting() {
+    IntegrationEvent event = event();
+
+    assertThatThrownBy(() -> event.markProcessed(null)).isInstanceOf(NullPointerException.class);
+    assertThat(event.getStatus()).isEqualTo(Status.RECEIVED);
+    assertThat(event.getProcessedAt()).isEmpty();
+  }
+
+  @Test
   void sent_hasNoProviderId() {
     IntegrationEvent event =
         IntegrationEvent.sent(
@@ -95,7 +117,7 @@ class IntegrationEventTest {
     return IntegrationEvent.received(
         LOCATION,
         IntegrationProvider.STRIPE,
-        "evt_" + UUID.randomUUID(),
+        "evt_%s".formatted(UUID.randomUUID()),
         "charge.refunded",
         Map.of());
   }

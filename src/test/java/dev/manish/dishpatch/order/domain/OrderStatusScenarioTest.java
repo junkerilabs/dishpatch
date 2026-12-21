@@ -2,7 +2,6 @@ package dev.manish.dishpatch.order.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderFixtures;
@@ -66,9 +65,7 @@ class OrderStatusScenarioTest {
   @ParameterizedTest(name = "{0}")
   @CsvFileSource(resources = UNPAID, numLinesToSkip = 1)
   void unpaidOnlineOrders(ArgumentsAccessor row) {
-    ScenarioColumns columns = ScenarioColumns.of(UNPAID);
-    assumeTrue("keep".equals(columns.get(row, "verdict")));
-    assertUnpaid(columns, row);
+    assertUnpaid(ScenarioColumns.of(UNPAID), row);
   }
 
   @Tag("corrected-expectation")

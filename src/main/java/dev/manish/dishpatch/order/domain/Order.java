@@ -355,7 +355,7 @@ public class Order extends TenantOwnedEntity {
     if (!OrderTransitions.allowed(fulfillment, status, to)) {
       throw new DomainException(
           OrderErrorCode.ORDER_STATUS_NOT_ALLOWED,
-          "An order that is " + describe(status) + " cannot become " + describe(to));
+          "An order that is %s cannot become %s".formatted(describe(status), describe(to)));
     }
     if (to != OrderStatus.CANCELLED && awaitsOnlinePayment()) {
       throw new DomainException(
@@ -378,7 +378,8 @@ public class Order extends TenantOwnedEntity {
     if (!OrderTransitions.customerMayCancel(status)) {
       throw new DomainException(
           OrderErrorCode.ORDER_CANCEL_TOO_LATE,
-          "The order is already " + describe(status) + "; contact the restaurant to change it");
+          "The order is already %s; contact the restaurant to change it"
+              .formatted(describe(status)));
     }
     return moveTo(OrderStatus.CANCELLED);
   }
@@ -388,8 +389,8 @@ public class Order extends TenantOwnedEntity {
    * payment providers may report the same payment twice.
    *
    * @return true if the payment status changed
-   * @throws IllegalStateException if the order was already refunded, which a new payment cannot
-   *     undo
+   * @throws DomainException with {@link OrderErrorCode#ORDER_ALREADY_REFUNDED} if the order was
+   *     already refunded, which a new payment cannot undo
    */
   public boolean recordPaymentReceived() {
     return switch (paymentStatus) {
@@ -399,7 +400,8 @@ public class Order extends TenantOwnedEntity {
         yield true;
       }
       case PARTIALLY_REFUNDED, REFUNDED ->
-          throw new IllegalStateException("A refunded order cannot take a new payment");
+          throw new DomainException(
+              OrderErrorCode.ORDER_ALREADY_REFUNDED, "A refunded order cannot take a new payment");
     };
   }
 

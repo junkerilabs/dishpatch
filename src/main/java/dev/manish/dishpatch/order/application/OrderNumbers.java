@@ -42,7 +42,8 @@ public class OrderNumbers {
     long number =
         sequence
             .next(locationId, today, format.resetsDaily())
-            .orElseThrow(() -> new IllegalArgumentException("No such location: " + locationId));
+            .orElseThrow(
+                () -> new IllegalArgumentException("No such location: %s".formatted(locationId)));
     return format.format(number, today);
   }
 }

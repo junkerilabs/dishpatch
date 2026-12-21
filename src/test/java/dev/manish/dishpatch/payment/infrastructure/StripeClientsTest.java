@@ -15,6 +15,7 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -26,8 +27,7 @@ import org.junit.jupiter.api.Test;
 class StripeClientsTest {
 
   private static final StripeProperties PROPERTIES =
-      new StripeProperties(
-          Duration.ofSeconds(5), Duration.ofSeconds(30), 2, Duration.ofMinutes(5), null);
+      new StripeProperties(Duration.ofSeconds(5), Duration.ofSeconds(30), 2, Duration.ofMinutes(5));
 
   private final UUID location = UUID.randomUUID();
   private final LocationIntegrations integrations = mock(LocationIntegrations.class);
@@ -100,7 +100,7 @@ class StripeClientsTest {
                     location,
                     IntegrationProvider.STRIPE,
                     Map.of(),
-                    Map.of(StripeClients.SECRET_KEY, "sk_not_publishable"))));
+                    Map.of(StripeClients.SECRET_KEY, TestData.secret("sk_test_", 24)))));
   }
 
   private void assertNotConfigured() {

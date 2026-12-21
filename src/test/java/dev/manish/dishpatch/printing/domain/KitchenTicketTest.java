@@ -1,0 +1,75 @@
+package dev.manish.dishpatch.printing.domain;
+
+import static dev.manish.dishpatch.printing.domain.PrintableOrders.STORE;
+import static dev.manish.dishpatch.printing.domain.PrintableOrders.delivery;
+import static dev.manish.dishpatch.printing.domain.PrintableOrders.with;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.printing.domain.PrintableOrder.Customer;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class KitchenTicketTest {
+
+  private static List<ReceiptLine> print(PrintableOrder order) {
+    return KitchenTicket.lines(
+        order, STORE, new ReceiptWriter(ReceiptCharset.ASCII, PrinterProfile.LEGACY_80MM));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "delivery, kitchen-delivery.txt",
+    "longOrder, kitchen-long.txt",
+    "pickup, kitchen-pickup.txt"
+  })
+  void lines_eachKindOfOrder_matchesGoldenPrint(String order, String golden) {
+    PrintableOrder sample =
+        switch (order) {
+          case "delivery" -> delivery();
+          case "pickup" -> PrintableOrders.pickup();
+          default -> PrintableOrders.longOrder();
+        };
+
+    GoldenPrints.assertMatches(print(sample), golden);
+  }
+
+  @Test
+  void lines_neverPrintPrices() {
+    assertThat(print(PrintableOrders.longOrder()))
+        .extracting(ReceiptLine::text)
+        .noneMatch(line -> line.contains("$"));
+  }
+
+  @Test
+  void lines_dueTimeAndOrderNote_comeBeforeTheItemsInLargePrint() {
+    List<ReceiptLine> lines = print(delivery());
+
+    assertThat(lines)
+        .extracting(ReceiptLine::text)
+        .containsSubsequence("DELIVER BY 9:57 PM", "RING THE SIDE DOOR", "1x FRIED CALAMARI");
+    assertThat(lines)
+        .filteredOn(line -> line.text().equals("DELIVER BY 9:57 PM"))
+        .singleElement()
+        .satisfies(line -> assertThat(line.style().tall()).isTrue());
+  }
+
+  @Test
+  void lines_foldsAccentsLikeTheReceipt() {
+    PrintableOrder order = with(delivery(), b -> b.customer(new Customer("Zoë Brontë", "")));
+
+    assertThat(print(order)).extracting(ReceiptLine::text).contains("For: Zoe Bronte");
+  }
+
+  @Test
+  void lines_anonymousOrderWithoutNote_skipsThoseLines() {
+    PrintableOrder order =
+        with(PrintableOrders.pickup(), b -> b.customer(new Customer("", "")).due(DueTime.UNKNOWN));
+
+    assertThat(print(order))
+        .extracting(ReceiptLine::text)
+        .noneMatch(line ->
+            line.startsWith("For:") || line.startsWith("ORDER NOTE") || line.contains("READY"));
+  }
+}
