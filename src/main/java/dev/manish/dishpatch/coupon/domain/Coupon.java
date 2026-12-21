@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.OptimisticLock;
 
 /**
@@ -68,6 +69,8 @@ public class Coupon extends TenantOwnedEntity {
   private Instant archivedAt;
 
   @OneToMany(mappedBy = "coupon", cascade = CascadeType.ALL, orphanRemoval = true)
+  // A page of coupons loads its limits in one query per batch, not one per coupon.
+  @BatchSize(size = 100)
   // The limits have no version of their own, so changing them raises the coupon's.
   @OptimisticLock(excluded = false)
   private List<CouponScope> scopes = new ArrayList<>();
@@ -101,6 +104,38 @@ public class Coupon extends TenantOwnedEntity {
   }
 
   /**
+   * Replaces the code, terms and limits. Orders that already used the coupon keep what they got.
+   *
+   * @param code the code, without spaces, up to 50 characters
+   * @param description a note for staff; blank for none
+   * @param terms what it gives and when
+   * @param scopes who and what it is limited to
+   * @throws IllegalArgumentException if the code or description does not fit
+   */
+  public void change(String code, String description, CouponTerms terms, CouponScopes scopes) {
+    this.code = code(code);
+    this.description = description(description);
+    apply(terms);
+    limitTo(scopes);
+  }
+
+  /**
+   * Archives the coupon, so no order can use it. Archiving an archived coupon changes nothing.
+   *
+   * @param now the time of the change
+   */
+  public void archive(Instant now) {
+    if (archivedAt == null) {
+      archivedAt = now;
+    }
+  }
+
+  /** Brings an archived coupon back, so orders can use it within its dates and limits again. */
+  public void restore() {
+    archivedAt = null;
+  }
+
+  /**
    * The code as the restaurant wrote it.
    *
    * @return the code
@@ -116,6 +151,24 @@ public class Coupon extends TenantOwnedEntity {
    */
   public Optional<String> getDescription() {
     return Optional.ofNullable(description);
+  }
+
+  /**
+   * When the coupon was archived.
+   *
+   * @return the time, or empty while orders can use it
+   */
+  public Optional<Instant> getArchivedAt() {
+    return Optional.ofNullable(archivedAt);
+  }
+
+  /**
+   * The version for optimistic locking, sent as the {@code ETag}.
+   *
+   * @return the version
+   */
+  public long getVersion() {
+    return version;
   }
 
   /**
@@ -191,12 +244,23 @@ public class Coupon extends TenantOwnedEntity {
     firstOrderOnly = terms.firstOrderOnly();
   }
 
+  /**
+   * Keeps the limits that stay and adds or removes only the others. Hibernate inserts before it
+   * deletes, so dropping a limit and adding it back would trip the unique constraint.
+   */
   private void limitTo(CouponScopes limits) {
-    scopes.clear();
-    limits.locations().forEach(id -> scopes.add(new CouponScope(this, ScopeKind.LOCATION, id)));
-    limits.customers().forEach(id -> scopes.add(new CouponScope(this, ScopeKind.CUSTOMER, id)));
-    limits.items().forEach(id -> scopes.add(new CouponScope(this, ScopeKind.ITEM, id)));
-    limits.categories().forEach(id -> scopes.add(new CouponScope(this, ScopeKind.CATEGORY, id)));
+    Map<ScopeKind, Set<UUID>> wanted =
+        Map.of(
+            ScopeKind.LOCATION, limits.locations(),
+            ScopeKind.CUSTOMER, limits.customers(),
+            ScopeKind.ITEM, limits.items(),
+            ScopeKind.CATEGORY, limits.categories());
+    scopes.removeIf(scope -> !wanted.get(scope.getKind()).contains(scope.target()));
+    wanted.forEach((kind, targets) ->
+        targets.stream()
+            .filter(target ->
+                scopes.stream().noneMatch(s -> s.getKind() == kind && s.target().equals(target)))
+            .forEach(target -> scopes.add(new CouponScope(this, kind, target))));
   }
 
   private static String code(String code) {

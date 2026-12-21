@@ -25,8 +25,8 @@ import org.junit.jupiter.api.Test;
 /** The Cloudinary store against a local stand-in for Cloudinary's API. */
 class CloudinaryImageStoreTest {
 
-  private static final String API_KEY = TestData.secret("", 15);
-  private static final String API_SECRET = TestData.secret("", 27);
+  private static final String TEST_API_KEY = TestData.secret("", 15);
+  private static final String TEST_API_SECRET = TestData.secret("", 27);
 
   private HttpServer server;
   private volatile int status;
@@ -42,7 +42,7 @@ class CloudinaryImageStoreTest {
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.createContext("/", this::answer);
     server.start();
-    cloudinary = new Cloudinary("cloudinary://%s:%s@demo".formatted(API_KEY, API_SECRET));
+    cloudinary = new Cloudinary("cloudinary://%s:%s@demo".formatted(TEST_API_KEY, TEST_API_SECRET));
     cloudinary.config.uploadPrefix = "http://127.0.0.1:%d".formatted(server.getAddress().getPort());
     store =
         new CloudinaryImageStore(
@@ -64,9 +64,9 @@ class CloudinaryImageStoreTest {
     params.put("timestamp", 1_700_000_000L);
     assertThat(ticket.signature())
         .isEqualTo(
-            cloudinary.apiSignRequest(params, API_SECRET, cloudinary.config.signatureVersion));
+            cloudinary.apiSignRequest(params, TEST_API_SECRET, cloudinary.config.signatureVersion));
     assertThat(ticket.uploadUrl()).isEqualTo("https://api.cloudinary.com/v1_1/demo/image/upload");
-    assertThat(ticket.apiKey()).isEqualTo(API_KEY);
+    assertThat(ticket.apiKey()).isEqualTo(TEST_API_KEY);
     assertThat(ticket.timestamp()).isEqualTo(1_700_000_000L);
   }
 
