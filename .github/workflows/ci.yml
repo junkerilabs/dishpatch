@@ -61,13 +61,17 @@ jobs:
             echo "::error::More than one migration has version: $duplicates"
             exit 1
           fi
-          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             echo "No base commit to compare with; skipping the order check."
             exit 0
           fi
+          if ! git cat-file -e "$BASE_SHA^{commit}"; then
+            echo "::error::Base commit $BASE_SHA is not in the clone; cannot check migration order."
+            exit 1
+          fi
           latest=$(git ls-tree --name-only "$BASE_SHA" "$dir/" | versions | tail -n 1)
           status=0
-          for added in $(git diff --name-only --diff-filter=A "$BASE_SHA" HEAD -- "$dir" | versions); do
+          for added in $(git diff --no-renames --name-only --diff-filter=A "$BASE_SHA" HEAD -- "$dir" | versions); do
             if [ "$(printf '%s\n%s\n' "$added" "$latest" | sort -V | tail -n 1)" != "$added" ] \
               || [ "$added" = "$latest" ]; then
               echo "::error::Migration V$added is not above V$latest, the latest on the base branch. Renumber it to the next free number."
