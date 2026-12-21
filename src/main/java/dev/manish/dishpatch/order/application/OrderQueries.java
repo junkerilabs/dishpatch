@@ -109,16 +109,31 @@ public class OrderQueries {
   @Transactional(readOnly = true)
   public Detail detail(OrderViewer viewer, UUID orderId) {
     Order order =
-        orders
-            .findById(orderId)
-            .filter(viewer::maySee)
-            .orElseThrow(
-                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+        orders.findById(orderId).filter(viewer::maySee).orElseThrow(OrderQueries::notFound);
+    return detailOf(order);
+  }
+
+  /**
+   * An order the caller may see, with its status history.
+   *
+   * @param order the order, with its lines
+   * @return the order's detail
+   */
+  Detail detailOf(Order order) {
     List<StatusChange> changes =
-        history.findByOrderIdOrderByChangedAtAscIdAsc(orderId, Limit.of(MAX_HISTORY)).stream()
+        history.findByOrderIdOrderByChangedAtAscIdAsc(order.getId(), Limit.of(MAX_HISTORY)).stream()
             .map(OrderQueries::change)
             .toList();
     return new Detail(OrderViews.view(order), order.getFulfillment(), order.getVersion(), changes);
+  }
+
+  /**
+   * The answer for an order that does not exist or that the caller may not see.
+   *
+   * @return the exception to throw
+   */
+  static DomainException notFound() {
+    return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }
 
   private static Summary summary(Order order) {

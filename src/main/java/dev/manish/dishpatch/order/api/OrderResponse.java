@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * One order in full (KAN-97): its lines and amounts as stored when it was placed, never today's
@@ -46,6 +47,22 @@ public record OrderResponse(
     List<OrderHistoryEntry> history) {
 
   static OrderResponse of(Detail detail) {
+    return build(detail, OrderHistoryEntry::of);
+  }
+
+  /**
+   * An order as its guest sees it: the same, except the history does not say which staff member
+   * made each change.
+   *
+   * @param detail the order
+   * @return the response
+   */
+  static OrderResponse forGuest(Detail detail) {
+    return build(detail, OrderHistoryEntry::withoutStaff);
+  }
+
+  private static OrderResponse build(
+      Detail detail, Function<StatusChange, OrderHistoryEntry> entry) {
     OrderView order = detail.order();
     return new OrderResponse(
         order.id(),
@@ -61,7 +78,7 @@ public record OrderResponse(
         OrderTotals.of(order.totals()),
         order.payment(),
         order.specialInstructions(),
-        detail.history().stream().map(OrderHistoryEntry::of).toList());
+        detail.history().stream().map(entry).toList());
   }
 
   /**
@@ -206,6 +223,15 @@ public record OrderResponse(
           change.from().orElse(null),
           change.to(),
           change.changedBy().orElse(null),
+          change.reason().orElse(null),
+          change.changedAt());
+    }
+
+    static OrderHistoryEntry withoutStaff(StatusChange change) {
+      return new OrderHistoryEntry(
+          change.from().orElse(null),
+          change.to(),
+          null,
           change.reason().orElse(null),
           change.changedAt());
     }
