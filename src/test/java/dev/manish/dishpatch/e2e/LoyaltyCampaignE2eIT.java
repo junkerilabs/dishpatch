@@ -55,7 +55,7 @@ class LoyaltyCampaignE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            CAMPAIGNS + "/" + campaign,
+            "%s/%s".formatted(CAMPAIGNS, campaign),
             multiplier(TestData.title(), "3.00"),
             headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
@@ -68,7 +68,7 @@ class LoyaltyCampaignE2eIT extends ApiE2eTest {
     manager
         .send(
             HttpMethod.DELETE,
-            CAMPAIGNS + "/" + campaign,
+            "%s/%s".formatted(CAMPAIGNS, campaign),
             null,
             headers -> headers.setIfMatch("\"1\""))
         .expectStatus()
@@ -76,13 +76,13 @@ class LoyaltyCampaignE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.DELETE,
-            CAMPAIGNS + "/" + campaign,
+            "%s/%s".formatted(CAMPAIGNS, campaign),
             null,
             headers -> headers.setIfMatch("\"1\""))
         .expectStatus()
         .isNoContent();
     manager
-        .get(CAMPAIGNS + "/" + campaign)
+        .get("%s/%s".formatted(CAMPAIGNS, campaign))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -92,7 +92,7 @@ class LoyaltyCampaignE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.POST,
-            CAMPAIGNS + "/" + campaign + "/restore",
+            "%s/%s/restore".formatted(CAMPAIGNS, campaign),
             null,
             headers -> headers.setIfMatch("\"2\""))
         .expectStatus()

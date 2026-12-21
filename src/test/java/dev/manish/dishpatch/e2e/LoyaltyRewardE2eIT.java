@@ -52,7 +52,7 @@ class LoyaltyRewardE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            REWARDS + "/" + reward,
+            "%s/%s".formatted(REWARDS, reward),
             freeItem(item, TestData.title(), 250),
             headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
@@ -64,16 +64,22 @@ class LoyaltyRewardE2eIT extends ApiE2eTest {
         .isEqualTo(250);
     manager
         .send(
-            HttpMethod.DELETE, REWARDS + "/" + reward, null, headers -> headers.setIfMatch("\"1\""))
+            HttpMethod.DELETE,
+            "%s/%s".formatted(REWARDS, reward),
+            null,
+            headers -> headers.setIfMatch("\"1\""))
         .expectStatus()
         .isForbidden();
     owner
         .send(
-            HttpMethod.DELETE, REWARDS + "/" + reward, null, headers -> headers.setIfMatch("\"1\""))
+            HttpMethod.DELETE,
+            "%s/%s".formatted(REWARDS, reward),
+            null,
+            headers -> headers.setIfMatch("\"1\""))
         .expectStatus()
         .isNoContent();
     manager
-        .get(REWARDS + "/" + reward)
+        .get("%s/%s".formatted(REWARDS, reward))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -83,7 +89,7 @@ class LoyaltyRewardE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.POST,
-            REWARDS + "/" + reward + "/restore",
+            "%s/%s/restore".formatted(REWARDS, reward),
             null,
             headers -> headers.setIfMatch("\"2\""))
         .expectStatus()

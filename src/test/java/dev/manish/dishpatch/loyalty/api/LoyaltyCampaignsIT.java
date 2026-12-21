@@ -235,7 +235,7 @@ class LoyaltyCampaignsIT {
     assertIds(get(CAMPAIGNS).param("status", "SCHEDULED"), scheduled);
     assertIds(get(CAMPAIGNS).param("status", "ARCHIVED"), archived);
     assertIds(get(CAMPAIGNS).param("type", "FIRST_ORDER"));
-    as("MANAGER", tenants.owner(), get(CAMPAIGNS + "/" + running))
+    as("MANAGER", tenants.owner(), get("%s/%s".formatted(CAMPAIGNS, running)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.pointsAwarded").value(55))
@@ -257,7 +257,7 @@ class LoyaltyCampaignsIT {
     as("OWNER", tenants.owner(), update(campaign, "\"0\"", changed))
         .andExpect(status().isPreconditionFailed())
         .andExpect(matchesContract());
-    as("OWNER", tenants.owner(), put(CAMPAIGNS + "/" + campaign).content(changed))
+    as("OWNER", tenants.owner(), put("%s/%s".formatted(CAMPAIGNS, campaign)).content(changed))
         .andExpect(status().isPreconditionRequired());
     as("OWNER", tenants.owner(), archive(campaign, "\"1\"")).andExpect(status().isNoContent());
     as("OWNER", tenants.owner(), update(campaign, "\"2\"", changed))
@@ -272,14 +272,15 @@ class LoyaltyCampaignsIT {
     bonus(member(tenants.owner()), UUID.fromString(campaign), 30);
 
     as("OWNER", tenants.owner(), archive(campaign, "\"0\"")).andExpect(status().isNoContent());
-    as("MANAGER", tenants.owner(), get(CAMPAIGNS + "/" + campaign))
+    as("MANAGER", tenants.owner(), get("%s/%s".formatted(CAMPAIGNS, campaign)))
         .andExpect(jsonPath("$.status").value("ARCHIVED"))
         .andExpect(jsonPath("$.pointsAwarded").value(30));
 
     as(
             "OWNER",
             tenants.owner(),
-            post(CAMPAIGNS + "/" + campaign + "/restore").header(HttpHeaders.IF_MATCH, "\"1\""))
+            post("%s/%s/restore".formatted(CAMPAIGNS, campaign))
+                .header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"2\""))
@@ -294,7 +295,7 @@ class LoyaltyCampaignsIT {
   void campaigns_areKeptApartByRestaurant_andOnlyOwnersChangeThem() throws Exception {
     String campaign = multiplier(true, null, null);
 
-    as("OWNER", tenants.other(), get(CAMPAIGNS + "/" + campaign))
+    as("OWNER", tenants.other(), get("%s/%s".formatted(CAMPAIGNS, campaign)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
     as("OWNER", tenants.other(), archive(campaign, "\"0\"")).andExpect(status().isNotFound());
@@ -376,11 +377,13 @@ class LoyaltyCampaignsIT {
   }
 
   private MockHttpServletRequestBuilder update(String id, String ifMatch, String body) {
-    return put(CAMPAIGNS + "/" + id).header(HttpHeaders.IF_MATCH, ifMatch).content(body);
+    return put("%s/%s".formatted(CAMPAIGNS, id))
+        .header(HttpHeaders.IF_MATCH, ifMatch)
+        .content(body);
   }
 
   private static MockHttpServletRequestBuilder archive(String id, String ifMatch) {
-    return delete(CAMPAIGNS + "/" + id).header(HttpHeaders.IF_MATCH, ifMatch);
+    return delete("%s/%s".formatted(CAMPAIGNS, id)).header(HttpHeaders.IF_MATCH, ifMatch);
   }
 
   private String idOf(MvcResult result) throws Exception {

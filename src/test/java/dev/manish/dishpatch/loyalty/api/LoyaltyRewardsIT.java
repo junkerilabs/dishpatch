@@ -199,7 +199,7 @@ class LoyaltyRewardsIT {
     as(
             "OWNER",
             tenants.owner(),
-            delete(REWARDS + "/" + archived).header(HttpHeaders.IF_MATCH, "\"0\""))
+            delete("%s/%s".formatted(REWARDS, archived)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isNoContent());
     String free =
         idOf(
@@ -235,13 +235,13 @@ class LoyaltyRewardsIT {
     redemption(member, UUID.fromString(reward), "REDEEM_REVERSAL", 100, first);
     redemption(member, UUID.fromString(reward), "REDEEM", -100, null);
 
-    as("MANAGER", tenants.owner(), get(REWARDS + "/" + reward))
+    as("MANAGER", tenants.owner(), get("%s/%s".formatted(REWARDS, reward)))
         .andExpect(jsonPath("$.redemptionCount").value(1))
         .andExpect(jsonPath("$.status").value("ACTIVE"));
 
     redemption(member, UUID.fromString(reward), "REDEEM", -100, null);
 
-    as("MANAGER", tenants.owner(), get(REWARDS + "/" + reward))
+    as("MANAGER", tenants.owner(), get("%s/%s".formatted(REWARDS, reward)))
         .andExpect(jsonPath("$.redemptionCount").value(2))
         .andExpect(jsonPath("$.status").value("SOLD_OUT"));
     assertIds(get(REWARDS).param("status", "SOLD_OUT"), reward);
@@ -255,7 +255,7 @@ class LoyaltyRewardsIT {
     as(
             "OWNER",
             tenants.owner(),
-            put(REWARDS + "/" + reward)
+            put("%s/%s".formatted(REWARDS, reward))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(amountOffBody(name, true, 7, null, null, null)))
         .andExpect(status().isOk())
@@ -266,7 +266,7 @@ class LoyaltyRewardsIT {
     as(
             "OWNER",
             tenants.owner(),
-            put(REWARDS + "/" + reward)
+            put("%s/%s".formatted(REWARDS, reward))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(amountOffBody(name, true, 8, null, null, null)))
         .andExpect(status().isPreconditionFailed())
@@ -274,17 +274,18 @@ class LoyaltyRewardsIT {
     as(
             "OWNER",
             tenants.owner(),
-            put(REWARDS + "/" + reward).content(amountOffBody(name, true, 8, null, null, null)))
+            put("%s/%s".formatted(REWARDS, reward))
+                .content(amountOffBody(name, true, 8, null, null, null)))
         .andExpect(status().isPreconditionRequired());
     as(
             "OWNER",
             tenants.owner(),
-            delete(REWARDS + "/" + reward).header(HttpHeaders.IF_MATCH, "\"1\""))
+            delete("%s/%s".formatted(REWARDS, reward)).header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isNoContent());
     as(
             "OWNER",
             tenants.owner(),
-            put(REWARDS + "/" + reward)
+            put("%s/%s".formatted(REWARDS, reward))
                 .header(HttpHeaders.IF_MATCH, "\"2\"")
                 .content(amountOffBody(name, true, 8, null, null, null)))
         .andExpect(status().isConflict())
@@ -300,9 +301,9 @@ class LoyaltyRewardsIT {
     as(
             "OWNER",
             tenants.owner(),
-            delete(REWARDS + "/" + reward).header(HttpHeaders.IF_MATCH, "\"0\""))
+            delete("%s/%s".formatted(REWARDS, reward)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isNoContent());
-    as("MANAGER", tenants.owner(), get(REWARDS + "/" + reward))
+    as("MANAGER", tenants.owner(), get("%s/%s".formatted(REWARDS, reward)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("ARCHIVED"))
         .andExpect(jsonPath("$.redemptionCount").value(1))
@@ -311,7 +312,7 @@ class LoyaltyRewardsIT {
     as(
             "OWNER",
             tenants.owner(),
-            post(REWARDS + "/" + reward + "/restore").header(HttpHeaders.IF_MATCH, "\"1\""))
+            post("%s/%s/restore".formatted(REWARDS, reward)).header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"2\""))
@@ -327,19 +328,19 @@ class LoyaltyRewardsIT {
   void rewards_areKeptApartByRestaurant_andOnlyOwnersChangeThem() throws Exception {
     String reward = amountOff(TestData.title(), true, 1, null, null, null);
 
-    as("OWNER", tenants.other(), get(REWARDS + "/" + reward))
+    as("OWNER", tenants.other(), get("%s/%s".formatted(REWARDS, reward)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
     as(
             "OWNER",
             tenants.other(),
-            post(REWARDS + "/" + reward + "/restore").header(HttpHeaders.IF_MATCH, "\"0\""))
+            post("%s/%s/restore".formatted(REWARDS, reward)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isNotFound());
     as("OWNER", tenants.other(), get(REWARDS)).andExpect(jsonPath("$.content").isEmpty());
     as(
             "MANAGER",
             tenants.owner(),
-            delete(REWARDS + "/" + reward).header(HttpHeaders.IF_MATCH, "\"0\""))
+            delete("%s/%s".formatted(REWARDS, reward)).header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isForbidden());
     as("STAFF", tenants.owner(), get(REWARDS)).andExpect(status().isForbidden());
   }
