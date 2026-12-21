@@ -374,7 +374,7 @@ public class LocationManagementController {
     StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
   }
 
-  private static ResponseEntity<AdminLocationResponse> respond(AdminLocation location) {
+  static ResponseEntity<AdminLocationResponse> respond(AdminLocation location) {
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(location.version()).formattedTag())
         .body(AdminLocationResponse.of(location));

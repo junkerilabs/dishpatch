@@ -319,6 +319,14 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/closure", MANAGERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/maps-config", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/image-uploads", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/image",
+              MANAGERS,
+              json("publicId", "dishpatch/matrix/locations/missing")),
+          new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/image", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
