@@ -5,6 +5,8 @@ import dev.manish.dishpatch.printing.application.Printers.PrinterStatus;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.PrinterState;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +29,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,14 +52,17 @@ public class PrinterController {
   private static final SortAllowlist SORTS = SortAllowlist.of();
 
   private final Printers printers;
+  private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param printers reads and changes printers
+   * @param managedLocations reads the locations a staff member works at
    */
-  public PrinterController(Printers printers) {
+  public PrinterController(Printers printers, ManagedLocations managedLocations) {
     this.printers = printers;
+    this.managedLocations = managedLocations;
   }
 
   /**
@@ -79,7 +86,10 @@ public class PrinterController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public PagedModel<PrinterResponse> listPrinters(
-      @PathVariable UUID locationId, @ParameterObject Pageable pageable) {
+      @PathVariable UUID locationId,
+      @ParameterObject Pageable pageable,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return new PagedModel<>(
         printers.list(locationId, SORTS.apply(pageable)).map(PrinterResponse::from));
   }
@@ -104,7 +114,11 @@ public class PrinterController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public PrinterResponse getPrinter(@PathVariable UUID locationId, @PathVariable UUID printerId) {
+  public PrinterResponse getPrinter(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     return PrinterResponse.from(printers.get(locationId, printerId));
   }
 
@@ -145,7 +159,10 @@ public class PrinterController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<PrinterResponse> addPrinter(
-      @PathVariable UUID locationId, @RequestBody AddPrinterRequest request) {
+      @PathVariable UUID locationId,
+      @RequestBody AddPrinterRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     PrinterStatus added = printers.add(locationId, request.cpuId(), request.name(), request.role());
     URI location =
         URI.create(
@@ -172,9 +189,17 @@ public class PrinterController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<Void> removePrinter(
-      @PathVariable UUID locationId, @PathVariable UUID printerId) {
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
     printers.remove(locationId, printerId);
     return ResponseEntity.noContent().build();
+  }
+
+  /** Staff and managers act only at their own locations (BR-007). */
+  private void worksAt(Jwt accessToken, UUID locationId) {
+    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
   }
 
   /**
