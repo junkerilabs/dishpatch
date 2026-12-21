@@ -30,7 +30,7 @@ class ReviewE2eIT extends ApiE2eTest {
     owner.signIn(ownerEmail, PASSWORD);
     ApiSession shopper = browser(tenant);
     UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
-    String reviews = "/api/v1/locations/" + locationId + "/reviews";
+    String reviews = "/api/v1/locations/%s/reviews".formatted(locationId);
 
     String review =
         owner
