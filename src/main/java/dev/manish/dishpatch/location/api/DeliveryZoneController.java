@@ -90,7 +90,8 @@ public class DeliveryZoneController {
       @PathVariable UUID locationId, @Valid @RequestBody DeliveryZoneRequest request) {
     DeliveryZone zone = zones.create(locationId, request.toShape(), request.toTerms());
     return ResponseEntity.created(
-            URI.create("/api/v1/admin/locations/" + locationId + "/delivery-zones/" + zone.getId()))
+            URI.create(
+                "/api/v1/admin/locations/%s/delivery-zones/%s".formatted(locationId, zone.getId())))
         .eTag(IfMatch.etag(zone.getVersion()).formattedTag())
         .body(DeliveryZoneResponse.of(zone));
   }

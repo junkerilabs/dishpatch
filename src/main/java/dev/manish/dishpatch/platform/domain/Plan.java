@@ -140,7 +140,8 @@ public class Plan extends AuditedEntity {
       }
       int scale = Math.max(currency.getDefaultFractionDigits(), 0);
       if (price.stripTrailingZeros().scale() > scale) {
-        throw new IllegalArgumentException("The price has more decimals than " + currency + " has");
+        throw new IllegalArgumentException(
+            "The price has more decimals than %s has".formatted(currency));
       }
       price = price.setScale(scale);
       if (trialDays < 0 || trialDays > 365) {

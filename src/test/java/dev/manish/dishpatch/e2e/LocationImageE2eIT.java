@@ -47,7 +47,7 @@ class LocationImageE2eIT extends ApiE2eTest {
             .toString();
     String folder =
         owner
-            .post("/api/v1/admin/locations/" + location + "/image-uploads", null)
+            .post("/api/v1/admin/locations/%s/image-uploads".formatted(location), null)
             .expectStatus()
             .isOk()
             .expectBody(Map.class)
@@ -55,23 +55,24 @@ class LocationImageE2eIT extends ApiE2eTest {
             .getResponseBody()
             .get("folder")
             .toString();
-    store.upload(folder + "/front", "jpg", 50_000, 1200, 800);
+    String front = "%s/front".formatted(folder);
+    store.upload(front, "jpg", 50_000, 1200, 800);
 
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/admin/locations/" + location + "/image",
-            Map.of("publicId", folder + "/front"),
+            "/api/v1/admin/locations/%s/image".formatted(location),
+            Map.of("publicId", front),
             headers -> {})
         .expectStatus()
         .isOk();
 
     browser(tenant)
-        .get("/api/v1/locations/" + location)
+        .get("/api/v1/locations/%s".formatted(location))
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.imageUrl")
-        .isEqualTo("https://res.cloudinary.example/" + folder + "/front.jpg");
+        .isEqualTo("https://res.cloudinary.example/%s.jpg".formatted(front));
   }
 }

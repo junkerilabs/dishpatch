@@ -105,7 +105,7 @@ public class LocationBilling {
             .orElseThrow(() ->
                 new DomainException(
                     LocationErrorCode.PLAN_NOT_AVAILABLE,
-                    "Plan " + change.planId() + " is not offered"));
+                    "Plan %s is not offered".formatted(change.planId())));
     Instant now = clock.instant();
     LocationSubscription.Billing after = withTrialEnd(change, plan, now);
     LocationSubscription subscription =
@@ -211,7 +211,7 @@ public class LocationBilling {
 
   private void requireLocation(UUID id) {
     if (locations.findById(id).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id);
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id));
     }
   }
 

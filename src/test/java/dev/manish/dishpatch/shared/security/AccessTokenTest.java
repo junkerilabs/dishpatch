@@ -13,6 +13,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,9 +32,9 @@ import org.springframework.security.oauth2.jwt.JwtException;
 class AccessTokenTest {
 
   private static final String ISSUER = "https://api.test.invalid";
-  private static final String CUSTOMER_KEY = "c".repeat(64);
-  private static final String STAFF_KEY = "s".repeat(64);
-  private static final String OPERATOR_KEY = "o".repeat(64);
+  private static final String CUSTOMER_KEY = TestData.secret("", 64);
+  private static final String STAFF_KEY = TestData.secret("", 64);
+  private static final String OPERATOR_KEY = TestData.secret("", 64);
   private static final Instant NOW = Instant.parse("2026-12-18T12:00:00Z");
   private static final UUID USER = UUID.fromString("0b1f4c7e-3c2a-4f1e-9d7a-5a8e2c6b1d40");
   private static final UUID TENANT = UUID.fromString("7d2e9a10-6b4c-4c3f-8e21-9f0a1b2c3d4e");
@@ -221,7 +222,7 @@ class AccessTokenTest {
 
   @Test
   void decode_afterRotation_acceptsOldTokensUntilTheOldKeyIsRemoved() {
-    String newKey = "n".repeat(64);
+    String newKey = TestData.secret("", 64);
     String oldToken =
         issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of()).value();
     AccessTokenProperties rotated = properties(List.of(newKey, CUSTOMER_KEY));

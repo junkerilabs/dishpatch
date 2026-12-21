@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.FilterChain;
 import java.time.Instant;
 import java.util.UUID;
@@ -111,7 +112,9 @@ class TenantMatchFilterTest {
   void anonymousCaller_passes() throws Exception {
     signIn(
         new AnonymousAuthenticationToken(
-            "key", "anonymous", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+            TestData.secret("", 16),
+            "anonymous",
+            AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
 
     try (TenantContext.Scope scope = TenantContext.open(PASTA)) {
       filter.doFilter(request, response, chain);
@@ -127,7 +130,7 @@ class TenantMatchFilterTest {
 
   private static JwtAuthenticationToken token(String tenant) {
     Jwt.Builder jwt =
-        Jwt.withTokenValue("token")
+        Jwt.withTokenValue(TestData.secret("", 40))
             .header("alg", "HS256")
             .subject("user")
             .issuedAt(Instant.EPOCH)

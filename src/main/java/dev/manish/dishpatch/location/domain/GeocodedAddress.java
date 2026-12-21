@@ -48,7 +48,7 @@ public class GeocodedAddress extends TenantOwnedEntity {
   public GeocodedAddress(
       String normalizedAddress, Optional<Coordinates> found, Instant geocodedAt) {
     this.normalizedAddress = Objects.requireNonNull(normalizedAddress, "normalizedAddress");
-    refresh(found, geocodedAt);
+    apply(found, geocodedAt);
   }
 
   /**
@@ -57,7 +57,11 @@ public class GeocodedAddress extends TenantOwnedEntity {
    * @param found where the address is, or empty when Google found nothing
    * @param geocodedAt when Google answered
    */
-  public final void refresh(Optional<Coordinates> found, Instant geocodedAt) {
+  public void refresh(Optional<Coordinates> found, Instant geocodedAt) {
+    apply(found, geocodedAt);
+  }
+
+  private void apply(Optional<Coordinates> found, Instant geocodedAt) {
     this.point =
         found
             .map(at -> WGS84.createPoint(new Coordinate(at.longitude(), at.latitude())))

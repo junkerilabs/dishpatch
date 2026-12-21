@@ -124,7 +124,7 @@ public class UserManagementController {
       @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody InviteRequest request) {
     User user =
         staff.invite(callerId(accessToken), request.email(), request.name(), request.role());
-    return ResponseEntity.created(URI.create("/api/v1/admin/users/" + user.getId()))
+    return ResponseEntity.created(URI.create("/api/v1/admin/users/%s".formatted(user.getId())))
         .body(AdminUserResponse.of(user));
   }
 

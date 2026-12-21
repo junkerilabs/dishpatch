@@ -1,9 +1,11 @@
 version = 1
 
-# Unit and integration tests (*Test, *IT) both live under src/test. They are analyzed
-# with DeepSource's test rules instead of the production rules, not skipped.
+# Unit and integration tests (*Test, *IT) live under src/test, and the Gatling load tests under
+# load-tests. They are analyzed with DeepSource's test rules instead of the production rules, not
+# skipped.
 test_patterns = [
   "src/test/**",
+  "load-tests/**",
 ]
 
 # Keep in sync with sonar.exclusions in pom.xml.

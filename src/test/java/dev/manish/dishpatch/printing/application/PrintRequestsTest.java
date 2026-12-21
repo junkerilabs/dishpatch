@@ -1,0 +1,275 @@
+package dev.manish.dishpatch.printing.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import com.github.kagkarlsson.scheduler.SchedulerClient;
+import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
+import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderPaid;
+import dev.manish.dishpatch.order.OrderPlaced;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderStatusChanged;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.printing.domain.AutoPrint;
+import dev.manish.dishpatch.printing.domain.PrintDocument;
+import dev.manish.dishpatch.printing.domain.PrintOptions;
+import dev.manish.dishpatch.printing.domain.PrintReason;
+import dev.manish.dishpatch.printing.domain.Printer;
+import dev.manish.dishpatch.printing.domain.PrinterRole;
+import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
+
+class PrintRequestsTest {
+
+  private static final Instant NOW = Instant.parse("2026-12-20T01:00:00Z");
+  private static final UUID LOCATION = UUID.randomUUID();
+  private static final UUID ORDER = UUID.randomUUID();
+  private static final UUID STAFF = UUID.randomUUID();
+
+  private final SchedulerClient scheduler = mock(SchedulerClient.class);
+  private final PrintSettings settings = mock(PrintSettings.class);
+  private final OrderLookup orders = mock(OrderLookup.class);
+  private final PrinterRepository printers = mock(PrinterRepository.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private final PrintRequests requests =
+      new PrintRequests(
+          scheduler, settings, orders, printers, events, Clock.fixed(NOW, ZoneOffset.UTC));
+  private TenantContext.Scope tenant;
+
+  @BeforeEach
+  void bindTenant() {
+    tenant = TenantContext.open(UUID.randomUUID());
+  }
+
+  @AfterEach
+  void unbindTenant() {
+    tenant.close();
+  }
+
+  @Test
+  void orderPlaced_whereOrdersPrintOnPlacement_schedulesOneAutomaticTask() {
+    printsAutomatically(AutoPrint.ON_PLACED);
+
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+
+    PrintTask task = scheduled("auto:%s".formatted(ORDER));
+    assertThat(task.reason()).isEqualTo(PrintReason.AUTOMATIC);
+    assertThat(task.locationId()).isEqualTo(LOCATION);
+    assertThat(task.orderId()).isEqualTo(ORDER);
+    assertThat(task.document()).isNull();
+  }
+
+  @Test
+  void orderPlaced_whereOrdersPrintLaterOrNever_schedulesNothing() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+
+    printsAutomatically(AutoPrint.OFF);
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void orderAccepted_whereOrdersPrintOnAcceptance_schedulesOneAutomaticTask() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CONFIRMED, NOW));
+
+    assertThat(scheduled("auto:%s".formatted(ORDER)).reason()).isEqualTo(PrintReason.AUTOMATIC);
+  }
+
+  @Test
+  void orderPlaced_awaitingItsCardPayment_schedulesNothing() {
+    printsAutomatically(AutoPrint.ON_PLACED);
+    OrderView unpaid = mock(OrderView.class);
+    given(unpaid.payment()).willReturn(OrderView.Payment.AWAITING_CARD_PAYMENT);
+    given(orders.find(ORDER)).willReturn(Optional.of(unpaid));
+
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void cardPaymentRecorded_whereOrdersPrintOnPlacement_schedulesTheSameSingleTask() {
+    printsAutomatically(AutoPrint.ON_PLACED);
+
+    requests.onOrderPaid(new OrderPaid(ORDER, LOCATION));
+
+    assertThat(scheduled("auto:%s".formatted(ORDER)).reason()).isEqualTo(PrintReason.AUTOMATIC);
+  }
+
+  @Test
+  void cardPaymentRecorded_whereOrdersPrintOnAcceptanceOrNever_schedulesNothing() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+    requests.onOrderPaid(new OrderPaid(ORDER, LOCATION));
+
+    printsAutomatically(AutoPrint.OFF);
+    requests.onOrderPaid(new OrderPaid(ORDER, LOCATION));
+
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void recoveredPayment_movingThePendingOrderStraightToPreparing_schedulesOneAutomaticTask() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.PREPARING, NOW));
+
+    assertThat(scheduled("auto:%s".formatted(ORDER)).reason()).isEqualTo(PrintReason.AUTOMATIC);
+  }
+
+  @Test
+  void repeatedAcceptance_asksForTheSameSingleTask() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+    OrderStatusChanged accepted =
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.PREPARING, NOW);
+
+    requests.onOrderStatusChanged(accepted);
+    requests.onOrderStatusChanged(accepted);
+
+    ArgumentCaptor<SchedulableInstance<PrintTask>> captor =
+        ArgumentCaptor.forClass(SchedulableInstance.class);
+    verify(scheduler, times(2)).scheduleIfNotExists(captor.capture());
+    assertThat(captor.getAllValues())
+        .extracting(SchedulableInstance::getId)
+        .containsOnly("auto:%s".formatted(ORDER));
+  }
+
+  @Test
+  void otherStatusChange_schedulesNothing() {
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.CONFIRMED, OrderStatus.PREPARING, NOW));
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CANCELLED, NOW));
+
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void reprint_ofAnOrderAtTheLocation_schedulesItAndAuditsTheRequest() {
+    OrderView order = mock(OrderView.class);
+    given(order.locationId()).willReturn(LOCATION);
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
+
+    requests.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF);
+
+    PrintTask task =
+        scheduled("reprint:%s:CUSTOMER_RECEIPT:%d".formatted(ORDER, NOW.toEpochMilli()));
+    assertThat(task.reason()).isEqualTo(PrintReason.REPRINT);
+    assertThat(task.document()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
+    assertThat(task.requestedBy()).isEqualTo(STAFF);
+    verify(events)
+        .publishEvent(
+            new AuditEvent(
+                "ORDER_REPRINT_REQUESTED",
+                AuditEvent.Outcome.SUCCESS,
+                STAFF,
+                "order",
+                ORDER.toString()));
+  }
+
+  @Test
+  void reprint_ofAnOrderAtAnotherLocationOrUnknown_isNotFound() {
+    OrderView order = mock(OrderView.class);
+    given(order.locationId()).willReturn(UUID.randomUUID());
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
+
+    assertThatThrownBy(() -> requests.reprint(LOCATION, ORDER, PrintDocument.KITCHEN_TICKET, STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
+    assertThatThrownBy(() ->
+            requests.reprint(LOCATION, UUID.randomUUID(), PrintDocument.KITCHEN_TICKET, STAFF))
+        .isInstanceOf(DomainException.class);
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  @Test
+  void reprint_ofTestPageOrNoDocument_isValidationFailure() {
+    for (PrintDocument document : new PrintDocument[] {PrintDocument.TEST_PAGE, null}) {
+      assertThatThrownBy(() -> requests.reprint(LOCATION, ORDER, document, STAFF))
+          .isInstanceOfSatisfying(
+              DomainException.class,
+              e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.VALIDATION_FAILED));
+    }
+  }
+
+  @Test
+  void testPrint_onPrinterAtTheLocation_schedulesTestPageAndAuditsIt() {
+    UUID printerId = UUID.randomUUID();
+    given(printers.findByIdAndLocationId(printerId, LOCATION))
+        .willReturn(Optional.of(new Printer(LOCATION, "CPU1", "Kitchen", PrinterRole.KITCHEN)));
+
+    requests.testPrint(LOCATION, printerId, STAFF);
+
+    PrintTask task = scheduled("test:%s:%d".formatted(printerId, NOW.toEpochMilli()));
+    assertThat(task.reason()).isEqualTo(PrintReason.TEST);
+    assertThat(task.document()).isEqualTo(PrintDocument.TEST_PAGE);
+    assertThat(task.printerId()).isEqualTo(printerId);
+    verify(events)
+        .publishEvent(
+            new AuditEvent(
+                "PRINTER_TEST_REQUESTED",
+                AuditEvent.Outcome.SUCCESS,
+                STAFF,
+                "printer",
+                printerId.toString()));
+  }
+
+  @Test
+  void testPrint_onAnUnknownPrinter_isNotFound() {
+    assertThatThrownBy(() -> requests.testPrint(LOCATION, UUID.randomUUID(), STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
+  }
+
+  private void printsAutomatically(AutoPrint when) {
+    PrintOptions options =
+        new PrintOptions(
+            when,
+            PrintOptions.DEFAULT.customerCopies(),
+            PrintOptions.DEFAULT.kitchenCopies(),
+            PrintOptions.DEFAULT.charset(),
+            PrintOptions.DEFAULT.codeTable(),
+            PrintOptions.DEFAULT.receipt());
+    given(settings.current(LOCATION)).willReturn(options);
+  }
+
+  @SuppressWarnings("unchecked")
+  private PrintTask scheduled(String instanceId) {
+    ArgumentCaptor<SchedulableInstance<PrintTask>> captor =
+        ArgumentCaptor.forClass(SchedulableInstance.class);
+    verify(scheduler).scheduleIfNotExists(captor.capture());
+    SchedulableInstance<PrintTask> instance = captor.getValue();
+    assertThat(instance.getId()).isEqualTo(instanceId);
+    assertThat(instance.getNextExecutionTime(NOW)).isEqualTo(NOW);
+    return instance.getTaskInstance().getData();
+  }
+}
