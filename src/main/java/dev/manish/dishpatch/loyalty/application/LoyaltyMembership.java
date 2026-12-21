@@ -267,6 +267,7 @@ public class LoyaltyMembership {
         member == null ? null : member.getLeftAt().orElse(null),
         balance,
         terms.pointsDiscountEnabled() ? terms.valueOf(balance, VALUE_SCALE) : null,
+        member == null ? 0 : member.getPointsOwed(),
         member == null ? 0 : member.getLifetimePoints(),
         member == null ? null : member.getLastActivityAt().orElse(null),
         expiresAt,
@@ -345,6 +346,8 @@ public class LoyaltyMembership {
    * @param balance the points they can spend
    * @param balanceValue what those points take off at the block value, two places; {@code null}
    *     when paying with points is off
+   * @param pointsOwed the points they owe because a refund took back points they had already spent
+   *     (BR-015); their next earnings pay these back first
    * @param lifetimePoints the points earned all time, less reversed earns
    * @param lastActivityAt their last earn, bonus, redemption or adjustment, or {@code null}
    * @param expiresAt when the whole balance expires without more activity, or {@code null} when
@@ -363,6 +366,7 @@ public class LoyaltyMembership {
       Instant leftAt,
       int balance,
       BigDecimal balanceValue,
+      int pointsOwed,
       int lifetimePoints,
       Instant lastActivityAt,
       Instant expiresAt,

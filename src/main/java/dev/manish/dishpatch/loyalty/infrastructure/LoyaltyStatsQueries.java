@@ -29,7 +29,8 @@ public class LoyaltyStatsQueries {
                  OR (entry_type = 'ADJUSTMENT' AND points > 0)), 0) AS issued,
              COALESCE(-SUM(points) FILTER (WHERE entry_type IN ('REDEEM', 'REDEEM_REVERSAL')), 0)
                  AS redeemed,
-             COALESCE(-SUM(points) FILTER (WHERE entry_type = 'EARN_REVERSAL'), 0) AS reversed,
+             COALESCE(-SUM(points) FILTER (WHERE entry_type IN
+                 ('EARN_REVERSAL', 'SIGNUP_BONUS_REVERSAL', 'OWED_RECOVERY')), 0) AS reversed,
              COALESCE(-SUM(points) FILTER (WHERE entry_type = 'EXPIRY'), 0) AS expired,
              COALESCE(-SUM(points) FILTER (WHERE entry_type = 'ADJUSTMENT' AND points < 0), 0)
                  AS adjusted_out

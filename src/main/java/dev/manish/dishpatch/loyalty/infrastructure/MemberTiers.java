@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.loyalty.infrastructure;
 
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -8,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
@@ -17,28 +20,32 @@ import org.springframework.stereotype.Component;
  * Plain SQL, so a batch is one query instead of one per member.
  *
  * <p>Qualifying points are the sum of the ledger rows that count toward a tier (earns, campaign and
- * birthday bonuses and reversed earns, ADR 0018) since the start of the tier window.
+ * birthday bonuses, reversed earns and points owed paid back, ADR 0018) since the start of the tier
+ * window.
  */
 @Component
 public class MemberTiers {
 
   // The rows stay locked until the batch commits, so two refreshes running at once take turns on
-  // each member: the second sees the tier the first wrote and records no second change.
-  private static final String PAGE =
+  // each member: the second sees the tier the first wrote and records no second change. %s is the
+  // rest of the WHERE clause: a batch after a member, or one member.
+  private static final String MEMBERS =
       """
       SELECT m.id, m.tier_id, m.tier_override_id, m.tier_override_until,
              COALESCE((SELECT SUM(e.points)
                          FROM loyalty_ledger_entries e
                         WHERE e.tenant_id = m.tenant_id AND e.member_id = m.id
-                          AND e.entry_type IN
-                              ('EARN', 'CAMPAIGN_BONUS', 'BIRTHDAY_BONUS', 'EARN_REVERSAL')
+                          AND e.entry_type IN ('EARN', 'CAMPAIGN_BONUS', 'BIRTHDAY_BONUS',
+                                               'EARN_REVERSAL', 'OWED_RECOVERY')
                           AND e.created_at >= :since), 0) AS qualifying_points
         FROM loyalty_members m
-       WHERE m.tenant_id = :tenantId AND m.id > :after
-       ORDER BY m.id
-       LIMIT :limit
+       WHERE m.tenant_id = :tenantId AND %s
          FOR UPDATE OF m
       """;
+
+  private static final String PAGE = MEMBERS.formatted("m.id > :after ORDER BY m.id LIMIT :limit");
+
+  private static final String ONE = MEMBERS.formatted("m.id = :memberId");
 
   // The version moves too, so a staff change to the member saved from an older read fails rather
   // than writing the old tier back.
@@ -95,16 +102,39 @@ public class MemberTiers {
   public List<MemberTier> page(UUID after, Instant since, int limit) {
     return jdbc.sql(PAGE)
         .param("after", after == null ? FIRST : after)
-        .param("since", since == null ? EVER : OffsetDateTime.ofInstant(since, ZoneOffset.UTC))
+        .param("since", since(since))
         .param("limit", limit)
-        .query((row, number) ->
-            new MemberTier(
-                row.getObject("id", UUID.class),
-                row.getObject("tier_id", UUID.class),
-                row.getObject("tier_override_id", UUID.class),
-                instant(row.getObject("tier_override_until", OffsetDateTime.class)),
-                row.getLong("qualifying_points")))
+        .query(MemberTiers::memberTier)
         .list();
+  }
+
+  /**
+   * One member, with the tier they have and their qualifying points, locked until the transaction
+   * ends, for a refresh after their points moved.
+   *
+   * @param memberId the member
+   * @param since the start of the tier window, or {@code null} for every month
+   * @return the member, or empty when the current tenant has no such member
+   */
+  public Optional<MemberTier> one(UUID memberId, Instant since) {
+    return jdbc.sql(ONE)
+        .param("memberId", memberId)
+        .param("since", since(since))
+        .query(MemberTiers::memberTier)
+        .optional();
+  }
+
+  private static OffsetDateTime since(Instant since) {
+    return since == null ? EVER : OffsetDateTime.ofInstant(since, ZoneOffset.UTC);
+  }
+
+  private static MemberTier memberTier(ResultSet row, int number) throws SQLException {
+    return new MemberTier(
+        row.getObject("id", UUID.class),
+        row.getObject("tier_id", UUID.class),
+        row.getObject("tier_override_id", UUID.class),
+        instant(row.getObject("tier_override_until", OffsetDateTime.class)),
+        row.getLong("qualifying_points"));
   }
 
   /**

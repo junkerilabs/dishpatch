@@ -196,7 +196,7 @@ public class MemberDirectory {
             """
             SELECT x.* FROM (
               SELECT m.id AS member_id, m.user_id, u.name, u.email, m.created_at, m.balance,
-                     m.lifetime_points, m.last_activity_at, m.left_at,
+                     m.points_owed, m.lifetime_points, m.last_activity_at, m.left_at,
                      CASE WHEN :tiersEnabled THEN COALESCE(ot.id, rt.id) END AS tier_id,
                      CASE WHEN :tiersEnabled THEN COALESCE(ot.name, rt.name) END AS tier_name,
                      (:tiersEnabled AND ot.id IS NOT NULL) AS overridden,
@@ -233,6 +233,7 @@ public class MemberDirectory {
         row.getString("email"),
         instant(row.getObject("created_at", OffsetDateTime.class)),
         row.getInt("balance"),
+        row.getInt("points_owed"),
         row.getInt("lifetime_points"),
         instant(row.getObject("last_activity_at", OffsetDateTime.class)),
         instant(row.getObject("left_at", OffsetDateTime.class)),

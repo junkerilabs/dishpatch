@@ -89,6 +89,7 @@ public class LoyaltyMemberAdminController {
           "Email",
           "Tier",
           "Balance",
+          "Points owed",
           "Lifetime points",
           "Last activity",
           "Points expire",
@@ -194,6 +195,7 @@ public class LoyaltyMemberAdminController {
                       member.email(),
                       member.tierName(),
                       member.balance(),
+                      member.pointsOwed(),
                       member.lifetimePoints(),
                       member.lastActivityAt(),
                       summary.expiresAt(),
@@ -529,6 +531,8 @@ public class LoyaltyMemberAdminController {
    * @param joinedAt when they became a member
    * @param leftAt when they opted out; absent while in the program
    * @param balance the points they can spend
+   * @param pointsOwed the points they owe because a refund took back points they had already spent;
+   *     their next earnings pay these back first
    * @param lifetimePoints the points earned all time
    * @param lastActivityAt their last earn, bonus, redemption or adjustment
    * @param expiresAt when their balance expires without more activity
@@ -543,6 +547,7 @@ public class LoyaltyMemberAdminController {
       Instant joinedAt,
       Instant leftAt,
       int balance,
+      int pointsOwed,
       int lifetimePoints,
       Instant lastActivityAt,
       Instant expiresAt,
@@ -559,6 +564,7 @@ public class LoyaltyMemberAdminController {
           member.joinedAt(),
           member.leftAt(),
           member.balance(),
+          member.pointsOwed(),
           member.lifetimePoints(),
           member.lastActivityAt(),
           summary.expiresAt(),

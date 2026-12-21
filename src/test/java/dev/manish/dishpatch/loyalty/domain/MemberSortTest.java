@@ -71,6 +71,7 @@ class MemberSortTest {
         "ana@example.com",
         JOINED,
         120,
+        0,
         900,
         lastActivity,
         null,

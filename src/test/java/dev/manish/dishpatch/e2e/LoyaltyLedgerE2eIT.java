@@ -60,7 +60,7 @@ class LoyaltyLedgerE2eIT extends ApiE2eTest {
         .contains(customerEmail);
     assertThat(download(manager, "/members/export", "members"))
         .contains(customerId.toString())
-        .contains(",120,120,");
+        .contains(",120,0,120,");
     assertThat(download(manager, "/redemptions/export", "redemptions").lines())
         .containsExactly("Date,Member,Email,Redeemed,Points spent,Order,Reversed at");
   }
