@@ -208,6 +208,22 @@ class LoyaltyLedgerListsIT {
   }
 
   @Test
+  void transactionExport_readsInBatches_keepingEveryRowInOrder() throws Exception {
+    // More rows than one database fetch, so the export reads through the cursor more than once.
+    int rows = 1_201;
+    UUID cy = user(tenant, TestData.fullName());
+    for (int i = 0; i < rows; i++) {
+      give(cy, Type.EARN, 1);
+    }
+
+    List<String> lines = lines(export(get(LOYALTY + "/transactions/export")));
+
+    assertThat(lines).hasSize(rows + 1);
+    assertThat(lines.get(1)).contains(",EARN,1,%d,".formatted(rows));
+    assertThat(lines.get(rows)).contains(",EARN,1,1,");
+  }
+
+  @Test
   void memberAndRedemptionExports_followTheirFilters_andStayInTheirRestaurant() throws Exception {
     UUID ana = user(tenant, "Ana %s".formatted(token));
     UUID cy = user(tenant, "Cy %s".formatted(token));

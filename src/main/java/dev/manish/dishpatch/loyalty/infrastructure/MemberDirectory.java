@@ -108,7 +108,9 @@ public class MemberDirectory {
    * @param rows takes each member
    */
   public void eachMember(MemberSearch search, int limit, Consumer<MemberListing> rows) {
-    members(search, null, limit).query((RowCallbackHandler) row -> rows.accept(member(row, 0)));
+    members(search, null, limit)
+        .withFetchSize(LedgerReports.EXPORT_FETCH_SIZE)
+        .query((RowCallbackHandler) row -> rows.accept(member(row, 0)));
   }
 
   /**

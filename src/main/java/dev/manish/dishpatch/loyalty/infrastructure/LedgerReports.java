@@ -29,6 +29,13 @@ import org.springframework.stereotype.Component;
 @Component
 public class LedgerReports {
 
+  /**
+   * Rows an export reads from the database at a time. The exports run in a read-only transaction,
+   * so with a positive fetch size the PostgreSQL driver reads through a cursor instead of loading
+   * every row before the first is written.
+   */
+  static final int EXPORT_FETCH_SIZE = 500;
+
   // A redemption is given back when a row reverses it.
   static final String NOT_REVERSED =
       """
@@ -75,6 +82,7 @@ public class LedgerReports {
    */
   public void eachEntry(LedgerSearch search, int limit, Consumer<LedgerLine> rows) {
     entriesQuery(search, null, null, limit)
+        .withFetchSize(EXPORT_FETCH_SIZE)
         .query((RowCallbackHandler) row -> rows.accept(entry(row, 0)));
   }
 
@@ -103,6 +111,7 @@ public class LedgerReports {
    */
   public void eachRedemption(RedemptionSearch search, int limit, Consumer<Redemption> rows) {
     redemptionsQuery(search, null, null, limit)
+        .withFetchSize(EXPORT_FETCH_SIZE)
         .query((RowCallbackHandler) row -> rows.accept(redemption(row, 0)));
   }
 
