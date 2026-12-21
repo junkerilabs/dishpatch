@@ -1,0 +1,163 @@
+package dev.manish.dishpatch.payment.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.integration.IntegrationProvider;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class PaymentTest {
+
+  private final UUID order = UUID.randomUUID();
+  private final UUID location = UUID.randomUUID();
+
+  @Test
+  void stripe_keepsTheAttemptAndTheAmount() {
+    Payment payment =
+        Payment.stripe(
+            order,
+            location,
+            2,
+            "pi_1",
+            PaymentStatus.REQUIRES_PAYMENT_METHOD,
+            Money.of("12.5", "USD"));
+
+    assertThat(payment.getOrderId()).isEqualTo(order);
+    assertThat(payment.getLocationId()).isEqualTo(location);
+    assertThat(payment.getAttempt()).isEqualTo(2);
+    assertThat(payment.getProvider()).isEqualTo(IntegrationProvider.STRIPE);
+    assertThat(payment.getExternalId()).isEqualTo("pi_1");
+    assertThat(payment.getAmount()).isEqualTo(Money.of("12.50", "USD"));
+    assertThat(payment.isLive()).isTrue();
+  }
+
+  @Test
+  void cancelledAttempts_areNoLongerLive() {
+    Payment payment = payment(PaymentStatus.PROCESSING);
+
+    assertThat(payment.update(PaymentStatus.CANCELED)).isTrue();
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    assertThat(payment.isLive()).isFalse();
+  }
+
+  @Test
+  void finishedPayments_ignoreLateReportsOfEarlierStatuses() {
+    Payment succeeded = payment(PaymentStatus.PROCESSING);
+    succeeded.update(PaymentStatus.SUCCEEDED);
+    Payment cancelled = payment(PaymentStatus.CANCELED);
+
+    assertThat(succeeded.update(PaymentStatus.PROCESSING)).isFalse();
+    assertThat(succeeded.update(PaymentStatus.SUCCEEDED)).isFalse();
+    assertThat(cancelled.update(PaymentStatus.REQUIRES_PAYMENT_METHOD)).isFalse();
+    assertThat(cancelled.update(PaymentStatus.SUCCEEDED)).isFalse();
+    assertThat(succeeded.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(cancelled.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+  }
+
+  @Test
+  void succeededAfterCancel_flagsOnlyCancelledAttempts_once() {
+    Payment cancelled = payment(PaymentStatus.CANCELED);
+    Payment processing = payment(PaymentStatus.PROCESSING);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+
+    assertThat(cancelled.flagSucceededAfterCancel(at)).isTrue();
+    assertThat(cancelled.flagSucceededAfterCancel(at.plusSeconds(60))).isFalse();
+    assertThat(processing.flagSucceededAfterCancel(at)).isFalse();
+
+    assertThat(cancelled.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    assertThat(cancelled.getFlagReason()).contains(Payment.SUCCEEDED_AFTER_CANCEL);
+    assertThat(cancelled.getFlaggedAt()).contains(at);
+    assertThat(processing.getFlagReason()).isEmpty();
+  }
+
+  @Test
+  void flag_saysWhyAndWhen() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+
+    assertThat(payment.getFlagReason()).isEmpty();
+    String reason =
+        PaymentMismatch.describe(List.of(PaymentMismatch.AMOUNT, PaymentMismatch.CURRENCY));
+
+    assertThat(payment.flag(reason, at)).isTrue();
+    assertThat(payment.flag("A second reason.", at.plusSeconds(60))).isFalse();
+
+    assertThat(payment.getFlagReason())
+        .contains(
+            """
+            The payment does not match its order: the amount paid differs from the order total, \
+            the currency paid differs from the order currency.\
+            """);
+    assertThat(payment.getFlaggedAt()).contains(at);
+  }
+
+  @Test
+  void flagDispute_leadsAnEarlierFlag_andKeepsItsReason() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+    payment.flag("x".repeat(Payment.MAX_FLAG_REASON), at);
+
+    assertThat(payment.flagDispute("Disputed (reason: fraudulent).", at.plusSeconds(60))).isTrue();
+    assertThat(payment.flagDispute("Disputed (reason: fraudulent).", at.plusSeconds(120)))
+        .isFalse();
+
+    assertThat(payment.getFlagReason())
+        .hasValueSatisfying(reason ->
+            assertThat(reason)
+                .startsWith("Disputed (reason: fraudulent). Earlier: xxx")
+                .hasSize(Payment.MAX_FLAG_REASON));
+    assertThat(payment.getFlaggedAt()).contains(at.plusSeconds(60));
+  }
+
+  @Test
+  void flagDispute_ofAnUnflaggedPayment_isPlainFlag() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+
+    assertThat(payment.flagDispute("Disputed (reason: fraudulent).", at)).isTrue();
+
+    assertThat(payment.getFlagReason()).contains("Disputed (reason: fraudulent).");
+    assertThatThrownBy(() -> payment.flagDispute(" ", at))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void flag_needsReason() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant now = Instant.now();
+
+    String tooLong = "x".repeat(Payment.MAX_FLAG_REASON + 1);
+
+    assertThatThrownBy(() -> payment.flag(" ", now)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> payment.flag(tooLong, now))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> PaymentMismatch.describe(List.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void attempts_countFromOne() {
+    Money amount = Money.of("1", "USD");
+
+    assertThatThrownBy(
+            () -> Payment.stripe(order, location, 0, "pi_1", PaymentStatus.PROCESSING, amount))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void stripeStatuses_areReadInTheirOwnCase() {
+    assertThat(PaymentStatus.fromStripe("requires_payment_method"))
+        .isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    assertThatThrownBy(() -> PaymentStatus.fromStripe("unheard_of"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private Payment payment(PaymentStatus status) {
+    return Payment.stripe(order, location, 1, "pi_1", status, Money.of("1", "USD"));
+  }
+}

@@ -535,6 +535,10 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment",
+              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
               PUBLIC,
               json("id", "evt_test", "type", "payment_intent.succeeded")),
