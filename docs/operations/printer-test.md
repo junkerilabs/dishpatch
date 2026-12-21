@@ -43,14 +43,7 @@ docker compose up -d --wait
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-Wait for `Started DishpatchApplication`. On a checkout from before Dec 21 (before #127), the
-application stops at startup with `Unable to find suitable method for url`. Start it with the
-migration URL named instead:
-
-```bash
-SPRING_FLYWAY_URL=jdbc:postgresql://localhost:5432/dishpatch \
-  ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
-```
+Wait for `Started DishpatchApplication`.
 
 When macOS asks whether Docker may accept incoming network connections, allow it.
 
