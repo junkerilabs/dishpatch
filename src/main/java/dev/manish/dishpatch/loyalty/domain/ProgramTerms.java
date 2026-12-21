@@ -144,14 +144,21 @@ public record ProgramTerms(
    * @return the amount
    */
   public Money valueOf(int points, Currency currency) {
-    BigDecimal amount =
-        BigDecimal.valueOf(points)
-            .multiply(redeemValue)
-            .divide(
-                BigDecimal.valueOf(redeemPoints),
-                currency.getDefaultFractionDigits(),
-                RoundingMode.DOWN);
-    return new Money(amount, currency);
+    return new Money(valueOf(points, currency.getDefaultFractionDigits()), currency);
+  }
+
+  /**
+   * What points are worth at the block value, rounded down to the given scale; for reports that
+   * span every location, so have no one currency.
+   *
+   * @param points the points, zero or more
+   * @param scale the decimal places to keep
+   * @return the amount
+   */
+  public BigDecimal valueOf(long points, int scale) {
+    return BigDecimal.valueOf(points)
+        .multiply(redeemValue)
+        .divide(BigDecimal.valueOf(redeemPoints), scale, RoundingMode.DOWN);
   }
 
   /**

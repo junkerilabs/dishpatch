@@ -4,8 +4,8 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
 /**
- * Why points cannot be posted or paid with. The pay-with-points reasons are checked in the order
- * listed here.
+ * Why points cannot be posted or paid with, and why a change to the program is refused. The
+ * pay-with-points reasons are checked in the order listed here.
  */
 public enum LoyaltyErrorCode implements ErrorCode {
 
@@ -32,7 +32,29 @@ public enum LoyaltyErrorCode implements ErrorCode {
 
   /** The points would pay more of the order than the program allows. */
   LOYALTY_POINTS_OVER_LIMIT(
-      HttpStatus.UNPROCESSABLE_CONTENT, "Points can pay only part of this order");
+      HttpStatus.UNPROCESSABLE_CONTENT, "Points can pay only part of this order"),
+
+  /** Another tier that is not archived has the same name, in any case. */
+  LOYALTY_TIER_NAME_TAKEN(HttpStatus.CONFLICT, "A tier with that name already exists"),
+
+  /** Another tier that is not archived starts at the same points. */
+  LOYALTY_TIER_THRESHOLD_TAKEN(
+      HttpStatus.CONFLICT, "Another tier already starts at that many points"),
+
+  /** The program already has as many tiers as it may. */
+  LOYALTY_TIER_LIMIT(HttpStatus.UNPROCESSABLE_CONTENT, "The program has the most tiers it may"),
+
+  /** The tier a change names does not exist, or is archived. */
+  LOYALTY_TIER_UNKNOWN(HttpStatus.UNPROCESSABLE_CONTENT, "That tier doesn't exist"),
+
+  /** A location a change names does not exist, or is archived. */
+  LOYALTY_LOCATION_UNKNOWN(HttpStatus.UNPROCESSABLE_CONTENT, "That location doesn't exist"),
+
+  /** The tier, reward or campaign is archived, so it must be restored before it is changed. */
+  LOYALTY_ARCHIVED(HttpStatus.CONFLICT, "Restore it before changing it"),
+
+  /** A report's dates or time zone are not valid. */
+  LOYALTY_INVALID_PERIOD(HttpStatus.BAD_REQUEST, "The period is not valid");
 
   private final HttpStatus status;
   private final String title;

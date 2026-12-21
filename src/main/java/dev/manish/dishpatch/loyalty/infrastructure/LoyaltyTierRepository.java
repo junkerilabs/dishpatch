@@ -1,8 +1,12 @@
 package dev.manish.dishpatch.loyalty.infrastructure;
 
 import dev.manish.dishpatch.loyalty.domain.LoyaltyTier;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves the current tenant's loyalty tiers. */
@@ -23,4 +27,35 @@ public interface LoyaltyTierRepository extends Repository<LoyaltyTier, UUID> {
    * @return the tier, or empty when the current tenant has none with that id
    */
   Optional<LoyaltyTier> findById(UUID id);
+
+  /**
+   * A page of the tiers that are not archived.
+   *
+   * @param pageable the page and its sort
+   * @return the tiers
+   */
+  Page<LoyaltyTier> findByArchivedAtIsNull(Pageable pageable);
+
+  /**
+   * A page of every tier, archived ones included.
+   *
+   * @param pageable the page and its sort
+   * @return the tiers
+   */
+  Page<LoyaltyTier> findAllBy(Pageable pageable);
+
+  /**
+   * The tiers members can reach: switched on and not archived.
+   *
+   * @return the tiers, in no particular order
+   */
+  @BoundedResult("a program has at most LoyaltyTiers.MAX_TIERS tiers that are not archived")
+  List<LoyaltyTier> findByArchivedAtIsNullAndActiveTrue();
+
+  /**
+   * Counts the tiers that are not archived.
+   *
+   * @return the count
+   */
+  long countByArchivedAtIsNull();
 }

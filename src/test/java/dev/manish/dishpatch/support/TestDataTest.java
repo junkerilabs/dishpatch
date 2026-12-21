@@ -31,4 +31,11 @@ class TestDataTest {
     assertThat(TestData.password()).matches("[A-Za-z0-9]{20}");
     assertThat(TestData.fullName()).isNotBlank();
   }
+
+  @Test
+  void title_isShortAndUnique() {
+    String first = TestData.title();
+
+    assertThat(first).isNotBlank().hasSizeLessThanOrEqualTo(40).isNotEqualTo(TestData.title());
+  }
 }
