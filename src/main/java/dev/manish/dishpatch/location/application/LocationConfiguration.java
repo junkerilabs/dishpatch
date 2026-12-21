@@ -51,16 +51,6 @@ class LocationConfiguration {
   }
 
   /**
-   * The rule method security checks for location-scoped endpoints, named {@code locationAccess}.
-   *
-   * @return the rule
-   */
-  @Bean(LocationAccess.NAME)
-  LocationAccess locationAccess() {
-    return new LocationAccess();
-  }
-
-  /**
    * Public location reads with their open-now status.
    *
    * @param cache the cached copies

@@ -18,6 +18,8 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestLocations;
+import dev.manish.dishpatch.support.TestStaff;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -117,7 +119,7 @@ class LocationMapsIT {
   void mapsConfig_givesStaffTheBrowserKeyOnly() throws Exception {
     String id = create();
 
-    as("MANAGER", get("%s/%s/maps-config".formatted(ADMIN, id)))
+    asManagerOf(id, get("%s/%s/maps-config".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.browserKey").value(BROWSER_KEY));
@@ -125,9 +127,30 @@ class LocationMapsIT {
 
   @Test
   void mapsConfig_unknownLocation_isNotFound() throws Exception {
-    as("MANAGER", get("%s/%s/maps-config".formatted(ADMIN, UUID.randomUUID())))
+    as("OWNER", get("%s/%s/maps-config".formatted(ADMIN, UUID.randomUUID())))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
+  }
+
+  @Test
+  void managerOfAnotherLocation_isRefusedThisLocationsMap() throws Exception {
+    String id = create();
+    String elsewhere =
+        TestLocations.insert(JdbcClient.create(dataSource), tenant.getId()).toString();
+
+    for (MockHttpServletRequestBuilder request :
+        List.of(
+            get("%s/%s/maps-config".formatted(ADMIN, id)),
+            post("%s/%s/geocode".formatted(ADMIN, id)))) {
+      asManagerOf(elsewhere, request)
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    }
+    assertThat(QUERIES).isEmpty();
+    as("OWNER", get("%s/%s/maps-config".formatted(ADMIN, id)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.browserKey").value(BROWSER_KEY));
   }
 
   @Test
@@ -135,13 +158,13 @@ class LocationMapsIT {
     String id = create();
     REPLIES.add(Reply.ok(FOUND));
 
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(jsonPath("$.latitude").value("40.7506"))
         .andExpect(jsonPath("$.longitude").value("-73.9972"));
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
 
     assertThat(QUERIES).hasSize(1);
     assertThat(QUERIES.getFirst())
@@ -149,7 +172,7 @@ class LocationMapsIT {
         .contains("key=%s".formatted(SERVER_KEY));
     assertThat(auditActions(id))
         .containsExactly("LOCATION_CREATED", "LOCATION_GEOCODED", "LOCATION_GEOCODED");
-    as("MANAGER", get("%s/%s".formatted(ADMIN, id)))
+    asManagerOf(id, get("%s/%s".formatted(ADMIN, id)))
         .andExpect(jsonPath("$.latitude").value("40.7506"));
   }
 
@@ -158,11 +181,11 @@ class LocationMapsIT {
     String id = create();
     REPLIES.add(Reply.ok("{\"status\": \"ZERO_RESULTS\", \"results\": []}"));
 
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isUnprocessableContent())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("ADDRESS_NOT_FOUND"));
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isUnprocessableContent());
 
     assertThat(QUERIES).hasSize(1);
@@ -175,7 +198,7 @@ class LocationMapsIT {
     REPLIES.add(Reply.ok(FOUND));
     String id = create();
 
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.latitude").value("40.7506"));
 
@@ -189,7 +212,7 @@ class LocationMapsIT {
       REPLIES.add(new Reply(200, FOUND, Duration.ofSeconds(1)));
     }
 
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id)))
         .andExpect(status().isBadGateway())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("MAPS_UNAVAILABLE"))
@@ -209,7 +232,7 @@ class LocationMapsIT {
                 .formatted(SERVER_KEY)));
 
     MvcResult result =
-        as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id)))
+        asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id)))
             .andExpect(status().isBadGateway())
             .andExpect(jsonPath("$.code").value("MAPS_UNAVAILABLE"))
             .andReturn();
@@ -222,7 +245,7 @@ class LocationMapsIT {
   void cleanup_removesAnswersOlderThanTheLifetimeOnly() throws Exception {
     String id = create();
     REPLIES.add(Reply.ok(FOUND));
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
 
     expiredGeocodes.removeOlderThanLifetime(Instant.now());
     assertThat(storedAnswers()).isEqualTo(1);
@@ -236,13 +259,13 @@ class LocationMapsIT {
     String id = create();
     REPLIES.add(Reply.ok(FOUND));
     REPLIES.add(Reply.ok(FOUND));
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
     JdbcClient.create(dataSource)
         .sql("update geocoded_addresses set geocoded_at = ? where tenant_id = ?")
         .params(OffsetDateTime.now(ZoneOffset.UTC).minusDays(31), tenant.getId())
         .update();
 
-    as("MANAGER", post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
+    asManagerOf(id, post("%s/%s/geocode".formatted(ADMIN, id))).andExpect(status().isOk());
 
     assertThat(QUERIES).hasSize(2);
   }
@@ -294,11 +317,25 @@ class LocationMapsIT {
     return json.readTree(result.getResponse().getContentAsString()).get("id").asString();
   }
 
+  /** A manager who works at the location (BR-007). */
+  private ResultActions asManagerOf(String locationId, MockHttpServletRequestBuilder request)
+      throws Exception {
+    return as(
+        "MANAGER",
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource), tenant.getId(), UUID.fromString(locationId)),
+        request);
+  }
+
+  /** A caller in no location: owners act at every one, a manager at none (BR-007). */
   private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+    return as(role, UUID.randomUUID(), request);
+  }
+
+  private ResultActions as(String role, UUID userId, MockHttpServletRequestBuilder request)
+      throws Exception {
     String token =
-        tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role))
-            .value();
+        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role)).value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

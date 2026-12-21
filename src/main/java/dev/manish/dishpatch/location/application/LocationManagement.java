@@ -11,6 +11,7 @@ import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -63,14 +64,22 @@ public class LocationManagement {
   }
 
   /**
-   * A page of the restaurant's locations, archived ones left out.
+   * A page of the restaurant's locations, archived ones left out: every location for an owner, the
+   * ones they work at for a staff member or manager (BR-007).
    *
+   * @param staff the signed-in worker
    * @param pageable the page, already checked against the sort allow-list
    * @return the locations
    */
   @Transactional(readOnly = true)
-  public Page<AdminLocation> list(Pageable pageable) {
-    return locations.findAllBy(pageable).map(AdminLocation::of);
+  public Page<AdminLocation> list(StaffMember staff, Pageable pageable) {
+    if (staff.everyLocation()) {
+      return locations.findAllBy(pageable).map(AdminLocation::of);
+    }
+    if (staff.locationIds().isEmpty()) {
+      return Page.empty(pageable);
+    }
+    return locations.findAllByIdIn(staff.locationIds(), pageable).map(AdminLocation::of);
   }
 
   /**

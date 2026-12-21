@@ -17,6 +17,7 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -122,8 +123,8 @@ class LocationManagementIT {
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
         .andExpect(jsonPath("$.name").value("Main Street"));
 
-    as(
-            "MANAGER",
+    asManagerOf(
+            id,
             put("%s/%s".formatted(ADMIN, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content(details()))
@@ -237,7 +238,7 @@ class LocationManagementIT {
     mvc.perform(get("/api/v1/locations/{id}", id).header("X-Tenant", tenant.getSlug()))
         .andExpect(jsonPath("$.openNow").value(true));
 
-    as("MANAGER", post("%s/%s/closure".formatted(ADMIN, id)).content("{}"))
+    asManagerOf(id, post("%s/%s/closure".formatted(ADMIN, id)).content("{}"))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.closedUntil").exists());
@@ -245,7 +246,7 @@ class LocationManagementIT {
         .andExpect(jsonPath("$.openNow").value(false))
         .andExpect(jsonPath("$.nextOpening").exists());
 
-    as("MANAGER", delete("%s/%s/closure".formatted(ADMIN, id)))
+    asManagerOf(id, delete("%s/%s/closure".formatted(ADMIN, id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.closedUntil").doesNotExist());
@@ -313,6 +314,51 @@ class LocationManagementIT {
   }
 
   @Test
+  void managerOfAnotherLocation_isRefusedThisLocation() throws Exception {
+    String id = create("main");
+    String elsewhere = create("uptown");
+    String date = LocalDate.now().plusDays(5).toString();
+
+    for (MockHttpServletRequestBuilder request :
+        List.of(
+            get("%s/%s".formatted(ADMIN, id)),
+            put("%s/%s".formatted(ADMIN, id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(details()),
+            put("%s/%s/hours".formatted(ADMIN, id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content("{\"windows\": []}"),
+            put("%s/%s/special-hours/%s".formatted(ADMIN, id, date))
+                .content("{\"note\": \"Closed\"}"),
+            delete("%s/%s/special-hours/%s".formatted(ADMIN, id, date)),
+            post("%s/%s/closure".formatted(ADMIN, id)).content("{}"),
+            delete("%s/%s/closure".formatted(ADMIN, id)))) {
+      asManagerOf(elsewhere, request)
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("LOCATION_NOT_ASSIGNED"));
+    }
+    assertThat(auditActions(id)).containsExactly("LOCATION_CREATED");
+  }
+
+  @Test
+  void list_showsManagersTheirOwnLocations_andOwnersEveryLocation() throws Exception {
+    String mine = create("main");
+    create("uptown");
+
+    asManagerOf(mine, get(ADMIN))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].id").value(mine))
+        .andExpect(jsonPath("$.page.totalElements").value(1));
+    as("MANAGER", get(ADMIN)).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+    as("OWNER", get(ADMIN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content.length()").value(2));
+  }
+
+  @Test
   void get_locationOfAnotherRestaurant_isNotFound() throws Exception {
     String id = create("main");
     tenant = tenants.save(new Tenant("adm-%s".formatted(UUID.randomUUID()), "Other restaurant"));
@@ -343,10 +389,24 @@ class LocationManagementIT {
     return json.readTree(result.getResponse().getContentAsString()).get("id").asString();
   }
 
+  /** A caller in no location: owners act at every one, a manager here at none (BR-007). */
   private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+    return perform(role, UUID.randomUUID(), request);
+  }
+
+  /** A manager who works at the location. */
+  private ResultActions asManagerOf(String locationId, MockHttpServletRequestBuilder request)
+      throws Exception {
+    UUID userId =
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource), tenant.getId(), UUID.fromString(locationId));
+    return perform("MANAGER", userId, request);
+  }
+
+  private ResultActions perform(String role, UUID userId, MockHttpServletRequestBuilder request)
+      throws Exception {
     TokenAudience audience = "CUSTOMER".equals(role) ? TokenAudience.CUSTOMER : TokenAudience.STAFF;
-    String token =
-        tokens.issueForTenant(audience, UUID.randomUUID(), tenant.getId(), List.of(role)).value();
+    String token = tokens.issueForTenant(audience, userId, tenant.getId(), List.of(role)).value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())
