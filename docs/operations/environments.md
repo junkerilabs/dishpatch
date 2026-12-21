@@ -218,13 +218,17 @@ can't connect on 8883, the broker can also listen for printers on plain MQTT, po
   names, phone numbers and delivery addresses, cross the internet unencrypted. Someone who can
   watch that traffic could read the tickets and use the printer's login to read its jobs or send
   false replies and heartbeats for it. Other printers and the worker stay out of reach.
-- **Before turning it on**, the owner signs off this risk, recorded in KAN-205. The host's
-  firewall then admits port 1883 only from the restaurants' public addresses (on DigitalOcean, a
-  Cloud Firewall inbound rule for TCP 1883 listing those addresses; it costs nothing). A
-  restaurant whose address changes needs the rule updated, or its printers can't connect.
+- **Before turning it on**, the owner signs off this risk, recorded in KAN-205. A firewall
+  outside the host then admits port 1883 only from the restaurants' public addresses: on
+  DigitalOcean, a Cloud Firewall inbound rule for TCP 1883 listing those addresses (it costs
+  nothing). A firewall on the host itself, such as ufw, is not enough, because Docker publishes
+  ports around it. A restaurant whose address changes needs the rule updated, or its printers
+  can't connect.
 
 To turn it on: `docker compose -f compose.yaml -f compose.plain-printers.yaml up -d`, then point
-each printer at port 1883. To turn it off, start the broker again without the second file.
+each printer at port 1883. While it is on, every command that starts or restarts the broker
+needs both files, or the broker comes back without port 1883. To turn it off, start the broker
+again without the second file.
 `DeployBrokerIT` checks that the port stays closed by default, admits only printers when turned
 on, and applies the same topic rules.
 

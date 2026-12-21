@@ -121,9 +121,10 @@ A printer signs in to the broker with its own account, named after the CPU id it
 shows ([environments](environments.md#printer-broker)).
 
 1. **Broker account.** Add `CPUID:password` to `MQTT_PRINTER_ACCOUNTS` in `.env`, with a new random
-   password, then `dc up -d --force-recreate mosquitto` so the broker rebuilds its password file. Printing pauses
-   for the restart and unsent jobs are retried. For a replacement printer, remove the old
-   printer's pair in the same change.
+   password, then `dc up -d --force-recreate mosquitto` so the broker rebuilds its password file.
+   Where the plain port is on, add `-f compose.plain-printers.yaml` after `-f compose.yaml`, or
+   the broker restarts without port 1883. Printing pauses for the restart and unsent jobs are
+   retried. For a replacement printer, remove the old printer's pair in the same change.
 2. **The printer.** Set its MQTT server to `MQTT_HOST`, port 8883 with TLS, user name its CPU id
    and the password from step 1. A printer that can't use TLS goes on the plain port only if it
    is already turned on and the restaurant's address is in the firewall rule
