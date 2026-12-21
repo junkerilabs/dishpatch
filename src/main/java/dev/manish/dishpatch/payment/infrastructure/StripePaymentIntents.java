@@ -56,7 +56,7 @@ public class StripePaymentIntents {
                 PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
                     .setEnabled(true)
                     .build())
-            .setDescription("Order " + intent.orderNumber())
+            .setDescription("Order %s".formatted(intent.orderNumber()))
             .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
             .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
             .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString())
@@ -71,7 +71,7 @@ public class StripePaymentIntents {
               .paymentIntents()
               .create(params, options));
     } catch (StripeException e) {
-      throw failed("create a payment for order " + intent.orderId(), e);
+      throw failed("create a payment for order %s".formatted(intent.orderId()), e);
     }
   }
 
@@ -88,7 +88,7 @@ public class StripePaymentIntents {
     try {
       return view(clients.account(locationId).client().v1().paymentIntents().retrieve(intentId));
     } catch (StripeException e) {
-      throw failed("read payment " + intentId, e);
+      throw failed("read payment %s".formatted(intentId), e);
     }
   }
 
@@ -169,7 +169,7 @@ public class StripePaymentIntents {
     /** Leaves the client secret out of logs. */
     @Override
     public String toString() {
-      return "Intent[id=" + id() + ", status=" + status() + "]";
+      return "Intent[id=%s, status=%s]".formatted(id(), status());
     }
   }
 }

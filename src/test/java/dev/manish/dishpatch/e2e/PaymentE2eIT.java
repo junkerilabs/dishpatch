@@ -7,6 +7,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
@@ -19,14 +21,18 @@ import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -43,6 +49,7 @@ class PaymentE2eIT extends ApiE2eTest {
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private DataSource dataSource;
 
   @AfterEach
   void resetStripe() {
@@ -69,13 +76,13 @@ class PaymentE2eIT extends ApiE2eTest {
           .isOk()
           .expectBody()
           .jsonPath("$.clientSecret")
-          .isEqualTo(intentId + "_secret_e2e")
+          .isEqualTo("%s_secret_e2e".formatted(intentId))
           .jsonPath("$.publishableKey")
           .isEqualTo(StripeStub.PUBLISHABLE_KEY)
           .jsonPath("$.status")
           .isEqualTo("REQUIRES_PAYMENT_METHOD")
           .jsonPath("$.amount")
-          .isEqualTo(2.5)
+          .isEqualTo("2.50")
           .jsonPath("$.currency")
           .isEqualTo("USD");
     }
@@ -83,7 +90,7 @@ class PaymentE2eIT extends ApiE2eTest {
     stripeApi.verify(
         1,
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
-            .withHeader("Idempotency-Key", equalTo("order-" + order + "-payment-1"))
+            .withHeader("Idempotency-Key", equalTo("order-%s-payment-1".formatted(order)))
             .withRequestBody(containing("amount=250"))
             .withRequestBody(containing("currency=usd")));
   }
@@ -118,7 +125,7 @@ class PaymentE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/locations/" + location + "/staff/" + manager,
+            "/api/v1/locations/%s/staff/%s".formatted(location, manager),
             null,
             headers -> {})
         .expectStatus()
@@ -145,6 +152,96 @@ class PaymentE2eIT extends ApiE2eTest {
         .isEqualTo("PAYMENT_NOT_NEEDED");
   }
 
+  @Test
+  void signedSuccessWebhooks_markOrdersPaid_whileMismatchesAndDisputesFlagPayments() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID paidOrder =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    UUID shortOrder =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String paidIntent = startPayment(ana, paidOrder);
+    String shortIntent = startPayment(ana, shortOrder);
+
+    String success = succeeded(tenant, location, paidOrder, paidIntent, 250);
+    StripeStub.deliver(ana, location, success, StripeStub.signed(success)).expectStatus().isOk();
+    String underpaid = succeeded(tenant, location, shortOrder, shortIntent, 249);
+    StripeStub.deliver(ana, location, underpaid, StripeStub.signed(underpaid))
+        .expectStatus()
+        .isOk();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> {
+          assertThat(paymentStatus(jdbc, paidOrder)).isEqualTo("PAID");
+          assertThat(flag(jdbc, shortIntent)).contains("amount paid differs");
+        });
+
+    String dispute = disputed(paidIntent);
+    StripeStub.deliver(ana, location, dispute, StripeStub.signed(dispute)).expectStatus().isOk();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(flag(jdbc, paidIntent)).contains("disputed"));
+    assertThat(paymentStatus(jdbc, shortOrder)).isEqualTo("PENDING");
+  }
+
+  private String startPayment(ApiSession session, UUID order) {
+    String intentId = stubIntent();
+    session.post(path(order), Map.of()).expectStatus().isOk();
+    return intentId;
+  }
+
+  private static String succeeded(
+      Tenant tenant, UUID location, UUID order, String intentId, long amount) {
+    return event(
+        "payment_intent.succeeded",
+        """
+        {"id":"%s","object":"payment_intent","amount":%d,"currency":"usd","status":"succeeded",\
+        "metadata":{"tenantId":"%s","orderId":"%s","locationId":"%s"}}\
+        """
+            .formatted(intentId, amount, tenant.getId(), order, location));
+  }
+
+  private static String disputed(String intentId) {
+    return event(
+        "charge.dispute.created",
+        """
+        {"id":"dp_%s","object":"dispute","payment_intent":"%s","reason":"fraudulent"}\
+        """
+            .formatted(TestData.hex(24), intentId));
+  }
+
+  private static String event(String type, String object) {
+    String event =
+        """
+        {"id":"evt_%s","object":"event","type":"%s","data":{"object":%s}}\
+        """;
+    return event.formatted(TestData.hex(24), type, object);
+  }
+
+  private static String paymentStatus(JdbcClient jdbc, UUID order) {
+    return jdbc.sql("select payment_status from orders where id = ?")
+        .param(order)
+        .query(String.class)
+        .single();
+  }
+
+  private static String flag(JdbcClient jdbc, String intentId) {
+    return jdbc.sql("select coalesce(flag_reason, '') from payments where external_id = ?")
+        .param(intentId)
+        .query(String.class)
+        .single();
+  }
+
   /** Saves the fixture menu and an order of its cola. */
   private UUID saveOrder(Tenant tenant, Function<UUID, NewOrder> order) {
     return TwoTenants.as(
@@ -158,26 +255,25 @@ class PaymentE2eIT extends ApiE2eTest {
 
   /** Stripe answers a create and a read of one new intent. */
   private String stubIntent() {
-    String id = "pi_" + UUID.randomUUID().toString().replace("-", "");
+    String id = "pi_%s".formatted(TestData.hex(24));
     String intent =
-        "{\"id\":\""
-            + id
-            + "\",\"object\":\"payment_intent\",\"amount\":250,\"currency\":\"usd\","
-            + "\"status\":\"requires_payment_method\",\"client_secret\":\""
-            + id
-            + "_secret_e2e\"}";
+        """
+        {"id":"%1$s","object":"payment_intent","amount":250,"currency":"usd",\
+        "status":"requires_payment_method","client_secret":"%1$s_secret_e2e"}\
+        """
+            .formatted(id);
     stripeApi.stubFor(
         post(urlPathEqualTo("/v1/payment_intents"))
             .willReturn(
                 aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
     stripeApi.stubFor(
-        get(urlPathEqualTo("/v1/payment_intents/" + id))
+        get(urlPathEqualTo("/v1/payment_intents/%s".formatted(id)))
             .willReturn(
                 aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
     return id;
   }
 
   private static String path(UUID order) {
-    return "/api/v1/orders/" + order + "/payment";
+    return "/api/v1/orders/%s/payment".formatted(order);
   }
 }

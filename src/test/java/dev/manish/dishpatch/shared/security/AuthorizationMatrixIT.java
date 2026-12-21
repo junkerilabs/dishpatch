@@ -186,7 +186,16 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT,
               "/api/v1/menu/categories/order",
               MENU_EDITORS,
-              "{\"categoryIds\":[]}"));
+              "{\"categoryIds\":[]}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment",
+              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/webhooks/stripe/{locationId}",
+              PUBLIC,
+              json("id", "evt_test", "type", "payment_intent.succeeded")));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
@@ -376,11 +385,6 @@ class AuthorizationMatrixIT {
               tokens.issueForTenant(
                   TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(caller.name())));
     };
-  }
-
-  /** Fills each path variable, such as {@code {locationId}}, with a random id. */
-  private static String withIds(String path) {
-    return PATH_VARIABLE.matcher(path).replaceAll(match -> UUID.randomUUID().toString());
   }
 
   private static String code(MockHttpServletResponse response) throws Exception {

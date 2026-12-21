@@ -101,7 +101,7 @@ public class PaymentIntents {
    * @return the key
    */
   static String idempotencyKey(UUID orderId, int attempt) {
-    return "order-" + orderId + "-payment-" + attempt;
+    return "order-%s-payment-%d".formatted(orderId, attempt);
   }
 
   private static void requirePayable(PayableOrder order) {

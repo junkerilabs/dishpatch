@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.stripe.net.Webhook;
 import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationIntegration;
@@ -11,14 +12,21 @@ import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -29,10 +37,55 @@ import org.springframework.transaction.support.TransactionTemplate;
 class StripeStub {
 
   /** The webhook secret every test location gets. */
-  static final String WEBHOOK_SECRET = "whsec_not_real";
+  static final String WEBHOOK_SECRET = TestData.secret("whsec_", 32);
 
   /** The publishable key every test location gets. */
-  static final String PUBLISHABLE_KEY = "pk_test_aaaaaaaaaaaa";
+  static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
+
+  /**
+   * Delivers a webhook as Stripe does, with the raw body and its signature header.
+   *
+   * @param session any browser session of the restaurant
+   * @param location the location whose webhook address it goes to
+   * @param event the event's JSON
+   * @param signature the Stripe-Signature header
+   * @return the response
+   */
+  static ResponseSpec deliver(ApiSession session, UUID location, String event, String signature) {
+    return session.send(
+        HttpMethod.POST,
+        "/webhooks/stripe/%s".formatted(location),
+        event.getBytes(StandardCharsets.UTF_8),
+        headers -> headers.set("Stripe-Signature", signature));
+  }
+
+  /**
+   * Signs a payload with the test locations' webhook secret, now, as Stripe signs it.
+   *
+   * @param payload the raw body
+   * @return the Stripe-Signature header
+   */
+  static String signed(String payload) {
+    return signed(payload, WEBHOOK_SECRET);
+  }
+
+  /**
+   * Signs a payload with the given webhook secret, now, as Stripe signs it.
+   *
+   * @param payload the raw body
+   * @param secret the webhook secret
+   * @return the Stripe-Signature header
+   */
+  static String signed(String payload, String secret) {
+    try {
+      long timestamp = Instant.now().getEpochSecond();
+      String signature =
+          Webhook.Util.computeHmacSha256(secret, "%d.%s".formatted(timestamp, payload));
+      return "t=%d,v1=%s".formatted(timestamp, signature);
+    } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+      throw new IllegalStateException(e);
+    }
+  }
 
   @Bean(initMethod = "start", destroyMethod = "stop")
   WireMockServer stripeApi() {
@@ -92,7 +145,8 @@ class StripeStub {
                     new LocationIntegration(location, IntegrationProvider.STRIPE);
                 stripe.replaceSettings(Map.of("publishableKey", PUBLISHABLE_KEY));
                 stripe.putSecret(
-                    "secretKey", encrypt(tenant, location, "secretKey", "sk_not_publishable"));
+                    "secretKey",
+                    encrypt(tenant, location, "secretKey", TestData.secret("sk_test_", 24)));
                 stripe.putSecret(
                     "webhookSecret", encrypt(tenant, location, "webhookSecret", WEBHOOK_SECRET));
                 stripe.enable();

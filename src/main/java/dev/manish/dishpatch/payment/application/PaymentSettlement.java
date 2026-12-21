@@ -75,11 +75,10 @@ public class PaymentSettlement {
     List<PaymentMismatch> mismatches =
         PaymentVerification.mismatches(reported, order, TenantContext.require());
     if (!mismatches.isEmpty()) {
-      if (payment.getFlagReason().isEmpty()) {
-        payment.flag(mismatches, CLOCK.instant());
-        payments.saveAndFlush(payment);
+      if (payment.flag(PaymentMismatch.describe(mismatches), CLOCK.instant())) {
         audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
       }
+      payments.saveAndFlush(payment);
       return Settlement.FLAGGED;
     }
     payments.saveAndFlush(payment);
@@ -89,6 +88,31 @@ public class PaymentSettlement {
     orders.markPaid(order.id());
     audit("PAYMENT_RECEIVED", AuditEvent.Outcome.SUCCESS, payment);
     return Settlement.PAID;
+  }
+
+  /**
+   * Flags a payment the customer disputed with their bank, so staff can answer the dispute, and
+   * audits it (KAN-115). The order keeps its status; a lost dispute is settled as a refund.
+   *
+   * @param externalId the disputed payment's provider id
+   * @param reason the provider's reason code, such as {@code fraudulent}
+   * @return {@link Settlement#FLAGGED}, or {@link Settlement#UNKNOWN} when no payment is stored
+   */
+  @Transactional
+  public Settlement dispute(String externalId, String reason) {
+    Optional<Payment> stored = payments.findByExternalId(externalId);
+    if (stored.isEmpty()) {
+      LOG.warn("A dispute names provider payment {}, which is not stored", externalId);
+      return Settlement.UNKNOWN;
+    }
+    Payment payment = stored.get();
+    if (payment.flag(
+        "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
+        CLOCK.instant())) {
+      payments.saveAndFlush(payment);
+    }
+    audit("PAYMENT_DISPUTED", AuditEvent.Outcome.FAILURE, payment);
+    return Settlement.FLAGGED;
   }
 
   private void audit(String action, AuditEvent.Outcome outcome, Payment payment) {

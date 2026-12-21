@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
+import com.google.gson.JsonParseException;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
 import com.stripe.net.Webhook;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -33,6 +35,9 @@ public class StripeWebhooks {
 
   /** The Stripe secret that signs a location's webhooks. */
   static final String WEBHOOK_SECRET = "webhookSecret";
+
+  /** The unique constraint that holds each Stripe event id once; a clash is a redelivery. */
+  static final String EVENT_ID_CONSTRAINT = "uq_integration_events_provider_external_event_id";
 
   /** How old a signed webhook may be, in seconds, before it counts as a replay. */
   static final long TOLERANCE_SECONDS = Webhook.DEFAULT_TOLERANCE;
@@ -86,7 +91,11 @@ public class StripeWebhooks {
       try {
         inbox.store(locationId, event.getId(), event.getType(), payloadOf(body));
         return true;
-      } catch (DataIntegrityViolationException alreadyStored) {
+      } catch (DataIntegrityViolationException failed) {
+        if (!isRedelivery(failed)) {
+          // Any other integrity failure stored nothing: answer with an error so Stripe retries.
+          throw failed;
+        }
         LOG.info("Stripe event {} for location {} was delivered again", event.getId(), locationId);
         return false;
       }
@@ -104,14 +113,24 @@ public class StripeWebhooks {
                 new DomainException(
                     PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
                     "This location has not set up card payments yet."));
+    String secret = credentials.secrets().get(WEBHOOK_SECRET);
+    if (secret == null) {
+      throw new DomainException(
+          PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
+          "This location has not saved its Stripe webhook secret yet.");
+    }
     try {
-      return Webhook.constructEvent(
-          payload, signature, credentials.secret(WEBHOOK_SECRET), TOLERANCE_SECONDS, clock);
-    } catch (SignatureVerificationException | RuntimeException rejected) {
+      return Webhook.constructEvent(payload, signature, secret, TOLERANCE_SECONDS, clock);
+    } catch (SignatureVerificationException | JsonParseException rejected) {
       // A wrong or stale signature, or a signed body Stripe's parser cannot read.
       LOG.warn("Refused a Stripe webhook for location {}: {}", locationId, rejected.getMessage());
       throw invalidSignature();
     }
+  }
+
+  private static boolean isRedelivery(DataIntegrityViolationException failed) {
+    return failed.getCause() instanceof ConstraintViolationException violation
+        && EVENT_ID_CONSTRAINT.equals(violation.getConstraintName());
   }
 
   private Map<String, Object> payloadOf(byte[] body) {

@@ -1,0 +1,111 @@
+package dev.manish.dishpatch.payment.infrastructure;
+
+import com.google.gson.JsonParseException;
+import com.stripe.exception.EventDataObjectDeserializationException;
+import com.stripe.model.Dispute;
+import com.stripe.model.Event;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.StripeObject;
+import com.stripe.net.ApiResource;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Reads a stored Stripe event with the SDK's own models (KAN-115), so the handlers see only what
+ * they act on: a PaymentIntent's latest state or a new dispute.
+ */
+@Component
+public class StripeEvents {
+
+  /** The PaymentIntent events that report a new state of a payment. */
+  static final Set<String> PAYMENT_INTENT_EVENTS =
+      Set.of(
+          "payment_intent.succeeded",
+          "payment_intent.payment_failed",
+          "payment_intent.canceled",
+          "payment_intent.processing",
+          "payment_intent.requires_action",
+          "payment_intent.amount_capturable_updated");
+
+  /** A customer disputed a charge with their bank. */
+  static final String DISPUTE_CREATED = "charge.dispute.created";
+
+  private final JsonMapper json;
+
+  /**
+   * Creates the reader.
+   *
+   * @param json writes the stored payload back to the JSON Stripe sent
+   */
+  public StripeEvents(JsonMapper json) {
+    this.json = json;
+  }
+
+  /**
+   * What a stored event says, for the handlers.
+   *
+   * @param eventType the event's type, such as {@code payment_intent.succeeded}
+   * @param payload the event as stored
+   * @return what it reports, or {@link Data.Other} for a type with no handler
+   * @throws IllegalArgumentException when a handled event's payload cannot be read
+   */
+  public Data read(String eventType, Map<String, Object> payload) {
+    if (PAYMENT_INTENT_EVENTS.contains(eventType)) {
+      return new Data.PaymentUpdate(
+          StripePaymentIntents.reported(object(payload, PaymentIntent.class)));
+    }
+    if (DISPUTE_CREATED.equals(eventType)) {
+      Dispute dispute = object(payload, Dispute.class);
+      return new Data.DisputeOpened(
+          Objects.requireNonNull(dispute.getPaymentIntent(), "payment_intent"),
+          dispute.getId(),
+          Objects.toString(dispute.getReason(), "unknown"));
+    }
+    return new Data.Other();
+  }
+
+  private <T extends StripeObject> T object(Map<String, Object> payload, Class<T> type) {
+    try {
+      Event event = ApiResource.GSON.fromJson(json.writeValueAsString(payload), Event.class);
+      if (event == null || event.getData() == null) {
+        throw new IllegalArgumentException("The stored Stripe event has no data");
+      }
+      StripeObject object = event.getDataObjectDeserializer().deserializeUnsafe();
+      if (!type.isInstance(object)) {
+        throw new IllegalArgumentException(
+            "Expected a %s in the event, got %s"
+                .formatted(type.getSimpleName(), object.getClass()));
+      }
+      return type.cast(object);
+    } catch (EventDataObjectDeserializationException | JsonParseException e) {
+      throw new IllegalArgumentException("The stored Stripe event cannot be read", e);
+    }
+  }
+
+  /** What a stored event reports. */
+  public sealed interface Data {
+
+    /**
+     * A PaymentIntent's latest state.
+     *
+     * @param payment the report
+     */
+    record PaymentUpdate(ReportedPayment payment) implements Data {}
+
+    /**
+     * A customer disputed a payment with their bank.
+     *
+     * @param paymentIntentId the disputed PaymentIntent
+     * @param disputeId Stripe's id for the dispute
+     * @param reason Stripe's reason code, such as {@code fraudulent}
+     */
+    record DisputeOpened(String paymentIntentId, String disputeId, String reason) implements Data {}
+
+    /** An event type with no handler. */
+    record Other() implements Data {}
+  }
+}
