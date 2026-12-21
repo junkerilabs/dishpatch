@@ -22,7 +22,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Creates and reads Stripe PaymentIntents through each location's own account (KAN-111), with the
- * SDK's idempotency keys so a retried create never makes a second intent.
+ * SDK's idempotency keys so a retried create never makes a second intent. An intent the account no
+ * longer has reads as empty rather than as a provider failure, so callers can end that attempt.
  */
 @Component
 public class StripePaymentIntents {
