@@ -65,7 +65,8 @@ public class LocationIntegration extends TenantOwnedEntity {
   }
 
   /**
-   * Replaces every non-secret setting.
+   * Replaces every non-secret setting. Leaving out a setting the provider needs turns the
+   * integration off, since it can no longer work.
    *
    * @param newSettings the settings by name
    * @throws DomainException with {@link IntegrationErrorCode#INTEGRATION_SETTING_INVALID} when a
@@ -74,6 +75,9 @@ public class LocationIntegration extends TenantOwnedEntity {
   public void replaceSettings(Map<String, String> newSettings) {
     newSettings.forEach(provider::checkSetting);
     settings = new HashMap<>(newSettings);
+    if (!settings.keySet().containsAll(provider.settingNames())) {
+      enabled = false;
+    }
   }
 
   /**
@@ -88,7 +92,7 @@ public class LocationIntegration extends TenantOwnedEntity {
     provider.checkSecretName(name);
     if (ciphertext == null || ciphertext.isBlank()) {
       throw new DomainException(
-          IntegrationErrorCode.INTEGRATION_SETTING_INVALID, "Secret " + name + " is empty");
+          IntegrationErrorCode.INTEGRATION_SETTING_INVALID, "Secret %s is empty".formatted(name));
     }
     secrets.put(name, ciphertext);
   }
@@ -115,7 +119,7 @@ public class LocationIntegration extends TenantOwnedEntity {
         || !secrets.keySet().containsAll(provider.secretNames())) {
       throw new DomainException(
           IntegrationErrorCode.INTEGRATION_INCOMPLETE,
-          provider + " needs every setting and secret before it can be turned on");
+          "%s needs every setting and secret before it can be turned on".formatted(provider));
     }
     enabled = true;
   }

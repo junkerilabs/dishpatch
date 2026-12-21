@@ -11,8 +11,5 @@ public enum IdempotentOperation {
   CREATE_ORDER,
 
   /** Starting a payment for an order. */
-  CREATE_PAYMENT,
-
-  /** Asking for a refund of an order. */
-  REFUND_ORDER
+  CREATE_PAYMENT
 }

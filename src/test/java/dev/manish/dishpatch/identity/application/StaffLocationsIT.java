@@ -18,6 +18,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -223,15 +224,17 @@ class StaffLocationsIT {
   private List<String> auditActions(UUID user, UUID location) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from audit_events where tenant_id = ? and target_type = ?"
-                + " and target_id = ? order by created_at, id")
+            """
+            select action from audit_events where tenant_id = ? and target_type = ?
+            and target_id = ? order by created_at, id\
+            """)
         .params(owner().getId(), StaffLocations.TARGET_TYPE, user + "/" + location)
         .query(String.class)
         .list();
   }
 
   private UUID saveUser(Tenant tenant, String name, Role role) {
-    String email = "u-" + UUID.randomUUID() + "@example.com";
+    String email = TestData.email();
     return inTransaction(tenant, () -> users.save(new User(email, HASH, name, role)).getId());
   }
 

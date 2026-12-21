@@ -67,9 +67,10 @@ class OrderNumbersIT {
   void removeTenants() {
     JdbcClient jdbc = JdbcClient.create(dataSource);
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
-    for (String table : List.of("order_number_sequences", "locations")) {
-      jdbc.sql("delete from " + table + " where tenant_id in (:ids)").param("ids", ids).update();
-    }
+    jdbc.sql("delete from order_number_sequences where tenant_id in (:ids)")
+        .param("ids", ids)
+        .update();
+    jdbc.sql("delete from locations where tenant_id in (:ids)").param("ids", ids).update();
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 

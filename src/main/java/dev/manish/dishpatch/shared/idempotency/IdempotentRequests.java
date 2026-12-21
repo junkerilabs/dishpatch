@@ -133,6 +133,17 @@ public class IdempotentRequests {
     return new IdempotentResponse<>(status, body, false);
   }
 
+  /**
+   * The response saved for a key that was already claimed: replayed when the body matches and the
+   * first request finished.
+   *
+   * @param <T> the response body type
+   * @param request the retried request
+   * @param hash the retried body's hash
+   * @param responseType the response body's type
+   * @return the saved response, marked as replayed
+   * @throws DomainException if the key was used with another body or its request did not finish
+   */
   private <T> IdempotentResponse<T> saved(
       IdempotentRequest request, String hash, Class<T> responseType) {
     SavedKey saved =
@@ -145,12 +156,14 @@ public class IdempotentRequests {
     if (!saved.requestHash().equals(hash)) {
       throw new DomainException(
           IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED,
-          "This " + IdempotentRequest.HEADER + " was sent before with a different request body");
+          "This %s was sent before with a different request body"
+              .formatted(IdempotentRequest.HEADER));
     }
     if (saved.responseStatus() == null) {
       throw new DomainException(
           IdempotencyErrorCode.IDEMPOTENCY_KEY_IN_USE,
-          "A request with this " + IdempotentRequest.HEADER + " did not finish; use a new key");
+          "A request with this %s did not finish; use a new key"
+              .formatted(IdempotentRequest.HEADER));
     }
     T body =
         saved.responseBody() == null ? null : json.readValue(saved.responseBody(), responseType);

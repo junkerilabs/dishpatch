@@ -11,6 +11,10 @@ set -eu
 mkdir -p /mosquitto/auth
 umask 077
 mosquitto_passwd -c -b /mosquitto/auth/passwd "$MQTT_WORKER_USERNAME" "$MQTT_WORKER_PASSWORD"
+# Optional printer accounts for local testing, as space-separated printer-id:password pairs.
+for account in ${MQTT_PRINTER_ACCOUNTS:-}; do
+  mosquitto_passwd -b /mosquitto/auth/passwd "${account%%:*}" "${account#*:}"
+done
 sed "s/\${MQTT_WORKER_USERNAME}/$MQTT_WORKER_USERNAME/" /mosquitto/config/acl > /mosquitto/auth/acl
 chown -R mosquitto:mosquitto /mosquitto/auth /mosquitto/data
 

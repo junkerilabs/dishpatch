@@ -11,30 +11,7 @@ public enum PaymentErrorCode implements ErrorCode {
    * cannot take card payments. There is no platform-wide fallback key.
    */
   PAYMENTS_NOT_CONFIGURED(
-      HttpStatus.UNPROCESSABLE_CONTENT, "Card payments are not set up at this location"),
-
-  /**
-   * A webhook whose signature does not match the location's webhook secret, whose timestamp is
-   * outside the tolerance (a replay), or that has no signature or body at all.
-   */
-  WEBHOOK_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST, "Webhook signature is not valid"),
-
-  /** The order is paid in cash, or was cancelled, so there is nothing to pay by card. */
-  PAYMENT_NOT_NEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card payment"),
-
-  /** The order's payment has already arrived. */
-  ORDER_ALREADY_PAID(HttpStatus.CONFLICT, "Order already paid"),
-
-  /** Stripe could not be reached or refused the call; trying again later may work. */
-  PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer"),
-
-  /**
-   * Only an order paid by card, whose payment arrived, is refunded here; cash goes back in person.
-   */
-  REFUND_NOT_REFUNDABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card refund"),
-
-  /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
-  REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");
+      HttpStatus.UNPROCESSABLE_CONTENT, "Card payments are not set up at this location");
 
   private final HttpStatus status;
   private final String title;

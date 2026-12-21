@@ -26,8 +26,12 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
-      DATABASE_USERNAME: ${POSTGRES_USER}
-      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      # The application's own login, which only reads and writes rows, and the schema owner,
+      # which runs the migrations on startup (KAN-209).
+      DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in deploy/.env}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in deploy/.env}
+      DATABASE_MIGRATION_USERNAME: ${POSTGRES_USER}
+      DATABASE_MIGRATION_PASSWORD: ${POSTGRES_PASSWORD}
       # Pool, timeouts and slow-query logging. The defaults match application.yml.
       DATABASE_POOL_MAX_SIZE: ${DATABASE_POOL_MAX_SIZE:-10}
       DATABASE_POOL_ACQUIRE_TIMEOUT_MS: ${DATABASE_POOL_ACQUIRE_TIMEOUT_MS:-5000}
@@ -36,6 +40,12 @@ services:
       DATABASE_SLOW_QUERY_THRESHOLD: ${DATABASE_SLOW_QUERY_THRESHOLD:-500ms}
       # Must stay under half of stop_grace_period above.
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-30s}
+      # Metrics export over OTLP (docs/operations/metrics.md). Off until a service is chosen.
+      DEPLOY_ENVIRONMENT: ${DEPLOY_ENVIRONMENT:?Set DEPLOY_ENVIRONMENT in deploy/.env}
+      OTLP_METRICS_ENABLED: ${OTLP_METRICS_ENABLED:-false}
+      OTLP_METRICS_URL: ${OTLP_METRICS_URL:-}
+      OTLP_METRICS_STEP: ${OTLP_METRICS_STEP:-60s}
+      MANAGEMENT_OTLP_METRICS_EXPORT_HEADERS_AUTHORIZATION: ${OTLP_METRICS_AUTHORIZATION:-}
       # Largest JSON request body in bytes; the default matches application.yml.
       JSON_MAX_DOCUMENT_LENGTH: ${JSON_MAX_DOCUMENT_LENGTH:-102400}
       API_DOCS_ENABLED: "false"
@@ -60,6 +70,14 @@ services:
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?Set MAIL_FROM_ADDRESS in deploy/.env}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
       SECRETS_KEYSET: ${SECRETS_KEYSET:?Set SECRETS_KEYSET in deploy/.env}
+      # The printers' MQTT broker (KAN-205) and the worker account on it. Printing stays off until
+      # PRINTING_ENABLED=true; TLS on 8883 is the default.
+      PRINTING_ENABLED: ${PRINTING_ENABLED:-false}
+      MQTT_HOST: ${MQTT_HOST:-}
+      MQTT_PORT: ${MQTT_PORT:-8883}
+      MQTT_TLS: ${MQTT_TLS:-true}
+      MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:-}
+      MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:-}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:
@@ -95,8 +113,8 @@ services:
     logging: *logging
 
   postgres:
-    # Same image as local development and the tests: PostgreSQL 17 with PostGIS.
-    image: postgis/postgis:17-3.7
+    # Same image as local development and the tests: PostgreSQL 18 with PostGIS.
+    image: postgis/postgis:18-3.7
     restart: unless-stopped
     # pg_stat_statements only collects statistics when the server preloads it.
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
@@ -104,9 +122,14 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in deploy/.env}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+      APP_DB_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in deploy/.env}
+      APP_DB_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in deploy/.env}
     # No published ports: only containers in this project can reach the database.
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql/18/docker.
+      - postgres18-data:/var/lib/postgresql
+      # Creates the application's login when the volume is first created.
+      - ./postgres/create-runtime-login.sh:/docker-entrypoint-initdb.d/10-create-runtime-login.sh:ro
     mem_limit: ${POSTGRES_MEMORY:-256m}
     memswap_limit: ${POSTGRES_MEMORY:-256m}
     security_opt: [no-new-privileges:true]
@@ -117,6 +140,48 @@ services:
       retries: 10
     logging: *logging
 
+  mosquitto:
+    # The printers' MQTT broker (KAN-205): TLS on 8883, per-printer accounts and topic rules, with
+    # its configuration in deploy/mosquitto/. Same pinned release as local development and the
+    # tests. It runs only where COMPOSE_PROFILES includes "printing" in deploy/.env, which is set on
+    # the staging host and stays off in production until go-live.
+    profiles: [printing]
+    image: eclipse-mosquitto:2.0.23
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/mosquitto/config/start.sh"]
+    environment:
+      # Checked by start.sh, so a host without printing doesn't need these set.
+      MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:-}
+      MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:-}
+      MQTT_PRINTER_ACCOUNTS: ${MQTT_PRINTER_ACCOUNTS:-}
+    # Printers in the restaurants connect from the internet, so this port is published on every
+    # interface. The broker accepts only TLS clients with an account.
+    ports:
+      - "${MQTT_PUBLIC_PORT:-8883}:8883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      - ../docker/mosquitto/start.sh:/mosquitto/config/start.sh:ro
+      # fullchain.pem and privkey.pem for MQTT_HOST, readable by the broker's user (uid 1883).
+      - ${MQTT_CERT_DIR:-./mosquitto/certs}:/mosquitto/certs:ro
+      - mosquitto-data:/mosquitto/data
+    networks:
+      default:
+        # The app reaches the broker by its public name, so the worker's TLS connection checks the
+        # same certificate the printers see, without leaving the host.
+        aliases:
+          - ${MQTT_HOST:-mosquitto.invalid}
+    mem_limit: 64m
+    memswap_limit: 64m
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8883"]
+      interval: 30s
+      start_period: 10s
+      timeout: 3s
+      retries: 3
+    logging: *logging
+
 # A fixed subnet keeps the gateway address, which TRUSTED_PROXIES names, the same across restarts.
 networks:
   default:
@@ -125,4 +190,5 @@ networks:
         - subnet: ${DEPLOY_SUBNET:-172.31.250.0/24}
 
 volumes:
-  postgres-data:
+  postgres18-data:
+  mosquitto-data:

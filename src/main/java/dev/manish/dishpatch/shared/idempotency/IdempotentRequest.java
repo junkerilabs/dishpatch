@@ -64,9 +64,14 @@ public record IdempotentRequest(
     return new IdempotentRequest(operation, caller, key, body);
   }
 
+  /**
+   * The refusal for a missing or malformed key.
+   *
+   * @return the exception to throw
+   */
   private static DomainException invalidKey() {
     return new DomainException(
         IdempotencyErrorCode.IDEMPOTENCY_KEY_INVALID,
-        "Send an " + HEADER + " header of 1 to 255 visible ASCII characters, such as a UUID");
+        "Send an %s header of 1 to 255 visible ASCII characters, such as a UUID".formatted(HEADER));
   }
 }

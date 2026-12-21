@@ -46,6 +46,16 @@ class RefundPricingTest {
   }
 
   @Test
+  void itemRefund_afterFullAmountRefund_isAlreadyRefunded() {
+    RefundableOrder order = order(usd("20.00"));
+
+    assertThatThrownBy(() -> refunds.items(order, List.of(new RefundPricing.Selection(BURGER, 1))))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(RefundErrorCode.REFUND_ALREADY_REFUNDED));
+  }
+
+  @Test
   void itemRefund_ofEverything_paysBackItemsButNotTheTip() {
     RefundableOrder order =
         new RefundableOrder(

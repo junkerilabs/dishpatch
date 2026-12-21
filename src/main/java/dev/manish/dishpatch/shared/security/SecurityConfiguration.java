@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -123,10 +124,27 @@ public class SecurityConfiguration {
   };
 
   /**
-   * Provider webhooks (ADR 0012). The provider proves each call with a signature over the body,
-   * which the handler checks, so there is no access token and no CSRF token.
+   * Storefront reads anyone may make without signing in: published restaurant data such as
+   * locations and their reviews. Only {@code GET}; changes to the same resources need an access
+   * token, and handlers still state who may see what, for example hidden reviews.
    */
-  private static final String WEBHOOK_PATHS = "/webhooks/**";
+  private static final String[] PUBLIC_API_READS = {
+    "/api/v1/locations", "/api/v1/locations/*", "/api/v1/locations/*/reviews"
+  };
+
+  /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
+  private static final String ADMIN_PATHS = "/api/v1/admin/**";
+
+  /** A signed-in customer's own data, such as saved addresses; staff accounts have none. */
+  private static final String[] CUSTOMER_PATHS = {
+    "/api/v1/me/addresses", "/api/v1/me/addresses/**"
+  };
+
+  /** Administration that creates what only an owner may: a new location. */
+  private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
+
+  /** Administration that removes what only an owner may: archiving a location. */
+  private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
@@ -188,8 +206,19 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
-                .requestMatchers(WEBHOOK_PATHS)
+                .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
                 .permitAll()
+                // Staff administration. Request bodies are bound and validated before method
+                // security runs, so a caller without the role would otherwise see a 400 for a
+                // bad body instead of a 403. The handlers keep the same rules with @PreAuthorize.
+                .requestMatchers(HttpMethod.POST, OWNER_ONLY_CREATES)
+                .hasRole("OWNER")
+                .requestMatchers(HttpMethod.DELETE, OWNER_ONLY_DELETES)
+                .hasRole("OWNER")
+                .requestMatchers(ADMIN_PATHS)
+                .hasRole("MANAGER")
+                .requestMatchers(CUSTOMER_PATHS)
+                .hasRole("CUSTOMER")
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
                 // (AuthorizationConfiguration),

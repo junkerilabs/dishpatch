@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
@@ -38,5 +40,35 @@ class ReceiptFormatsTest {
 
     assertThatExceptionOfType(ArithmeticException.class)
         .isThrownBy(() -> ReceiptFormats.money(new BigDecimal("1.005"), usd, Locale.US));
+  }
+
+  @Test
+  void time_andDate_useTheLocationZoneWithPlainSpaces() {
+    Instant placed = Instant.parse("2026-10-14T01:27:00Z");
+    ZoneId newYork = ZoneId.of("America/New_York");
+
+    assertThat(ReceiptFormats.time(placed, newYork)).isEqualTo("9:27 PM");
+    assertThat(ReceiptFormats.date(placed, newYork)).isEqualTo("Oct 13");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "+14847532984, (484) 753-2984",
+    "+442079460958, 020 7946 0958",
+    "not a phone, not a phone"
+  })
+  void phone_storedNumber_printsInNationalForm(String stored, String expected) {
+    assertThat(ReceiptFormats.phone(stored)).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"James Doe, James D.", "' María  José García ', María G.", "Cher, Cher"})
+  void shortName_name_keepsFirstNameAndLastInitial(String name, String expected) {
+    assertThat(ReceiptFormats.shortName(name)).isEqualTo(expected);
+  }
+
+  @Test
+  void firstName_fullName_keepsTheFirstWord() {
+    assertThat(ReceiptFormats.firstName("  James Doe")).isEqualTo("James");
   }
 }

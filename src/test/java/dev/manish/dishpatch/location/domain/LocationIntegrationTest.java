@@ -6,13 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.integration.IntegrationErrorCode;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class LocationIntegrationTest {
 
-  private static final String KEY = "pk_test_aaaaaaaaaaaa";
+  private static final String KEY = TestData.secret("pk_test_", 24);
 
   @Test
   void newIntegration_isOffAndEmpty() {
@@ -33,7 +34,7 @@ class LocationIntegrationTest {
     stripe.replaceSettings(Map.of("publishableKey", KEY));
 
     assertCode(
-        () -> stripe.replaceSettings(Map.of("publishableKey", "sk_not_publishable")),
+        () -> stripe.replaceSettings(Map.of("publishableKey", TestData.secret("sk_test_", 24))),
         IntegrationErrorCode.INTEGRATION_SETTING_INVALID);
     assertThat(stripe.getSettings()).containsExactlyEntriesOf(Map.of("publishableKey", KEY));
   }
@@ -86,6 +87,20 @@ class LocationIntegrationTest {
     stripe.removeSecret("secretKey");
     assertThat(stripe.isEnabled()).isFalse();
     assertThat(stripe.secret("secretKey")).isEmpty();
+  }
+
+  @Test
+  void replaceSettings_missingNeededSetting_turnsTheIntegrationOff() {
+    LocationIntegration stripe = stripe();
+    stripe.replaceSettings(Map.of("publishableKey", KEY));
+    stripe.putSecret("secretKey", "c1");
+    stripe.putSecret("webhookSecret", "c2");
+    stripe.enable();
+
+    stripe.replaceSettings(Map.of("publishableKey", KEY));
+    assertThat(stripe.isEnabled()).isTrue();
+    stripe.replaceSettings(Map.of());
+    assertThat(stripe.isEnabled()).isFalse();
   }
 
   private static LocationIntegration stripe() {
