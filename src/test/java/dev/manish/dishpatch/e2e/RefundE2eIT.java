@@ -63,7 +63,7 @@ class RefundE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.amount")
-        .isEqualTo(2.5)
+        .isEqualTo("2.50")
         .jsonPath("$.paidBackInFull")
         .isEqualTo(true)
         .jsonPath("$.needsOwner")
@@ -80,7 +80,7 @@ class RefundE2eIT extends ApiE2eTest {
                     .getResponseBody());
     String refundId = first.get("id").asString();
     assertThat(first.get("status").asString()).isEqualTo("PENDING");
-    assertThat(first.get("amount").decimalValue()).isEqualByComparingTo("2.50");
+    assertThat(first.get("amount").asString()).isEqualTo("2.50");
     refund(owner, order, "key-1", FULL)
         .expectStatus()
         .isAccepted()
@@ -101,9 +101,9 @@ class RefundE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.pending")
-        .isEqualTo(2.5)
+        .isEqualTo("2.50")
         .jsonPath("$.remaining")
-        .isEqualTo(0)
+        .isEqualTo("0.00")
         .jsonPath("$.refunds.length()")
         .isEqualTo(1);
 
