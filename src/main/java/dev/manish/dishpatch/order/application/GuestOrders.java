@@ -2,7 +2,6 @@ package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
-import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
@@ -52,10 +51,12 @@ public class GuestOrders {
    */
   @Transactional
   public String issueLink(UUID orderId) {
-    Order order = orders.findById(orderId).orElseThrow(OrderQueries::notFound);
     String token = OpaqueTokens.generate();
-    order.allowGuestLookup(OpaqueTokens.hash(token));
-    orders.saveAndFlush(order);
+    if (orders.allowGuestLookup(orderId, OpaqueTokens.hash(token)) == 0) {
+      throw orders.findById(orderId).isPresent()
+          ? new IllegalStateException("Only a guest's order is opened by a link")
+          : OrderQueries.notFound();
+    }
     return token;
   }
 
