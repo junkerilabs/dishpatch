@@ -205,6 +205,16 @@ dishpatch:
         path: /api/v1/auth/email/confirm
         capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
         period: 15m
+      - name: reprint
+        method: POST
+        path: /api/v1/locations/*/orders/*/print-jobs
+        capacity: ${RATE_LIMIT_REPRINT:20}
+        period: 1m
+      - name: test-print
+        method: POST
+        path: /api/v1/locations/*/printers/*/test-print
+        capacity: ${RATE_LIMIT_TEST_PRINT:5}
+        period: 1m
 
   secrets:
     # Tink key set that encrypts stored secrets such as restaurants' SMTP passwords (KAN-143). No
@@ -240,6 +250,10 @@ dishpatch:
     password: ${MQTT_WORKER_PASSWORD:}
     # Where printers report on jobs; acknowledgements are matched by ticket id.
     reply-topic: ${MQTT_REPLY_TOPIC:PrintSuccess}
+    # Where printers send their heartbeats, and how long one may stay silent before it shows as
+    # offline.
+    heartbeat-topic: ${MQTT_HEARTBEAT_TOPIC:heartbeat}
+    offline-after: ${PRINTER_OFFLINE_AFTER:90s}
     # How long to wait for each printer acknowledgement, and how often a job that no printer
     # confirmed receiving is sent again.
     ack-timeout: ${PRINT_ACK_TIMEOUT:15s}
