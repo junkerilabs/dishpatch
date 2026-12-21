@@ -18,6 +18,8 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -60,6 +62,11 @@ public class PlatformFeeController {
       "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/processing-rates";
 
   private static final String CURRENCY = "[A-Z]{3}";
+
+  /** The lowest and highest processing rates: a fraction below one, at five decimal places. */
+  private static final String LOW = "0";
+
+  private static final String TOP = "0.99999";
 
   /** The currency a list shows when none is named; go-live is US dollars only. */
   private static final String DEFAULT_CURRENCY = "USD";
@@ -343,7 +350,7 @@ public class PlatformFeeController {
   public record RateRequest(
       @Schema(example = "USD") @NotNull @Pattern(regexp = CURRENCY) String currency,
       @Schema(example = "card") @Pattern(regexp = "[a-z_]{1,40}") String paymentMethod,
-      @NotNull @PositiveOrZero @Digits(integer = 0, fraction = 5) BigDecimal rate,
+      @NotNull @DecimalMin(LOW) @DecimalMax(TOP) @Digits(integer = 1, fraction = 5) BigDecimal rate,
       @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal fixedFee,
       Instant effectiveFrom) {
 

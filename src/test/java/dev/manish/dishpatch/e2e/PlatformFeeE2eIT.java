@@ -109,6 +109,21 @@ class PlatformFeeE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void rate_ofZeroIsAccepted_andOneOrMoreIsRefused() {
+    operator(List.of("OPERATOR"))
+        .post(RATES, rate("zero_rate", "0", "0.00"))
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.rate")
+        .isEqualTo("0");
+    operator(List.of("OPERATOR"))
+        .post(RATES, rate("whole_rate", "1", "0.00"))
+        .expectStatus()
+        .isBadRequest();
+  }
+
+  @Test
   void operator_addsLocationRate_recordedInThatTenantsAuditLog() {
     Tenant tenant = newTenant();
     JdbcClient jdbc = JdbcClient.create(dataSource);
