@@ -7,10 +7,7 @@ import org.springframework.http.HttpStatus;
 public enum PrintingErrorCode implements ErrorCode {
 
   /** The document is larger than one printer frame can carry. */
-  PRINT_JOB_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "Print job too large"),
-
-  /** A printer with this CPU id has already been added, here or by another restaurant. */
-  PRINTER_ALREADY_ADDED(HttpStatus.CONFLICT, "Printer already added");
+  PRINT_JOB_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "Print job too large");
 
   private final HttpStatus status;
   private final String title;

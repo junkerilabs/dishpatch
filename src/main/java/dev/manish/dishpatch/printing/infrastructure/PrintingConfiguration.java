@@ -13,8 +13,7 @@ class PrintingConfiguration {
   /** The broker connection, only when {@code dishpatch.printing.enabled} is true. */
   @Bean
   @ConditionalOnBooleanProperty("dishpatch.printing.enabled")
-  MqttPrinterConnection mqttPrinterConnection(
-      PrintingSettings settings, PrinterSightings sightings) {
-    return new MqttPrinterConnection(settings, sightings::record);
+  MqttPrinterConnection mqttPrinterConnection(PrintingSettings settings) {
+    return new MqttPrinterConnection(settings);
   }
 }
