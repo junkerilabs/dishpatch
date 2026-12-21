@@ -6,10 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import dev.manish.dishpatch.pricing.DishpatchFee.NoFee;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
@@ -50,52 +49,67 @@ class ServiceFeesTest {
   }
 
   @Test
-  void fortyDollarOrder_customerPaysEverything_isTwoFiftyThree() {
-    FeeBreakdown fees = calculate(FeePayer.CUSTOMER_ALL, ONE_DOLLAR, "40.00");
+  void fortyDollarCreditOrder_withSurcharge_leavesTheRestaurantThirtySixCentsShort() {
+    CreditCardSurcharge surcharge =
+        CreditCardSurcharge.on(CardFunding.CREDIT, usd("40.00"), List.of(new BigDecimal("0.029")));
 
-    assertThat(fees.serviceFee()).isEqualTo(usd("2.53"));
-    assertThat(fees.charge()).isEqualTo(usd("42.53"));
-    assertThat(fees.estimatedProcessingFee()).isEqualTo(usd("1.53"));
+    FeeBreakdown fees =
+        ServiceFees.calculate(
+            FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE,
+            ONE_DOLLAR,
+            STRIPE,
+            usd("40.00"),
+            surcharge);
+
+    assertThat(fees.serviceFee()).isEqualTo(usd("1.00"));
+    assertThat(fees.creditCardSurcharge()).isEqualTo(usd("1.16"));
+    assertThat(fees.charge()).isEqualTo(usd("42.16"));
+    assertThat(fees.estimatedProcessingFee()).isEqualTo(usd("1.52"));
     assertThat(fees.dishpatchFee()).isEqualTo(usd("1.00"));
-    assertThat(fees.restaurantKeeps()).isEqualTo(usd("40.00"));
-    assertThat(fees.serviceFeeDishpatchPart()).isEqualTo(usd("1.00"));
-    assertThat(fees.serviceFeeProcessingPart()).isEqualTo(usd("1.53"));
-  }
-
-  @ParameterizedTest
-  @CsvSource({"10.00, 0.75, 1.38", "25.00, 1.00, 2.09", "80.00, 1.50, 4.24", "123.45, 1.50, 5.54"})
-  void customerPaysEverything_matchesThePlansTable(String base, String fee, String expected) {
-    FeeBreakdown fees = calculate(FeePayer.CUSTOMER_ALL, DishpatchFee.of(usd(fee)), base);
-
-    assertThat(fees.serviceFee()).isEqualTo(usd(expected));
-    assertThat(fees.restaurantKeeps()).isEqualTo(usd(base));
+    assertThat(fees.restaurantKeeps()).isEqualTo(usd("39.64"));
+    assertThat(fees.serviceFeeProcessingPart()).isEqualTo(usd("0.00"));
+    assertThat(fees.surcharge()).contains(surcharge);
   }
 
   @Test
-  void customerPaysEverything_leavesTheRestaurantWhole_withTheSmallestFee_forEveryBaseTotal() {
-    for (long base = 1; base <= 100_000; base++) {
-      FeeBreakdown fees = calculate(FeePayer.CUSTOMER_ALL, ONE_DOLLAR, cents(base));
-      long online = minor(fees.serviceFee());
+  void fortyDollarDebitOrder_withOptionThree_hasNoSurcharge_andTheRestaurantCoversProcessing() {
+    CreditCardSurcharge none =
+        CreditCardSurcharge.on(CardFunding.DEBIT, usd("40.00"), List.of(new BigDecimal("0.029")));
 
-      assertThat(fees.restaurantKeeps()).as("base %d", base).isEqualTo(usd(cents(base)));
-      assertThat(online - 1 - stripeOn(base + online - 1))
-          .as("a cent less still covers at base %d", base)
-          .isLessThan(100);
+    FeeBreakdown fees =
+        ServiceFees.calculate(
+            FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE, ONE_DOLLAR, STRIPE, usd("40.00"), none);
+
+    assertThat(fees.creditCardSurcharge()).isEqualTo(usd("0.00"));
+    assertThat(fees.charge()).isEqualTo(usd("41.00"));
+    assertThat(fees.estimatedProcessingFee()).isEqualTo(usd("1.49"));
+    assertThat(fees.restaurantKeeps()).isEqualTo(usd("38.51"));
+  }
+
+  @Test
+  void surcharge_isIgnored_forOptionsOneAndTwo() {
+    CreditCardSurcharge surcharge =
+        CreditCardSurcharge.on(CardFunding.CREDIT, usd("40.00"), List.of(new BigDecimal("0.029")));
+
+    for (FeePayer payer : List.of(FeePayer.RESTAURANT, FeePayer.CUSTOMER_PLATFORM_FEE)) {
+      FeeBreakdown fees = ServiceFees.calculate(payer, ONE_DOLLAR, STRIPE, usd("40.00"), surcharge);
+
+      assertThat(fees.creditCardSurcharge()).as("%s", payer).isEqualTo(usd("0.00"));
+      assertThat(fees.surcharge()).as("%s", payer).isEmpty();
     }
   }
 
   @Test
-  void zeroDishpatchFee_restaurantAndCustomerFeeOptionsAddNothing_optionThreeCoversStripeOnly() {
+  void zeroDishpatchFee_noOptionAddsServiceFee() {
     DishpatchFee waived = DishpatchFee.none(NoFee.WAIVED, usd("0.00"));
 
-    assertThat(calculate(FeePayer.RESTAURANT, waived, "40.00").serviceFee()).isEqualTo(usd("0.00"));
-    assertThat(calculate(FeePayer.CUSTOMER_PLATFORM_FEE, waived, "40.00").serviceFee())
-        .isEqualTo(usd("0.00"));
-    FeeBreakdown all = calculate(FeePayer.CUSTOMER_ALL, waived, "40.00");
-    assertThat(all.dishpatchFee()).isEqualTo(usd("0.00"));
-    assertThat(all.noDishpatchFee()).contains(NoFee.WAIVED);
-    assertThat(all.serviceFee()).isEqualTo(usd("1.50"));
-    assertThat(all.restaurantKeeps()).isEqualTo(usd("40.00"));
+    for (FeePayer payer : FeePayer.values()) {
+      FeeBreakdown fees = calculate(payer, waived, "40.00");
+
+      assertThat(fees.serviceFee()).as("%s", payer).isEqualTo(usd("0.00"));
+      assertThat(fees.dishpatchFee()).as("%s", payer).isEqualTo(usd("0.00"));
+      assertThat(fees.noDishpatchFee()).as("%s", payer).contains(NoFee.WAIVED);
+    }
   }
 
   @ParameterizedTest
@@ -142,14 +156,6 @@ class ServiceFeesTest {
 
   private static FeeBreakdown calculate(FeePayer payer, DishpatchFee fee, String base) {
     return ServiceFees.calculate(payer, fee, STRIPE, usd(base));
-  }
-
-  private static long stripeOn(long charge) {
-    return new BigDecimal("0.029")
-            .multiply(BigDecimal.valueOf(charge))
-            .setScale(0, RoundingMode.HALF_UP)
-            .longValueExact()
-        + 30;
   }
 
   private static long minor(Money money) {

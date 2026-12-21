@@ -792,7 +792,11 @@ class AuthorizationMatrixIT {
               OPERATORS,
               json("feePayer", "RESTAURANT")),
           new Endpoint(
-              HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)));
+              HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/fees/surcharge-acknowledgement",
+              EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

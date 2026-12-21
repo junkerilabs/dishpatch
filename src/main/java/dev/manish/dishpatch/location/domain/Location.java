@@ -11,7 +11,9 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.OptimisticLock;
@@ -97,6 +100,14 @@ public class Location extends TenantOwnedEntity {
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private FeePayer feePayer;
+
+  private LocalDate surchargeNoticeCompletedOn;
+
+  private BigDecimal costOfAcceptanceRate;
+
+  private Instant surchargeAcknowledgedAt;
+
+  private UUID surchargeAcknowledgedBy;
 
   @OneToMany(mappedBy = "location", cascade = CascadeType.ALL, orphanRemoval = true)
   // Hours live in their own table, so without this a change to the hours alone would not raise
@@ -440,6 +451,61 @@ public class Location extends TenantOwnedEntity {
   public void changeFeePayer(FeePayer feePayer) {
     this.feePayer = Objects.requireNonNull(feePayer, "feePayer");
   }
+
+  /**
+   * The credit card surcharge settings (KAN-238): when the processor and card networks were
+   * notified, and the restaurant's documented cost of acceptance.
+   *
+   * @return the settings
+   */
+  public SurchargeSetup getSurchargeSetup() {
+    return new SurchargeSetup(
+        Optional.ofNullable(surchargeNoticeCompletedOn),
+        Optional.ofNullable(costOfAcceptanceRate),
+        Optional.ofNullable(surchargeAcknowledgedAt),
+        Optional.ofNullable(surchargeAcknowledgedBy));
+  }
+
+  /**
+   * Records what a platform operator confirmed before option 3 can be set: the date the processor
+   * and card-network notice or registration was completed, and the restaurant's cost of acceptance.
+   *
+   * @param noticeCompletedOn the date, or null when not done yet
+   * @param costOfAcceptance the cost of acceptance as a fraction, or null when not documented
+   */
+  public void recordSurchargeNotice(LocalDate noticeCompletedOn, BigDecimal costOfAcceptance) {
+    if (costOfAcceptance != null
+        && (costOfAcceptance.signum() < 0 || costOfAcceptance.compareTo(BigDecimal.ONE) >= 0)) {
+      throw new IllegalArgumentException("A cost of acceptance must be from 0 up to 1");
+    }
+    this.surchargeNoticeCompletedOn = noticeCompletedOn;
+    this.costOfAcceptanceRate = costOfAcceptance;
+  }
+
+  /**
+   * Records that the owner acknowledged what option 3 leaves the restaurant to cover.
+   *
+   * @param ownerId the owner
+   * @param at when
+   */
+  public void acknowledgeSurchargeGap(UUID ownerId, Instant at) {
+    this.surchargeAcknowledgedBy = Objects.requireNonNull(ownerId, "ownerId");
+    this.surchargeAcknowledgedAt = Objects.requireNonNull(at, "at");
+  }
+
+  /**
+   * A location's credit card surcharge settings (KAN-238).
+   *
+   * @param noticeCompletedOn when the processor and card-network notice was completed
+   * @param costOfAcceptance the restaurant's documented cost of acceptance, as a fraction
+   * @param acknowledgedAt when the owner acknowledged the gap the restaurant covers
+   * @param acknowledgedBy which owner acknowledged it
+   */
+  public record SurchargeSetup(
+      Optional<LocalDate> noticeCompletedOn,
+      Optional<BigDecimal> costOfAcceptance,
+      Optional<Instant> acknowledgedAt,
+      Optional<UUID> acknowledgedBy) {}
 
   /**
    * The version If-Match compares.
