@@ -2591,7 +2591,7 @@
           "cpuId" : {
             "type" : "string",
             "example" : "60A44C3B0F12",
-            "pattern" : "[A-Za-z0-9_-]{1,64}"
+            "pattern" : "(?!Prn)[A-Za-z0-9_-]{1,64}"
           },
           "name" : {
             "type" : "string",

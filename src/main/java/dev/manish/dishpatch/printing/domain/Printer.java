@@ -27,8 +27,11 @@ public class Printer extends TenantOwnedEntity {
   /** The printer reads jobs from this prefix followed by its CPU id. */
   static final String COMMAND_TOPIC_PREFIX = "Prn";
 
-  /** Letters, digits, hyphens and underscores: safe in an MQTT topic and an ACL pattern. */
-  public static final String CPU_ID_PATTERN = "[A-Za-z0-9_-]{1,64}";
+  /**
+   * Letters, digits, hyphens and underscores: safe in an MQTT topic and an ACL pattern. It may not
+   * start with the command topic prefix, which {@link #cpuIdOf} strips from reported ids.
+   */
+  public static final String CPU_ID_PATTERN = "(?!Prn)[A-Za-z0-9_-]{1,64}";
 
   /** The longest name. */
   public static final int MAX_NAME_LENGTH = 100;
@@ -74,7 +77,8 @@ public class Printer extends TenantOwnedEntity {
   public Printer(UUID locationId, String cpuId, String name, PrinterRole role) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
     if (cpuId == null || !CPU_ID.matcher(cpuId).matches()) {
-      throw invalid("cpuId must be 1 to 64 letters, digits, hyphens or underscores.");
+      throw invalid(
+          "cpuId must be 1 to 64 letters, digits, hyphens or underscores, not starting with Prn.");
     }
     String stripped = name == null ? "" : name.strip();
     if (stripped.isEmpty() || stripped.length() > MAX_NAME_LENGTH) {

@@ -1,14 +1,18 @@
 package dev.manish.dishpatch.printing.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import dev.manish.dishpatch.location.Locations;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.UUID;
@@ -16,7 +20,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
-/** The failures of adding a printer that the database tests cannot provoke. */
+/** The failures of the printer service that the database tests cannot provoke. */
 class PrintersTest {
 
   private final PrinterRepository repository = mock(PrinterRepository.class);
@@ -45,6 +49,23 @@ class PrintersTest {
     given(repository.saveAndFlush(any())).willThrow(failure);
 
     assertThatThrownBy(() -> add()).isSameAs(failure);
+  }
+
+  @Test
+  void archivedLocation_printerById_isNotFound_andNothingIsRead() {
+    given(locations.isActive(any())).willReturn(false);
+    UUID locationId = UUID.randomUUID();
+    UUID printerId = UUID.randomUUID();
+
+    assertThatThrownBy(() -> printers.get(locationId, printerId))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
+    assertThatThrownBy(() -> printers.remove(locationId, printerId))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
+    verifyNoInteractions(repository);
   }
 
   private void add() {

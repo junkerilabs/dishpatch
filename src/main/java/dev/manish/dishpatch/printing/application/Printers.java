@@ -72,7 +72,8 @@ public class Printers {
    * @param locationId the location
    * @param printerId the printer
    * @return the printer with its status
-   * @throws DomainException {@code NOT_FOUND} when the location has no such printer
+   * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location or the
+   *     location has no such printer
    */
   @Transactional(readOnly = true)
   public PrinterStatus get(UUID locationId, UUID printerId) {
@@ -112,15 +113,17 @@ public class Printers {
    *
    * @param locationId the location
    * @param printerId the printer
-   * @throws DomainException {@code NOT_FOUND} when the location has no such printer
+   * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location or the
+   *     location has no such printer
    */
   @Transactional
   public void remove(UUID locationId, UUID printerId) {
     printers.delete(find(locationId, printerId));
   }
 
-  /** The location's printer, or {@code NOT_FOUND}. */
+  /** The active location's printer, or {@code NOT_FOUND}. */
   private Printer find(UUID locationId, UUID printerId) {
+    requireLocation(locationId);
     return printers
         .findByIdAndLocationId(printerId, locationId)
         .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such printer."));

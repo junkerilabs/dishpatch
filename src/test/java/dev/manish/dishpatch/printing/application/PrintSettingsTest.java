@@ -12,31 +12,54 @@ import dev.manish.dishpatch.printing.infrastructure.PrinterSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import java.sql.SQLException;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
-/** The race the database tests cannot provoke: two first saves of one location at once. */
+/** The failures the database tests cannot provoke, such as two first saves at once. */
 class PrintSettingsTest {
+
+  private final PrinterSettingsRepository repository = mock(PrinterSettingsRepository.class);
+  private final Locations locations = mock(Locations.class);
+  private final PrintSettings settings =
+      new PrintSettings(repository, locations, mock(ApplicationEventPublisher.class));
 
   @Test
   void replace_firstSaveLosesTheRace_isStaleVersion() {
-    PrinterSettingsRepository repository = mock(PrinterSettingsRepository.class);
-    Locations locations = mock(Locations.class);
     given(locations.isActive(any())).willReturn(true);
     given(repository.findByLocationId(any())).willReturn(Optional.empty());
     given(repository.saveAndFlush(any()))
-        .willThrow(
-            new DataIntegrityViolationException("uq_printer_settings_tenant_id_location_id"));
-    PrintSettings settings =
-        new PrintSettings(repository, locations, mock(ApplicationEventPublisher.class));
+        .willThrow(failure("uq_printer_settings_tenant_id_location_id"));
 
-    assertThatThrownBy(() ->
-            settings.replace(UUID.randomUUID(), IfMatch.require("\"0\""), PrintOptions.DEFAULT))
+    assertThatThrownBy(this::replace)
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.STALE_VERSION));
+  }
+
+  @Test
+  void replace_otherConstraintFails_isNotReportedAsStale() {
+    // The location was archived between the check and the insert, so its foreign key failed.
+    DataIntegrityViolationException fkFailure =
+        failure("fk_printer_settings_tenant_id_location_id");
+    given(locations.isActive(any())).willReturn(true);
+    given(repository.findByLocationId(any())).willReturn(Optional.empty());
+    given(repository.saveAndFlush(any())).willThrow(fkFailure);
+
+    assertThatThrownBy(this::replace).isSameAs(fkFailure);
+  }
+
+  private static DataIntegrityViolationException failure(String constraint) {
+    return new DataIntegrityViolationException(
+        "insert failed",
+        new ConstraintViolationException("insert failed", new SQLException(), constraint));
+  }
+
+  private void replace() {
+    settings.replace(UUID.randomUUID(), IfMatch.require("\"0\""), PrintOptions.DEFAULT);
   }
 }

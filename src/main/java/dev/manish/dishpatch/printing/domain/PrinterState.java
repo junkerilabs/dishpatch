@@ -81,8 +81,8 @@ public record PrinterState(Set<Problem> problems, Connection connection) {
     return new PrinterState(problems, connection);
   }
 
-  /** Whether a status is four hex digits, the only form the printers send. */
+  /** Whether a status is four hex digits, the only form the printers send; null is not. */
   public static boolean isWellFormed(String hex) {
-    return hex.length() == 4 && hex.chars().allMatch(HexFormat::isHexDigit);
+    return hex != null && hex.length() == 4 && hex.chars().allMatch(HexFormat::isHexDigit);
   }
 }

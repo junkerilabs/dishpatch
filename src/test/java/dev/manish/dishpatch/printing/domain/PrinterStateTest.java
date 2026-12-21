@@ -47,4 +47,10 @@ class PrinterStateTest {
   void decode_malformed_isUnknown(String hex) {
     assertThat(PrinterState.decode(hex)).isEqualTo(PrinterState.UNKNOWN);
   }
+
+  @Test
+  void decode_noStatus_isUnknown() {
+    assertThat(PrinterState.isWellFormed(null)).isFalse();
+    assertThat(PrinterState.decode(null)).isEqualTo(PrinterState.UNKNOWN);
+  }
 }

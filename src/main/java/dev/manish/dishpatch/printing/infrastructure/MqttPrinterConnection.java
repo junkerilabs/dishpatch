@@ -19,6 +19,8 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -43,13 +45,19 @@ public final class MqttPrinterConnection implements SmartLifecycle {
   private final Mqtt3AsyncClient client;
   private final ConcurrentHashMap<String, BlockingQueue<PrinterMessage>> waiting =
       new ConcurrentHashMap<>();
+  // One thread, so the listener sees each printer's messages in the order they arrived and a
+  // heartbeat never overwrites a later sign-off. Printers send about one message every 30 seconds,
+  // so the queue stays short even while the listener waits on the database.
+  private final ExecutorService messages =
+      Executors.newSingleThreadExecutor(Thread.ofVirtual().name("printer-message").factory());
   private volatile boolean running;
 
   /**
    * Builds the client; it connects when the application starts.
    *
    * @param settings the broker and topics
-   * @param listener gets every printer message, on a virtual thread of its own, so it may block
+   * @param listener gets every printer message, one at a time in arrival order, off the client's
+   *     thread, so it may block
    */
   public MqttPrinterConnection(PrintingSettings settings, Consumer<PrinterMessage> listener) {
     this.settings = settings;
@@ -212,7 +220,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
             .orElse("");
     PrinterMessage.parse(payload)
         .ifPresent(message -> {
-          Thread.ofVirtual().name("printer-message").start(() -> notifyListener(message));
+          messages.execute(() -> notifyListener(message));
           BlockingQueue<PrinterMessage> queue = waiting.get(message.ticketId());
           if (queue != null) {
             queue.add(message);

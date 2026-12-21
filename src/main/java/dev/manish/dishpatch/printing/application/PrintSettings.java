@@ -9,6 +9,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.UUID;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,8 @@ public class PrintSettings {
 
   /** The audit action for a change; the target is the location. */
   static final String CHANGED = "PRINTER_SETTINGS_CHANGED";
+
+  private static final String ONE_PER_LOCATION = "uq_printer_settings_tenant_id_location_id";
 
   private final PrinterSettingsRepository settings;
   private final Locations locations;
@@ -94,9 +97,14 @@ public class PrintSettings {
     try {
       written = settings.saveAndFlush(saved);
     } catch (DataIntegrityViolationException e) {
-      // Another request saved this location's first options at the same moment.
-      throw new DomainException(
-          PlatformErrorCode.STALE_VERSION, "The settings were changed by another request.");
+      // Another request saved this location's first options at the same moment. A clash on an
+      // existing row fails the version check instead, which the shared handler answers.
+      if (e.getCause() instanceof ConstraintViolationException violation
+          && ONE_PER_LOCATION.equals(violation.getConstraintName())) {
+        throw new DomainException(
+            PlatformErrorCode.STALE_VERSION, "The settings were changed by another request.");
+      }
+      throw e;
     }
     events.publishEvent(
         new AuditEvent(

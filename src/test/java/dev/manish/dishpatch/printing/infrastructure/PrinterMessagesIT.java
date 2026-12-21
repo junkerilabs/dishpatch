@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.printing.domain.PrinterMessage;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -50,6 +51,47 @@ class PrinterMessagesIT {
             assertThat(seen)
                 .contains(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, PRINTER, "9821", ""));
           });
+    }
+  }
+
+  @Test
+  void messages_reachTheListenerInTheOrderTheyArrived_evenWhenSomeTakeLonger() {
+    List<String> states = new CopyOnWriteArrayList<>();
+    connect(message -> {
+      int n = Integer.parseInt(message.state(), 16);
+      if (n % 2 == 0) {
+        // An even message takes longer, as a slow database write would.
+        sleep(20);
+      }
+      states.add(message.state());
+    });
+
+    try (FakePrinter printer = new FakePrinter(BROKER, PRINTER, (n, ticket) -> List.of())) {
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> {
+            printer.heartbeat("ffff");
+            assertThat(states).contains("ffff");
+          });
+      List<String> sent = new ArrayList<>();
+      for (int n = 0; n < 20; n++) {
+        String state = "%04x".formatted(n);
+        sent.add(state);
+        printer.heartbeat(state);
+      }
+
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(
+              () -> assertThat(states.stream().filter(sent::contains).toList()).isEqualTo(sent));
+    }
+  }
+
+  private static void sleep(long millis) {
+    try {
+      Thread.sleep(millis);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
   }
 

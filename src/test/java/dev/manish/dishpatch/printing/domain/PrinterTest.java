@@ -67,6 +67,8 @@ class PrinterTest {
         Arguments.of(null, "Kitchen", PrinterRole.KITCHEN, "cpuId"),
         Arguments.of("", "Kitchen", PrinterRole.KITCHEN, "cpuId"),
         Arguments.of("Prn/#", "Kitchen", PrinterRole.KITCHEN, "cpuId"),
+        // A reported "Prn1234" is read as CPU id 1234, so no CPU id may start with the prefix.
+        Arguments.of("Prn1234", "Kitchen", PrinterRole.KITCHEN, "cpuId"),
         Arguments.of("A".repeat(65), "Kitchen", PrinterRole.KITCHEN, "cpuId"),
         Arguments.of("A1", null, PrinterRole.KITCHEN, "name"),
         Arguments.of("A1", "   ", PrinterRole.KITCHEN, "name"),
