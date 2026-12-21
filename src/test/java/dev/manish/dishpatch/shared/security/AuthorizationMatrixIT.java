@@ -108,6 +108,8 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
+  private static final Set<Caller> OPERATORS = EnumSet.of(Caller.PLATFORM_OPERATOR);
+
   /** A coupon that passes validation. */
   private static final String SAMPLE_COUPON =
       """
@@ -239,6 +241,31 @@ class AuthorizationMatrixIT {
        "minOrderAmount": "15.00"}
       """;
 
+  /** A plan's terms that pass validation, including the primitive trial days. */
+  private static final String PLAN_TERMS =
+      """
+      {"name": "Starter", "price": "49.00", "currency": "USD", "trialDays": 14}\
+      """;
+
+  /** A new plan that passes validation; the code is filled in. */
+  private static final String NEW_PLAN =
+      """
+      {"code": "%s", "terms": %s}
+      """;
+
+  /** A plan update that passes validation. */
+  private static final String PLAN_UPDATE =
+      """
+      {"terms": %s, "active": true}
+      """
+          .formatted(PLAN_TERMS);
+
+  /** A location's billing that passes validation; the plan id is filled in. */
+  private static final String LOCATION_BILLING =
+      """
+      {"planId": "%s", "status": "ACTIVE", "note": "Paid by card"}
+      """;
+
   /** A delivery check for a point, which needs no address lookup. */
   private static final String DELIVERY_CHECK =
       """
@@ -258,9 +285,6 @@ class AuthorizationMatrixIT {
       {"currency": "CAD", "paymentMethod": "card", "rate": "0.029", "fixedFee": "0.30",
        "effectiveFrom": "2090-01-01T00:00:00Z"}
       """;
-
-  /** Platform operators only. */
-  private static final Set<Caller> OPERATORS = EnumSet.of(Caller.PLATFORM_OPERATOR);
 
   private static final String FEES = "/api/v1/platform/fees";
 
@@ -323,6 +347,23 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/branding",
               OWNERS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/plans",
+              OPERATORS,
+              NEW_PLAN.formatted("matrix-%d".formatted(System.nanoTime()), PLAN_TERMS)),
+          new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS, PLAN_UPDATE),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
+              OPERATORS,
+              LOCATION_BILLING.formatted(UUID.randomUUID())),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
           new Endpoint(
@@ -604,6 +645,7 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/transactions", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members/export", MANAGERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}", MANAGERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}/transactions", MANAGERS),
           new Endpoint(
@@ -617,6 +659,10 @@ class AuthorizationMatrixIT {
               OWNERS,
               LOYALTY_TIER_OVERRIDE),
           new Endpoint(HttpMethod.DELETE, LOYALTY + "/members/{userId}/tier-override", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/transactions", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/transactions/export", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/redemptions", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/redemptions/export", MANAGERS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment",

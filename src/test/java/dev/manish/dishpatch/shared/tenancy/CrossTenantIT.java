@@ -4,6 +4,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -11,7 +14,9 @@ import dev.manish.dishpatch.platform.api.TenantFilter;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
@@ -29,7 +34,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -54,9 +65,12 @@ class CrossTenantIT {
 
   @Autowired private WebApplicationContext context;
   @Autowired private FilterRegistrationBean<TenantFilter> tenantFilter;
+  private static final List<String> OWNER = List.of("OWNER");
+
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TenancyProbeRepository probes;
   @Autowired private LocationRepository locations;
+  @Autowired private UserRepository users;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
 
@@ -84,7 +98,27 @@ class CrossTenantIT {
         new CrossTenantCase(
             "probe read with raw SQL", CrossTenantIT::seedProbe, "/api/v1/probes/{id}/name"),
         new CrossTenantCase(
-            "public location read", CrossTenantIT::seedLocation, "/api/v1/locations/{id}"));
+            "public location read", CrossTenantIT::seedLocation, "/api/v1/locations/{id}"),
+        new CrossTenantCase(
+            "public announcements of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/announcements"),
+        new CrossTenantCase(
+            "staff location read", CrossTenantIT::seedLocation, "/api/v1/admin/locations/{id}"),
+        new CrossTenantCase(
+            "staff announcements of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/announcements"),
+        new CrossTenantCase(
+            "staff delivery zones of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/delivery-zones"),
+        new CrossTenantCase(
+            "staff maps settings of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/maps-config"),
+        new CrossTenantCase(
+            "staff user read", CrossTenantIT::seedUser, "/api/v1/admin/users/{id}"));
   }
 
   /** Reads probes the two ways module code reads tenant-owned data. */
@@ -129,31 +163,65 @@ class CrossTenantIT {
 
   @AfterEach
   void removeTenants() {
-    // Deleting a tenant cascades to its probes; locations are never cascaded, so they go first.
+    // Deleting a tenant cascades to its probes; locations and users are never cascaded, so they go
+    // first.
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     JdbcClient jdbc = JdbcClient.create(dataSource);
     jdbc.sql("delete from locations where tenant_id in (:ids)").param("ids", ids).update();
+    jdbc.sql("delete from users where tenant_id in (:ids)").param("ids", ids).update();
     jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("cases")
   void otherTenantsId_isNotFound_whileTheOwnerReadsIt(CrossTenantCase endpoint) throws Exception {
+    // Each restaurant's own signed-in owner, for the staff endpoints; method security still runs
+    // without the filters.
+    UUID[] owners = tenants.seedBoth(this::seedOwner);
     UUID[] ids = tenants.seedBoth(() -> endpoint.seed().apply(this));
     UUID ownersId = ids[0];
 
-    mvc.perform(
+    asOwner(
+            owners[0],
             get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.owner().getSlug()))
         .andExpect(status().isOk());
-    mvc.perform(
+    asOwner(
+            owners[1],
             get(endpoint.path(), ownersId).header(TenantFilter.HEADER, tenants.other().getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"));
-    mvc.perform(
+    asOwner(
+            owners[1],
             get(endpoint.path(), UUID.randomUUID())
                 .header(TenantFilter.HEADER, tenants.other().getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+  }
+
+  /** Signs the owner in for one request; the test has no filter chain to read a bearer token. */
+  private ResultActions asOwner(UUID ownerId, RequestBuilder request) throws Exception {
+    Jwt accessToken =
+        Jwt.withTokenValue(TestData.hex(32))
+            .header("alg", "none")
+            .subject(ownerId.toString())
+            .claim(AccessTokenIssuer.ROLES_CLAIM, OWNER)
+            .build();
+    SecurityContextHolder.getContext()
+        .setAuthentication(
+            new JwtAuthenticationToken(
+                accessToken, List.of(new SimpleGrantedAuthority("ROLE_OWNER"))));
+    try {
+      return mvc.perform(request);
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+  }
+
+  private UUID seedOwner() {
+    return transaction.execute(status ->
+        users
+            .save(new User(TestData.email(), "not-a-real-hash", TestData.fullName(), Role.OWNER))
+            .getId());
   }
 
   private UUID seedProbe() {
@@ -172,6 +240,13 @@ class CrossTenantIT {
                     ZoneId.of("America/Chicago"),
                     Currency.getInstance("USD"),
                     "M-"))
+            .getId());
+  }
+
+  private UUID seedUser() {
+    return transaction.execute(status ->
+        users
+            .save(new User(TestData.email(), "not-a-real-hash", TestData.fullName(), Role.STAFF))
             .getId());
   }
 

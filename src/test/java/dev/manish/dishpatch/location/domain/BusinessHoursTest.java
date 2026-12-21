@@ -327,6 +327,64 @@ class BusinessHoursTest {
   }
 
   @Test
+  void windowInsideAnotherOnTheSameDay_keepsTheLongerOpening() {
+    BusinessHours hours =
+        hours(
+            List.of(MONDAY_NINE_TO_FIVE, window(DayOfWeek.MONDAY, "10:00", "12:00")),
+            Map.of(),
+            BusinessHours.NOT_CLOSED,
+            true);
+
+    assertThat(hours.takesOrdersAt(at("2024-01-08T16:00:00-05:00"))).isTrue();
+    assertThat(hours.nextClosing(at("2024-01-08T11:00:00-05:00")))
+        .contains(at("2024-01-08T17:00:00-05:00"));
+  }
+
+  @Test
+  void nextOpening_whileClosedEarly_isWhenTheClosureEnds() {
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), at("2024-01-08T13:00:00-05:00"), true);
+
+    assertThat(hours.nextOpening(at("2024-01-08T11:00:00-05:00")))
+        .contains(at("2024-01-08T13:00:00-05:00"));
+  }
+
+  @Test
+  void readyTimes_startOnTheNextWholeStepAfterPreparation() {
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
+    Instant from = at("2024-01-08T10:00:30-05:00");
+    Duration quarter = Duration.ofMinutes(15);
+
+    assertThat(hours.readyTimes(from, quarter, quarter, 1))
+        .containsExactly(at("2024-01-08T10:30:00-05:00"));
+    assertThat(hours.readyTimes(from, quarter, Duration.ofSeconds(30), 1)).isEmpty();
+    assertThat(hours.readyTimes(from, quarter, quarter, 0)).isEmpty();
+  }
+
+  @Test
+  void pastClosure_changesNeitherTheNextOpeningNorTheReadyTimes() {
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), at("2024-01-07T13:00:00-05:00"), true);
+    Duration quarter = Duration.ofMinutes(15);
+
+    assertThat(hours.nextOpening(at("2024-01-08T08:00:00-05:00")))
+        .contains(at("2024-01-08T09:00:00-05:00"));
+    assertThat(hours.readyTimes(at("2024-01-08T10:00:30-05:00"), quarter, quarter, 1))
+        .containsExactly(at("2024-01-08T10:30:00-05:00"));
+  }
+
+  @Test
+  void readyTimes_beforeOpening_startOnePreparationAfterTheDoorsOpen() {
+    BusinessHours hours =
+        hours(List.of(MONDAY_NINE_TO_FIVE), Map.of(), BusinessHours.NOT_CLOSED, true);
+    Duration quarter = Duration.ofMinutes(15);
+
+    assertThat(hours.readyTimes(at("2024-01-08T08:00:00-05:00"), quarter, quarter, 1))
+        .containsExactly(at("2024-01-08T09:15:00-05:00"));
+  }
+
+  @Test
   void nextOpening_skipsAnOpeningShorterThanTheLastOrderBuffer() {
     BusinessHours hours =
         hours(

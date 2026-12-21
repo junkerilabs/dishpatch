@@ -3,7 +3,6 @@ package dev.manish.dishpatch.loyalty.api;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.loyalty.application.LedgerPosition;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports;
-import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.LedgerFilter;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.LedgerPage;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.Adjusted;
@@ -14,7 +13,6 @@ import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberPage;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberPosition;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberSummary;
 import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
-import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
@@ -33,12 +31,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -57,13 +57,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
- * Loyalty members for staff (KAN-127): the member list, one member's page and points history,
- * manual adjustments, and the tier staff set for a member. Members are named by their user id.
- * Owners and managers read every member and adjust points, managers within a smaller limit; only
- * owners set or clear a tier. A tier change needs the {@code ETag} from the member's page in {@code
- * If-Match}.
+ * Loyalty members for staff (KAN-127, KAN-128): the member list and its CSV export, one member's
+ * page and points history, manual adjustments, and the tier staff set for a member. Members are
+ * named by their user id. Owners and managers read every member and adjust points, managers within
+ * a smaller limit; only owners set or clear a tier. A tier change needs the {@code ETag} from the
+ * member's page in {@code If-Match}.
  */
 @RestController
 @RequestMapping(LoyaltyMemberAdminController.PATH)
@@ -78,29 +79,44 @@ public class LoyaltyMemberAdminController {
   private static final String OWNER_AUTHORITY = "ROLE_OWNER";
   private static final String ETAG_DESCRIPTION = "Send it back in If-Match";
   private static final String NOT_A_MEMBER = "The user is not a loyalty member";
+  private static final String SORT_HELP =
+      "balance, lifetimePoints, lastActivityAt, name or joinedAt; asc or desc";
+
+  private static final List<String> MEMBER_COLUMNS =
+      List.of(
+          "Member ID",
+          "Name",
+          "Email",
+          "Tier",
+          "Balance",
+          "Lifetime points",
+          "Last activity",
+          "Points expire",
+          "Joined",
+          "Left");
 
   private final LoyaltyMemberAdmin admin;
   private final LoyaltyLedgerReports ledger;
+  private final Clock clock;
 
   /**
    * Creates the controller.
    *
    * @param admin reads and changes members
    * @param ledger reads a member's history
+   * @param clock the date in an export's file name
    */
-  public LoyaltyMemberAdminController(LoyaltyMemberAdmin admin, LoyaltyLedgerReports ledger) {
+  public LoyaltyMemberAdminController(
+      LoyaltyMemberAdmin admin, LoyaltyLedgerReports ledger, Clock clock) {
     this.admin = admin;
     this.ledger = ledger;
+    this.clock = clock;
   }
 
   /**
    * Pages the members, by balance (largest first) unless asked otherwise.
    *
-   * @param search part of the member's name or email
-   * @param tierId only members whose tier in force, as of the last tier refresh, is this one
-   * @param withoutTier only members with no tier in force
-   * @param hasBalance only members with points, or only those with none
-   * @param sort the property and direction to sort by
+   * @param query the filters and sort
    * @param cursor the previous page's {@code nextCursor}
    * @param size the most members on the page
    * @return one page
@@ -117,32 +133,17 @@ public class LoyaltyMemberAdminController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public MemberPageResponse list(
-      @Parameter(description = "Part of the member's name or email")
-          @RequestParam(required = false)
-          @Size(max = 100) String search,
-      @Parameter(description = "Only members in this tier") @RequestParam(required = false)
-          UUID tierId,
-      @Parameter(description = "Only members with no tier") @RequestParam(defaultValue = "false")
-          boolean withoutTier,
-      @Parameter(description = "Only members with points (true) or none (false)")
-          @RequestParam(required = false)
-          Boolean hasBalance,
-      @Parameter(
-              description =
-                  "balance, lifetimePoints, lastActivityAt, name or joinedAt, then asc or desc")
-          @RequestParam(defaultValue = "balance,desc")
-          @Pattern(regexp = "[A-Za-z]+(,(asc|desc|ASC|DESC))?")
-          String sort,
+      @Valid @ParameterObject MemberQuery query,
       @Parameter(description = "The previous page's nextCursor")
           @RequestParam(required = false)
           @Size(max = 400) String cursor,
       @Parameter(description = "The most members on the page")
           @RequestParam(defaultValue = "" + DEFAULT_SIZE)
           @Min(1) @Max(MAX_SIZE) int size) {
-    MemberOrder order = MemberOrder.parse(sort);
+    MemberOrder order = MemberOrder.parse(query.sort());
     MemberPage page =
         admin.members(
-            new MemberFilter(search, tierId, withoutTier, hasBalance),
+            query.filter(),
             order.sort(),
             order.descending(),
             cursor == null ? null : order.read(cursor),
@@ -150,6 +151,55 @@ public class LoyaltyMemberAdminController {
     return new MemberPageResponse(
         page.members().stream().map(MemberResponse::from).toList(),
         page.next() == null ? null : order.write(page.next()));
+  }
+
+  /**
+   * Exports the members as CSV, in the order asked for.
+   *
+   * @param query the filters and sort
+   * @return the file
+   */
+  @GetMapping("/export")
+  @PreAuthorize(LoyaltySettingsController.READERS)
+  @Operation(operationId = "exportLoyaltyMembers", summary = "Export the loyalty members as CSV")
+  @ApiResponse(
+      responseCode = "200",
+      description = "At most 50,000 rows, in the order asked for",
+      content = @Content(mediaType = CsvExport.TEXT_CSV, schema = @Schema(type = "string")))
+  @ApiResponse(
+      responseCode = "400",
+      description = "A filter or sort is not valid",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<StreamingResponseBody> export(@Valid @ParameterObject MemberQuery query) {
+    MemberOrder order = MemberOrder.parse(query.sort());
+    MemberFilter filter = query.filter();
+    admin.beginExport(filter);
+    return CsvExport.response(
+        "members",
+        LocalDate.now(clock.withZone(ZoneOffset.UTC)),
+        MEMBER_COLUMNS,
+        table ->
+            admin.eachMember(
+                filter,
+                order.sort(),
+                order.descending(),
+                summary -> {
+                  MemberListing member = summary.member();
+                  table.add(
+                      member.userId(),
+                      member.name(),
+                      member.email(),
+                      member.tierName(),
+                      member.balance(),
+                      member.lifetimePoints(),
+                      member.lastActivityAt(),
+                      summary.expiresAt(),
+                      member.joinedAt(),
+                      member.leftAt());
+                }));
   }
 
   /**
@@ -181,12 +231,7 @@ public class LoyaltyMemberAdminController {
    * Pages a member's points history, newest first, with staff notes and who made each change.
    *
    * @param userId the user who is the member
-   * @param from the first local day
-   * @param to the last local day, inclusive
-   * @param timeZone the IANA time zone the days are counted in
-   * @param type the kinds of change to include; none for every kind
-   * @param campaignId only rows a campaign paid
-   * @param rewardId only rows that bought a reward
+   * @param query the filters
    * @param cursor the previous page's {@code nextCursor}
    * @param size the most rows on the page
    * @return one page
@@ -213,20 +258,7 @@ public class LoyaltyMemberAdminController {
               schema = @Schema(implementation = ProblemSchema.class)))
   public LedgerPageResponse transactions(
       @PathVariable UUID userId,
-      @Parameter(description = "The first local day") @RequestParam(required = false)
-          LocalDate from,
-      @Parameter(description = "The last local day, inclusive") @RequestParam(required = false)
-          LocalDate to,
-      @Parameter(description = "The IANA time zone the days are counted in")
-          @RequestParam(defaultValue = "UTC")
-          @Size(max = 64) String timeZone,
-      @Parameter(description = "Kinds of change to include; none for every kind")
-          @RequestParam(required = false)
-          Set<LedgerEntry.Type> type,
-      @Parameter(description = "Only rows this campaign paid") @RequestParam(required = false)
-          UUID campaignId,
-      @Parameter(description = "Only rows that bought this reward") @RequestParam(required = false)
-          UUID rewardId,
+      @Valid @ParameterObject LoyaltyLedgerController.LedgerQuery query,
       @Parameter(description = "The previous page's nextCursor")
           @RequestParam(required = false)
           @Size(max = 200) String cursor,
@@ -236,7 +268,7 @@ public class LoyaltyMemberAdminController {
     return LedgerPageResponse.from(
         ledger.memberTransactions(
             userId,
-            new LedgerFilter(null, type, from, to, timeZone, campaignId, rewardId, null),
+            query.filter(null, null),
             cursor == null ? null : PageCursor.position(cursor),
             size));
   }
@@ -390,6 +422,38 @@ public class LoyaltyMemberAdminController {
 
   private static ResponseEntity<MemberDetail> respond(MemberDetail member) {
     return ResponseEntity.ok().eTag(IfMatch.etag(member.version()).formattedTag()).body(member);
+  }
+
+  /**
+   * The member filters and sort a list and its export share.
+   *
+   * @param search part of the member's name or email
+   * @param tierId only members whose tier in force, as of the last tier refresh, is this one
+   * @param withoutTier only members with no tier in force
+   * @param hasBalance only members with points, or only those with none
+   * @param sort the property and direction to sort by; balance, largest first, when absent
+   */
+  public record MemberQuery(
+      @Parameter(description = "Part of the member's name or email") @Size(max = 100) String search,
+      @Parameter(description = "Only members in this tier") UUID tierId,
+      @Parameter(description = "Only members with no tier") @Schema(defaultValue = "false")
+          Boolean withoutTier,
+      @Parameter(description = "Only members with points (true) or none (false)")
+          Boolean hasBalance,
+      @Parameter(description = SORT_HELP)
+          @Schema(defaultValue = "balance,desc")
+          @Pattern(regexp = "[A-Za-z]+(,(asc|desc|ASC|DESC))?")
+          String sort) {
+
+    MemberFilter filter() {
+      return new MemberFilter(search, tierId, Boolean.TRUE.equals(withoutTier), hasBalance);
+    }
+
+    /** The sort asked for, or balance, largest first. */
+    @Override
+    public String sort() {
+      return sort == null ? "balance,desc" : sort;
+    }
   }
 
   /**

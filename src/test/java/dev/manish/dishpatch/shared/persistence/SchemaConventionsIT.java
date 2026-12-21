@@ -46,12 +46,12 @@ class SchemaConventionsIT {
   /**
    * Tables that belong to no tenant. Every other table must carry {@code tenant_id}, so adding a
    * table here is a reviewed decision rather than something a migration can do by leaving the
-   * column out. A global table may still name a tenant on some rows, such as a processing rate
-   * agreed for one location; its {@code tenant_id} is then optional but still a foreign key with a
-   * leading index.
+   * column out. Plans are the platform's offer to every tenant (KAN-162). A global table may still
+   * name a tenant on some rows, such as a processing rate agreed for one location; its {@code
+   * tenant_id} is then optional but still a foreign key with a leading index.
    */
   private static final String GLOBAL_TABLES =
-      "('tenants', 'platform_fee_tiers', 'processing_rates')";
+      "('tenants', 'plans', 'platform_fee_tiers', 'processing_rates')";
 
   /**
    * Foreign keys between two tenant-owned tables that do not carry {@code tenant_id} across, as

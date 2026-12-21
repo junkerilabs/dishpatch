@@ -6,6 +6,7 @@ import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.ZoneId;
@@ -13,8 +14,10 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Delivery zones and the storefront's delivery check over real HTTP (KAN-79). */
@@ -22,15 +25,17 @@ class DeliveryE2eIT extends ApiE2eTest {
 
   @Autowired private LocationRepository locations;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private DataSource dataSource;
 
   @Test
   void manager_drawsZone_andVisitorLearnsTheDeliveryFee() {
     Tenant tenant = newTenant();
     String email = newEmail();
-    saveUser(tenant, email, Role.MANAGER);
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
     UUID id = saveDeliveringLocation(tenant);
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, id);
 
     manager
         .post(
