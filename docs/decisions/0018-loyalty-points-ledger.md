@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-21
 - **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131; public program
-  and quotes KAN-122; member self-service KAN-125
+  and quotes KAN-122; member self-service KAN-125; members, adjustments and ledger lists KAN-127,
+  KAN-128
 
 ## Context
 
@@ -132,6 +133,33 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   nightly job, once per campaign per year. Start and end are instants, which the UI works out from
   the restaurant's local dates (tenants have no time zone of their own); days of the week are
   matched in the time zone of the order's location.
+- **Members** (`/api/v1/loyalty/members`, KAN-127). Members are named by their user id. Owners
+  and managers read the list and a member's page and history; the list is read by keyset on the
+  sort asked for (`balance` by default, `lifetimePoints`, `lastActivityAt`, `name` or `joinedAt`,
+  each `asc` or `desc`) and the member's id, and its cursor names the sort, so a cursor made for
+  one sort is refused for another. Searches match the name or email with `%`, `_` and `\`
+  matched literally. The tier the list shows and filters on is the tier in force as of the last
+  tier refresh (an override in force, otherwise the stored tier), worked out in the list's SQL;
+  a member's page works it out from their points at the time of the read, as self-service does.
+  A member's name and email live in the identity module's `users` table, which publishes no
+  lookup for other modules, so loyalty's infrastructure reads it in plain SQL bound to the
+  tenant (`MemberDirectory`, `LedgerReports`) and never writes it.
+- **Manual adjustments** (`POST /members/{userId}/adjustments`). One `ADJUSTMENT` ledger row
+  posted through `LoyaltyLedger.post`, never an edit of the balance, with a required reason the
+  member sees (1 to 255 characters), an optional note only staff see and the staff member as
+  `created_by`. Owners may move up to 1,000,000 points at once and managers up to 500
+  (`AdjustmentLimit`); more is refused with `LOYALTY_ADJUSTMENT_OVER_LIMIT` (422). Removing more
+  than the balance is refused with `LOYALTY_INSUFFICIENT_POINTS` (422) and says the balance; the
+  ledger's conditional update stays the guard against a race. A user who is not a member yet
+  becomes one with their first adjustment. Each adjustment is audited
+  (`LOYALTY_POINTS_ADJUSTED`). As in legacy, adjustments move lifetime points but not qualifying
+  points; unlike legacy they restart the expiry clock.
+- **Tier overrides** (`PUT` and `DELETE /members/{userId}/tier-override`, owners only). The tier
+  must be switched on and not archived (`LOYALTY_TIER_UNKNOWN`) and the end, if any, in the
+  future (`LOYALTY_OVERRIDE_END_PAST`). Both need the member's `ETag` (their version, which the
+  tier refresh moves too) in `If-Match`, write one `loyalty_tier_changes` row (`OVERRIDE_SET` or
+  `OVERRIDE_CLEARED`, from and to the tier in force, with the note and the staff member) and are
+  audited. Clearing a member with no override changes nothing.
 
 ### Public program, quotes and member self-service
 

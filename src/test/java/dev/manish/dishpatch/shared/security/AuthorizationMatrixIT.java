@@ -160,6 +160,19 @@ class AuthorizationMatrixIT {
       """
           .formatted(UUID.randomUUID());
 
+  /** A manual points adjustment that passes validation. */
+  private static final String LOYALTY_ADJUSTMENT =
+      """
+      {"points": 10, "reason": "Sorry for the wait", "internalNote": "Complaint by phone"}
+      """;
+
+  /** A tier override that passes validation, naming a tier no tenant has. */
+  private static final String LOYALTY_TIER_OVERRIDE =
+      """
+      {"tierId": "%s", "until": null, "note": "VIP guest"}
+      """
+          .formatted(UUID.randomUUID());
+
   /** A loyalty tier that passes validation. */
   private static final String LOYALTY_TIER =
       """
@@ -511,6 +524,20 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, LOYALTY + "/me/leave", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/transactions", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}/transactions", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              LOYALTY + "/members/{userId}/adjustments",
+              MANAGERS,
+              LOYALTY_ADJUSTMENT),
+          new Endpoint(
+              HttpMethod.PUT,
+              LOYALTY + "/members/{userId}/tier-override",
+              OWNERS,
+              LOYALTY_TIER_OVERRIDE),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/members/{userId}/tier-override", OWNERS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment",

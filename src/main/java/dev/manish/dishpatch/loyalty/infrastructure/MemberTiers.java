@@ -52,8 +52,9 @@ public class MemberTiers {
 
   private static final String RECORD_CHANGE =
       """
-      INSERT INTO loyalty_tier_changes (id, tenant_id, member_id, from_tier_id, to_tier_id, reason)
-      SELECT :id, m.tenant_id, m.id, :fromTierId, :toTierId, :reason
+      INSERT INTO loyalty_tier_changes
+             (id, tenant_id, member_id, from_tier_id, to_tier_id, reason, note, created_by)
+      SELECT :id, m.tenant_id, m.id, :fromTierId, :toTierId, :reason, :note, :createdBy
         FROM loyalty_members m
        WHERE m.tenant_id = :tenantId AND m.id = :memberId
       """;
@@ -126,12 +127,30 @@ public class MemberTiers {
    * @param reason one of the reasons V400 allows, such as {@code QUALIFIED}
    */
   public void recordChange(UUID memberId, UUID fromTierId, UUID toTierId, String reason) {
+    recordChange(memberId, fromTierId, toTierId, reason, null, null);
+  }
+
+  /**
+   * Records a change of the tier in force for a member that a member of staff made, such as setting
+   * or clearing an override (KAN-127).
+   *
+   * @param memberId the member
+   * @param fromTierId the tier before, or {@code null} for none
+   * @param toTierId the tier after, or {@code null} for none
+   * @param reason one of the reasons V400 allows, such as {@code OVERRIDE_SET}
+   * @param note why, up to 255 characters, or {@code null}
+   * @param createdBy the member of staff, or {@code null} for the system
+   */
+  public void recordChange(
+      UUID memberId, UUID fromTierId, UUID toTierId, String reason, String note, UUID createdBy) {
     jdbc.sql(RECORD_CHANGE)
         .param("id", UUID.randomUUID())
         .param("memberId", memberId)
         .param("fromTierId", fromTierId, Types.OTHER)
         .param("toTierId", toTierId, Types.OTHER)
         .param("reason", reason)
+        .param("note", note, Types.VARCHAR)
+        .param("createdBy", createdBy, Types.OTHER)
         .update();
   }
 
@@ -164,7 +183,9 @@ public class MemberTiers {
                     "memberId", change.memberId(),
                     "fromTierId", uuid(change.from()),
                     "toTierId", uuid(change.to()),
-                    "reason", change.reason()))
+                    "reason", change.reason(),
+                    "note", new SqlParameterValue(Types.VARCHAR, null),
+                    "createdBy", uuid(null)))
             .toList());
   }
 
