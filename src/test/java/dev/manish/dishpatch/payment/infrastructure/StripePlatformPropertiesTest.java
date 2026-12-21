@@ -64,6 +64,41 @@ class StripePlatformPropertiesTest {
   }
 
   @Test
+  void refusesToStart_withMalformedSecret_withoutPrintingIt() {
+    String mistyped = "sk_test_stub with a stray space";
+    runner
+        .withPropertyValues(PREFIX + "secret-key=" + mistyped)
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .rootCause()
+              .hasMessageContaining("secretKey")
+              .hasMessageNotContaining(mistyped);
+          assertThat(failureText(context.getStartupFailure())).doesNotContain(mistyped);
+        });
+  }
+
+  @Test
+  void refusesToStart_withMalformedWebhookSecret_withoutPrintingIt() {
+    runner
+        .withPropertyValues(PREFIX + "webhook-secret=not_a_signing_secret")
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(failureText(context.getStartupFailure()))
+              .contains("webhookSecret")
+              .doesNotContain("not_a_signing_secret");
+        });
+  }
+
+  @Test
+  void startsWithSigningSecretsInAnyEncoding() {
+    runner
+        .withPropertyValues(
+            PREFIX + "webhook-secret=whsec_ab+c/d=", PREFIX + "connect-webhook-secret=whsec_ab-c_d")
+        .run(context -> assertThat(context).hasNotFailed());
+  }
+
+  @Test
   void refusesToStart_whenOneKeyIsLiveAndOneIsTest() {
     runner
         .withPropertyValues(PREFIX + "publishable-key=pk_live_stub")
@@ -72,6 +107,15 @@ class StripePlatformPropertiesTest {
                 .getFailure()
                 .rootCause()
                 .hasMessageContaining("both be test keys or both live keys"));
+  }
+
+  /** Every message in the failure's cause chain, as an operator would see them logged. */
+  private static String failureText(Throwable failure) {
+    StringBuilder text = new StringBuilder();
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      text.append(cause).append('\n');
+    }
+    return text.toString();
   }
 
   @Configuration(proxyBeanMethods = false)
