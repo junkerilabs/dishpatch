@@ -22,17 +22,23 @@ on:
 
 permissions: {}
 
-# Pull request runs take turns: one at a time across all pull requests, and a running one is never
-# cancelled. Runs for main (merges and manual runs) take turns in their own line, so a waiting pull
-# request run never drops a run for main. GitHub keeps one waiting run per line: a newer one replaces
-# it, and the replaced run shows as cancelled until it is run again.
+# All runs for this repository (pull requests, merges to main and manual runs) take turns in one
+# queue: the free Aiven plan has too few connections for two runs at once. A running one is never
+# cancelled, and waiting runs queue in order (up to 100) instead of the newest replacing the one
+# before it, because this check is required and a replaced run would leave its pull request blocked.
+# The queue keeps the name it had for pull requests before, so no run overlaps one still on the old
+# setting.
+#
+# To run it again for a pull request without pushing, start it by hand on the pull request's branch
+# (Actions tab, Aiven integration, Run workflow; or gh workflow run integration-db.yml --ref BRANCH).
+# That run tests the branch as it is, not merged with main, and its result counts as the check on
+# the branch's latest commit.
 concurrency:
-  # Fork pull requests (which skip the job) get a line per fork, so they never replace a waiting run.
+  # Fork pull requests (which skip the job) get a queue per fork, so they never hold up the others.
   group: >-
-    ${{ github.event_name == 'pull_request'
-    && format('aiven-integration-pull-requests-{0}', github.event.pull_request.head.repo.full_name)
-    || format('aiven-integration-{0}', github.ref) }}
-  cancel-in-progress: false
+    ${{ format('aiven-integration-pull-requests-{0}',
+    github.event.pull_request.head.repo.full_name || github.repository) }}
+  queue: max
 
 jobs:
   integration:
