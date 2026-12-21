@@ -112,7 +112,7 @@ public class LocationFees {
           if (!available(feePayer)) {
             throw new DomainException(
                 LocationErrorCode.FEE_PAYER_NOT_AVAILABLE,
-                "Customers paying every fee stays off until a lawyer reviews the wording.");
+                "The customer paying the credit card surcharge is turned off on this platform.");
           }
           location.changeFeePayer(feePayer);
           Location saved = locations.saveAndFlush(location);

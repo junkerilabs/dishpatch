@@ -7,9 +7,10 @@ import org.springframework.validation.annotation.Validated;
 /**
  * Platform switches for the fee-payer setting (KAN-228).
  *
- * @param customerPaysAllEnabled whether an operator may set a location to have the customer pay
- *     every fee (option 3). Off until a lawyer reviews the "service fee" wording and disclosure
- *     (product owner, Dec 21). Turning it off again changes no location already on it.
+ * @param customerPaysAllEnabled whether an operator may set a location to have the customer pay the
+ *     service fee and a credit card surcharge (option 3). Off by default: an operator turns it on
+ *     where the surcharge rules in KAN-238 are met. Turning it off again changes no location
+ *     already on it.
  */
 @Validated
 @ConfigurationProperties("dishpatch.location.fees")
