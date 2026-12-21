@@ -76,7 +76,10 @@ class MediaConfigurationTest {
       assertThatThrownBy(() -> store.find("f/a"))
           .extracting(e -> ((DomainException) e).code())
           .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
-      assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));
+      // At least most of the 1-second timeout, so a timeout in the wrong unit can't pass.
+      assertThat(Duration.ofNanos(System.nanoTime() - started))
+          .isGreaterThanOrEqualTo(Duration.ofMillis(900))
+          .isLessThan(Duration.ofSeconds(4));
     } finally {
       slow.stop(0);
     }

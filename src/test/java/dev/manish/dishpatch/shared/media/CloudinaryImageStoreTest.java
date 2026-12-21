@@ -154,7 +154,10 @@ class CloudinaryImageStoreTest {
     assertThatThrownBy(() -> store.find("a"))
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(delay);
+    // At least most of the 1-second timeout, so a timeout in the wrong unit can't pass.
+    assertThat(Duration.ofNanos(System.nanoTime() - started))
+        .isGreaterThanOrEqualTo(Duration.ofMillis(900))
+        .isLessThan(delay);
   }
 
   @Test
@@ -167,7 +170,10 @@ class CloudinaryImageStoreTest {
     assertThatThrownBy(() -> store.delete("a"))
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(delay);
+    // At least most of the 1-second timeout, so a timeout in the wrong unit can't pass.
+    assertThat(Duration.ofNanos(System.nanoTime() - started))
+        .isGreaterThanOrEqualTo(Duration.ofMillis(900))
+        .isLessThan(delay);
   }
 
   private void reply(int status, String body) {

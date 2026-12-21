@@ -27,7 +27,8 @@ class CloudinaryImageStore implements ImageStore {
    *
    * @param cloudinary the SDK client, configured with the account
    * @param clock the source of signing times
-   * @param timeout the longest wait for Cloudinary to connect or answer, in whole seconds
+   * @param timeout the longest wait for Cloudinary to connect or answer, in whole seconds: the
+   *     SDK's HTTP client (cloudinary-http5) reads its timeout settings as seconds
    */
   CloudinaryImageStore(Cloudinary cloudinary, Clock clock, Duration timeout) {
     this.cloudinary = cloudinary;
