@@ -399,6 +399,9 @@ class AuthorizationMatrixIT {
               "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}",
               MENU_EDITORS),
           new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/menu/items", PUBLIC, "?q=dal"),
           new Endpoint(
               HttpMethod.POST,
               REVIEWS,
