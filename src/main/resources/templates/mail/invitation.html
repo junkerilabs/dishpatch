@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>You're invited to join the team</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:text="|You have been invited to join the team as a ${role}. Use the button below to choose your password and sign in.|">You have been invited to join the team.</p>
+    <p style="margin:24px 0;">
+      <a th:href="${link}" style="display:inline-block;padding:12px 20px;background:#18181b;color:#ffffff;border-radius:6px;text-decoration:none;">Choose your password</a>
+    </p>
+    <p th:text="|The link works once and expires in ${days} days. After that, use Forgot password on the sign-in page with this email address.|">The link works once.</p>
+    <p>If you did not expect this invitation, you can ignore this email.</p>
+  </main>
+</body>
+</html>

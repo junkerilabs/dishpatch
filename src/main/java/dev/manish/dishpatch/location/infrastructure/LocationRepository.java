@@ -1,11 +1,13 @@
 package dev.manish.dishpatch.location.infrastructure;
 
 import dev.manish.dishpatch.location.domain.Location;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.Repository;
 
 /** Reads, saves and archives the current tenant's locations. Archived locations are never read. */
@@ -36,6 +38,16 @@ public interface LocationRepository extends Repository<Location, UUID> {
    */
   @EntityGraph(attributePaths = "hours")
   Optional<Location> findById(UUID id);
+
+  /**
+   * Finds a location and locks its row until the transaction ends, so per-location limits are
+   * counted by one writer at a time.
+   *
+   * @param id the location id
+   * @return the location, or empty when the tenant has no such location or it is archived
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Location> findLockedById(UUID id);
 
   /**
    * Tells whether the tenant has a location that is not archived.

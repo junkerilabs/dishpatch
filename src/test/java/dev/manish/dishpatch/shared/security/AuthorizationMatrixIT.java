@@ -143,6 +143,10 @@ class AuthorizationMatrixIT {
   /** A password the policy accepts; the leaked-password check is stubbed below. */
   private static final String PASSWORD = TestData.password();
 
+  /** An announcement that passes validation. */
+  private static final String ANNOUNCEMENT =
+      json("title", "Closed Monday", "body", "We are closed for the holiday.");
+
   /** A customer address that passes validation. */
   private static final String ADDRESS =
       """
@@ -237,6 +241,27 @@ class AuthorizationMatrixIT {
               TENANT_ACCOUNTS,
               json("newEmail", TestData.email(), "currentPassword", PASSWORD)),
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/client-config", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/branding",
+              OWNERS,
+              json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/users/invitations",
+              MANAGERS,
+              json("email", TestData.email(), "name", TestData.fullName(), "role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/admin/users/{userId}/role", MANAGERS, json("role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/users/{userId}/status",
+              MANAGERS,
+              json("status", "ACTIVE")),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses", CUSTOMERS),
           new Endpoint(HttpMethod.POST, "/api/v1/me/addresses", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.GET, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
@@ -248,6 +273,23 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/delivery-check",
               PUBLIC,
               DELIVERY_CHECK),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/announcements", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/announcements", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/announcements",
+              MANAGERS,
+              ANNOUNCEMENT),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              MANAGERS,
+              ANNOUNCEMENT),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),

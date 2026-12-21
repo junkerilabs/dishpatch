@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.location.infrastructure;
 
+import dev.manish.dishpatch.shared.web.PublicClientKeys;
+import java.util.Map;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,5 +23,19 @@ class MapsConfiguration {
   @Bean
   GoogleGeocoding googleGeocoding(GoogleGeocodingClient client, MapsProperties properties) {
     return new GoogleGeocoding(client, properties);
+  }
+
+  /**
+   * The browser key for the storefront's client configuration, when one is set.
+   *
+   * @param properties the browser key
+   * @return the key as {@code mapsBrowserKey}
+   */
+  @Bean
+  PublicClientKeys mapsClientKeys(MapsProperties properties) {
+    String key = properties.browserKey();
+    Map<String, String> keys =
+        key == null || key.isBlank() ? Map.of() : Map.of("mapsBrowserKey", key);
+    return () -> keys;
   }
 }

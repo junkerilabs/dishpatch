@@ -125,6 +125,11 @@ public class PasswordResets {
             .findByIdAndStatus(found.getUserId(), UserStatus.ACTIVE)
             .orElseThrow(PasswordResets::invalidToken);
     user.changePassword(passwordEncoder.encode(newPassword));
+    // The link reached the inbox, which proves the address; an invited user's first password
+    // is set this way.
+    if (user.getEmailVerifiedAt().isEmpty()) {
+      user.markEmailVerified(now);
+    }
     users.save(user);
     found.markUsed(now);
     tokens.spendUnusedForUser(user.getId(), now);

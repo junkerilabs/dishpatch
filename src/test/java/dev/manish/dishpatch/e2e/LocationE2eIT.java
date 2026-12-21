@@ -169,6 +169,33 @@ class LocationE2eIT extends ApiE2eTest {
         .isEqualTo("MAPS_NOT_CONFIGURED");
   }
 
+  @Test
+  void manager_postsAnnouncement_andVisitorSeesIt() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    saveUser(tenant, email, Role.MANAGER);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    String id = saveLocation(tenant).toString();
+
+    manager
+        .post(
+            "/api/v1/admin/locations/%s/announcements".formatted(id),
+            Map.of("title", "Holiday hours", "body", "Closed Monday\nOpen late Friday"))
+        .expectStatus()
+        .isCreated();
+
+    browser(tenant)
+        .get("/api/v1/locations/%s/announcements".formatted(id))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$[0].title")
+        .isEqualTo("Holiday hours")
+        .jsonPath("$[0].body")
+        .isEqualTo("Closed Monday\nOpen late Friday");
+  }
+
   private UUID saveLocation(Tenant tenant) {
     return TwoTenants.as(
         tenant,

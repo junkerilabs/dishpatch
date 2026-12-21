@@ -1,0 +1,11 @@
+Hi [(${name})],
+
+You have been invited to join the team as a [(${role})]. Open this link to choose your password and sign in:
+
+[(${link})]
+
+The link works once and expires in [(${days})] days. After that, use Forgot password on the sign-in page with this email address.
+
+If you did not expect this invitation, you can ignore this email.
+
+[(${brandName})]

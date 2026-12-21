@@ -1,0 +1,189 @@
+package dev.manish.dishpatch.identity.api;
+
+import dev.manish.dishpatch.identity.api.UserManagementRequests.InviteRequest;
+import dev.manish.dishpatch.identity.api.UserManagementRequests.RoleRequest;
+import dev.manish.dishpatch.identity.api.UserManagementRequests.StatusRequest;
+import dev.manish.dishpatch.identity.application.StaffManagement;
+import dev.manish.dishpatch.identity.application.UserSearch;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
+import dev.manish.dishpatch.shared.web.SortAllowlist;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+import java.net.URI;
+import java.util.UUID;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Owners and managers manage the restaurant's users: staff and customers alike. Who may do what is
+ * written in {@code docs/security/permissions.md}; the rules on roles (no role above your own, no
+ * change to yourself, always one owner) are in {@link StaffManagement}.
+ */
+@RestController
+@RequestMapping("/api/v1/admin/users")
+@PreAuthorize("hasRole('MANAGER')")
+public class UserManagementController {
+
+  private static final SortAllowlist SORTABLE = SortAllowlist.of("name", "email", "createdAt");
+
+  private final StaffManagement staff;
+
+  /**
+   * Creates the controller.
+   *
+   * @param staff the user management use cases
+   */
+  public UserManagementController(StaffManagement staff) {
+    this.staff = staff;
+  }
+
+  /**
+   * Lists the restaurant's users.
+   *
+   * @param accessToken the caller's access token
+   * @param role only users with this role
+   * @param status only users in this status
+   * @param q only users whose name or email contains this text
+   * @param pageable the page; {@code name}, {@code email} or {@code createdAt} may be sorted on
+   * @return a page of users
+   */
+  @GetMapping
+  @Operation(operationId = "listUsers", summary = "List the restaurant's users")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public PagedModel<AdminUserResponse> list(
+      @AuthenticationPrincipal Jwt accessToken,
+      @RequestParam(required = false) Role role,
+      @RequestParam(required = false) UserStatus status,
+      @Parameter(description = "Text in the name or email") @RequestParam(required = false)
+          String q,
+      @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
+    return new PagedModel<>(
+        staff
+            .list(callerId(accessToken), new UserSearch(role, status, q), SORTABLE.apply(pageable))
+            .map(AdminUserResponse::of));
+  }
+
+  /**
+   * Reads one user.
+   *
+   * @param accessToken the caller's access token
+   * @param userId the user
+   * @return the user
+   */
+  @GetMapping("/{userId}")
+  @Operation(operationId = "getUser", summary = "Get a user")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public AdminUserResponse get(
+      @AuthenticationPrincipal Jwt accessToken, @PathVariable UUID userId) {
+    return AdminUserResponse.of(staff.get(callerId(accessToken), userId));
+  }
+
+  /**
+   * Invites a person to the staff. Their account starts with the role; the email lets them choose a
+   * password.
+   *
+   * @param accessToken the caller's access token
+   * @param request who and which role
+   * @return the new user, with its {@code Location}
+   */
+  @PostMapping("/invitations")
+  @Operation(operationId = "inviteUser", summary = "Invite a person to the staff")
+  @ApiResponse(
+      responseCode = "201",
+      description = "Created",
+      headers = @Header(name = HttpHeaders.LOCATION, description = "The new user"),
+      content = @Content(schema = @Schema(implementation = AdminUserResponse.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "An account with the email exists",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<AdminUserResponse> invite(
+      @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody InviteRequest request) {
+    User user =
+        staff.invite(callerId(accessToken), request.email(), request.name(), request.role());
+    return ResponseEntity.created(URI.create("/api/v1/admin/users/%s".formatted(user.getId())))
+        .body(AdminUserResponse.of(user));
+  }
+
+  /**
+   * Changes a user's staff role. Their sessions end, so the new role applies at their next sign-in.
+   *
+   * @param accessToken the caller's access token
+   * @param userId the user
+   * @param request the new role
+   * @return the user after the change
+   */
+  @PutMapping("/{userId}/role")
+  @Operation(operationId = "changeUserRole", summary = "Change a user's staff role")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "409",
+      description = "The change would leave the restaurant with no active owner",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public AdminUserResponse changeRole(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID userId,
+      @Valid @RequestBody RoleRequest request) {
+    return AdminUserResponse.of(staff.changeRole(callerId(accessToken), userId, request.role()));
+  }
+
+  /**
+   * Disables or enables a user. Disabling ends their sessions and stops sign-in.
+   *
+   * @param accessToken the caller's access token
+   * @param userId the user
+   * @param request the new status
+   * @return the user after the change
+   */
+  @PutMapping("/{userId}/status")
+  @Operation(operationId = "changeUserStatus", summary = "Disable or enable a user")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "409",
+      description = "The change would leave the restaurant with no active owner",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public AdminUserResponse changeStatus(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID userId,
+      @Valid @RequestBody StatusRequest request) {
+    return AdminUserResponse.of(
+        staff.changeStatus(callerId(accessToken), userId, request.status()));
+  }
+
+  private static UUID callerId(Jwt accessToken) {
+    return UUID.fromString(accessToken.getSubject());
+  }
+}
