@@ -16,6 +16,7 @@ import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -175,26 +176,33 @@ class LocationBillingIT {
 
   @Test
   void trial_withChosenEndOrOnPlanWithoutTrialDays_keepsWhatTheOperatorSent() throws Exception {
-    String chosenEnd =
-        Instant.now()
-            .plus(Duration.ofDays(3))
-            .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
-            .toString()
-            .replace("Z", ".000Z");
+    Instant chosenEnd = Instant.now().plus(Duration.ofDays(3)).truncatedTo(ChronoUnit.SECONDS);
 
-    asOperator(
-            put(billing())
-                .content(
-                    "{\"planId\": \""
-                        + trialPlan
-                        + "\", \"status\": \"TRIALING\", \"trialEndsAt\": \""
-                        + chosenEnd
-                        + "\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.trialEndsAt").value(chosenEnd));
+    String body =
+        asOperator(
+                put(billing())
+                    .content(
+                        """
+                        {"planId": "%s", "status": "TRIALING", "trialEndsAt": "%s"}\
+                        """
+                            .formatted(trialPlan, chosenEnd)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(trialEndsAt(body)).isEqualTo(chosenEnd);
     asOperator(put(billing()).content(change(paidPlan, "TRIALING", null, null)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.trialEndsAt").doesNotExist());
+  }
+
+  @Test
+  void trial_savedAgainWithoutAnEnd_keepsTheEndItHad() throws Exception {
+    Instant firstEnd = trialEndsAt(trialChange());
+
+    Instant secondEnd = trialEndsAt(trialChange());
+
+    assertThat(secondEnd).isEqualTo(firstEnd);
   }
 
   @Test
@@ -241,6 +249,18 @@ class LocationBillingIT {
 
   private static String billing(UUID tenantId, String locationId) {
     return "/api/v1/platform/tenants/%s/locations/%s/billing".formatted(tenantId, locationId);
+  }
+
+  private String trialChange() throws Exception {
+    return asOperator(put(billing()).content(change(trialPlan, "TRIALING", null, null)))
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
+  }
+
+  private Instant trialEndsAt(String body) {
+    return Instant.parse(json.readTree(body).get("trialEndsAt").asString());
   }
 
   private static String change(String plan, String status, String paidThrough, String note) {

@@ -52,7 +52,7 @@ public class LocationSubscription extends TenantOwnedEntity {
    */
   public LocationSubscription(UUID locationId, Billing billing, Instant now) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    change(billing, now);
+    apply(billing, now);
   }
 
   /**
@@ -61,7 +61,11 @@ public class LocationSubscription extends TenantOwnedEntity {
    * @param billing the new state
    * @param now the current time, kept as the cancel time when the status becomes canceled
    */
-  public final void change(Billing billing, Instant now) {
+  public void change(Billing billing, Instant now) {
+    apply(billing, now);
+  }
+
+  private void apply(Billing billing, Instant now) {
     Objects.requireNonNull(billing, "billing");
     if (billing.status() == SubscriptionStatus.CANCELED) {
       this.canceledAt = status == SubscriptionStatus.CANCELED ? canceledAt : now;
