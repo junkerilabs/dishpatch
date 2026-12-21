@@ -56,6 +56,16 @@ public enum LoyaltyErrorCode implements ErrorCode {
   /** The tier, reward or campaign is archived, so it must be restored before it is changed. */
   LOYALTY_ARCHIVED(HttpStatus.CONFLICT, "Restore it before changing it"),
 
+  /** A manual adjustment adds or removes more points than the caller's role allows at once. */
+  LOYALTY_ADJUSTMENT_OVER_LIMIT(
+      HttpStatus.UNPROCESSABLE_CONTENT, "That adjustment is over your limit"),
+
+  /** A tier override would end in the past. */
+  LOYALTY_OVERRIDE_END_PAST(HttpStatus.UNPROCESSABLE_CONTENT, "The end date must be in the future"),
+
+  /** A list's filters contradict each other. */
+  LOYALTY_INVALID_FILTER(HttpStatus.BAD_REQUEST, "The filters are not valid"),
+
   /** A report's dates or time zone are not valid. */
   LOYALTY_INVALID_PERIOD(HttpStatus.BAD_REQUEST, "The period is not valid"),
 

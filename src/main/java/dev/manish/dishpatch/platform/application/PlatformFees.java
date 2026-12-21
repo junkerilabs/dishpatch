@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
@@ -211,9 +212,8 @@ public class PlatformFees implements FeeSchedules {
                 rows.stream()
                     .map(tier -> saveTier(location, tier, start, operatorId, now))
                     .toList();
-          } catch (DataIntegrityViolationException unknownLocation) {
-            throw new DomainException(
-                PlatformFeeErrorCode.FEE_ROW_INVALID, "The tenant has no such location.");
+          } catch (DataIntegrityViolationException refused) {
+            throw unknownLocation(refused);
           }
           audit("LOCATION_FEE_TIERS_SET", operatorId, "location_fee_tiers", location.locationId());
           return saved;
@@ -251,9 +251,8 @@ public class PlatformFees implements FeeSchedules {
                 rates.saveAndFlush(
                     new ProcessingRate(
                         scope, change.fee(), change.effectiveFrom().orElse(now), operatorId, now));
-          } catch (DataIntegrityViolationException unknownLocation) {
-            throw new DomainException(
-                PlatformFeeErrorCode.FEE_ROW_INVALID, "The tenant has no such location.");
+          } catch (DataIntegrityViolationException refused) {
+            throw unknownLocation(refused);
           }
           audit("PROCESSING_RATE_ADDED", operatorId, RATE, rate.getId());
           return rate;
@@ -409,6 +408,21 @@ public class PlatformFees implements FeeSchedules {
         .findFirst()
         .map(ProcessingRate::getFee)
         .orElseThrow(() -> notConfigured(currency.getCurrencyCode()));
+  }
+
+  /**
+   * The error for a row the database refused: an unknown location when the location's foreign key
+   * refused it, otherwise the database's own error, so another cause is never hidden.
+   */
+  private static RuntimeException unknownLocation(DataIntegrityViolationException refused) {
+    if (refused.getCause() instanceof ConstraintViolationException violation
+        && violation.getConstraintName() != null
+        && violation.getConstraintName().startsWith("fk_")
+        && violation.getConstraintName().contains("_tenant_id")) {
+      return new DomainException(
+          PlatformFeeErrorCode.FEE_ROW_INVALID, "The tenant has no such location.");
+    }
+    return refused;
   }
 
   private void audit(String action, UUID operatorId, String targetType, UUID targetId) {

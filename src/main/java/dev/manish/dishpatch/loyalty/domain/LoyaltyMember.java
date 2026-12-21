@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,8 +39,8 @@ public class LoyaltyMember extends TenantOwnedEntity {
   // Set by the tier refresh and staff overrides (KAN-127); left_at by opting out (KAN-125).
   private UUID tierId; // skipcq: JAVA-E1065 read from the column by Hibernate
 
-  private UUID tierOverrideId; // skipcq: JAVA-E1065 read from the column by Hibernate
-  private Instant tierOverrideUntil; // skipcq: JAVA-E1065 read from the column by Hibernate
+  private UUID tierOverrideId;
+  private Instant tierOverrideUntil;
   private Instant leftAt;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
@@ -127,6 +128,43 @@ public class LoyaltyMember extends TenantOwnedEntity {
    */
   public Optional<Instant> getLeftAt() {
     return Optional.ofNullable(leftAt);
+  }
+
+  /**
+   * The optimistic-lock version, which a staff change must name in {@code If-Match}. The tier
+   * refresh moves it too, so a change saved from an older read fails.
+   *
+   * @return the version
+   */
+  public long getVersion() {
+    return version;
+  }
+
+  /**
+   * Puts the member in a tier staff chose, in force until the given time or until cleared, whatever
+   * their points reach (KAN-127). The caller checks that the tier can be reached and that the end
+   * is in the future.
+   *
+   * @param tierId the tier
+   * @param until when it ends, or {@code null} for until cleared
+   */
+  public void overrideTier(UUID tierId, Instant until) {
+    tierOverrideId = Objects.requireNonNull(tierId, "tierId");
+    tierOverrideUntil = until;
+  }
+
+  /**
+   * Clears a tier staff set, so the member is back in the tier their points reach.
+   *
+   * @return true when there was one to clear
+   */
+  public boolean clearTierOverride() {
+    if (tierOverrideId == null) {
+      return false;
+    }
+    tierOverrideId = null;
+    tierOverrideUntil = null;
+    return true;
   }
 
   /**

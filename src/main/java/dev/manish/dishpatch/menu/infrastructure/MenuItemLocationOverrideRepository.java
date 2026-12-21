@@ -51,4 +51,13 @@ public interface MenuItemLocationOverrideRepository
    */
   @BoundedResult("one row per location, and a restaurant has a handful of locations")
   List<MenuItemLocationOverride> findByItemIdOrderByLocationId(UUID itemId);
+
+  /**
+   * A location's own prices and availability for the shared items.
+   *
+   * @param locationId the location
+   * @return the overrides
+   */
+  @BoundedResult("at most one row per shared item, and a menu has a few hundred")
+  List<MenuItemLocationOverride> findByLocationId(UUID locationId);
 }
