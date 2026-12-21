@@ -36,9 +36,9 @@ class PrinterE2eIT extends ApiE2eTest {
     manager.signIn(managerEmail, PASSWORD);
     ApiSession staff = browser(tenant);
     staff.signIn(staffEmail, PASSWORD);
-    String cpuId = "E2E" + UUID.randomUUID().toString().replace("-", "").substring(0, 9);
+    String cpuId = "E2E%s".formatted(UUID.randomUUID().toString().replace("-", "").substring(0, 9));
     UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
-    String printers = "/api/v1/locations/" + locationId + "/printers";
+    String printers = "/api/v1/locations/%s/printers".formatted(locationId);
 
     String location =
         manager
@@ -52,10 +52,10 @@ class PrinterE2eIT extends ApiE2eTest {
             .getResponseHeaders()
             .getLocation()
             .getPath();
-    assertThat(location).startsWith(printers + "/");
+    assertThat(location).startsWith("%s/".formatted(printers));
 
     staff
-        .post(printers, Map.of("cpuId", cpuId + "X", "name", "Bar", "role", "RECEIPT"))
+        .post(printers, Map.of("cpuId", "%sX".formatted(cpuId), "name", "Bar", "role", "RECEIPT"))
         .expectStatus()
         .isForbidden();
 

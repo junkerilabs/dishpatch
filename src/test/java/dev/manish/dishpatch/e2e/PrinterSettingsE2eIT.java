@@ -28,7 +28,7 @@ class PrinterSettingsE2eIT extends ApiE2eTest {
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
     UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
-    String settings = "/api/v1/locations/" + locationId + "/printer-settings";
+    String settings = "/api/v1/locations/%s/printer-settings".formatted(locationId);
 
     manager
         .get(settings)

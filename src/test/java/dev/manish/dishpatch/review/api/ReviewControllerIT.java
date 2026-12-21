@@ -65,7 +65,9 @@ class ReviewControllerIT {
   void add_asManager_isCreatedWithTag_andAnyoneReadsTheListNewestFirst() throws Exception {
     add(owner, "MANAGER", review("Old", 3, "2026-10-01T12:00:00Z"))
         .andExpect(status().isCreated())
-        .andExpect(header().string(HttpHeaders.LOCATION, Matchers.startsWith(reviews(owner) + "/")))
+        .andExpect(
+            header()
+                .string(HttpHeaders.LOCATION, Matchers.startsWith("%s/".formatted(reviews(owner)))))
         .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
         .andExpect(jsonPath("$.reviewerName").value("Old"))
         .andExpect(jsonPath("$.hidden").value(false))
@@ -87,7 +89,7 @@ class ReviewControllerIT {
     String id = addedId(owner, review("Ana", 1, "2026-11-01T12:00:00Z"));
 
     mvc.perform(
-            as(owner, "MANAGER", patch(reviews(owner) + "/" + id))
+            as(owner, "MANAGER", patch(REVIEW, owner.locationId(), id))
                 .contentType(MERGE_PATCH)
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content("{\"hidden\": true}"))
@@ -103,7 +105,7 @@ class ReviewControllerIT {
         .andExpect(jsonPath("$.content[0].hidden").value(true))
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, Matchers.containsString("no-store")))
         .andExpect(matchesContract());
-    mvc.perform(as(owner, "MANAGER", get(reviews(owner) + "/" + id)))
+    mvc.perform(as(owner, "MANAGER", get(REVIEW, owner.locationId(), id)))
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(matchesContract());
@@ -114,7 +116,7 @@ class ReviewControllerIT {
     String id = addedId(owner, review("Ana", 4, "2026-11-01T12:00:00Z"));
 
     mvc.perform(
-            as(owner, "MANAGER", patch(reviews(owner) + "/" + id))
+            as(owner, "MANAGER", patch(REVIEW, owner.locationId(), id))
                 .contentType(MERGE_PATCH)
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content("{}"))
@@ -127,14 +129,14 @@ class ReviewControllerIT {
     String id = addedId(owner, review("Ana", 4, "2026-11-01T12:00:00Z"));
 
     mvc.perform(
-            as(owner, "MANAGER", patch(reviews(owner) + "/" + id))
+            as(owner, "MANAGER", patch(REVIEW, owner.locationId(), id))
                 .contentType(MERGE_PATCH)
                 .header(HttpHeaders.IF_MATCH, "\"7\"")
                 .content("{\"hidden\": true}"))
         .andExpect(status().isPreconditionFailed())
         .andExpect(matchesContract());
     mvc.perform(
-            as(owner, "MANAGER", patch(reviews(owner) + "/" + id))
+            as(owner, "MANAGER", patch(REVIEW, owner.locationId(), id))
                 .contentType(MERGE_PATCH)
                 .content("{\"hidden\": true}"))
         .andExpect(status().isPreconditionRequired())
@@ -181,18 +183,18 @@ class ReviewControllerIT {
     String id = addedId(owner, review("Ana", 5, "2026-11-01T12:00:00Z"));
     TestLocations.archive(jdbc, owner.locationId());
 
-    mvc.perform(as(owner, "MANAGER", get(reviews(owner) + "/" + id)))
+    mvc.perform(as(owner, "MANAGER", get(REVIEW, owner.locationId(), id)))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"))
         .andExpect(matchesContract());
     mvc.perform(
-            as(owner, "MANAGER", patch(reviews(owner) + "/" + id))
+            as(owner, "MANAGER", patch(REVIEW, owner.locationId(), id))
                 .contentType(MERGE_PATCH)
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
                 .content("{\"hidden\": true}"))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
-    mvc.perform(as(owner, "MANAGER", delete(reviews(owner) + "/" + id)))
+    mvc.perform(as(owner, "MANAGER", delete(REVIEW, owner.locationId(), id)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
   }
@@ -209,17 +211,18 @@ class ReviewControllerIT {
     mvc.perform(
             as(other, "OWNER", delete("/api/v1/locations/{l}/reviews/{r}", other.locationId(), id)))
         .andExpect(status().isNotFound());
-    mvc.perform(as(owner, "MANAGER", get(reviews(owner) + "/" + id))).andExpect(status().isOk());
+    mvc.perform(as(owner, "MANAGER", get(REVIEW, owner.locationId(), id)))
+        .andExpect(status().isOk());
   }
 
   @Test
   void remove_asManager_deletesTheReview() throws Exception {
     String id = addedId(owner, review("Ana", 5, "2026-11-01T12:00:00Z"));
 
-    mvc.perform(as(owner, "MANAGER", delete(reviews(owner) + "/" + id)))
+    mvc.perform(as(owner, "MANAGER", delete(REVIEW, owner.locationId(), id)))
         .andExpect(status().isNoContent());
 
-    mvc.perform(as(owner, "MANAGER", get(reviews(owner) + "/" + id)))
+    mvc.perform(as(owner, "MANAGER", get(REVIEW, owner.locationId(), id)))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
   }
@@ -239,8 +242,10 @@ class ReviewControllerIT {
     return new Tenant(id, slug, TestLocations.insert(jdbc, id));
   }
 
+  private static final String REVIEW = "/api/v1/locations/{locationId}/reviews/{reviewId}";
+
   private static String reviews(Tenant tenant) {
-    return "/api/v1/locations/" + tenant.locationId() + "/reviews";
+    return "/api/v1/locations/%s/reviews".formatted(tenant.locationId());
   }
 
   private static String review(String name, int rating, String reviewedAt) {
@@ -277,6 +282,6 @@ class ReviewControllerIT {
             .value();
     return request
         .header("X-Tenant", tenant.slug())
-        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token));
   }
 }

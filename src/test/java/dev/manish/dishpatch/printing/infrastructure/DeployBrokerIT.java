@@ -114,7 +114,7 @@ class DeployBrokerIT {
       assertThat(text(printerInbox.receive(5, TimeUnit.SECONDS))).contains("job");
       assertThat(otherInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
 
-      send(printer, "PrintSuccess", "4;[" + PRINTER + "];9800;ticket");
+      send(printer, "PrintSuccess", "4;[%s];9800;ticket".formatted(PRINTER));
       assertThat(text(workerInbox.receive(5, TimeUnit.SECONDS))).contains("ticket");
     } finally {
       worker.disconnect();
