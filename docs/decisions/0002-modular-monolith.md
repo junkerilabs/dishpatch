@@ -50,6 +50,21 @@ The application class `DishpatchApplication` is the only type in the base packag
 - `shared` is the exception: every package in it is usable by all modules, and it depends on no
   module.
 
+### Published views
+
+When another module has to search or sort by a module's data inside one query, the owning
+module may publish a read-only database view as part of its public API, instead of a lookup in
+Java. The owner creates the view in its own migration, names it after itself, keeps only the
+columns other modules need (never secrets or sign-in data) and revokes writes from the
+application's login. Other modules read the view and never the owner's tables, and every query
+on it is scoped by tenant like any other.
+
+| View | Owner | Columns | Read by |
+| --- | --- | --- | --- |
+| `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty` |
+
+`TableOwnershipTest` fails the build when code outside `identity` names the `users` table in SQL.
+
 ### Layers inside a module
 
 | Package | Contains | May be used by |
