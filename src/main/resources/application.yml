@@ -62,7 +62,7 @@ spring:
   cache:
     # In-process Caffeine caches (ADR 0006). Every cache is named here and has a size limit and an
     # expiry, which is how long a change can take to show if an eviction is missed.
-    cache-names: public-locations,public-location-pages,client-config
+    cache-names: public-locations,public-location-pages,client-config,public-menus,loyalty-programs
     caffeine:
       spec: maximumSize=10000,expireAfterWrite=5m
   flyway:
@@ -211,6 +211,13 @@ dishpatch:
         method: POST
         path: /api/v1/locations/*/delivery-check
         capacity: ${RATE_LIMIT_DELIVERY_CHECK:30}
+        period: 1m
+      # The storefront checks the cart as the customer changes it, and a delivery address can cost
+      # a Google lookup.
+      - name: cart-check
+        method: POST
+        path: /api/v1/locations/*/cart-check
+        capacity: ${RATE_LIMIT_CART_CHECK:60}
         period: 1m
       - name: sign-in
         method: POST

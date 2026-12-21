@@ -1,0 +1,44 @@
+package dev.manish.dishpatch.payment.domain;
+
+import dev.manish.dishpatch.shared.Money;
+import java.util.Currency;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * A payment as the provider reports it, from a webhook or a read of the provider's API.
+ *
+ * @param externalId the provider's id, such as a PaymentIntent id
+ * @param status where the payment stands
+ * @param amountMinor the amount in the currency's smallest unit, such as cents
+ * @param currency the currency
+ * @param metadata what this application attached when it created the payment
+ */
+public record ReportedPayment(
+    String externalId,
+    PaymentStatus status,
+    long amountMinor,
+    Currency currency,
+    Map<String, String> metadata) {
+
+  /** Checks the values are present and copies the metadata. */
+  public ReportedPayment {
+    Objects.requireNonNull(externalId, "externalId");
+    Objects.requireNonNull(status, "status");
+    Objects.requireNonNull(currency, "currency");
+    metadata = Map.copyOf(metadata);
+  }
+
+  /**
+   * An amount in the currency's smallest unit, as payment providers count it.
+   *
+   * @param amount the amount
+   * @return such as 1250 for 12.50 USD, or 1200 for 1200 JPY
+   */
+  public static long minorUnits(Money amount) {
+    return amount
+        .amount()
+        .movePointRight(amount.currency().getDefaultFractionDigits())
+        .longValueExact();
+  }
+}

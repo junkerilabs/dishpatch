@@ -1,0 +1,156 @@
+package dev.manish.dishpatch.payment.application;
+
+import dev.manish.dishpatch.order.PayableOrder;
+import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentMismatch;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.PaymentVerification;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.time.Clock;
+import java.util.List;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The one place a provider's report about a payment changes the payment and its order (KAN-112).
+ * The webhook handlers and the job that checks abandoned orders both come here, so an order is
+ * marked paid only after {@link PaymentVerification} finds the report matches it (BR-023). A report
+ * that does not match flags the payment for staff and is audited; the order stays unpaid.
+ */
+@Service
+public class PaymentSettlement {
+
+  private static final Logger LOG = LoggerFactory.getLogger(PaymentSettlement.class);
+  private static final String TARGET = "payment";
+  static final String CANCELLED_BEFORE_PAYMENT =
+      "The order was cancelled before this payment arrived; refund the customer.";
+
+  private final PaymentRepository payments;
+  private final PayableOrders orders;
+  private final ApplicationEventPublisher events;
+  private final Clock clock;
+
+  /**
+   * Creates the service.
+   *
+   * @param payments reads and saves payments
+   * @param orders reads orders and records their payments
+   * @param events publishes audit events
+   * @param clock dates the flags it raises
+   */
+  PaymentSettlement(
+      PaymentRepository payments,
+      PayableOrders orders,
+      ApplicationEventPublisher events,
+      Clock clock) {
+    this.payments = payments;
+    this.orders = orders;
+    this.events = events;
+    this.clock = clock;
+  }
+
+  /**
+   * Applies a provider's report to the stored payment and, once it succeeded and matches, to its
+   * order. A success for an order cancelled first is flagged for a refund instead, and a success
+   * for an attempt ended here as cancelled pays the order but is flagged, since a cancelled payment
+   * stays cancelled. Reports may come late, twice or out of order: each one is checked against the
+   * current stored state, so a repeat or an older status changes nothing.
+   *
+   * @param reported the provider's report
+   * @return what the report did
+   */
+  @Transactional
+  public Settlement settle(ReportedPayment reported) {
+    Optional<Payment> stored = payments.findByExternalId(reported.externalId());
+    if (stored.isEmpty()) {
+      LOG.warn("No payment is stored for provider payment {}", reported.externalId());
+      return Settlement.UNKNOWN;
+    }
+    Payment payment = stored.get();
+    boolean changed = payment.update(reported.status());
+    if (reported.status() != PaymentStatus.SUCCEEDED) {
+      payments.saveAndFlush(payment);
+      return changed ? Settlement.UPDATED : Settlement.UNCHANGED;
+    }
+    PayableOrder order = orders.find(payment.getOrderId()).orElseThrow();
+    List<PaymentMismatch> mismatches =
+        PaymentVerification.mismatches(reported, order, TenantContext.require());
+    if (!mismatches.isEmpty()) {
+      if (payment.flag(PaymentMismatch.describe(mismatches), clock.instant())) {
+        audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+      }
+      payments.saveAndFlush(payment);
+      return Settlement.FLAGGED;
+    }
+    if (order.isCancelled()) {
+      if (payment.flag(CANCELLED_BEFORE_PAYMENT, clock.instant())) {
+        audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+      }
+      payments.saveAndFlush(payment);
+      return Settlement.FLAGGED;
+    }
+    if (payment.flagSucceededAfterCancel(clock.instant())) {
+      audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+    }
+    payments.saveAndFlush(payment);
+    if (!order.awaitingPayment()) {
+      return Settlement.UNCHANGED;
+    }
+    orders.markPaid(order.id());
+    audit("PAYMENT_RECEIVED", AuditEvent.Outcome.SUCCESS, payment);
+    return Settlement.PAID;
+  }
+
+  /**
+   * Flags a payment the customer disputed with their bank, so staff can answer the dispute, and
+   * audits it (KAN-115). The order keeps its status; a lost dispute is settled as a refund.
+   *
+   * @param externalId the disputed payment's provider id
+   * @param reason the provider's reason code, such as {@code fraudulent}
+   * @return {@link Settlement#FLAGGED}, or {@link Settlement#UNKNOWN} when no payment is stored
+   */
+  @Transactional
+  public Settlement dispute(String externalId, String reason) {
+    Optional<Payment> stored = payments.findByExternalId(externalId);
+    if (stored.isEmpty()) {
+      LOG.warn("A dispute names provider payment {}, which is not stored", externalId);
+      return Settlement.UNKNOWN;
+    }
+    Payment payment = stored.get();
+    if (payment.flagDispute(
+        "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
+        clock.instant())) {
+      payments.saveAndFlush(payment);
+    }
+    audit("PAYMENT_DISPUTED", AuditEvent.Outcome.FAILURE, payment);
+    return Settlement.FLAGGED;
+  }
+
+  private void audit(String action, AuditEvent.Outcome outcome, Payment payment) {
+    events.publishEvent(new AuditEvent(action, outcome, null, TARGET, payment.getId().toString()));
+  }
+
+  /** What a report did. */
+  public enum Settlement {
+    /** No payment is stored for it, such as one made outside this application. */
+    UNKNOWN,
+    /** It repeated what was already known, or reported an older status. */
+    UNCHANGED,
+    /** It moved the payment to a new status that is not success. */
+    UPDATED,
+    /** It succeeded, matched the order, and the order is now paid. */
+    PAID,
+    /**
+     * It succeeded but does not match the order, or the order was cancelled first; staff must look.
+     */
+    FLAGGED
+  }
+}

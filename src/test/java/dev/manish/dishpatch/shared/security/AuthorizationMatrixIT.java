@@ -94,6 +94,13 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** A pickup cart that passes validation, for an item no tenant has. */
+  private static final String SAMPLE_CART =
+      """
+      {"fulfillment":"PICKUP","lines":[{"itemId":"%s","quantity":1}]}\
+      """
+          .formatted(UUID.randomUUID());
+
   /** Managers and owners: everyone who runs a location. */
   private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -159,6 +166,19 @@ class AuthorizationMatrixIT {
       """
       {"name": "Double points", "type": "MULTIPLIER", "multiplier": "2.00", "menuItemIds": [],
        "locationIds": [], "daysOfWeek": ["SATURDAY"], "minTierId": "%s", "active": true}
+      """
+          .formatted(UUID.randomUUID());
+
+  /** A manual points adjustment that passes validation. */
+  private static final String LOYALTY_ADJUSTMENT =
+      """
+      {"points": 10, "reason": "Sorry for the wait", "internalNote": "Complaint by phone"}
+      """;
+
+  /** A tier override that passes validation, naming a tier no tenant has. */
+  private static final String LOYALTY_TIER_OVERRIDE =
+      """
+      {"tierId": "%s", "until": null, "note": "VIP guest"}
       """
           .formatted(UUID.randomUUID());
 
@@ -486,7 +506,57 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/menu/items/{itemId}/locations/{locationId}",
               MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/modifier-groups",
+              MENU_EDITORS,
+              "{\"groupIds\":[]}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/menu/modifier-groups", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/modifier-groups",
+              MENU_EDITORS,
+              "{\"name\":\"Spice\",\"minChoices\":0,\"choices\":[]}"),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/menu/modifier-groups/{groupId}",
+              MENU_EDITORS,
+              json("name", "Spice")),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/modifier-groups/{groupId}/archive", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/modifier-groups/{groupId}/restore", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/modifier-groups/{groupId}/choices",
+              MENU_EDITORS,
+              "{\"name\":\"Hot\"}"),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}",
+              MENU_EDITORS,
+              json("name", "Hot")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/archive",
+              MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/menu/modifier-groups/{groupId}/locations", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}",
+              MENU_EDITORS,
+              "{\"available\":true}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}",
+              MENU_EDITORS),
           new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/menu/items", PUBLIC, "?q=dal"),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
               REVIEWS,
@@ -549,6 +619,30 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT, LOYALTY + "/campaigns/{campaignId}", OWNERS, LOYALTY_CAMPAIGN),
           new Endpoint(HttpMethod.DELETE, LOYALTY + "/campaigns/{campaignId}", OWNERS),
           new Endpoint(HttpMethod.POST, LOYALTY + "/campaigns/{campaignId}/restore", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/program", PUBLIC),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/me", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/me/join", CUSTOMERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/me/leave", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/me/transactions", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}/transactions", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              LOYALTY + "/members/{userId}/adjustments",
+              MANAGERS,
+              LOYALTY_ADJUSTMENT),
+          new Endpoint(
+              HttpMethod.PUT,
+              LOYALTY + "/members/{userId}/tier-override",
+              OWNERS,
+              LOYALTY_TIER_OVERRIDE),
+          new Endpoint(HttpMethod.DELETE, LOYALTY + "/members/{userId}/tier-override", OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment",
+              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",

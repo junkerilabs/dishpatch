@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.payment.application;
 
+import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
 import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripeEvents;
 import java.time.Clock;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -10,9 +12,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Processes one stored Stripe event in the worker. An event already finished is left alone, so a
- * task that runs twice changes nothing. Event types with no handler are marked ignored; the payment
- * and refund handlers come with KAN-115.
+ * Processes one stored Stripe event in the worker (KAN-115). An event already finished is left
+ * alone, so a task that runs twice changes nothing. Payment events go through {@link
+ * PaymentSettlement}, which re-reads the stored payment and order and verifies a success before the
+ * order counts as paid, so late, repeated or out-of-order events are harmless. A new dispute flags
+ * the payment for staff. Other types, and payments this application did not create, are marked
+ * ignored. Refund events are settled with the refund records (KAN-118).
  */
 @Service
 public class StripeEventProcessor {
@@ -20,16 +25,26 @@ public class StripeEventProcessor {
   private static final Logger LOG = LoggerFactory.getLogger(StripeEventProcessor.class);
 
   private final IntegrationEventRepository events;
+  private final StripeEvents stripeEvents;
+  private final PaymentSettlement settlement;
   private final Clock clock;
 
   /**
    * Creates the processor.
    *
    * @param events reads and updates stored events
+   * @param stripeEvents reads what a stored event reports
+   * @param settlement applies payment reports and disputes
    * @param clock when an event finished
    */
-  public StripeEventProcessor(IntegrationEventRepository events, Clock clock) {
+  public StripeEventProcessor(
+      IntegrationEventRepository events,
+      StripeEvents stripeEvents,
+      PaymentSettlement settlement,
+      Clock clock) {
     this.events = events;
+    this.stripeEvents = stripeEvents;
+    this.settlement = settlement;
     this.clock = clock;
   }
 
@@ -43,9 +58,31 @@ public class StripeEventProcessor {
     events
         .findById(eventId)
         .filter(event -> event.getStatus() == IntegrationEvent.Status.RECEIVED)
-        .ifPresent(event -> {
-          LOG.info("No handler for Stripe event type {}; ignored", event.getEventType());
-          event.markIgnored(clock.instant());
-        });
+        .ifPresent(this::handle);
+  }
+
+  private void handle(IntegrationEvent event) {
+    StripeEvents.Data data;
+    try {
+      data = stripeEvents.read(event.getEventType(), event.getPayload());
+    } catch (IllegalArgumentException unreadable) {
+      LOG.error("Stripe event {} cannot be read", event.getId(), unreadable);
+      event.markFailed("The event's payload cannot be read", clock.instant());
+      return;
+    }
+    Settlement outcome =
+        switch (data) {
+          case StripeEvents.Data.PaymentUpdate update -> settlement.settle(update.payment());
+          case StripeEvents.Data.DisputeOpened dispute ->
+              settlement.dispute(dispute.paymentIntentId(), dispute.reason());
+          case StripeEvents.Data.Other other -> Settlement.UNKNOWN;
+        };
+    if (outcome == Settlement.UNKNOWN) {
+      LOG.info(
+          "Stripe event {} of type {} needs nothing; ignored", event.getId(), event.getEventType());
+      event.markIgnored(clock.instant());
+    } else {
+      event.markProcessed(clock.instant());
+    }
   }
 }

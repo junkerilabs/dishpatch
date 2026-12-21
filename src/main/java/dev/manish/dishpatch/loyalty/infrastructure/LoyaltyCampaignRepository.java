@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -63,6 +64,33 @@ public interface LoyaltyCampaignRepository extends Repository<LoyaltyCampaign, U
       @Param("statuses") Collection<String> statuses,
       @Param("now") Instant now,
       Pageable pageable);
+
+  /**
+   * The campaigns running now: switched on, not archived and inside their dates. Whether one
+   * applies to an order, by day, location and tier, is for the rules to say.
+   *
+   * @param now the time
+   * @param limit the most to return
+   * @return the campaigns, by name
+   */
+  @Query(
+      """
+      select c from LoyaltyCampaign c
+       where c.active = true and c.archivedAt is null
+         and (c.startsAt is null or c.startsAt <= :now)
+         and (c.endsAt is null or c.endsAt > :now)
+       order by c.name, c.id
+      """)
+  List<LoyaltyCampaign> findLive(@Param("now") Instant now, Limit limit);
+
+  /**
+   * Some campaigns by id, archived ones included, to name them in a member's history.
+   *
+   * @param ids the campaigns, from one page of history
+   * @return the campaigns the tenant has
+   */
+  @BoundedResult("the campaigns named on one page of a member's history")
+  List<LoyaltyCampaign> findByIdIn(Collection<UUID> ids);
 
   /**
    * The points each of some campaigns paid and the members they reached, from the ledger.
