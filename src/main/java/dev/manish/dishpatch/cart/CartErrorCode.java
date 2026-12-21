@@ -1,0 +1,70 @@
+package dev.manish.dishpatch.cart;
+
+import dev.manish.dishpatch.shared.error.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+/**
+ * Why a cart is refused. Each code says which rule failed, so the storefront can tell the customer
+ * what to change; the problem document also names the item, group or choice where there is one.
+ */
+public enum CartErrorCode implements ErrorCode {
+
+  /** The location is closed, past its last-order time, closed early or paused by staff. */
+  LOCATION_CLOSED(HttpStatus.CONFLICT, "Location is not taking orders"),
+
+  /** The location takes no pickup orders. */
+  PICKUP_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Pickup is not offered"),
+
+  /** The location takes no delivery orders. */
+  DELIVERY_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery is not offered"),
+
+  /** A delivery order without a place to deliver to. */
+  DELIVERY_PLACE_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery place is missing"),
+
+  /** The place is in none of the location's delivery zones. */
+  OUTSIDE_DELIVERY_ZONES(HttpStatus.UNPROCESSABLE_CONTENT, "Location does not deliver there"),
+
+  /** A cart with no lines. */
+  CART_EMPTY(HttpStatus.UNPROCESSABLE_CONTENT, "Cart is empty"),
+
+  /**
+   * An item that is not on the location's menu: unknown, hidden, archived or another location's.
+   */
+  ITEM_NOT_ON_MENU(HttpStatus.UNPROCESSABLE_CONTENT, "Item is not on the menu"),
+
+  /** An item that is sold out. */
+  ITEM_SOLD_OUT(HttpStatus.CONFLICT, "Item is sold out"),
+
+  /** A choice that none of the item's groups offers. */
+  CHOICE_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Choice is not offered with the item"),
+
+  /** A choice picked more than once for one line. */
+  CHOICE_REPEATED(HttpStatus.UNPROCESSABLE_CONTENT, "Choice is picked more than once"),
+
+  /** A choice that cannot be chosen at the location now. */
+  CHOICE_SOLD_OUT(HttpStatus.CONFLICT, "Choice is sold out"),
+
+  /** Fewer or more choices in a group than its limits allow. */
+  CHOICE_COUNT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Choices do not meet the group's limits"),
+
+  /** A subtotal under the location's minimum order for the fulfillment or delivery zone. */
+  BELOW_MINIMUM_ORDER(HttpStatus.UNPROCESSABLE_CONTENT, "Order is below the minimum");
+
+  private final HttpStatus status;
+  private final String title;
+
+  CartErrorCode(HttpStatus status, String title) {
+    this.status = status;
+    this.title = title;
+  }
+
+  @Override
+  public HttpStatus status() {
+    return status;
+  }
+
+  @Override
+  public String title() {
+    return title;
+  }
+}

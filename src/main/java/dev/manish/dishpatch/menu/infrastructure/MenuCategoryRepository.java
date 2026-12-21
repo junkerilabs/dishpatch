@@ -5,6 +5,7 @@ import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves the current tenant's menu rows of this kind, archived ones included. */
@@ -54,4 +55,20 @@ public interface MenuCategoryRepository extends Repository<MenuCategory, UUID> {
 
   /** Writes pending changes now, so the deferred position constraint is checked before commit. */
   void flush();
+
+  /**
+   * The active categories a location's storefront shows: the brand-wide ones by position, then the
+   * location's own by position.
+   *
+   * @param locationId the location
+   * @return the categories
+   */
+  @Query(
+      """
+      select c from MenuCategory c
+       where (c.locationId is null or c.locationId = :locationId) and c.archivedAt is null
+       order by c.locationId nulls first, c.sortOrder
+      """)
+  @BoundedResult("a menu has tens of categories")
+  List<MenuCategory> findShownAt(UUID locationId);
 }

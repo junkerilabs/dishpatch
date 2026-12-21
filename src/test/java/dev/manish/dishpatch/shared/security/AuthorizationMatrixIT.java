@@ -94,6 +94,13 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** A pickup cart that passes validation, for an item no tenant has. */
+  private static final String SAMPLE_CART =
+      """
+      {"fulfillment":"PICKUP","lines":[{"itemId":"%s","quantity":1}]}\
+      """
+          .formatted(UUID.randomUUID());
+
   /** Managers and owners: everyone who runs a location. */
   private static final Set<Caller> MANAGERS = EnumSet.of(Caller.MANAGER, Caller.OWNER);
 
@@ -455,7 +462,57 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/menu/items/{itemId}/locations/{locationId}",
               MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/modifier-groups",
+              MENU_EDITORS,
+              "{\"groupIds\":[]}"),
+          new Endpoint(HttpMethod.GET, "/api/v1/menu/modifier-groups", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/modifier-groups",
+              MENU_EDITORS,
+              "{\"name\":\"Spice\",\"minChoices\":0,\"choices\":[]}"),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/menu/modifier-groups/{groupId}",
+              MENU_EDITORS,
+              json("name", "Spice")),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/modifier-groups/{groupId}/archive", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/menu/modifier-groups/{groupId}/restore", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/modifier-groups/{groupId}/choices",
+              MENU_EDITORS,
+              "{\"name\":\"Hot\"}"),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}",
+              MENU_EDITORS,
+              json("name", "Hot")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/archive",
+              MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/menu/modifier-groups/{groupId}/locations", MENU_EDITORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}",
+              MENU_EDITORS,
+              "{\"available\":true}"),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/menu/modifier-groups/{groupId}/choices/{choiceId}/locations/{locationId}",
+              MENU_EDITORS),
           new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/menu/items", PUBLIC, "?q=dal"),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
               REVIEWS,

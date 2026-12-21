@@ -1,0 +1,42 @@
+package dev.manish.dishpatch.menu;
+
+/**
+ * The selection rules of a modifier group (KAN-89), shared by menu management and order validation,
+ * so the storefront and checkout agree on what a customer may pick.
+ */
+public final class ModifierRules {
+
+  /** The most choices a group may offer or require. */
+  public static final int CHOICES_MAX = 50;
+
+  /** Not instantiated; the methods are static. */
+  private ModifierRules() {}
+
+  /**
+   * Whether limits can be met by the choices a group offers: the minimum is not above the maximum,
+   * and neither is above the number of choices.
+   *
+   * @param minChoices the fewest choices a customer must pick
+   * @param maxChoices the most a customer may pick, or {@code null} for no limit
+   * @param offered how many choices the group offers
+   * @return true when a customer can always pick within the limits
+   */
+  public static boolean canBeMet(int minChoices, Integer maxChoices, int offered) {
+    if (minChoices < 0 || minChoices > offered) {
+      return false;
+    }
+    return maxChoices == null || (maxChoices >= minChoices && maxChoices <= offered);
+  }
+
+  /**
+   * Whether a number of picked choices is within a group's limits.
+   *
+   * @param minChoices the fewest choices a customer must pick
+   * @param maxChoices the most a customer may pick, or {@code null} for no limit
+   * @param picked how many the customer picked
+   * @return true when the pick is allowed
+   */
+  public static boolean allows(int minChoices, Integer maxChoices, int picked) {
+    return picked >= minChoices && (maxChoices == null || picked <= maxChoices);
+  }
+}
