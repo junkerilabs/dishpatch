@@ -25,8 +25,8 @@ public class MenuRevisions {
 
   private static final String CURRENT =
       """
-      SELECT coalesce(max(revision) FILTER (WHERE location_id IS NULL), 0) AS brand,
-             coalesce(max(revision) FILTER (WHERE location_id = :locationId), 0) AS location
+      SELECT coalesce(max(CASE WHEN location_id IS NULL THEN revision END), 0) AS brand,
+             coalesce(max(CASE WHEN location_id IS NOT NULL THEN revision END), 0) AS location
         FROM menu_revisions
        WHERE tenant_id = :tenantId
          AND (location_id IS NULL OR location_id = :locationId)
