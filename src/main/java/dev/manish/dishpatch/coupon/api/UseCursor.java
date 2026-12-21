@@ -2,10 +2,8 @@ package dev.manish.dishpatch.coupon.api;
 
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
-import java.nio.charset.StandardCharsets;
+import dev.manish.dishpatch.shared.web.TimeIdCursor;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -18,8 +16,6 @@ import org.springframework.data.domain.ScrollPosition;
  */
 final class UseCursor {
 
-  private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
-  private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
   private static final String CREATED_AT = "createdAt";
   private static final String ID = "id";
 
@@ -33,8 +29,7 @@ final class UseCursor {
    */
   static String encode(ScrollPosition position) {
     Map<String, Object> keys = ((KeysetScrollPosition) position).getKeys();
-    String plain = "%s|%s".formatted(keys.get(CREATED_AT), keys.get(ID));
-    return ENCODER.encodeToString(plain.getBytes(StandardCharsets.UTF_8));
+    return new TimeIdCursor((Instant) keys.get(CREATED_AT), (UUID) keys.get(ID)).encode();
   }
 
   /**
@@ -49,18 +44,11 @@ final class UseCursor {
     if (cursor == null || cursor.isBlank()) {
       return ScrollPosition.keyset();
     }
-    try {
-      String[] parts = new String(DECODER.decode(cursor), StandardCharsets.UTF_8).split("\\|", -1);
-      if (parts.length != 2) {
-        throw invalid();
-      }
-      Map<String, Object> keys = new LinkedHashMap<>();
-      keys.put(CREATED_AT, Instant.parse(parts[0]));
-      keys.put(ID, UUID.fromString(parts[1]));
-      return ScrollPosition.forward(keys);
-    } catch (IllegalArgumentException | DateTimeParseException e) {
-      throw invalid();
-    }
+    TimeIdCursor end = TimeIdCursor.decode(cursor).orElseThrow(UseCursor::invalid);
+    Map<String, Object> keys = new LinkedHashMap<>();
+    keys.put(CREATED_AT, end.at());
+    keys.put(ID, end.id());
+    return ScrollPosition.forward(keys);
   }
 
   private static DomainException invalid() {
