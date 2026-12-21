@@ -3,7 +3,9 @@ package dev.manish.dishpatch.order.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,21 +34,32 @@ class GuestOrdersTest {
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
 
   @Test
-  void issueLink_keepsOnlyTheTokensHash() {
-    Order order = guestOrder();
-    when(orders.findById(order.getId())).thenReturn(Optional.of(order));
+  void issueLink_keepsOnlyTheTokensHash_withoutSavingTheWholeOrder() {
+    UUID order = UUID.randomUUID();
+    when(orders.allowGuestLookup(eq(order), any())).thenReturn(1);
 
-    String token = at(OrderFixtures.PLACED_AT).issueLink(order.getId());
+    String token = at(OrderFixtures.PLACED_AT).issueLink(order);
 
     assertThat(token).hasSize(43);
-    assertThat(ReflectionTestUtils.getField(order, "guestLookupTokenHash"))
-        .isEqualTo(OpaqueTokens.hash(token));
-    verify(orders).saveAndFlush(order);
+    verify(orders).allowGuestLookup(order, OpaqueTokens.hash(token));
+    verify(orders, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void issueLink_forSignedInCustomersOrder_isRefused() {
+    // The update matches no guest order, yet the order exists: a signed-in customer placed it.
+    Order customers = guestOrder();
+    when(orders.allowGuestLookup(eq(customers.getId()), any())).thenReturn(0);
+    when(orders.findById(customers.getId())).thenReturn(Optional.of(customers));
+
+    assertThatThrownBy(() -> at(OrderFixtures.PLACED_AT).issueLink(customers.getId()))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
   void issueLink_forMissingOrder_isNotFound() {
     UUID missing = UUID.randomUUID();
+    when(orders.allowGuestLookup(eq(missing), any())).thenReturn(0);
     when(orders.findById(missing)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> at(OrderFixtures.PLACED_AT).issueLink(missing))

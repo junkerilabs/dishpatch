@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
@@ -16,6 +17,7 @@ import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.util.Locale;
@@ -80,7 +82,14 @@ class GuestOrderE2eIT extends ApiE2eTest {
         .sql("update orders set placed_at = now() where id = :id")
         .param("id", order)
         .update();
+    long version = version(order);
     String token = TwoTenants.as(tenant, () -> guestOrders.issueLink(order));
+    // Issuing a link leaves the version staff send in If-Match as it was, and no other restaurant
+    // can issue one for this order.
+    assertThat(version(order)).isEqualTo(version);
+    Tenant other = newTenant();
+    assertThatThrownBy(() -> TwoTenants.as(other, () -> guestOrders.issueLink(order)))
+        .isInstanceOf(DomainException.class);
     ApiSession guest = browser(tenant);
 
     var found =
@@ -131,6 +140,14 @@ class GuestOrderE2eIT extends ApiE2eTest {
         menu -> OrderFixtures.customerPickupPaidOnline(location, customer, menu.colaId(), "MS-8"));
 
     lookUp(browser(tenant), "MS-8", OrderFixtures.GUEST_EMAIL).expectStatus().isNotFound();
+  }
+
+  private long version(UUID order) {
+    return JdbcClient.create(dataSource)
+        .sql("select version from orders where id = :id")
+        .param("id", order)
+        .query(Long.class)
+        .single();
   }
 
   private static String byLink(String token) {

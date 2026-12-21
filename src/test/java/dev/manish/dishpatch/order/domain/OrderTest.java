@@ -2,7 +2,6 @@ package dev.manish.dishpatch.order.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import dev.manish.dishpatch.order.OrderFixtures;
@@ -68,23 +67,6 @@ class OrderTest {
     assertThat(cheese.getChoiceName()).isEqualTo("Cheese");
     assertThat(cheese.getPriceDelta()).isEqualByComparingTo("1.00");
     assertThat(order.getLines().get(1).getSpecialInstructions()).isEmpty();
-  }
-
-  @Test
-  void guestLookup_isOnlyForGuestOrders() {
-    Order guest =
-        Order.place(
-            OrderFixtures.guestPickup(
-                LOCATION, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
-    Order customer =
-        Order.place(
-            OrderFixtures.customerPickupPaidOnline(
-                LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-2"));
-
-    guest.allowGuestLookup("a".repeat(64));
-
-    assertThatIllegalStateException().isThrownBy(() -> customer.allowGuestLookup("a".repeat(64)));
-    assertThatNullPointerException().isThrownBy(() -> guest.allowGuestLookup(null));
   }
 
   @Test
