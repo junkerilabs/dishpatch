@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Finds a location's active items by the words of their names and tags, through the full-text index
- * from migration V409. Each word the customer typed matches the start of a word, so "chick" finds
+ * from migration V413. Each word the customer typed matches the start of a word, so "chick" finds
  * "Chicken tikka". PostgreSQL splits and quotes the words itself, so any text is safe to search
  * for.
  */
