@@ -73,7 +73,8 @@ cleanup() {
     "${compose[@]}" logs --no-color --tail 60 app >&2 || true
   fi
   if [ "${KEEP_RUNNING:-}" = "1" ]; then
-    echo "Left running for a look (KEEP_RUNNING=1). Stop with: docker compose -p $project down -v"
+    echo "Left running for a look (KEEP_RUNNING=1). When done, stop it and delete the run's secrets:"
+    echo "  ${compose[*]} down -v && rm $env_file"
     return
   fi
   "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true

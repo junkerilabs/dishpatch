@@ -3,7 +3,8 @@
 -- psql variables: tenant (slug), owner_email, owner_password (generated for each run).
 \set ON_ERROR_STOP on
 
--- Only for hashing the owner's password below, in the same bcrypt format the application writes.
+-- Only for hashing the owner's password below, in the bcrypt format and at the cost (12) the
+-- application writes, so a sign-in costs the same CPU as in production.
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 BEGIN;
@@ -13,7 +14,7 @@ VALUES (gen_random_uuid(), :'tenant', 'Load test restaurants');
 
 INSERT INTO users (id, tenant_id, email, password_hash, name, email_verified_at)
 SELECT gen_random_uuid(), t.id, :'owner_email',
-       '{bcrypt}' || crypt(:'owner_password', gen_salt('bf', 10)), 'Load test owner', now()
+       '{bcrypt}' || crypt(:'owner_password', gen_salt('bf', 12)), 'Load test owner', now()
 FROM tenants t
 WHERE t.slug = :'tenant';
 

@@ -133,8 +133,10 @@ same way once the staging host exists (KAN-196).
 ## Things learned so far
 
 - A burst of sign-ins starves the half-CPU container. When 60 screens signed in within 20 seconds,
-  password hashing (bcrypt, cost 12) used all the CPU, requests held database connections longer,
-  the pool of 10 ran out, and every endpoint answered 500 until the burst passed. Screens signing
-  in over two minutes did not do this. The real run checks the shift-start case on purpose.
+  password hashing used all the CPU, requests held database connections longer, the pool of 10
+  ran out, and every endpoint answered 500 until the burst passed. Screens signing in over two
+  minutes did not do this. That trial seeded the owner's password at bcrypt cost 10; the seed now
+  uses the application's cost of 12, four times the work per sign-in, so the real run checks the
+  shift-start case at its true cost.
 - In a short trial with five locations, the container's memory reached about 460 MiB of its 512 MiB
   limit. The full and three-times runs watch it closely.
