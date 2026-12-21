@@ -156,6 +156,12 @@ public class SecurityConfiguration {
   /** Administration that changes what only an owner may: the business's branding. */
   private static final String[] OWNER_ONLY_UPDATES = {"/api/v1/admin/branding"};
 
+  /**
+   * Stripe's webhooks (ADR 0012, KAN-114). Stripe proves each call with a signature over the body,
+   * which {@code StripeWebhooks} checks, so there is no access token and no CSRF token.
+   */
+  private static final String STRIPE_WEBHOOK_PATHS = "/webhooks/stripe/**";
+
   private static final String[] API_DOCS_PATHS = {
     "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
   };
@@ -196,7 +202,7 @@ public class SecurityConfiguration {
                         new NegatedRequestMatcher(docs), API_CONTENT_SECURITY_POLICY)))
         .sessionManagement(
             session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(CsrfConfigurer::spa)
+        .csrf(SecurityConfiguration::csrfExceptStripeWebhooks)
         .formLogin(AbstractHttpConfigurer::disable)
         .httpBasic(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
@@ -231,6 +237,8 @@ public class SecurityConfiguration {
                 .hasRole("MANAGER")
                 .requestMatchers(CUSTOMER_PATHS)
                 .hasRole("CUSTOMER")
+                .requestMatchers(STRIPE_WEBHOOK_PATHS)
+                .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
                 // handler then states its own rule with method security
                 // (AuthorizationConfiguration),
@@ -290,5 +298,15 @@ public class SecurityConfiguration {
       RequestMatcher requests, String policy) {
     return new DelegatingRequestMatcherHeaderWriter(
         requests, new StaticHeadersWriter("Content-Security-Policy", policy));
+  }
+
+  /**
+   * CSRF tokens for the browser app on every request but Stripe's webhooks, which carry no session
+   * and no cookie for a forged request to ride on.
+   */
+  // Stripe's webhooks are proved by Stripe's signature over the raw body, not by a session.
+  @SuppressWarnings("java:S4502")
+  private static void csrfExceptStripeWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
+    csrf.spa().ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
   }
 }

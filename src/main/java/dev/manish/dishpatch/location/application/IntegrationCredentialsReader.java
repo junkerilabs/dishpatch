@@ -7,6 +7,7 @@ import dev.manish.dishpatch.location.infrastructure.LocationIntegrationRepositor
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -20,17 +21,28 @@ public class IntegrationCredentialsReader implements LocationIntegrations {
 
   private final LocationIntegrationRepository integrations;
   private final SecretCipher cipher;
+  private final TenantJdbc jdbc;
 
   /**
    * Creates the reader.
    *
    * @param integrations reads integration settings
    * @param cipher decrypts the secrets
+   * @param jdbc finds a location's tenant before any tenant is bound
    */
   public IntegrationCredentialsReader(
-      LocationIntegrationRepository integrations, SecretCipher cipher) {
+      LocationIntegrationRepository integrations, SecretCipher cipher, TenantJdbc jdbc) {
     this.integrations = integrations;
     this.cipher = cipher;
+    this.jdbc = jdbc;
+  }
+
+  @Override
+  public Optional<UUID> tenantOf(UUID locationId) {
+    return jdbc.acrossTenants("select tenant_id from locations where id = :locationId")
+        .param("locationId", locationId)
+        .query(UUID.class)
+        .optional();
   }
 
   @Override
