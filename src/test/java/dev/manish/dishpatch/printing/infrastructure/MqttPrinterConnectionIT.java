@@ -17,7 +17,7 @@ class MqttPrinterConnectionIT {
   @Test
   void connect_succeedingAfterStop_closesTheConnectionAgain() {
     MqttPrinterConnection connection =
-        new MqttPrinterConnection(BROKER.settings(Duration.ofSeconds(1), 1));
+        new MqttPrinterConnection(BROKER.settings(Duration.ofSeconds(1), 1), message -> {});
     // Not running, as after a stop: a connect attempt still under way at shutdown now succeeds.
     connection.connect();
 
@@ -32,7 +32,7 @@ class MqttPrinterConnectionIT {
   @Test
   void start_connectsAndStaysConnectedUntilStopped() {
     MqttPrinterConnection connection =
-        new MqttPrinterConnection(BROKER.settings(Duration.ofSeconds(1), 1));
+        new MqttPrinterConnection(BROKER.settings(Duration.ofSeconds(1), 1), message -> {});
     connection.start();
     try {
       await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
