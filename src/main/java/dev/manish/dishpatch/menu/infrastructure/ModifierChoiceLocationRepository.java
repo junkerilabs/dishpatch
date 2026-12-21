@@ -44,4 +44,13 @@ public interface ModifierChoiceLocationRepository extends Repository<ModifierCho
    * @param row the row
    */
   void delete(ModifierChoiceLocation row);
+
+  /**
+   * A location's own availability for shared choices.
+   *
+   * @param locationId the location
+   * @return the rows
+   */
+  @BoundedResult("at most one row per shared choice, and a menu has a few hundred")
+  List<ModifierChoiceLocation> findByLocationId(UUID locationId);
 }

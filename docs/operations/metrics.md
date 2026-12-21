@@ -25,6 +25,16 @@ naming (`dishpatch.<area>.<thing>`) and the rule that tags never hold tenant, us
 location ids. The planned ones are orders placed, payments and refunds by outcome, open live
 order connections and printer jobs by outcome, each added by the story that builds the feature.
 
+## Latency budgets
+
+Budgets for the p95 of `http.server.requests` at the server, which the load test checks before
+go-live and the latency alert will use:
+
+| Route | p95 budget | Why |
+|---|---|---|
+| `GET /api/v1/locations/{locationId}/menu` | 50 ms cached, 300 ms when rebuilt | The storefront's first call. A cached read runs two small queries; a rebuild after a menu change runs seven, however large the menu (KAN-86) |
+| `GET /api/v1/locations/{locationId}/menu/items` | 100 ms | Search as the customer types: the cached menu plus one full-text query |
+
 ## Keeping the series count down
 
 Free tiers limit how many series a service holds. Four things keep us inside them:
