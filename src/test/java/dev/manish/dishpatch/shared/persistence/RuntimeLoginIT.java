@@ -58,6 +58,9 @@ class RuntimeLoginIT {
         .isNotEqualTo(schemaOwner.getUsername());
   }
 
+  // Tables an extension owns, such as PostGIS's spatial_ref_sys, are left out: the migrations don't
+  // create them, and on hosted servers like Neon they belong to the provider's admin role, so V24's
+  // grants can't reach them. runtimeLogin_readsPostgisReferenceSystems covers what the app needs.
   @Test
   void runtimeLogin_readsAndWritesEveryTableButTheAuditLogAndFlywayHistory() {
     List<String> missing =
@@ -69,6 +72,10 @@ class RuntimeLoginIT {
                  where n.nspname = 'public'
                    and c.relkind in ('r', 'p')
                    and c.relname not in ('audit_events', 'flyway_schema_history')
+                   and not exists (select 1 from pg_depend d
+                                    where d.classid = 'pg_class'::regclass
+                                      and d.objid = c.oid
+                                      and d.deptype = 'e')
                    and not (has_table_privilege(c.oid, 'SELECT')
                             and has_table_privilege(c.oid, 'INSERT')
                             and has_table_privilege(c.oid, 'UPDATE')
@@ -78,6 +85,16 @@ class RuntimeLoginIT {
             .list();
 
     assertThat(missing).isEmpty();
+  }
+
+  /** Coordinate conversions look up spatial reference systems in PostGIS's own table. */
+  @Test
+  void runtimeLogin_readsPostgisReferenceSystems() {
+    assertThat(
+            jdbc.sql("select count(*) from spatial_ref_sys where srid = 4326")
+                .query(Long.class)
+                .single())
+        .isEqualTo(1L);
   }
 
   @Test
