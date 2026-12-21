@@ -15,7 +15,8 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
  * A location's Stripe account calls its webhook over real HTTP (KAN-114): a signed event is stored
- * once, a redelivery is answered without a second row, and a tampered body is refused.
+ * once per restaurant, a redelivery is answered without a second row, and a tampered body is
+ * refused.
  */
 class StripeWebhookE2eIT extends ApiE2eTest {
 
@@ -68,6 +69,37 @@ class StripeWebhookE2eIT extends ApiE2eTest {
                 .query(Integer.class)
                 .single())
         .isOne();
+  }
+
+  @Test
+  void oneEventId_isStoredOncePerRestaurant_soAnotherRestaurantKeepsItsOwnCopy() {
+    Tenant first = newTenant();
+    Tenant second = newTenant();
+    UUID firstLocation = stripeAccounts.saveLocation(first);
+    UUID firstOtherLocation = stripeAccounts.saveLocation(first);
+    UUID secondLocation = stripeAccounts.saveLocation(second);
+    String eventId = "evt_%s".formatted(TestData.hex(24));
+    String event =
+        """
+        {"id":"%s","object":"event","type":"charge.updated","data":{"object":{}}}\
+        """
+            .formatted(eventId);
+
+    deliver(browser(first), firstLocation, event, signed(event)).expectStatus().isOk();
+    deliver(browser(second), secondLocation, event, signed(event)).expectStatus().isOk();
+    deliver(browser(first), firstOtherLocation, event, signed(event)).expectStatus().isOk();
+
+    assertThat(storedCopies(first, eventId)).isOne();
+    assertThat(storedCopies(second, eventId)).isOne();
+  }
+
+  private int storedCopies(Tenant tenant, String eventId) {
+    return JdbcClient.create(dataSource)
+        .sql(
+            "select count(*) from integration_events where tenant_id = ? and external_event_id = ?")
+        .params(tenant.getId(), eventId)
+        .query(Integer.class)
+        .single();
   }
 
   private static ResponseSpec deliver(
