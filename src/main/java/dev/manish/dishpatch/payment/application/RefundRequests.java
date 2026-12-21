@@ -105,7 +105,12 @@ public class RefundRequests {
   @Transactional(readOnly = true)
   public RefundPreview quote(UUID orderId, RefundAsk ask, StaffMember staff) {
     PayableOrder order = order(orderId, staff);
-    paidPayment(order, payments.findFirstByOrderIdOrderByAttemptDesc(orderId).orElse(null));
+    // The same payment a request would refund, read without the request's lock.
+    paidPayment(
+        order,
+        payments
+            .readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
+            .orElse(null));
     RefundQuote quote = price(ask, refundable(orderId));
     return new RefundPreview(quote, needsOwner(quote, staff));
   }

@@ -13,6 +13,7 @@ import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.shared.error.DomainException;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -101,9 +102,19 @@ public class AbandonedOrderSweep {
    * @return how many orders ended each way
    */
   public Map<Outcome, Integer> sweep() {
+    return sweep(clock.instant());
+  }
+
+  /**
+   * Runs one batch for the current tenant as at a given time, so a test can hold the cutoff still
+   * while it runs.
+   *
+   * @param now the time the cutoff is counted back from
+   * @return how many orders ended each way
+   */
+  public Map<Outcome, Integer> sweep(Instant now) {
     List<PayableOrder> due =
-        orders.awaitingPaymentSince(
-            clock.instant().minus(properties.after()), properties.batchSize());
+        orders.awaitingPaymentSince(now.minus(properties.after()), properties.batchSize());
     Map<Outcome, Integer> counts = new EnumMap<>(Outcome.class);
     Set<UUID> unreachable = new HashSet<>();
     for (PayableOrder order : due) {

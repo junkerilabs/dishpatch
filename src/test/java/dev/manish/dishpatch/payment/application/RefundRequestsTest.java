@@ -72,7 +72,8 @@ class RefundRequestsTest {
     order(true, false);
     payment = Payment.stripe(orderId, locationId, 1, "pi_1", PaymentStatus.SUCCEEDED, TOTAL);
     ReflectionTestUtils.setField(payment, "id", UUID.randomUUID());
-    when(payments.findFirstByOrderIdOrderByAttemptDesc(orderId)).thenReturn(Optional.of(payment));
+    when(payments.readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED))
+        .thenReturn(Optional.of(payment));
     when(payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED))
         .thenReturn(Optional.of(payment));
     when(orders.refundable(orderId))
@@ -204,7 +205,8 @@ class RefundRequestsTest {
         PaymentErrorCode.REFUND_NOT_REFUNDABLE);
 
     order(true, false);
-    when(payments.findFirstByOrderIdOrderByAttemptDesc(orderId)).thenReturn(Optional.empty());
+    when(payments.readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED))
+        .thenReturn(Optional.empty());
     assertRefused(
         () -> service(null).quote(orderId, ask(RefundKind.FULL), owner),
         PaymentErrorCode.REFUND_NOT_REFUNDABLE);

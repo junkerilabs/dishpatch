@@ -11,6 +11,7 @@ import static org.awaitility.Awaitility.await;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
@@ -110,6 +111,22 @@ class RefundE2eIT extends ApiE2eTest {
                 1,
                 postRequestedFor(urlPathEqualTo("/v1/refunds"))
                     .withHeader("Idempotency-Key", equalTo("refund-%s".formatted(refundId)))));
+  }
+
+  @Test
+  void aLaterUnpaidAttempt_doesNotHideThePaymentFromThePreview() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    stripeOrders.started(
+        tenant, order, "pi_%s".formatted(TestData.hex(24)), PaymentStatus.CANCELED, 2);
+
+    signedIn(tenant, Role.OWNER)
+        .post(quotePath(order), Map.of("kind", "FULL"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.amount")
+        .isEqualTo("2.50");
   }
 
   @Test

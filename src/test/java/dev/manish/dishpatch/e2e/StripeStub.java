@@ -175,6 +175,19 @@ class StripeStub {
      * @param status the stored status
      */
     void started(Tenant tenant, UUID orderId, String intentId, PaymentStatus status) {
+      started(tenant, orderId, intentId, status, 1);
+    }
+
+    /**
+     * Records a numbered card payment attempt for an order, such as a later one after a payment.
+     *
+     * @param tenant the restaurant
+     * @param orderId the order
+     * @param intentId the Stripe PaymentIntent
+     * @param status the stored status
+     * @param attempt which attempt this is, from 1
+     */
+    void started(Tenant tenant, UUID orderId, String intentId, PaymentStatus status, int attempt) {
       TwoTenants.as(
           tenant,
           () ->
@@ -182,7 +195,12 @@ class StripeStub {
                 Order order = orders.findById(orderId).orElseThrow();
                 return payments.saveAndFlush(
                     Payment.stripe(
-                        orderId, order.getLocationId(), 1, intentId, status, order.getTotal()));
+                        orderId,
+                        order.getLocationId(),
+                        attempt,
+                        intentId,
+                        status,
+                        order.getTotal()));
               }));
     }
 

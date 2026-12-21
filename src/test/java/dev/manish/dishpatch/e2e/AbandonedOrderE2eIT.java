@@ -45,8 +45,9 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 class AbandonedOrderE2eIT extends ApiE2eTest {
 
   private static final String ROWS = "/scenarios/order-states/abandoned-orders.csv";
-  // A row's age is set this much short of its minutes, so a row at exactly the limit stays
-  // younger than it while the test runs, and a row one minute past stays older.
+  // A row's age is set this much short of its minutes, so a row at exactly the limit is
+  // younger than it and a row one minute past is older. The sweep runs as at the same instant,
+  // so the time the test takes doesn't move a row across the limit.
   private static final Duration SLACK = Duration.ofSeconds(30);
 
   @Autowired private WireMockServer stripeApi;
@@ -74,6 +75,7 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
             cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
     String status = upper(columns, row, "status");
     String paymentStatus = upper(columns, row, "payment_status");
+    Instant now = Instant.now();
     JdbcClient jdbc = JdbcClient.create(dataSource);
     jdbc.sql(
             """
@@ -85,8 +87,7 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
             status,
             paymentStatus,
             Timestamp.from(
-                Instant.now()
-                    .minus(Duration.ofMinutes(Long.parseLong(columns.get(row, "age_minutes"))))
+                now.minus(Duration.ofMinutes(Long.parseLong(columns.get(row, "age_minutes"))))
                     .plus(SLACK)),
             order)
         .update();
@@ -103,7 +104,7 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
       stubIntent(tenant, location, order, intent, provider);
     }
 
-    TwoTenants.as(tenant, sweep::sweep);
+    TwoTenants.as(tenant, () -> sweep.sweep(now));
 
     Map<String, Object> after =
         jdbc.sql("select status, payment_status from orders where id = ?")
@@ -129,7 +130,7 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
             .containsEntry("payment_status", "PAID")
             .containsEntry("status", "PREPARING");
         assertThat(paidEvents(order)).isOne();
-        TwoTenants.as(tenant, sweep::sweep);
+        TwoTenants.as(tenant, () -> sweep.sweep(now));
         assertThat(
                 jdbc.sql("select status from orders where id = ?")
                     .param(order)

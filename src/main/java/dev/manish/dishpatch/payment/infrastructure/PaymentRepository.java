@@ -44,6 +44,16 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
   Optional<Payment> findFirstByOrderIdOrderByAttemptDesc(UUID orderId);
 
   /**
+   * An order's newest succeeded payment, without a lock, for a refund preview.
+   *
+   * @param orderId the order
+   * @param status {@link PaymentStatus#SUCCEEDED}
+   * @return the payment, or empty when the order has no payment in that status
+   */
+  Optional<Payment> readFirstByOrderIdAndStatusOrderByAttemptDesc(
+      UUID orderId, PaymentStatus status);
+
+  /**
    * An order's succeeded payment, locked until the transaction ends, so two refunds of one order
    * are checked one after the other against what is left.
    *
