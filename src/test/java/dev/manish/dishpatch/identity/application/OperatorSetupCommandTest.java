@@ -42,6 +42,15 @@ class OperatorSetupCommandTest {
   }
 
   @Test
+  void password_fromFile_keepsSpacesAndDropsOnlyTheFinalLineBreak(@TempDir Path dir)
+      throws Exception {
+    String password = " %s ".formatted(TestData.password());
+    Path secret = Files.writeString(dir.resolve("password"), "%s%n".formatted(password));
+
+    assertThat(command(properties(secret), null).password()).isEqualTo(password);
+  }
+
+  @Test
   void password_missingFile_isReported(@TempDir Path dir) {
     OperatorSetupCommand command = command(properties(dir.resolve("missing")), mock(Console.class));
 
