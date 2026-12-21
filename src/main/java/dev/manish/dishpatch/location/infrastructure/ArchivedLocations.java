@@ -42,7 +42,7 @@ public class ArchivedLocations {
                 FROM locations
                 WHERE tenant_id = :tenantId AND archived_at IS NOT NULL
                 ORDER BY archived_at DESC, id
-                LIMIT :limit OFFSET :offset
+                OFFSET :offset ROWS FETCH FIRST :limit ROWS ONLY
                 """)
             .param("limit", pageable.getPageSize())
             .param("offset", pageable.getOffset())

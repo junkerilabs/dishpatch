@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.Repository;
 
 /** Platform operators' accounts (KAN-154). */
@@ -31,6 +33,25 @@ public interface OperatorRepository extends Repository<Operator, UUID> {
    * @return the operator, or empty
    */
   Optional<Operator> findByEmail(String email);
+
+  /**
+   * Finds an operator by email and locks the row until the transaction ends, so two wrong passwords
+   * at once both count.
+   *
+   * @param email the normalized email
+   * @return the operator, or empty
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Operator> findLockedByEmail(String email);
+
+  /**
+   * Finds an operator and locks the row until the transaction ends.
+   *
+   * @param id the operator id
+   * @return the operator, or empty
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Operator> findLockedById(UUID id);
 
   /**
    * Whether any operator exists, for setting up the first one.

@@ -14,6 +14,8 @@ import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -177,7 +179,8 @@ class OperatorSignInIT {
   @Test
   void refresh_whileLocked_endsTheSession() throws Exception {
     Cookie cookie = refreshCookie(login(operator.getEmail(), OPERATOR_PASSWORD));
-    jdbc.sql("update platform_operators set locked_until = now() + interval '1 hour' where id = ?")
+    jdbc.sql("update platform_operators set locked_until = ? where id = ?")
+        .param(OffsetDateTime.now(ZoneOffset.UTC).plusHours(1))
         .param(operator.getId())
         .update();
 
