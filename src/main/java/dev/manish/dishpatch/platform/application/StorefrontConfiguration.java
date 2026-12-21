@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.platform.application;
 
-import dev.manish.dishpatch.platform.infrastructure.PlanRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.web.PublicClientKeys;
 import java.util.List;
@@ -8,9 +7,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Wires the platform's use cases: the storefront's client configuration, branding and plans. */
+/** Wires the storefront's client configuration and branding. */
 @Configuration(proxyBeanMethods = false)
-class PlatformConfiguration {
+class StorefrontConfiguration {
 
   /**
    * The client configuration and branding use cases.
@@ -26,16 +25,5 @@ class PlatformConfiguration {
       List<PublicClientKeys> keySources,
       ApplicationEventPublisher events) {
     return new Storefronts(tenants, keySources, events);
-  }
-
-  /**
-   * The platform's plans, also read by other modules as the {@code PlanCatalog}.
-   *
-   * @param plans the plan table
-   * @return the use cases
-   */
-  @Bean
-  Plans plans(PlanRepository plans) {
-    return new Plans(plans);
   }
 }
