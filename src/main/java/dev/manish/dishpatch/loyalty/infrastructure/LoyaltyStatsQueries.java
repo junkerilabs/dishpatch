@@ -46,6 +46,7 @@ public class LoyaltyStatsQueries {
        WHERE tenant_id = :tenantId AND created_at >= :start AND created_at < :end
          AND entry_type IN
              ('EARN', 'CAMPAIGN_BONUS', 'SIGNUP_BONUS', 'BIRTHDAY_BONUS', 'REDEEM', 'ADJUSTMENT')
+         AND (entry_type <> 'ADJUSTMENT' OR points > 0)
       """;
 
   private static final String OUTSTANDING =

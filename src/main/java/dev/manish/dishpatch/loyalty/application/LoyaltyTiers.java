@@ -140,6 +140,8 @@ public class LoyaltyTiers {
    */
   @Transactional
   public TierView create(TierDraft draft) {
+    // A guard against runaway set-ups, not an invariant: two owners adding a tier at the same
+    // moment can leave one over the limit, which is harmless, so the count is not locked.
     if (tiers.countByArchivedAtIsNull() >= MAX_TIERS) {
       throw new DomainException(
           LoyaltyErrorCode.LOYALTY_TIER_LIMIT,
@@ -151,7 +153,7 @@ public class LoyaltyTiers {
     if (!draft.active()) {
       tier.update(draft.name(), draft.minPoints(), draft.earnMultiplier(), draft.benefits(), false);
     }
-    return changed("LOYALTY_TIER_CREATED", save(tier));
+    return changed("LOYALTY_TIER_CREATED", save(tier), draft.active());
   }
 
   /**
@@ -173,9 +175,13 @@ public class LoyaltyTiers {
       throw new DomainException(
           LoyaltyErrorCode.LOYALTY_ARCHIVED, "An archived tier cannot be changed.");
     }
+    // Only a threshold or an on/off change moves members between tiers; a new name, benefits or
+    // multiplier does not, and a refresh locks every member row in batches.
+    boolean movesMembers =
+        tier.getMinPoints() != draft.minPoints() || tier.isActive() != draft.active();
     tier.update(
         draft.name(), draft.minPoints(), draft.earnMultiplier(), draft.benefits(), draft.active());
-    return changed("LOYALTY_TIER_UPDATED", save(tier));
+    return changed("LOYALTY_TIER_UPDATED", save(tier), movesMembers);
   }
 
   /**
@@ -194,14 +200,17 @@ public class LoyaltyTiers {
     if (tier.isArchived()) {
       return;
     }
+    boolean wasActive = tier.isActive();
     tier.archive(clock.instant());
-    changed("LOYALTY_TIER_ARCHIVED", save(tier));
+    changed("LOYALTY_TIER_ARCHIVED", save(tier), wasActive);
   }
 
-  private TierView changed(String action, LoyaltyTier tier) {
+  private TierView changed(String action, LoyaltyTier tier, boolean movesMembers) {
     events.publishEvent(
         new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, TARGET, tier.getId().toString()));
-    RetierTask.schedule(scheduler, clock.instant());
+    if (movesMembers) {
+      RetierTask.schedule(scheduler, clock.instant());
+    }
     return counted(tier);
   }
 

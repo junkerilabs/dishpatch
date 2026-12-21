@@ -77,11 +77,18 @@ public class LoyaltyStats {
           "The period must start on or before its end and cover at most %d days."
               .formatted(MAX_DAYS));
     }
-    Period period =
-        new Period(
-            from.atStartOfDay(zone).toInstant(),
-            to.plusDays(1).atStartOfDay(zone).toInstant(),
-            zone);
+    Period period;
+    try {
+      period =
+          new Period(
+              from.atStartOfDay(zone).toInstant(),
+              to.plusDays(1).atStartOfDay(zone).toInstant(),
+              zone);
+    } catch (DateTimeException e) {
+      // Days at the very end of the calendar have no next midnight to end the period on.
+      throw new DomainException(
+          LoyaltyErrorCode.LOYALTY_INVALID_PERIOD, "The period is outside the supported dates.");
+    }
     List<Day> days = queries.daily(period);
     long issued = days.stream().mapToLong(Day::issued).sum();
     long redeemed = days.stream().mapToLong(Day::redeemed).sum();

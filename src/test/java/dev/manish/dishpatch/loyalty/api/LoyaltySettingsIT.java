@@ -189,6 +189,13 @@ class LoyaltySettingsIT {
     entry(tenants.owner(), member, "CAMPAIGN_BONUS", 30, Instant.parse("2026-12-02T04:31:00Z"));
     entry(tenants.owner(), member, "REDEEM", -100, Instant.parse("2026-12-03T15:00:00Z"));
     entry(tenants.owner(), member, "ADJUSTMENT", -10, Instant.parse("2026-12-03T16:00:00Z"));
+    // A member whose only row takes points away is not an active member.
+    entry(
+        tenants.owner(),
+        member(tenants.owner()),
+        "ADJUSTMENT",
+        -5,
+        Instant.parse("2026-12-03T17:00:00Z"));
     // The last day counts in full.
     entry(tenants.owner(), member, "EXPIRY", -5, Instant.parse("2026-12-04T23:00:00Z"));
     // Outside the period.
@@ -215,7 +222,7 @@ class LoyaltySettingsIT {
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.issued").value(150))
         .andExpect(jsonPath("$.redeemed").value(100))
-        .andExpect(jsonPath("$.adjustedOut").value(10))
+        .andExpect(jsonPath("$.adjustedOut").value(15))
         .andExpect(jsonPath("$.expired").value(5))
         .andExpect(jsonPath("$.redemptionRate").value("0.667"))
         .andExpect(jsonPath("$.activeMembers").value(1))
@@ -245,6 +252,12 @@ class LoyaltySettingsIT {
                 .param("from", "2026-12-01")
                 .param("to", "2026-12-04")
                 .param("timeZone", "Mars/Base"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("LOYALTY_INVALID_PERIOD"));
+    as(
+            "OWNER",
+            tenants.owner(),
+            get(STATS).param("from", "+999999999-12-30").param("to", "+999999999-12-31"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("LOYALTY_INVALID_PERIOD"));
   }
