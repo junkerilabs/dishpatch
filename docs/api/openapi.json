@@ -7327,14 +7327,15 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "string"
+            "type" : "string",
+            "description" : "For an amount refund: a positive amount in whole cents"
           },
           "items" : {
             "type" : "array",
+            "description" : "For an item refund: the units per order line",
             "items" : {
               "$ref" : "#/components/schemas/Item"
             },
-            "description" : "For an item refund: the units per order line",
             "maxItems" : 200,
             "minItems" : 0
           },
