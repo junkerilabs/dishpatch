@@ -57,6 +57,28 @@ public class MemberTiers {
        WHERE m.tenant_id = :tenantId AND m.id = :memberId
       """;
 
+  // Moves a batch of members in one statement; the ids and tiers are passed as two arrays of the
+  // same length, the tier null for none.
+  private static final String MOVE_ALL =
+      """
+      UPDATE loyalty_members m
+         SET tier_id = v.tier_id, version = m.version + 1
+        FROM unnest(CAST(:memberIds AS uuid[]), CAST(:tierIds AS uuid[])) AS v(member_id, tier_id)
+       WHERE m.tenant_id = :tenantId AND m.id = v.member_id
+      """;
+
+  // Records a batch of changes in one statement, one array per column.
+  private static final String RECORD_CHANGES =
+      """
+      INSERT INTO loyalty_tier_changes (id, tenant_id, member_id, from_tier_id, to_tier_id, reason)
+      SELECT v.id, m.tenant_id, m.id, v.from_tier_id, v.to_tier_id, v.reason
+        FROM unnest(CAST(:ids AS uuid[]), CAST(:memberIds AS uuid[]),
+                    CAST(:fromTierIds AS uuid[]), CAST(:toTierIds AS uuid[]),
+                    CAST(:reasons AS text[]))
+             AS v(id, member_id, from_tier_id, to_tier_id, reason)
+        JOIN loyalty_members m ON m.tenant_id = :tenantId AND m.id = v.member_id
+      """;
+
   private static final String COUNT_BY_TIER =
       """
       SELECT tier_id, COUNT(*) AS members
@@ -135,6 +157,41 @@ public class MemberTiers {
   }
 
   /**
+   * Sets the tier each of a batch of members' points reach, in one statement.
+   *
+   * @param moves the members and their tiers
+   */
+  public void moveAll(List<Move> moves) {
+    if (moves.isEmpty()) {
+      return;
+    }
+    jdbc.sql(MOVE_ALL)
+        .param("memberIds", moves.stream().map(Move::memberId).toArray(UUID[]::new), Types.ARRAY)
+        .param("tierIds", moves.stream().map(Move::tierId).toArray(UUID[]::new), Types.ARRAY)
+        .update();
+  }
+
+  /**
+   * Records a batch of changes of the tier in force, in one statement.
+   *
+   * @param changes the changes
+   */
+  public void recordChanges(List<Change> changes) {
+    if (changes.isEmpty()) {
+      return;
+    }
+    jdbc.sql(RECORD_CHANGES)
+        .param(
+            "ids", changes.stream().map(c -> UUID.randomUUID()).toArray(UUID[]::new), Types.ARRAY)
+        .param(
+            "memberIds", changes.stream().map(Change::memberId).toArray(UUID[]::new), Types.ARRAY)
+        .param("fromTierIds", changes.stream().map(Change::from).toArray(UUID[]::new), Types.ARRAY)
+        .param("toTierIds", changes.stream().map(Change::to).toArray(UUID[]::new), Types.ARRAY)
+        .param("reasons", changes.stream().map(Change::reason).toArray(String[]::new), Types.ARRAY)
+        .update();
+  }
+
+  /**
    * How many members each tier's points reach.
    *
    * @param tierIds the tiers, a page of them
@@ -169,4 +226,22 @@ public class MemberTiers {
    */
   public record MemberTier(
       UUID memberId, UUID tierId, UUID overrideId, Instant overrideUntil, long qualifyingPoints) {}
+
+  /**
+   * A member's new tier from their points.
+   *
+   * @param memberId the member
+   * @param tierId the tier, or {@code null} for none
+   */
+  public record Move(UUID memberId, UUID tierId) {}
+
+  /**
+   * A change of a member's tier in force.
+   *
+   * @param memberId the member
+   * @param from the tier before, or {@code null} for none
+   * @param to the tier after, or {@code null} for none
+   * @param reason one of the reasons V400 allows, such as {@code QUALIFIED}
+   */
+  public record Change(UUID memberId, UUID from, UUID to, String reason) {}
 }
