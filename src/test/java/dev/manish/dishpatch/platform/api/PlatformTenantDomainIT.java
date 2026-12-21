@@ -16,6 +16,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -55,11 +56,15 @@ class PlatformTenantDomainIT {
   @BeforeEach
   void setUp() throws Exception {
     operatorToken = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
-    slug = "d-" + UUID.randomUUID().toString().substring(0, 12);
+    slug = "d-%s".formatted(UUID.randomUUID().toString().substring(0, 12));
     tenantId =
         read(asOperator(
                     post(PlatformTenantController.PATH)
-                        .content("{\"slug\": \"" + slug + "\", \"name\": \"Pasta Palace\"}"))
+                        .content(
+                            """
+                            {"slug": "%s", "name": "Pasta Palace"}\
+                            """
+                                .formatted(slug)))
                 .andExpect(status().isCreated()))
             .get("id")
             .asString();
@@ -67,10 +72,10 @@ class PlatformTenantDomainIT {
 
   @Test
   void addThenVerify_routesTheHostOnlyOnceVerified() throws Exception {
-    String host = slug + ".example.com";
+    String host = "%s.example.com".formatted(slug);
     JsonNode added =
         read(
-            asOperator(post(domains()).content(domain(" " + host.toUpperCase() + ". ")))
+            asOperator(post(domains()).content(domain(" %s. ".formatted(host.toUpperCase()))))
                 .andExpect(status().isCreated())
                 .andExpect(matchesContract())
                 .andExpect(header().exists(HttpHeaders.LOCATION))
@@ -79,25 +84,25 @@ class PlatformTenantDomainIT {
                 .andExpect(jsonPath("$.verificationRecord.type").value("TXT"))
                 .andExpect(
                     jsonPath("$.verificationRecord.name")
-                        .value("_dishpatch-verification." + host)));
+                        .value("_dishpatch-verification.%s".formatted(host))));
     String id = added.get("id").asString();
     String recordName = added.get("verificationRecord").get("name").asString();
     String recordValue = added.get("verificationRecord").get("value").asString();
     storefront(host).andExpect(status().isBadRequest());
 
     given(dns.lookUp(recordName)).willReturn(List.of("v=spf1 -all"));
-    asOperator(post(domains() + "/" + id + "/verification"))
+    asOperator(post("%s/%s/verification".formatted(domains(), id)))
         .andExpect(status().isUnprocessableContent())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("TENANT_DOMAIN_NOT_VERIFIED"));
 
     given(dns.lookUp(recordName)).willReturn(List.of("v=spf1 -all", recordValue));
-    asOperator(post(domains() + "/" + id + "/verification"))
+    asOperator(post("%s/%s/verification".formatted(domains(), id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.verified").value(true))
         .andExpect(jsonPath("$.verifiedAt").isNotEmpty());
-    asOperator(post(domains() + "/" + id + "/verification")).andExpect(status().isOk());
+    asOperator(post("%s/%s/verification".formatted(domains(), id))).andExpect(status().isOk());
 
     storefront(host).andExpect(status().isOk());
     asOperator(get(domains()))
@@ -111,31 +116,31 @@ class PlatformTenantDomainIT {
 
   @Test
   void remove_stopsRoutingAtOnce() throws Exception {
-    String host = slug + ".example.com";
+    String host = "%s.example.com".formatted(slug);
     JsonNode added = read(asOperator(post(domains()).content(domain(host))));
     String id = added.get("id").asString();
     given(dns.lookUp(added.get("verificationRecord").get("name").asString()))
         .willReturn(List.of(added.get("verificationRecord").get("value").asString()));
-    asOperator(post(domains() + "/" + id + "/verification")).andExpect(status().isOk());
+    asOperator(post("%s/%s/verification".formatted(domains(), id))).andExpect(status().isOk());
 
-    asOperator(delete(domains() + "/" + id)).andExpect(status().isNoContent());
+    asOperator(delete("%s/%s".formatted(domains(), id))).andExpect(status().isNoContent());
 
     storefront(host).andExpect(status().isBadRequest());
-    asOperator(delete(domains() + "/" + id)).andExpect(status().isNotFound());
+    asOperator(delete("%s/%s".formatted(domains(), id))).andExpect(status().isNotFound());
     assertThat(platformActions(id))
         .containsExactly("TENANT_DOMAIN_ADDED", "TENANT_DOMAIN_VERIFIED", "TENANT_DOMAIN_REMOVED");
   }
 
   @Test
   void add_internationalName_isStoredInAsciiForm() throws Exception {
-    asOperator(post(domains()).content(domain("café-" + slug + ".example")))
+    asOperator(post(domains()).content(domain("café-%s.example".formatted(slug))))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.domain").value(startsWith("xn--caf-")));
   }
 
   @Test
   void add_takenOrInvalidName_isRefused() throws Exception {
-    String host = slug + ".example.com";
+    String host = "%s.example.com".formatted(slug);
     asOperator(post(domains()).content(domain(host))).andExpect(status().isCreated());
 
     asOperator(post(domains()).content(domain(host.toUpperCase())))
@@ -155,38 +160,43 @@ class PlatformTenantDomainIT {
     JdbcClient jdbc = JdbcClient.create(dataSource);
     for (int i = 0; i < 20; i++) {
       jdbc.sql(
-              "insert into tenant_domains (id, tenant_id, domain, verification_token)"
-                  + " values (gen_random_uuid(), ?, ?, '0123456789abcdef0123456789abcdef')")
-          .params(UUID.fromString(tenantId), "d" + i + "." + slug + ".example.com")
+              """
+              insert into tenant_domains (id, tenant_id, domain, verification_token) \
+              values (gen_random_uuid(), ?, ?, ?)\
+              """)
+          .params(
+              UUID.fromString(tenantId), "d%d.%s.example.com".formatted(i, slug), TestData.hex(32))
           .update();
     }
 
-    asOperator(post(domains()).content(domain(slug + ".example.com")))
+    asOperator(post(domains()).content(domain("%s.example.com".formatted(slug))))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("TENANT_DOMAIN_LIMIT_REACHED"));
   }
 
   @Test
   void unknownTenantOrDomain_isNotFound() throws Exception {
-    String other = PlatformTenantController.PATH + "/" + UUID.randomUUID() + "/domains";
+    String other = "%s/%s/domains".formatted(PlatformTenantController.PATH, UUID.randomUUID());
     asOperator(get(other)).andExpect(status().isNotFound());
-    asOperator(post(other).content(domain(slug + ".example.com"))).andExpect(status().isNotFound());
-    asOperator(post(domains() + "/" + UUID.randomUUID() + "/verification"))
+    asOperator(post(other).content(domain("%s.example.com".formatted(slug))))
+        .andExpect(status().isNotFound());
+    asOperator(post("%s/%s/verification".formatted(domains(), UUID.randomUUID())))
         .andExpect(status().isNotFound());
   }
 
   @Test
   void verify_dnsUnavailable_isServiceUnavailable() throws Exception {
-    JsonNode added = read(asOperator(post(domains()).content(domain(slug + ".example.com"))));
+    JsonNode added =
+        read(asOperator(post(domains()).content(domain("%s.example.com".formatted(slug)))));
     given(dns.lookUp(added.get("verificationRecord").get("name").asString()))
         .willThrow(new DomainException(PlatformErrorCode.SERVICE_UNAVAILABLE, "DNS down"));
 
-    asOperator(post(domains() + "/" + added.get("id").asString() + "/verification"))
+    asOperator(post("%s/%s/verification".formatted(domains(), added.get("id").asString())))
         .andExpect(status().isServiceUnavailable());
   }
 
   private String domains() {
-    return PlatformTenantController.PATH + "/" + tenantId + "/domains";
+    return "%s/%s/domains".formatted(PlatformTenantController.PATH, tenantId);
   }
 
   private JsonNode read(ResultActions response) throws Exception {
@@ -196,25 +206,27 @@ class PlatformTenantDomainIT {
   private ResultActions asOperator(MockHttpServletRequestBuilder request) throws Exception {
     return mvc.perform(
         request
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + operatorToken)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(operatorToken))
             .contentType(MediaType.APPLICATION_JSON));
   }
 
   private ResultActions storefront(String host) throws Exception {
-    return mvc.perform(get("http://" + host + "/api/v1/client-config"));
+    return mvc.perform(get("http://%s/api/v1/client-config".formatted(host)));
   }
 
   private List<String> platformActions(String domainId) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from platform_audit_events where target_type = 'tenant_domain'"
-                + " and target_id = ? order by created_at")
+            """
+            select action from platform_audit_events where target_type = 'tenant_domain' \
+            and target_id = ? order by created_at\
+            """)
         .param(domainId)
         .query(String.class)
         .list();
   }
 
   private static String domain(String name) {
-    return "{\"domain\": \"" + name + "\"}";
+    return "{\"domain\": \"%s\"}".formatted(name);
   }
 }

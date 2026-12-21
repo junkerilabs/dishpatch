@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantDomain;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.UUID;
@@ -48,10 +49,12 @@ class TenantDomainRepositoryIT {
 
   private void insertDomain(String domain) {
     jdbc.sql(
-            "insert into tenant_domains (id, tenant_id, domain, verification_token, verified_at)"
-                + " values (:id, :tenantId, :domain, :token, now())")
+            """
+            insert into tenant_domains (id, tenant_id, domain, verification_token, verified_at) \
+            values (:id, :tenantId, :domain, :token, now())\
+            """)
         .param("id", UUID.randomUUID())
-        .param("token", "0123456789abcdef0123456789abcdef")
+        .param("token", TestData.hex(32))
         .param("tenantId", tenant.getId())
         .param("domain", domain)
         .update();

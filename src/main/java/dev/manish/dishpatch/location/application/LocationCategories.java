@@ -88,7 +88,7 @@ public class LocationCategories {
     if (count >= LocationCategory.MAX_CATEGORIES) {
       throw new DomainException(
           LocationErrorCode.LOCATION_CATEGORY_LIMIT_REACHED,
-          "The platform may have " + LocationCategory.MAX_CATEGORIES + " categories");
+          "The platform may have %d categories".formatted(LocationCategory.MAX_CATEGORIES));
     }
     LocationCategory saved = save(new LocationCategory(name, (int) count));
     audit("LOCATION_CATEGORY_CREATED", saved);
@@ -171,7 +171,8 @@ public class LocationCategories {
   private LocationCategory load(UUID id) {
     return categories
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No category " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No category %s".formatted(id)));
   }
 
   private LocationCategory save(LocationCategory category) {
@@ -181,7 +182,7 @@ public class LocationCategories {
         () ->
             new DomainException(
                 LocationErrorCode.LOCATION_CATEGORY_NAME_TAKEN,
-                "A category is already named " + category.getName()));
+                "A category is already named %s".formatted(category.getName())));
   }
 
   private void audit(String action, LocationCategory category) {

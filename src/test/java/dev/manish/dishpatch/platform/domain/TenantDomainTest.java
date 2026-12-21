@@ -2,6 +2,7 @@ package dev.manish.dishpatch.platform.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,11 +55,12 @@ class TenantDomainTest {
         new TenantDomain(new Tenant("pasta-palace", "Pasta Palace"), "order.pastapalace.com");
 
     String value = domain.getRecordValue();
-    assertThat(domain.isProvedBy(" " + value + " ")).isTrue();
+    assertThat(domain.isProvedBy(" %s ".formatted(value))).isTrue();
     assertThat(
-            domain.isProvedBy("\"" + value.substring(0, 10) + "\" \"" + value.substring(10) + "\""))
+            domain.isProvedBy(
+                "\"%s\" \"%s\"".formatted(value.substring(0, 10), value.substring(10))))
         .isTrue();
-    assertThat(domain.isProvedBy("dishpatch-verification=0123")).isFalse();
+    assertThat(domain.isProvedBy("dishpatch-verification=%s".formatted(TestData.hex(4)))).isFalse();
   }
 
   @Test

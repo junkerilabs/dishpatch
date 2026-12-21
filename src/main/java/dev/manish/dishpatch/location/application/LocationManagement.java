@@ -338,7 +338,8 @@ public class LocationManagement {
       allEntries = true)
   public AdminLocation restore(UUID id) {
     if (!archived.restore(id)) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No archived location " + id);
+      throw new DomainException(
+          PlatformErrorCode.NOT_FOUND, "No archived location %s".formatted(id));
     }
     audit("LOCATION_RESTORED", id);
     return AdminLocation.of(load(id));

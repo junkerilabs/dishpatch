@@ -3,8 +3,8 @@ package dev.manish.dishpatch.e2e;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
@@ -18,12 +18,13 @@ class PlatformLocationE2eIT extends ApiE2eTest {
 
   @Test
   void operator_opensArchivesAndRestoresLocation() {
-    String email = "ops-" + UUID.randomUUID() + "@example.com";
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    String email = newEmail();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), TestData.fullName()));
     Tenant restaurant = newTenant();
     ApiSession operator = browser(restaurant);
     operator.signInAsOperator(email, PASSWORD);
-    String locations = "/api/v1/platform/tenants/" + restaurant.getId() + "/locations";
+    String locations = "/api/v1/platform/tenants/%s/locations".formatted(restaurant.getId());
 
     String id =
         operator
@@ -52,23 +53,27 @@ class PlatformLocationE2eIT extends ApiE2eTest {
             .toString();
 
     operator
-        .send(HttpMethod.DELETE, locations + "/" + id, null, headers -> headers.setIfMatch("\"0\""))
+        .send(
+            HttpMethod.DELETE,
+            "%s/%s".formatted(locations, id),
+            null,
+            headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
         .isNoContent();
     operator
-        .get(locations + "/archived")
+        .get("%s/archived".formatted(locations))
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.content[0].slug")
         .isEqualTo("harbor");
     operator
-        .post(locations + "/" + id + "/restore", null)
+        .post("%s/%s/restore".formatted(locations, id), null)
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.name")
         .isEqualTo("Harbor");
-    operator.get(locations + "/" + id).expectStatus().isOk();
+    operator.get("%s/%s".formatted(locations, id)).expectStatus().isOk();
   }
 }

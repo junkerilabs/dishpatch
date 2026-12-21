@@ -71,7 +71,7 @@ public class PlatformLocationCategoryController {
   public ResponseEntity<LocationCategoryResponse> createLocationCategory(
       @Valid @RequestBody CategoryRequest request) {
     LocationCategory created = categories.create(request.name());
-    return ResponseEntity.created(URI.create(PATH + "/" + created.getId()))
+    return ResponseEntity.created(URI.create("%s/%s".formatted(PATH, created.getId())))
         .eTag(IfMatch.etag(created.getVersion()).formattedTag())
         .body(LocationCategoryResponse.of(created));
   }
