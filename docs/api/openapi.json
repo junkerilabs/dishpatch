@@ -7267,16 +7267,16 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"
           },
           "discountShare" : {
-            "type" : "number"
+            "type" : "string"
           },
           "itemValue" : {
-            "type" : "number"
+            "type" : "string"
           },
           "items" : {
             "type" : "array",
@@ -7291,7 +7291,7 @@
             "type" : "boolean"
           },
           "taxShare" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
@@ -7327,8 +7327,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number",
-            "description" : "For an amount refund: a positive amount in whole cents"
+            "type" : "string"
           },
           "items" : {
             "type" : "array",
@@ -7356,7 +7355,7 @@
         "type" : "object",
         "properties" : {
           "amount" : {
-            "type" : "number"
+            "type" : "string"
           },
           "currency" : {
             "type" : "string"
@@ -7705,10 +7704,10 @@
             "type" : "string"
           },
           "pending" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunded" : {
-            "type" : "number"
+            "type" : "string"
           },
           "refunds" : {
             "type" : "array",
@@ -7717,10 +7716,10 @@
             }
           },
           "remaining" : {
-            "type" : "number"
+            "type" : "string"
           },
           "total" : {
-            "type" : "number"
+            "type" : "string"
           }
         }
       },
