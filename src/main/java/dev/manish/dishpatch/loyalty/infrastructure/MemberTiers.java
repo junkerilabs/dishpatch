@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,7 +37,7 @@ public class MemberTiers {
         FROM loyalty_members m
        WHERE m.tenant_id = :tenantId AND m.id > :after
        ORDER BY m.id
-       LIMIT :limit
+       FETCH FIRST :limit ROWS ONLY
          FOR UPDATE OF m
       """;
 
@@ -55,28 +56,6 @@ public class MemberTiers {
       SELECT :id, m.tenant_id, m.id, :fromTierId, :toTierId, :reason
         FROM loyalty_members m
        WHERE m.tenant_id = :tenantId AND m.id = :memberId
-      """;
-
-  // Moves a batch of members in one statement; the ids and tiers are passed as two arrays of the
-  // same length, the tier null for none.
-  private static final String MOVE_ALL =
-      """
-      UPDATE loyalty_members m
-         SET tier_id = v.tier_id, version = m.version + 1
-        FROM unnest(CAST(:memberIds AS uuid[]), CAST(:tierIds AS uuid[])) AS v(member_id, tier_id)
-       WHERE m.tenant_id = :tenantId AND m.id = v.member_id
-      """;
-
-  // Records a batch of changes in one statement, one array per column.
-  private static final String RECORD_CHANGES =
-      """
-      INSERT INTO loyalty_tier_changes (id, tenant_id, member_id, from_tier_id, to_tier_id, reason)
-      SELECT v.id, m.tenant_id, m.id, v.from_tier_id, v.to_tier_id, v.reason
-        FROM unnest(CAST(:ids AS uuid[]), CAST(:memberIds AS uuid[]),
-                    CAST(:fromTierIds AS uuid[]), CAST(:toTierIds AS uuid[]),
-                    CAST(:reasons AS text[]))
-             AS v(id, member_id, from_tier_id, to_tier_id, reason)
-        JOIN loyalty_members m ON m.tenant_id = :tenantId AND m.id = v.member_id
       """;
 
   private static final String COUNT_BY_TIER =
@@ -157,38 +136,36 @@ public class MemberTiers {
   }
 
   /**
-   * Sets the tier each of a batch of members' points reach, in one statement.
+   * Sets the tier each of a batch of members' points reach, as one JDBC batch of single-row
+   * updates.
    *
    * @param moves the members and their tiers
    */
   public void moveAll(List<Move> moves) {
-    if (moves.isEmpty()) {
-      return;
-    }
-    jdbc.sql(MOVE_ALL)
-        .param("memberIds", moves.stream().map(Move::memberId).toArray(UUID[]::new), Types.ARRAY)
-        .param("tierIds", moves.stream().map(Move::tierId).toArray(UUID[]::new), Types.ARRAY)
-        .update();
+    jdbc.batchUpdate(
+        MOVE,
+        moves.stream()
+            .map(move -> Map.of("memberId", move.memberId(), "tierId", uuid(move.tierId())))
+            .toList());
   }
 
   /**
-   * Records a batch of changes of the tier in force, in one statement.
+   * Records a batch of changes of the tier in force, as one JDBC batch of single-row inserts.
    *
    * @param changes the changes
    */
   public void recordChanges(List<Change> changes) {
-    if (changes.isEmpty()) {
-      return;
-    }
-    jdbc.sql(RECORD_CHANGES)
-        .param(
-            "ids", changes.stream().map(c -> UUID.randomUUID()).toArray(UUID[]::new), Types.ARRAY)
-        .param(
-            "memberIds", changes.stream().map(Change::memberId).toArray(UUID[]::new), Types.ARRAY)
-        .param("fromTierIds", changes.stream().map(Change::from).toArray(UUID[]::new), Types.ARRAY)
-        .param("toTierIds", changes.stream().map(Change::to).toArray(UUID[]::new), Types.ARRAY)
-        .param("reasons", changes.stream().map(Change::reason).toArray(String[]::new), Types.ARRAY)
-        .update();
+    jdbc.batchUpdate(
+        RECORD_CHANGE,
+        changes.stream()
+            .map(change ->
+                Map.of(
+                    "id", UUID.randomUUID(),
+                    "memberId", change.memberId(),
+                    "fromTierId", uuid(change.from()),
+                    "toTierId", uuid(change.to()),
+                    "reason", change.reason()))
+            .toList());
   }
 
   /**
@@ -209,6 +186,11 @@ public class MemberTiers {
         .list()
         .stream()
         .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  /** A tier id that may be {@code null}, typed so the driver binds a {@code null} as one. */
+  private static SqlParameterValue uuid(UUID id) {
+    return new SqlParameterValue(Types.OTHER, id);
   }
 
   private static Instant instant(OffsetDateTime time) {
