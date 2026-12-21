@@ -11,15 +11,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.location.application.Announcements;
+import dev.manish.dishpatch.location.domain.Announcement;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +57,7 @@ class AnnouncementIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private Announcements announcements;
 
   private Tenant tenant;
   private String location;
@@ -130,13 +141,46 @@ class AnnouncementIT {
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(jsonPath("$.title").value("Changed"));
-    as("MANAGER", delete("%s/%s".formatted(admin(), id))).andExpect(status().isNoContent());
     as("MANAGER", delete("%s/%s".formatted(admin(), id)))
+        .andExpect(status().isPreconditionRequired())
+        .andExpect(matchesContract());
+    as("MANAGER", delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"1\""))
+        .andExpect(status().isNoContent());
+    as("MANAGER", delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isNotFound())
         .andExpect(matchesContract());
 
     assertThat(auditActions(id))
         .containsExactly("ANNOUNCEMENT_CREATED", "ANNOUNCEMENT_UPDATED", "ANNOUNCEMENT_DELETED");
+  }
+
+  @Test
+  void updateAndDelete_withStaleVersion_arePreconditionFailedAndChangeNothing() throws Exception {
+    String id = idOf(create(announcement("Holiday", null, 0, null, null)));
+    as(
+            "MANAGER",
+            put("%s/%s".formatted(admin(), id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(announcement("Changed", null, 0, null, null)))
+        .andExpect(status().isOk());
+
+    as(
+            "MANAGER",
+            put("%s/%s".formatted(admin(), id))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(announcement("Stale", null, 0, null, null)))
+        .andExpect(status().isPreconditionFailed())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("PRECONDITION_FAILED"));
+    as("MANAGER", delete("%s/%s".formatted(admin(), id)).header(HttpHeaders.IF_MATCH, "\"0\""))
+        .andExpect(status().isPreconditionFailed())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("PRECONDITION_FAILED"));
+
+    as("MANAGER", get(admin()))
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].title").value("Changed"));
+    assertThat(auditActions(id)).containsExactly("ANNOUNCEMENT_CREATED", "ANNOUNCEMENT_UPDATED");
   }
 
   @Test
@@ -179,6 +223,46 @@ class AnnouncementIT {
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("ANNOUNCEMENT_LIMIT_REACHED"));
+  }
+
+  @Test
+  @SuppressWarnings("try")
+  void create_concurrentlyAtTheLimit_neverPassesIt() throws Exception {
+    for (int i = 1; i < Announcement.MAX_PER_LOCATION; i++) {
+      create(announcement("News %d".formatted(i), null, 0, null, null));
+    }
+    UUID locationId = UUID.fromString(location);
+    int adds = 5;
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(adds);
+    try {
+      List<Future<Boolean>> results = new ArrayList<>();
+      for (int i = 0; i < adds; i++) {
+        Announcement.Content content =
+            new Announcement.Content("Race %d".formatted(i), null, null, 0, true, null, null);
+        results.add(
+            pool.submit(() -> {
+              start.await();
+              try (TenantContext.Scope scope = TenantContext.open(tenant.getId())) {
+                announcements.create(locationId, content);
+                return true;
+              } catch (DomainException refused) {
+                return false;
+              }
+            }));
+      }
+      start.countDown();
+      int added = 0;
+      for (Future<Boolean> result : results) {
+        added += result.get(30, TimeUnit.SECONDS) ? 1 : 0;
+      }
+
+      assertThat(added).isOne();
+      as("MANAGER", get(admin()))
+          .andExpect(jsonPath("$.length()").value(Announcement.MAX_PER_LOCATION));
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test

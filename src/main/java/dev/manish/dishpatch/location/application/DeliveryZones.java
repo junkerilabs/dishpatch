@@ -82,7 +82,8 @@ public class DeliveryZones {
   }
 
   /**
-   * Adds a zone to a location.
+   * Adds a zone to a location. The location's row is locked before the count, so two adds at once
+   * cannot both pass the limit.
    *
    * @param locationId the location
    * @param shape where it delivers
@@ -93,7 +94,9 @@ public class DeliveryZones {
    */
   @Transactional
   public DeliveryZone create(UUID locationId, DeliveryZone.Shape shape, DeliveryZone.Terms terms) {
-    location(locationId);
+    if (locations.findLockedById(locationId).isEmpty()) {
+      throw noLocation(locationId);
+    }
     if (zones.countByLocationId(locationId) >= DeliveryZone.MAX_PER_LOCATION) {
       throw new DomainException(
           LocationErrorCode.DELIVERY_ZONE_LIMIT_REACHED,
@@ -202,10 +205,11 @@ public class DeliveryZones {
   }
 
   private Location location(UUID id) {
-    return locations
-        .findById(id)
-        .orElseThrow(
-            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id)));
+    return locations.findById(id).orElseThrow(() -> noLocation(id));
+  }
+
+  private static DomainException noLocation(UUID id) {
+    return new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id));
   }
 
   private DeliveryZone zone(UUID locationId, UUID zoneId) {
