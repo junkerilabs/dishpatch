@@ -6,8 +6,9 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Raises the menu revision counters (KAN-87) in the caller's transaction. Concurrent changes wait
- * for each other on the counter row, so every committed change gets its own number.
+ * Raises and reads the menu revision counters (KAN-87). Raising happens in the caller's
+ * transaction; concurrent changes wait for each other on the counter row, so every committed change
+ * gets its own number.
  */
 @Component
 public class MenuRevisions {
@@ -20,6 +21,15 @@ public class MenuRevisions {
          SET revision = r.revision + 1
        WHERE r.tenant_id = :tenantId
       RETURNING r.revision
+      """;
+
+  private static final String CURRENT =
+      """
+      SELECT coalesce(max(revision) FILTER (WHERE location_id IS NULL), 0) AS brand,
+             coalesce(max(revision) FILTER (WHERE location_id = :locationId), 0) AS location
+        FROM menu_revisions
+       WHERE tenant_id = :tenantId
+         AND (location_id IS NULL OR location_id = :locationId)
       """;
 
   private final TenantJdbc jdbc;
@@ -46,4 +56,26 @@ public class MenuRevisions {
         .query(Long.class)
         .single();
   }
+
+  /**
+   * The revisions a location's menu is built from: the brand-wide menu's and the location's own. A
+   * counter that was never raised reads as 0.
+   *
+   * @param locationId the location
+   * @return the two revisions
+   */
+  public Revisions current(UUID locationId) {
+    return jdbc.sql(CURRENT)
+        .param("locationId", locationId)
+        .query((row, number) -> new Revisions(row.getLong("brand"), row.getLong("location")))
+        .single();
+  }
+
+  /**
+   * The revisions of the two parts of a location's menu.
+   *
+   * @param brand the brand-wide menu's revision
+   * @param location the location's own menu's revision
+   */
+  public record Revisions(long brand, long location) {}
 }

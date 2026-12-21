@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves the current tenant's menu rows of this kind, archived ones included. */
@@ -63,4 +64,20 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
    */
   @BoundedResult("the groups one item offers, a handful")
   List<ModifierGroup> findByIdIn(Collection<UUID> ids);
+
+  /**
+   * The active modifier groups a location's items may offer, the shared ones and the location's
+   * own, with their choices loaded in the same query.
+   *
+   * @param locationId the location
+   * @return the groups, by name
+   */
+  @Query(
+      """
+      select g from ModifierGroup g left join fetch g.choices
+       where (g.locationId is null or g.locationId = :locationId) and g.archivedAt is null
+       order by g.name, g.id
+      """)
+  @BoundedResult("a menu has tens of modifier groups")
+  List<ModifierGroup> findShownAt(UUID locationId);
 }
