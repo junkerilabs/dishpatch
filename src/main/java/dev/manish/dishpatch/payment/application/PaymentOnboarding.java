@@ -15,11 +15,13 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -126,11 +128,19 @@ public class PaymentOnboarding {
       return found;
     }
     PaymentAccount.AccountStatus status = stripe.status(found.get().getExternalId());
-    return transactions.execute(tx -> {
-      PaymentAccount account = accounts.findByLocationId(locationId).orElseThrow();
-      account.report(status, clock.instant());
-      return Optional.of(accounts.saveAndFlush(account));
-    });
+    // The time Stripe answered, not the time of the write, so a slower overlapping read can never
+    // stamp an older answer as the newer one.
+    Instant asOf = clock.instant();
+    try {
+      return transactions.execute(tx -> {
+        PaymentAccount account = accounts.findByLocationId(locationId).orElseThrow();
+        account.report(status, asOf);
+        return Optional.of(accounts.saveAndFlush(account));
+      });
+    } catch (OptimisticLockingFailureException concurrent) {
+      // Another read or a Stripe event updated the row meanwhile; it is at least as new.
+      return accounts.findByLocationId(locationId);
+    }
   }
 
   private PaymentAccount create(LocationProfile location) {

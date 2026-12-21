@@ -39,6 +39,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -122,7 +124,40 @@ class PaymentOnboardingTest {
             "acct_1",
             URI.create("%s?location=%s".formatted(RETURN_PAGE, locationId)),
             URI.create("%s?location=%s".formatted(REFRESH_PAGE, locationId)));
-    verify(events).publishEvent(any(AuditEvent.class));
+    ArgumentCaptor<AuditEvent> audited = ArgumentCaptor.forClass(AuditEvent.class);
+    verify(events).publishEvent(audited.capture());
+    assertThat(audited.getValue().action()).isEqualTo(PaymentOnboarding.ONBOARDING_STARTED);
+    assertThat(audited.getValue().targetId()).isEqualTo(locationId.toString());
+  }
+
+  @Test
+  void start_whenAnotherRequestSavedTheAccountFirst_usesThatAccount() {
+    PaymentAccount theirs = new PaymentAccount(locationId, "acct_1");
+    when(accounts.findByLocationId(locationId))
+        .thenReturn(Optional.empty())
+        .thenReturn(Optional.of(theirs));
+    when(stripe.create(any(NewAccount.class))).thenReturn("acct_1");
+    when(accounts.saveAndFlush(any(PaymentAccount.class)))
+        .thenThrow(
+            new DataIntegrityViolationException("uq_payment_accounts_tenant_id_location_id"));
+
+    assertThat(onboarding.start(locationId)).isEqualTo(LINK);
+
+    verify(stripe).onboardingLink(eq("acct_1"), any(URI.class), any(URI.class));
+    ArgumentCaptor<AuditEvent> audited = ArgumentCaptor.forClass(AuditEvent.class);
+    verify(events).publishEvent(audited.capture());
+    assertThat(audited.getValue().action()).isEqualTo(PaymentOnboarding.ONBOARDING_STARTED);
+  }
+
+  @Test
+  void account_whenAnotherWriteWonTheRace_returnsTheStoredRow() {
+    PaymentAccount account = new PaymentAccount(locationId, "acct_1");
+    when(accounts.findByLocationId(locationId)).thenReturn(Optional.of(account));
+    when(stripe.status("acct_1")).thenReturn(new AccountStatus(true, true, true, List.of()));
+    when(accounts.saveAndFlush(any(PaymentAccount.class)))
+        .thenThrow(new ObjectOptimisticLockingFailureException(PaymentAccount.class, locationId));
+
+    assertThat(onboarding.account(locationId)).containsSame(account);
   }
 
   @Test
