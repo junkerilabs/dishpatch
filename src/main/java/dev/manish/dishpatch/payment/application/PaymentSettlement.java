@@ -107,7 +107,7 @@ public class PaymentSettlement {
     }
     Payment payment = stored.get();
     if (payment.flag(
-        "The customer disputed this payment with their bank (reason: " + reason + ").",
+        "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
         CLOCK.instant())) {
       payments.saveAndFlush(payment);
     }
