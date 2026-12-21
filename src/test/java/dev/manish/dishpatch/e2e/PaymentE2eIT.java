@@ -185,11 +185,9 @@ class PaymentE2eIT extends ApiE2eTest {
     String shortIntent = startPayment(ana, shortOrder);
 
     String success = succeeded(tenant, location, paidOrder, paidIntent, 250);
-    StripeStub.deliver(ana, location, success, StripeStub.signed(success)).expectStatus().isOk();
+    StripeStub.deliverFrom(ana, location, success).expectStatus().isOk();
     String underpaid = succeeded(tenant, location, shortOrder, shortIntent, 249);
-    StripeStub.deliver(ana, location, underpaid, StripeStub.signed(underpaid))
-        .expectStatus()
-        .isOk();
+    StripeStub.deliverFrom(ana, location, underpaid).expectStatus().isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
     await()
         .atMost(Duration.ofSeconds(60))
@@ -199,7 +197,7 @@ class PaymentE2eIT extends ApiE2eTest {
         });
 
     String dispute = disputed(paidIntent);
-    StripeStub.deliver(ana, location, dispute, StripeStub.signed(dispute)).expectStatus().isOk();
+    StripeStub.deliverFrom(ana, location, dispute).expectStatus().isOk();
 
     await()
         .atMost(Duration.ofSeconds(60))
@@ -224,9 +222,7 @@ class PaymentE2eIT extends ApiE2eTest {
     String success = succeeded(tenant, location, order, intent, 250);
     Tenant otherRestaurant = newTenant();
     UUID otherLocation = stripeAccounts.saveLocation(otherRestaurant);
-    StripeStub.deliver(browser(otherRestaurant), otherLocation, success, StripeStub.signed(success))
-        .expectStatus()
-        .isOk();
+    StripeStub.deliverFrom(browser(otherRestaurant), otherLocation, success).expectStatus().isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
     await()
         .atMost(Duration.ofSeconds(60))
@@ -241,7 +237,7 @@ class PaymentE2eIT extends ApiE2eTest {
 
     String lateFailure = failed(intent);
     for (String event : new String[] {success, success, lateFailure}) {
-      StripeStub.deliver(ana, location, event, StripeStub.signed(event)).expectStatus().isOk();
+      StripeStub.deliverFrom(ana, location, event).expectStatus().isOk();
     }
 
     await()

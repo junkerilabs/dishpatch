@@ -185,9 +185,7 @@ class RefundE2eIT extends ApiE2eTest {
         "failure_reason":"expired_or_canceled_card","metadata":{"refundId":"%s"}}}}\
         """
             .formatted(TestData.hex(24), stripeRefund, refundId);
-    StripeStub.deliver(browser(tenant), location, failed, StripeStub.signed(failed))
-        .expectStatus()
-        .isOk();
+    StripeStub.deliverFrom(browser(tenant), location, failed).expectStatus().isOk();
 
     await()
         .atMost(Duration.ofSeconds(60))

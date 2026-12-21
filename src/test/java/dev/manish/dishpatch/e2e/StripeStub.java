@@ -3,11 +3,8 @@ package dev.manish.dishpatch.e2e;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.stripe.net.Webhook;
-import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.location.domain.Location;
-import dev.manish.dishpatch.location.domain.LocationIntegration;
 import dev.manish.dishpatch.location.domain.PostalAddress;
-import dev.manish.dishpatch.location.infrastructure.LocationIntegrationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
@@ -23,8 +20,6 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentAccountRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
-import dev.manish.dishpatch.shared.integration.IntegrationProvider;
-import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.nio.charset.StandardCharsets;
@@ -52,8 +47,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @TestConfiguration(proxyBeanMethods = false)
 class StripeStub {
 
-  /** The webhook secret every test location gets. */
+  /** The secret that signs the platform's Connect webhooks. */
   static final String WEBHOOK_SECRET = TestData.secret("whsec_", 32);
+
+  /** The secret that signs the platform's own webhooks, such as application fees. */
+  static final String PLATFORM_WEBHOOK_SECRET = TestData.secret("whsec_", 32);
 
   /** The platform's publishable key, which every location's checkout uses. */
   static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
@@ -69,24 +67,65 @@ class StripeStub {
   }
 
   /**
-   * Delivers a webhook as Stripe does, with the raw body and its signature header.
+   * An event as Stripe sends it about a location's connected account, which it names at the top.
    *
-   * @param session any browser session of the restaurant
-   * @param location the location whose webhook address it goes to
+   * @param location the location
+   * @param event the event's JSON object, without {@code account}
+   * @return the event naming the location's account
+   */
+  static String fromAccount(UUID location, String event) {
+    return "{\"account\":\"%s\",%s".formatted(accountId(location), event.substring(1));
+  }
+
+  /**
+   * Delivers an event about a location's account to the Connect webhook, signed as Stripe signs it.
+   *
+   * @param session any browser session
+   * @param location the location whose account the event is about
+   * @param event the event's JSON object, without {@code account}
+   * @return the response
+   */
+  static ResponseSpec deliverFrom(ApiSession session, UUID location, String event) {
+    String sent = fromAccount(location, event);
+    return deliver(session, sent, signed(sent));
+  }
+
+  /**
+   * Delivers a webhook to the Connect endpoint as Stripe does, with the raw body and its signature.
+   *
+   * @param session any browser session
    * @param event the event's JSON
    * @param signature the Stripe-Signature header
    * @return the response
    */
-  static ResponseSpec deliver(ApiSession session, UUID location, String event, String signature) {
+  static ResponseSpec deliver(ApiSession session, String event, String signature) {
+    return send(session, "/webhooks/stripe/connect", event, signature);
+  }
+
+  /**
+   * Delivers a webhook to the platform endpoint as Stripe does, with the raw body and its
+   * signature.
+   *
+   * @param session any browser session
+   * @param event the event's JSON
+   * @param signature the Stripe-Signature header
+   * @return the response
+   */
+  static ResponseSpec deliverToPlatform(ApiSession session, String event, String signature) {
+    return send(session, "/webhooks/stripe/platform", event, signature);
+  }
+
+  private static ResponseSpec send(
+      ApiSession session, String path, String event, String signature) {
     return session.send(
         HttpMethod.POST,
-        "/webhooks/stripe/%s".formatted(location),
+        path,
         event.getBytes(StandardCharsets.UTF_8),
         headers -> headers.set("Stripe-Signature", signature));
   }
 
   /**
-   * Signs a payload with the test locations' webhook secret, now, as Stripe signs it.
+   * Signs a payload with the Connect webhook secret, now, as Stripe signs it.
    *
    * @param payload the raw body
    * @return the Stripe-Signature header
@@ -124,17 +163,17 @@ class StripeStub {
       registry.add("dishpatch.stripe.api-base", stripeApi::baseUrl);
       registry.add("dishpatch.stripe.max-network-retries", () -> 0);
       registry.add("dishpatch.stripe.platform.publishable-key", () -> PUBLISHABLE_KEY);
+      registry.add("dishpatch.stripe.platform.connect-webhook-secret", () -> WEBHOOK_SECRET);
+      registry.add("dishpatch.stripe.platform.webhook-secret", () -> PLATFORM_WEBHOOK_SECRET);
     };
   }
 
   @Bean
   StripeAccounts stripeAccounts(
       LocationRepository locations,
-      LocationIntegrationRepository integrations,
       PaymentAccountRepository accounts,
-      SecretCipher cipher,
       TransactionTemplate transactions) {
-    return new StripeAccounts(locations, integrations, accounts, cipher, transactions);
+    return new StripeAccounts(locations, accounts, transactions);
   }
 
   @Bean
@@ -250,15 +289,12 @@ class StripeStub {
   /** Saves locations that take card payments through a connected Stripe account. */
   record StripeAccounts(
       LocationRepository locations,
-      LocationIntegrationRepository integrations,
       PaymentAccountRepository accounts,
-      SecretCipher cipher,
       TransactionTemplate transactions) {
 
     /**
      * Saves a location with a connected account that Stripe lets take charges, named by {@link
-     * #accountId(UUID)}. Until KAN-217 moves webhooks to the platform's Connect endpoint, the
-     * location also keeps its old Stripe settings, encrypted as the settings screen saves them.
+     * #accountId(UUID)}.
      *
      * @param tenant the restaurant
      * @return the location id
@@ -285,19 +321,7 @@ class StripeStub {
                 account.report(
                     new AccountStatus(chargesEnabled, chargesEnabled, chargesEnabled, List.of()),
                     Instant.now());
-                accounts.saveAndFlush(account);
-                // The old per-location settings stay complete until KAN-232 removes them; only
-                // the webhook secret is still read.
-                LocationIntegration stripe =
-                    new LocationIntegration(location, IntegrationProvider.STRIPE);
-                stripe.replaceSettings(Map.of("publishableKey", TestData.secret("pk_test_", 24)));
-                stripe.putSecret(
-                    "secretKey",
-                    encrypt(tenant, location, "secretKey", TestData.secret("sk_test_", 24)));
-                stripe.putSecret(
-                    "webhookSecret", encrypt(tenant, location, "webhookSecret", WEBHOOK_SECRET));
-                stripe.enable();
-                return integrations.saveAndFlush(stripe);
+                return accounts.saveAndFlush(account);
               }));
       return location;
     }
@@ -324,13 +348,6 @@ class StripeStub {
                               Currency.getInstance("USD"),
                               "MS-"))
                       .getId()));
-    }
-
-    private String encrypt(Tenant tenant, UUID location, String name, String plain) {
-      return cipher.encrypt(
-          plain,
-          LocationIntegrations.secretContext(
-              tenant.getId(), location, IntegrationProvider.STRIPE, name));
     }
   }
 }
