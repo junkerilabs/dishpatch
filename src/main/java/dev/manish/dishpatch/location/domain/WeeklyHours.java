@@ -5,9 +5,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -19,12 +16,6 @@ import java.time.LocalTime;
 @Entity
 @Table(name = "location_hours")
 public class WeeklyHours extends TenantOwnedEntity {
-
-  // Owns the location_id column for Hibernate; the domain reads hours through Location.
-  @SuppressWarnings("UnusedVariable")
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "location_id", nullable = false, updatable = false)
-  private Location location;
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, updatable = false)
@@ -42,11 +33,9 @@ public class WeeklyHours extends TenantOwnedEntity {
   /**
    * A row for one window of a location's week; only {@link Location#replaceWeeklyHours} creates it.
    *
-   * @param location the location
    * @param window the window
    */
-  WeeklyHours(Location location, OpeningWindow window) {
-    this.location = location;
+  WeeklyHours(OpeningWindow window) {
     this.dayOfWeek = window.day();
     this.opensAt = window.opensAt();
     this.closesAt = window.closesAt();
