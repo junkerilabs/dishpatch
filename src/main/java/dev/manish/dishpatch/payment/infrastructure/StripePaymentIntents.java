@@ -106,7 +106,7 @@ public class StripePaymentIntents {
     try {
       return view(clients.account(locationId).client().v1().paymentIntents().cancel(intentId));
     } catch (StripeException e) {
-      throw failed("cancel payment " + intentId, e);
+      throw failed("cancel payment %s".formatted(intentId), e);
     }
   }
 

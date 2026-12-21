@@ -15,10 +15,13 @@ import org.springframework.validation.annotation.Validated;
  *     hours, as in the legacy system
  * @param batchSize the most orders one run checks per restaurant
  * @param interval how long the job waits between runs
+ * @param enabled whether the job runs on its schedule; tests that measure their own queries turn it
+ *     off and run the sweep themselves
  */
 @Validated
 @ConfigurationProperties("dishpatch.abandoned-orders")
 public record AbandonedOrderProperties(
     @NotNull @DefaultValue("PT12H") Duration after,
     @Positive @Max(1000) @DefaultValue("100") int batchSize,
-    @NotNull @DefaultValue("PT5M") Duration interval) {}
+    @NotNull @DefaultValue("PT5M") Duration interval,
+    @DefaultValue("true") boolean enabled) {}

@@ -242,7 +242,7 @@ class RefundE2eIT extends ApiE2eTest {
     UUID order = paidOrder(newTenant());
     ApiSession stranger = signedIn(newTenant(), Role.OWNER);
 
-    stranger.post(path(order) + "/quote", Map.of("kind", "FULL")).expectStatus().isNotFound();
+    stranger.post(quotePath(order), Map.of("kind", "FULL")).expectStatus().isNotFound();
     refund(stranger, order, "key-1", FULL).expectStatus().isNotFound();
     stranger.get(path(order)).expectStatus().isNotFound();
     stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
