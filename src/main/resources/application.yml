@@ -143,6 +143,10 @@ dishpatch:
       browser-key: ${GOOGLE_MAPS_BROWSER_KEY:}
       # How long a stored lookup is reused and kept; Google's terms allow at most 30 days.
       stored-answer-lifetime: 30d
+    fees:
+      # Whether operators may have the customer pay every fee (option 3, KAN-228). Off until a
+      # lawyer reviews the "online ordering fee" wording; turning it off changes no location.
+      customer-pays-all-enabled: ${FEES_CUSTOMER_PAYS_ALL_ENABLED:false}
   database:
     # Statements that run at least this long are logged with their duration, without parameters.
     slow-query-threshold: ${DATABASE_SLOW_QUERY_THRESHOLD:500ms}

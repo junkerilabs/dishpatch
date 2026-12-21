@@ -14,6 +14,9 @@ import java.util.UUID;
  */
 public interface FeeSchedules {
 
+  /** Stripe's name for card payments, the method online orders pay with. */
+  String CARD = "card";
+
   /**
    * The Dishpatch fee of the tier covering an order: the tier in effect whose threshold is the
    * highest at or below the food subtotal. Below the lowest threshold the fee is zero.
