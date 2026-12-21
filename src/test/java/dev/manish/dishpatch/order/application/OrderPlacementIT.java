@@ -21,10 +21,12 @@ import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,11 +46,13 @@ class OrderPlacementIT {
   @Autowired private TenantRepository tenants;
   @Autowired private TransactionTemplate transactions;
   @Autowired private ApplicationEvents events;
+  @Autowired private DataSource dataSource;
 
   @Test
   void placedOrders_publishOrderPlaced_andReadBackWithTheirLines() {
     String slug = "plc-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
     Tenant tenant = tenants.save(new Tenant(slug, slug));
+    UUID couponId = OrderFixtures.saveCoupon(JdbcClient.create(dataSource), tenant.getId());
 
     UUID orderId =
         TwoTenants.as(
@@ -60,7 +64,12 @@ class OrderPlacementIT {
                   Order order =
                       placement.place(
                           OrderFixtures.guestPickup(
-                              location, menu.burgerId(), menu.colaId(), menu.cheeseId(), "MS-1"));
+                              location,
+                              menu.burgerId(),
+                              menu.colaId(),
+                              menu.cheeseId(),
+                              "MS-1",
+                              couponId));
                   return order.getId();
                 }));
 
