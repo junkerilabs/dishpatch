@@ -30,7 +30,7 @@ public class ImageUploads {
 
   private static final Logger LOG = LoggerFactory.getLogger(ImageUploads.class);
 
-  private static final Pattern PURPOSE = Pattern.compile("[a-z0-9-]+(/[a-z0-9-]+)*");
+  private static final Pattern PURPOSE = Pattern.compile("[a-z0-9-]++(?:/[a-z0-9-]++)*+");
 
   private final ImageStore store;
   private final MediaProperties properties;
