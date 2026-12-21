@@ -55,8 +55,10 @@ public class ArchivedLocations {
             .list();
     long total =
         jdbc.sql(
-                "SELECT count(*) FROM locations"
-                    + " WHERE tenant_id = :tenantId AND archived_at IS NOT NULL")
+                """
+                SELECT count(*) FROM locations \
+                WHERE tenant_id = :tenantId AND archived_at IS NOT NULL\
+                """)
             .query(Long.class)
             .single();
     return new PageImpl<>(rows, pageable, total);
@@ -70,8 +72,10 @@ public class ArchivedLocations {
    */
   public boolean restore(UUID id) {
     return jdbc.sql(
-                "UPDATE locations SET archived_at = NULL"
-                    + " WHERE tenant_id = :tenantId AND id = :id AND archived_at IS NOT NULL")
+                """
+                UPDATE locations SET archived_at = NULL \
+                WHERE tenant_id = :tenantId AND id = :id AND archived_at IS NOT NULL\
+                """)
             .param("id", id)
             .update()
         == 1;

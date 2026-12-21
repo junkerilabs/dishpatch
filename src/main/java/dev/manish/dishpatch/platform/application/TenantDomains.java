@@ -84,11 +84,12 @@ public class TenantDomains {
         TenantDomain.canonical(domain)
             .orElseThrow(() ->
                 new DomainException(
-                    TenantErrorCode.TENANT_DOMAIN_INVALID, domain + " is not a host name"));
+                    TenantErrorCode.TENANT_DOMAIN_INVALID,
+                    "%s is not a host name".formatted(domain)));
     if (domains.countByTenantId(tenantId) >= TenantDomain.MAX_PER_TENANT) {
       throw new DomainException(
           TenantErrorCode.TENANT_DOMAIN_LIMIT_REACHED,
-          "A tenant may have " + TenantDomain.MAX_PER_TENANT + " domains");
+          "A tenant may have %d domains".formatted(TenantDomain.MAX_PER_TENANT));
     }
     TenantDomain saved =
         UniqueConstraints.save(
@@ -96,7 +97,7 @@ public class TenantDomains {
             DOMAIN_CONSTRAINT,
             () ->
                 new DomainException(
-                    TenantErrorCode.TENANT_DOMAIN_TAKEN, host + " is already used"));
+                    TenantErrorCode.TENANT_DOMAIN_TAKEN, "%s is already used".formatted(host)));
     audit("TENANT_DOMAIN_ADDED", saved);
     return saved;
   }
@@ -120,7 +121,7 @@ public class TenantDomains {
     if (dns.lookUp(domain.getRecordName()).stream().noneMatch(domain::isProvedBy)) {
       throw new DomainException(
           TenantErrorCode.TENANT_DOMAIN_NOT_VERIFIED,
-          "No TXT record at " + domain.getRecordName() + " holds the verification token");
+          "No TXT record at %s holds the verification token".formatted(domain.getRecordName()));
     }
     domain.markVerified(clock.instant());
     TenantDomain saved = domains.saveAndFlush(domain);
@@ -144,8 +145,8 @@ public class TenantDomains {
   private TenantDomain load(UUID tenantId, UUID domainId) {
     return domains
         .findByIdAndTenantId(domainId, tenantId)
-        .orElseThrow(
-            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No domain " + domainId));
+        .orElseThrow(() ->
+            new DomainException(PlatformErrorCode.NOT_FOUND, "No domain %s".formatted(domainId)));
   }
 
   private void audit(String action, TenantDomain domain) {

@@ -8,6 +8,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.Mailbox;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -26,7 +27,7 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
  */
 class PlatformOnboardingE2eIT extends ApiE2eTest {
 
-  private static final Pattern TOKEN = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+  private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @Autowired private OperatorRepository operators;
   @Autowired private TenantRepository tenants;
@@ -36,12 +37,13 @@ class PlatformOnboardingE2eIT extends ApiE2eTest {
 
   @Test
   void operator_onboardsRestaurantFromScratch() {
-    String operatorEmail = "ops-" + UUID.randomUUID() + "@example.com";
-    operators.saveAndFlush(new Operator(operatorEmail, passwordEncoder.encode(PASSWORD), "Olga"));
+    String operatorEmail = newEmail();
+    operators.saveAndFlush(
+        new Operator(operatorEmail, passwordEncoder.encode(PASSWORD), TestData.fullName()));
     ApiSession operator = browser(newTenant());
     operator.signInAsOperator(operatorEmail, PASSWORD);
 
-    String slug = "golden-" + UUID.randomUUID().toString().substring(0, 8);
+    String slug = "golden-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
     String tenantId =
         body(operator
                 .post("/api/v1/platform/tenants", Map.of("slug", slug, "name", "Golden Wok"))
@@ -50,13 +52,14 @@ class PlatformOnboardingE2eIT extends ApiE2eTest {
             .get("id")
             .toString();
     Tenant restaurant = tenants.findById(UUID.fromString(tenantId)).orElseThrow();
-    String platform = "/api/v1/platform/tenants/" + tenantId;
+    String platform = "/api/v1/platform/tenants/%s".formatted(tenantId);
 
     String ownerEmail = newEmail();
+    String ownerPassword = TestData.password();
     operator
         .post(
-            platform + "/members/invitations",
-            Map.of("email", ownerEmail, "name", "Oscar", "role", "OWNER"))
+            "%s/members/invitations".formatted(platform),
+            Map.of("email", ownerEmail, "name", TestData.fullName(), "role", "OWNER"))
         .expectStatus()
         .isCreated();
     String mail = Mailbox.text(mailbox().await("You're invited to join the team", ownerEmail));
@@ -64,15 +67,15 @@ class PlatformOnboardingE2eIT extends ApiE2eTest {
     owner
         .post(
             "/api/v1/auth/password/reset",
-            Map.of("token", Mailbox.find(TOKEN, mail), "password", "oscar's own passphrase"))
+            Map.of("token", Mailbox.find(TOKEN_PARAM, mail), "password", ownerPassword))
         .expectStatus()
         .isNoContent();
-    owner.signIn(ownerEmail, "oscar's own passphrase");
+    owner.signIn(ownerEmail, ownerPassword);
 
     String location =
         body(operator
                 .post(
-                    platform + "/locations",
+                    "%s/locations".formatted(platform),
                     Map.of(
                         "slug", "riverside",
                         "name", "Riverside",
@@ -101,7 +104,9 @@ class PlatformOnboardingE2eIT extends ApiE2eTest {
 
     String category =
         body(operator
-                .post("/api/v1/platform/location-categories", Map.of("name", "Noodles " + slug))
+                .post(
+                    "/api/v1/platform/location-categories",
+                    Map.of("name", "Noodles %s".formatted(slug)))
                 .expectStatus()
                 .isCreated())
             .get("id")
@@ -109,7 +114,7 @@ class PlatformOnboardingE2eIT extends ApiE2eTest {
     operator
         .send(
             HttpMethod.PUT,
-            platform + "/locations/" + location + "/categories",
+            "%s/locations/%s/categories".formatted(platform, location),
             Map.of("categoryIds", List.of(category)),
             headers -> {})
         .expectStatus()
@@ -118,21 +123,27 @@ class PlatformOnboardingE2eIT extends ApiE2eTest {
     Map<?, ?> domain =
         body(
             operator
-                .post(platform + "/domains", Map.of("domain", "order." + slug + ".example.com"))
+                .post(
+                    "%s/domains".formatted(platform),
+                    Map.of("domain", "order.%s.example.com".formatted(slug)))
                 .expectStatus()
                 .isCreated());
     Map<?, ?> record = (Map<?, ?>) domain.get("verificationRecord");
     given(dns.lookUp(record.get("name").toString()))
         .willReturn(List.of(record.get("value").toString()));
     operator
-        .post(platform + "/domains/" + domain.get("id") + "/verification", null)
+        .post("%s/domains/%s/verification".formatted(platform, domain.get("id")), null)
         .expectStatus()
         .isOk();
 
     ApiSession visitor = new ApiSession(client, slug);
     visitor.get("/api/v1/locations").expectStatus().isOk();
     operator
-        .send(HttpMethod.POST, platform + "/suspend", null, headers -> headers.setIfMatch("\"0\""))
+        .send(
+            HttpMethod.POST,
+            "%s/suspend".formatted(platform),
+            null,
+            headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
         .isOk();
     visitor.get("/api/v1/locations").expectStatus().isForbidden();
@@ -140,7 +151,10 @@ class PlatformOnboardingE2eIT extends ApiE2eTest {
 
     operator
         .send(
-            HttpMethod.POST, platform + "/reactivate", null, headers -> headers.setIfMatch("\"1\""))
+            HttpMethod.POST,
+            "%s/reactivate".formatted(platform),
+            null,
+            headers -> headers.setIfMatch("\"1\""))
         .expectStatus()
         .isOk();
     visitor.get("/api/v1/locations").expectStatus().isOk();

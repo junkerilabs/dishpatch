@@ -8,6 +8,7 @@ import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestStaff;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -16,10 +17,12 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -30,6 +33,7 @@ class LocationE2eIT extends ApiE2eTest {
 
   @Autowired private LocationRepository locations;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private DataSource dataSource;
 
   @Test
   void visitor_listsLocationsReadsOneAndRevalidatesWithItsEtag() {
@@ -49,7 +53,7 @@ class LocationE2eIT extends ApiE2eTest {
 
     String etag =
         visitor
-            .get("/api/v1/locations/" + id)
+            .get("/api/v1/locations/%s".formatted(id))
             .expectStatus()
             .isOk()
             .expectHeader()
@@ -65,7 +69,7 @@ class LocationE2eIT extends ApiE2eTest {
     visitor
         .send(
             HttpMethod.GET,
-            "/api/v1/locations/" + id,
+            "/api/v1/locations/%s".formatted(id),
             null,
             headers -> headers.setIfNoneMatch(etag))
         .expectStatus()
@@ -76,7 +80,7 @@ class LocationE2eIT extends ApiE2eTest {
   void visitor_ofAnotherRestaurant_cannotReadTheLocation() {
     UUID id = saveLocation(newTenant());
 
-    browser(newTenant()).get("/api/v1/locations/" + id).expectStatus().isNotFound();
+    browser(newTenant()).get("/api/v1/locations/%s".formatted(id)).expectStatus().isNotFound();
   }
 
   @Test
@@ -116,7 +120,7 @@ class LocationE2eIT extends ApiE2eTest {
     owner
         .send(
             HttpMethod.PUT,
-            "/api/v1/admin/locations/" + id + "/hours",
+            "/api/v1/admin/locations/%s/hours".formatted(id),
             Map.of(
                 "windows",
                 List.of(Map.of("day", "SATURDAY", "opensAt", "10:00:00", "closesAt", "16:00:00"))),
@@ -125,7 +129,7 @@ class LocationE2eIT extends ApiE2eTest {
         .isOk();
 
     browser(tenant)
-        .get("/api/v1/locations/" + id)
+        .get("/api/v1/locations/%s".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -134,9 +138,9 @@ class LocationE2eIT extends ApiE2eTest {
         .jsonPath("$.weeklyHours[0].day")
         .isEqualTo("SATURDAY");
 
-    owner.post("/api/v1/admin/locations/" + id + "/closure", Map.of()).expectStatus().isOk();
+    owner.post("/api/v1/admin/locations/%s/closure".formatted(id), Map.of()).expectStatus().isOk();
     browser(tenant)
-        .get("/api/v1/locations/" + id)
+        .get("/api/v1/locations/%s".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -148,20 +152,22 @@ class LocationE2eIT extends ApiE2eTest {
   void manager_withoutGoogleKeys_getsNoMapKeyAndClearGeocodingAnswer() {
     Tenant tenant = newTenant();
     String email = newEmail();
-    saveUser(tenant, email, Role.MANAGER);
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
-    String id = saveLocation(tenant).toString();
+    UUID locationId = saveLocation(tenant);
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, locationId);
+    String id = locationId.toString();
 
     manager
-        .get("/api/v1/admin/locations/" + id + "/maps-config")
+        .get("/api/v1/admin/locations/%s/maps-config".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
         .jsonPath("$.browserKey")
         .doesNotExist();
     manager
-        .post("/api/v1/admin/locations/" + id + "/geocode", Map.of())
+        .post("/api/v1/admin/locations/%s/geocode".formatted(id), Map.of())
         .expectStatus()
         .isEqualTo(503)
         .expectBody()
@@ -173,20 +179,22 @@ class LocationE2eIT extends ApiE2eTest {
   void manager_postsAnnouncement_andVisitorSeesIt() {
     Tenant tenant = newTenant();
     String email = newEmail();
-    saveUser(tenant, email, Role.MANAGER);
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
-    String id = saveLocation(tenant).toString();
+    UUID locationId = saveLocation(tenant);
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, locationId);
+    String id = locationId.toString();
 
     manager
         .post(
-            "/api/v1/admin/locations/" + id + "/announcements",
+            "/api/v1/admin/locations/%s/announcements".formatted(id),
             Map.of("title", "Holiday hours", "body", "Closed Monday\nOpen late Friday"))
         .expectStatus()
         .isCreated();
 
     browser(tenant)
-        .get("/api/v1/locations/" + id + "/announcements")
+        .get("/api/v1/locations/%s/announcements".formatted(id))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -194,6 +202,36 @@ class LocationE2eIT extends ApiE2eTest {
         .isEqualTo("Holiday hours")
         .jsonPath("$[0].body")
         .isEqualTo("Closed Monday\nOpen late Friday");
+  }
+
+  @Test
+  void manager_ofNoLocation_cannotChangeOne_butOwnerCan() {
+    Tenant tenant = newTenant();
+    String managerEmail = newEmail();
+    saveUser(tenant, managerEmail, Role.MANAGER);
+    ApiSession manager = browser(tenant);
+    manager.signIn(managerEmail, PASSWORD);
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    String closure = "/api/v1/admin/locations/%s/closure".formatted(saveLocation(tenant));
+
+    manager
+        .get("/api/v1/admin/locations")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content")
+        .isEmpty();
+    manager
+        .post(closure, Map.of())
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOCATION_NOT_ASSIGNED");
+    owner.post(closure, Map.of()).expectStatus().isOk();
   }
 
   private UUID saveLocation(Tenant tenant) {

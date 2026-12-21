@@ -74,7 +74,8 @@ public class PlatformTenantDomainController {
       @PathVariable UUID tenantId, @Valid @RequestBody NewDomainRequest request) {
     TenantDomain domain = domains.add(tenantId, request.domain());
     return ResponseEntity.created(
-            URI.create(PATH.replace("{tenantId}", tenantId.toString()) + "/" + domain.getId()))
+            URI.create(
+                "%s/%s".formatted(PATH.replace("{tenantId}", tenantId.toString()), domain.getId())))
         .body(TenantDomainResponse.of(domain));
   }
 

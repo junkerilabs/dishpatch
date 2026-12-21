@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.support.TestData;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.DatagramPacket;
@@ -22,10 +23,12 @@ import org.junit.jupiter.api.Test;
 /** Reads TXT records from a small DNS server run by the test on a local port. */
 class DnsTxtRecordsTest {
 
+  private static final String RECORD_TEXT = "dishpatch-verification=%s".formatted(TestData.hex(32));
+
   private static final Map<String, List<String>> RECORDS =
       Map.of(
-          "_dishpatch-verification.pasta.example", List.of("dishpatch-verification=abc", "other"),
-          "split.pasta.example", List.of("dishpatch-", "verification=abc"),
+          "_dishpatch-verification.pasta.example", List.of(RECORD_TEXT, "other"),
+          "split.pasta.example", List.of(RECORD_TEXT.substring(0, 10), RECORD_TEXT.substring(10)),
           "empty.pasta.example", List.of());
 
   private DatagramSocket socket;
@@ -46,12 +49,14 @@ class DnsTxtRecordsTest {
   @Test
   void lookUp_name_givesEachRecordText() {
     assertThat(dns().lookUp("_dishpatch-verification.pasta.example"))
-        .containsExactlyInAnyOrder("dishpatch-verification=abc", "other");
+        .containsExactlyInAnyOrder(RECORD_TEXT, "other");
   }
 
   @Test
   void lookUp_recordInSeveralStrings_givesThemSeparatedBySpaces() {
-    assertThat(dns().lookUp("split.pasta.example")).containsExactly("dishpatch- verification=abc");
+    assertThat(dns().lookUp("split.pasta.example"))
+        .containsExactly(
+            "%s %s".formatted(RECORD_TEXT.substring(0, 10), RECORD_TEXT.substring(10)));
   }
 
   @Test
@@ -85,7 +90,9 @@ class DnsTxtRecordsTest {
   }
 
   private DnsTxtRecords dns() {
-    return new DnsTxtRecords("dns://127.0.0.1:" + socket.getLocalPort());
+    return new DnsTxtRecords(
+        "dns://%s:%d"
+            .formatted(InetAddress.getLoopbackAddress().getHostAddress(), socket.getLocalPort()));
   }
 
   private void serve() {

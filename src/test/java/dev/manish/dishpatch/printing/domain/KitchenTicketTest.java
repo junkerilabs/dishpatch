@@ -15,7 +15,7 @@ class KitchenTicketTest {
 
   private static List<ReceiptLine> print(PrintableOrder order) {
     return KitchenTicket.lines(
-        order, STORE, new ReceiptWriter(ReceiptCharset.ASCII, PrinterProfile.LEGACY_80MM));
+        order, STORE, new ReceiptWriter(ReceiptCharset.ASCII, PrinterProfile.HSPOS_HS_C830ULWB));
   }
 
   @ParameterizedTest

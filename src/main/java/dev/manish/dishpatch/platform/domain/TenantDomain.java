@@ -127,7 +127,7 @@ public class TenantDomain extends AuditedEntity {
    * @return the record's name
    */
   public String getRecordName() {
-    return RECORD_PREFIX + domain;
+    return "%s%s".formatted(RECORD_PREFIX, domain);
   }
 
   /**
@@ -136,7 +136,7 @@ public class TenantDomain extends AuditedEntity {
    * @return the record's text
    */
   public String getRecordValue() {
-    return RECORD_VALUE_PREFIX + verificationToken;
+    return "%s%s".formatted(RECORD_VALUE_PREFIX, verificationToken);
   }
 
   /**

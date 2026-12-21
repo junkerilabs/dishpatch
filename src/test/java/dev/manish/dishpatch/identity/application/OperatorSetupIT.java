@@ -10,6 +10,7 @@ import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -43,7 +44,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @Import(PostgresContainerConfiguration.class)
 class OperatorSetupIT {
 
-  private static final String PASSWORD = "first operator passphrase";
+  private static final String OPERATOR_PASSWORD = TestData.password();
 
   @Autowired private OperatorSetup setup;
   @Autowired private OperatorRepository operators;
@@ -76,10 +77,10 @@ class OperatorSetupIT {
 
   @Test
   void create_storesTheOperatorWithHashedPasswordAndAudits() {
-    Operator operator = create("first-" + UUID.randomUUID() + "@example.com", true);
+    Operator operator = create(TestData.email(), true);
 
     Operator stored = operators.findById(operator.getId()).orElseThrow();
-    assertThat(passwordEncoder.matches(PASSWORD, stored.getPasswordHash())).isTrue();
+    assertThat(passwordEncoder.matches(OPERATOR_PASSWORD, stored.getPasswordHash())).isTrue();
     assertThat(
             JdbcClient.create(dataSource)
                 .sql("select action from platform_audit_events where target_id = ?")
@@ -91,12 +92,13 @@ class OperatorSetupIT {
 
   @Test
   void create_whenAnOperatorExists_isRefusedUnlessForced() {
-    create("existing-" + UUID.randomUUID() + "@example.com", true);
+    create(TestData.email(), true);
 
     assertThatIllegalStateException()
-        .isThrownBy(() -> setup.create("next@example.com", "Next", PASSWORD, false))
+        .isThrownBy(
+            () -> setup.create(TestData.email(), TestData.fullName(), OPERATOR_PASSWORD, false))
         .withMessageContaining("force");
-    assertThat(create("forced-" + UUID.randomUUID() + "@example.com", true).getId()).isNotNull();
+    assertThat(create(TestData.email(), true).getId()).isNotNull();
   }
 
   @Test
@@ -104,17 +106,19 @@ class OperatorSetupIT {
     // Operators left by other tests would make this not the first.
     JdbcClient.create(dataSource).sql("delete from platform_operators").update();
 
-    assertThat(create("first-" + UUID.randomUUID() + "@example.com", false).getId()).isNotNull();
+    assertThat(create(TestData.email(), false).getId()).isNotNull();
   }
 
   @Test
   void create_weakPassword_isRefusedByThePasswordRules() {
-    assertThatThrownBy(() -> setup.create("weak@example.com", "Weak", "short", true))
+    String tooShort = TestData.password().substring(0, PasswordPolicy.MIN_LENGTH - 1);
+
+    assertThatThrownBy(() -> setup.create(TestData.email(), TestData.fullName(), tooShort, true))
         .isInstanceOf(DomainException.class);
   }
 
   private Operator create(String email, boolean force) {
-    Operator operator = setup.create(email, "First", PASSWORD, force);
+    Operator operator = setup.create(email, TestData.fullName(), OPERATOR_PASSWORD, force);
     created.add(operator.getId());
     return operator;
   }

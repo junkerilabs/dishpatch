@@ -19,6 +19,9 @@ class TestDataTest {
   void ipAddresses_parse() throws Exception {
     assertThat(InetAddress.getByName(TestData.ipv4()).getAddress()).hasSize(4);
     assertThat(InetAddress.getByName(TestData.ipv6()).getAddress()).hasSize(16);
+    InetAddress publicAddress = InetAddress.getByName(TestData.publicIpv4());
+    assertThat(publicAddress.isLoopbackAddress() || publicAddress.isSiteLocalAddress()).isFalse();
+    assertThat(publicAddress.isLinkLocalAddress()).isFalse();
   }
 
   @Test
@@ -27,5 +30,12 @@ class TestDataTest {
     assertThat(TestData.secret("sk_test_", 24)).matches("sk_test_[A-Za-z0-9]{24}");
     assertThat(TestData.password()).matches("[A-Za-z0-9]{20}");
     assertThat(TestData.fullName()).isNotBlank();
+  }
+
+  @Test
+  void title_isShortAndUnique() {
+    String first = TestData.title();
+
+    assertThat(first).isNotBlank().hasSizeLessThanOrEqualTo(40).isNotEqualTo(TestData.title());
   }
 }

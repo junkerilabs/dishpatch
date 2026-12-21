@@ -82,7 +82,7 @@ public class PlatformLocationController {
         tenantId,
         () ->
             new PagedModel<>(
-                locations.list(SORTABLE.apply(pageable)).map(AdminLocationResponse::of)));
+                locations.listAll(SORTABLE.apply(pageable)).map(AdminLocationResponse::of)));
   }
 
   /**
@@ -127,7 +127,8 @@ public class PlatformLocationController {
     AdminLocation created =
         tenants.within(tenantId, () -> locations.create(request.toNewLocation()));
     return ResponseEntity.created(
-            URI.create(PATH.replace("{tenantId}", tenantId.toString()) + "/" + created.id()))
+            URI.create(
+                "%s/%s".formatted(PATH.replace("{tenantId}", tenantId.toString()), created.id())))
         .eTag(IfMatch.etag(created.version()).formattedTag())
         .body(AdminLocationResponse.of(created));
   }

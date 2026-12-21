@@ -13,12 +13,13 @@ set up only when the launch is approved. The frontend is hosted separately on Ve
 
 ## Shape
 
-`deploy/compose.yaml` runs two containers:
+`deploy/compose.yaml` runs two containers, and a third where printing is on (see "Printer
+broker"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
   running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
-- **postgres:** PostgreSQL 17 with PostGIS, preloading `pg_stat_statements`. Not published at
+- **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
   all: only the app container can reach it. Data lives in a named Docker volume.
 
 Logs rotate at 10 MB, five files per container, so they can't fill the disk. Both containers
@@ -30,8 +31,8 @@ come from the load tests (KAN-194), not guesses.
 Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already serving the host
 (nginx, Caddy, Traefik or similar).
 
-1. Copy `deploy/compose.yaml` and `deploy/.env.example` to a directory on the host, for example
-   `/opt/dishpatch/deploy/`.
+1. Copy `deploy/compose.yaml`, `deploy/.env.example` and the `deploy/postgres/` folder to a
+   directory on the host, for example `/opt/dishpatch/deploy/`.
 2. Copy `.env.example` to `.env` in the same directory, fill in every value, then
    `chmod 600 .env`. Use a different database password for each environment.
 3. Point the reverse proxy at `127.0.0.1:<APP_PORT>` for the API's domain, with TLS and
@@ -90,6 +91,16 @@ fake those headers.
   restaurants' SMTP passwords. Use a different key set per environment and keep it in the secret
   store; a missing or unreadable key set stops the application at startup. How to make and rotate
   it is in [secret encryption](secret-encryption.md).
+- `PRINTING_ENABLED` turns printing on. `MQTT_HOST`, `MQTT_PORT` (8883 by default) and
+  `MQTT_TLS` (on by default) point at the printers' broker, and `MQTT_WORKER_USERNAME` and
+  `MQTT_WORKER_PASSWORD` are the application's account there. With printing on, a missing host or
+  account stops the application at startup. Each printer signs in with its own account named after
+  its printer id; it reads only its command topic `Prn<printer id>` and writes the shared
+  `PrintSuccess` reply topic and `heartbeat` topic (the local rules are in
+  `docker/mosquitto/acl`). `PRINT_ACK_TIMEOUT` (15s) and `PRINT_MAX_ATTEMPTS` (3) tune how long
+  the application waits for each printer acknowledgement and how often it sends a job no printer
+  confirmed receiving. A printer shows as offline once it has sent nothing for
+  `PRINTER_OFFLINE_AFTER` (90s; printers send a heartbeat every 30 seconds).
 
 ## Health checks
 
@@ -110,6 +121,24 @@ image has no shell or HTTP client, so the check starts a small JVM that calls `/
 0 or 1. Every other actuator endpoint is switched off. Metrics come later, with the observability
 stories.
 
+## Database logins
+
+Each environment has two database logins (KAN-209):
+
+- **Schema owner** (`POSTGRES_USER`): runs the Flyway migrations on startup, passed to the app as
+  `DATABASE_MIGRATION_USERNAME` and `DATABASE_MIGRATION_PASSWORD`.
+- **Application login** (`DATABASE_USERNAME`): what the app's connection pool uses. Migration V24
+  lets it read and write rows and nothing more. It cannot create, alter or drop anything, can only
+  add and read audit events, and cannot change Flyway's history. The audit triggers stay as a
+  second guard.
+
+The database container creates the application login from `DATABASE_USERNAME` and
+`DATABASE_PASSWORD` when its volume is first created (`deploy/postgres/create-runtime-login.sh`).
+For a database that already exists, or to change that login's password, run the script once by
+hand: `docker compose -f compose.yaml exec postgres sh
+/docker-entrypoint-initdb.d/10-create-runtime-login.sh`, then restart the app. The app refuses to
+migrate when the login is missing or when both logins are the same.
+
 ## Database extensions
 
 PostGIS ships in the image, and the server preloads `pg_stat_statements`. Both extensions are
@@ -119,8 +148,9 @@ gets them the same way.
 ## Configuration checks
 
 The container image runs the `prod` profile. Under it the application refuses to start, before it
-opens a database connection or runs a migration, when `DATABASE_URL`, `DATABASE_USERNAME` or
-`DATABASE_PASSWORD` is missing or blank, or the password is shorter than 16 characters. Generate
+opens a database connection or runs a migration, when `DATABASE_URL`, `DATABASE_USERNAME`,
+`DATABASE_PASSWORD`, `DATABASE_MIGRATION_USERNAME` or `DATABASE_MIGRATION_PASSWORD` is missing or
+blank, or a password is shorter than 16 characters. Generate
 one with `openssl rand -base64 32`. Spring Boot's startup report lists every rejected setting at
 once; the log masks the values of secret settings. The API documentation is switched off under
 `prod`. Settings added by later stories are validated the same way.
@@ -131,6 +161,54 @@ once; the log masks the values of secret settings. The API documentation is swit
   is never copied into the repository, tickets or chat.
 - Staging uses sandbox Stripe and DoorDash credentials and its own MQTT account and topics. Each
   integration story adds its settings to `deploy/.env.example` when the integration is built.
+
+## Printer broker
+
+The in-store cloud printers and the worker role meet on an Eclipse Mosquitto 2 broker (KAN-205),
+pinned to the same release as local development and the tests (`eclipse-mosquitto:2.0.23`). Its
+configuration is kept as code in `deploy/mosquitto/`:
+
+- **TLS only, on 8883.** The certificate and key are mounted from the host at
+  `/mosquitto/certs/fullchain.pem` and `/mosquitto/certs/privkey.pem`, readable only by the
+  broker. They never enter the repository. The broker reads them at start, so restart it after
+  each renewal. A plain 1883 listener for printers that can't use TLS needs the owner's sign-off
+  first, recorded as an accepted risk; the worker role always uses TLS.
+- **Accounts.** No anonymous access. The worker account comes from `MQTT_WORKER_USERNAME` and
+  `MQTT_WORKER_PASSWORD`, and one account per printer from `MQTT_PRINTER_ACCOUNTS`, all in
+  `deploy/.env`. `docker/mosquitto/start.sh` builds the password file from them at every start.
+- **Topic rules (`deploy/mosquitto/acl`).** Each printer reads only its own command topic and
+  writes the shared reply and heartbeat topics. The worker writes command topics and reads only
+  replies and heartbeats. `DeployBrokerIT` checks these rules and the TLS listener against this
+  exact configuration.
+- **Persistence on**, so QoS 2 jobs survive a restart. No WebSocket listener.
+
+The broker runs on the staging Docker host, as the `mosquitto` service in `deploy/compose.yaml`
+(owner's decision, Dec 19). It starts only on hosts whose `deploy/.env` sets
+`COMPOSE_PROFILES=printing`; production leaves it out until go-live, and each environment has
+its own accounts, certificate and data volume. To set it up on a host:
+
+1. Copy `docker/mosquitto/start.sh` beside the deploy directory, keeping the repository layout
+   (`/opt/dishpatch/docker/mosquitto/start.sh` next to `/opt/dishpatch/deploy/`), along with
+   `deploy/mosquitto/`.
+2. Point a DNS name at the host for the broker, get a certificate for it, and put
+   `fullchain.pem` and `privkey.pem` in `MQTT_CERT_DIR`, readable by uid 1883 only. Restart the
+   broker after each renewal: `docker compose -f compose.yaml restart mosquitto`.
+3. In `deploy/.env`, set `COMPOSE_PROFILES=printing`, `MQTT_HOST` to that name, the worker
+   account, one `MQTT_PRINTER_ACCOUNTS` pair per printer, and `PRINTING_ENABLED=true`.
+4. Open TCP port 8883 (`MQTT_PUBLIC_PORT`) in the host's firewall, then
+   `docker compose -f compose.yaml up -d`.
+
+The app reaches the broker by `MQTT_HOST` inside the host (a network alias), so its TLS
+connection checks the same certificate the printers see. Monitoring and alerts (KAN-169) and the
+runbook for restarts, adding a printer and rotating credentials (KAN-203) come with those
+stories.
+
+### Testing with real printers
+
+Until the staging host runs the broker, real printers are tested against the local development
+broker, opened to the local network for the length of the test.
+[Testing with real printers](printer-test.md) has the steps and the script that adds each printer
+and prints a test page on it.
 
 ## Backups
 
@@ -151,6 +229,6 @@ The hosting budget is under $50 a month for everything until there are paying cu
 | Production host | Chosen at launch |
 | GitHub Actions and the GitHub container registry | Free for this public repository |
 | Grafana Cloud free tier | Free |
-| MQTT broker (KAN-205) | Added once its host is chosen |
+| MQTT broker (KAN-205) | Runs on the staging Docker host, no added cost |
 
 Update this table whenever a host, a plan or a price changes.

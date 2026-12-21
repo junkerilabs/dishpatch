@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mockStatic;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.ThumbprintUtils;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,9 +21,9 @@ class AccessTokenKeysTest {
       new AccessTokenProperties(
           "https://dishpatch.test",
           Duration.ofMinutes(15),
-          List.of("c".repeat(32), "d".repeat(32)),
-          List.of("s".repeat(32)),
-          List.of("o".repeat(32)),
+          List.of(TestData.secret("", 32), TestData.secret("", 32)),
+          List.of(TestData.secret("", 32)),
+          List.of(TestData.secret("", 32)),
           Duration.ofMinutes(5));
 
   @Test

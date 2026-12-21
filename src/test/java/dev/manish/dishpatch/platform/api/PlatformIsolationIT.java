@@ -47,8 +47,8 @@ class PlatformIsolationIT {
 
   @BeforeEach
   void setUp() {
-    tenant = tenants.save(new Tenant("iso-" + UUID.randomUUID(), "Isolation"));
-    host = "order." + tenant.getSlug() + ".example.com";
+    tenant = tenants.save(new Tenant("iso-%s".formatted(UUID.randomUUID()), "Isolation"));
+    host = "order.%s.example.com".formatted(tenant.getSlug());
     TenantDomain domain = new TenantDomain(tenant, host);
     domain.markVerified(Instant.now());
     domains.save(domain);
@@ -85,7 +85,8 @@ class PlatformIsolationIT {
             .value();
 
     mvc.perform(
-            get("/api/v1/platform/tenants").header(HttpHeaders.AUTHORIZATION, "Bearer " + owner))
+            get("/api/v1/platform/tenants")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(owner)))
         .andExpect(status().isUnauthorized());
   }
 
@@ -96,7 +97,7 @@ class PlatformIsolationIT {
     mvc.perform(
             get("/api/v1/admin/locations")
                 .header("X-Tenant", tenant.getSlug())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + operator))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(operator)))
         .andExpect(status().isUnauthorized());
   }
 
@@ -105,7 +106,7 @@ class PlatformIsolationIT {
   }
 
   private ResultActions byHost() throws Exception {
-    return mvc.perform(get("http://" + host + "/api/v1/client-config"));
+    return mvc.perform(get("http://%s/api/v1/client-config".formatted(host)));
   }
 
   private void setStatus(String status) {

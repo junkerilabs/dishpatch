@@ -1,0 +1,87 @@
+package dev.manish.dishpatch.order.domain;
+
+import static dev.manish.dishpatch.order.OrderStatus.CANCELLED;
+import static dev.manish.dishpatch.order.OrderStatus.CONFIRMED;
+import static dev.manish.dishpatch.order.OrderStatus.DELIVERED;
+import static dev.manish.dishpatch.order.OrderStatus.OUT_FOR_DELIVERY;
+import static dev.manish.dishpatch.order.OrderStatus.PENDING;
+import static dev.manish.dishpatch.order.OrderStatus.PICKED_UP;
+import static dev.manish.dishpatch.order.OrderStatus.PREPARING;
+import static dev.manish.dishpatch.order.OrderStatus.READY;
+import static dev.manish.dishpatch.order.OrderStatus.READY_FOR_PICKUP;
+
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Every status change an order may make, in one place, drawn in docs/architecture/order-states.md.
+ *
+ * <p>Staff may skip steps forward, as the legacy system allowed, but never move back, never use a
+ * status of the other fulfillment type and never leave a final status. A delivery order cannot be
+ * marked delivered before the location accepted it, while a pickup order can be handed over
+ * straight away. The golden scenarios in {@code scenarios/order-states} pin every pair.
+ */
+public final class OrderTransitions {
+
+  private static final Map<OrderStatus, Set<OrderStatus>> DELIVERY =
+      Map.of(
+          PENDING, EnumSet.of(CONFIRMED, PREPARING, READY, OUT_FOR_DELIVERY, CANCELLED),
+          CONFIRMED, EnumSet.of(PREPARING, READY, OUT_FOR_DELIVERY, DELIVERED, CANCELLED),
+          PREPARING, EnumSet.of(READY, OUT_FOR_DELIVERY, DELIVERED, CANCELLED),
+          READY, EnumSet.of(OUT_FOR_DELIVERY, DELIVERED, CANCELLED),
+          OUT_FOR_DELIVERY, EnumSet.of(DELIVERED, CANCELLED));
+
+  private static final Map<OrderStatus, Set<OrderStatus>> PICKUP =
+      Map.of(
+          PENDING, EnumSet.of(CONFIRMED, PREPARING, READY_FOR_PICKUP, PICKED_UP, CANCELLED),
+          CONFIRMED, EnumSet.of(PREPARING, READY_FOR_PICKUP, PICKED_UP, CANCELLED),
+          PREPARING, EnumSet.of(READY_FOR_PICKUP, PICKED_UP, CANCELLED),
+          READY_FOR_PICKUP, EnumSet.of(PICKED_UP, CANCELLED));
+
+  /** The statuses a customer may still cancel from, before the kitchen starts. */
+  private static final Set<OrderStatus> CUSTOMER_CANCELLABLE = EnumSet.of(PENDING, CONFIRMED);
+
+  /** Holds only static rules, so it is never created. */
+  private OrderTransitions() {}
+
+  /**
+   * The statuses an order may move to next.
+   *
+   * @param fulfillment pickup or delivery
+   * @param from the current status
+   * @return the next statuses; empty for a final status
+   */
+  public static Set<OrderStatus> next(Fulfillment fulfillment, OrderStatus from) {
+    Objects.requireNonNull(fulfillment, "fulfillment");
+    Objects.requireNonNull(from, "from");
+    Map<OrderStatus, Set<OrderStatus>> table =
+        fulfillment == Fulfillment.DELIVERY ? DELIVERY : PICKUP;
+    return Set.copyOf(table.getOrDefault(from, Set.of()));
+  }
+
+  /**
+   * Whether an order may move between two statuses.
+   *
+   * @param fulfillment pickup or delivery
+   * @param from the current status
+   * @param to the status asked for
+   * @return true when the move is allowed
+   */
+  public static boolean allowed(Fulfillment fulfillment, OrderStatus from, OrderStatus to) {
+    return next(fulfillment, from).contains(Objects.requireNonNull(to, "to"));
+  }
+
+  /**
+   * Whether a customer may still cancel an order in a status.
+   *
+   * @param status the current status
+   * @return true before the kitchen starts
+   */
+  public static boolean customerMayCancel(OrderStatus status) {
+    return CUSTOMER_CANCELLABLE.contains(status);
+  }
+}

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -19,12 +20,13 @@ class LocationCategoryE2eIT extends ApiE2eTest {
 
   @Test
   void operator_addsCategoryAndAssignsLocation() {
-    String email = "ops-" + UUID.randomUUID() + "@example.com";
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    String email = newEmail();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), TestData.fullName()));
     Tenant restaurant = newTenant();
     ApiSession operator = browser(restaurant);
     operator.signInAsOperator(email, PASSWORD);
-    String name = "Dumplings " + UUID.randomUUID().toString().substring(0, 8);
+    String name = "Dumplings %s".formatted(UUID.randomUUID().toString().substring(0, 8));
 
     String category =
         operator
@@ -41,10 +43,10 @@ class LocationCategoryE2eIT extends ApiE2eTest {
         .expectStatus()
         .isOk()
         .expectBody()
-        .jsonPath("$[?(@.id == '" + category + "')].name")
+        .jsonPath("$[?(@.id == '%s')].name".formatted(category))
         .isEqualTo(List.of(name));
 
-    String locations = "/api/v1/platform/tenants/" + restaurant.getId() + "/locations";
+    String locations = "/api/v1/platform/tenants/%s/locations".formatted(restaurant.getId());
     String location =
         operator
             .post(
@@ -73,7 +75,7 @@ class LocationCategoryE2eIT extends ApiE2eTest {
     operator
         .send(
             HttpMethod.PUT,
-            locations + "/" + location + "/categories",
+            "%s/%s/categories".formatted(locations, location),
             Map.of("categoryIds", List.of(category)),
             headers -> {})
         .expectStatus()

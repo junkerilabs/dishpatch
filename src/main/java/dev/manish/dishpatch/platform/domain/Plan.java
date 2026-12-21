@@ -52,7 +52,7 @@ public class Plan extends AuditedEntity {
   public Plan(String code, Terms terms) {
     this.code = Objects.requireNonNull(code, "code");
     this.active = true;
-    change(terms);
+    apply(terms);
   }
 
   /**
@@ -60,7 +60,11 @@ public class Plan extends AuditedEntity {
    *
    * @param terms the new terms
    */
-  public final void change(Terms terms) {
+  public void change(Terms terms) {
+    apply(terms);
+  }
+
+  private void apply(Terms terms) {
     Objects.requireNonNull(terms, "terms");
     this.name = terms.name();
     this.price = terms.price();
@@ -140,7 +144,8 @@ public class Plan extends AuditedEntity {
       }
       int scale = Math.max(currency.getDefaultFractionDigits(), 0);
       if (price.stripTrailingZeros().scale() > scale) {
-        throw new IllegalArgumentException("The price has more decimals than " + currency + " has");
+        throw new IllegalArgumentException(
+            "The price has more decimals than %s has".formatted(currency));
       }
       price = price.setScale(scale);
       if (trialDays < 0 || trialDays > 365) {

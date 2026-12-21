@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -21,12 +22,13 @@ class PlatformTenantE2eIT extends ApiE2eTest {
 
   @Test
   void operator_opensSuspendsAndReactivatesTenant() {
-    String email = "ops-" + UUID.randomUUID() + "@example.com";
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    String email = newEmail();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), TestData.fullName()));
     Tenant home = newTenant();
     ApiSession operator = browser(home);
     operator.signInAsOperator(email, PASSWORD);
-    String slug = "e2e-" + UUID.randomUUID().toString().substring(0, 8);
+    String slug = "e2e-%s".formatted(UUID.randomUUID().toString().substring(0, 8));
 
     String id =
         operator
@@ -44,7 +46,7 @@ class PlatformTenantE2eIT extends ApiE2eTest {
     operator
         .send(
             HttpMethod.POST,
-            "/api/v1/platform/tenants/" + id + "/suspend",
+            "/api/v1/platform/tenants/%s/suspend".formatted(id),
             null,
             headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
@@ -54,7 +56,7 @@ class PlatformTenantE2eIT extends ApiE2eTest {
     operator
         .send(
             HttpMethod.POST,
-            "/api/v1/platform/tenants/" + id + "/reactivate",
+            "/api/v1/platform/tenants/%s/reactivate".formatted(id),
             null,
             headers -> headers.setIfMatch("\"1\""))
         .expectStatus()

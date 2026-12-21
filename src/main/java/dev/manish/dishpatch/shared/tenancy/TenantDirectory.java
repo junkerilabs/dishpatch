@@ -32,7 +32,7 @@ public interface TenantDirectory {
   @SuppressWarnings("try")
   default <T> T within(UUID tenantId, Supplier<T> work) {
     if (!exists(tenantId)) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant " + tenantId);
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant %s".formatted(tenantId));
     }
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
       return work.get();

@@ -64,7 +64,7 @@ public class DnsTxtRecords {
       return List.of();
     } catch (NamingException e) {
       throw new DomainException(
-          PlatformErrorCode.SERVICE_UNAVAILABLE, "DNS could not be asked about " + name);
+          PlatformErrorCode.SERVICE_UNAVAILABLE, "DNS could not be asked about %s".formatted(name));
     }
   }
 

@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,13 +26,14 @@ class PlatformTenantDomainE2eIT extends ApiE2eTest {
 
   @Test
   void operator_addsVerifiesAndRemovesDomain() {
-    String email = "ops-" + UUID.randomUUID() + "@example.com";
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    String email = newEmail();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), TestData.fullName()));
     Tenant restaurant = newTenant();
     ApiSession operator = browser(restaurant);
     operator.signInAsOperator(email, PASSWORD);
-    String domains = "/api/v1/platform/tenants/" + restaurant.getId() + "/domains";
-    String host = "order-" + UUID.randomUUID().toString().substring(0, 8) + ".example.com";
+    String domains = "/api/v1/platform/tenants/%s/domains".formatted(restaurant.getId());
+    String host = "order-%s.example.com".formatted(UUID.randomUUID().toString().substring(0, 8));
 
     Map<?, ?> added =
         operator
@@ -46,7 +48,7 @@ class PlatformTenantDomainE2eIT extends ApiE2eTest {
         .willReturn(List.of(record.get("value").toString()));
 
     operator
-        .post(domains + "/" + added.get("id") + "/verification", null)
+        .post("%s/%s/verification".formatted(domains, added.get("id")), null)
         .expectStatus()
         .isOk()
         .expectBody()
@@ -60,7 +62,7 @@ class PlatformTenantDomainE2eIT extends ApiE2eTest {
         .jsonPath("$[0].domain")
         .isEqualTo(host);
     operator
-        .send(HttpMethod.DELETE, domains + "/" + added.get("id"), null, headers -> {})
+        .send(HttpMethod.DELETE, "%s/%s".formatted(domains, added.get("id")), null, headers -> {})
         .expectStatus()
         .isNoContent();
     operator.get(domains).expectStatus().isOk().expectBody().jsonPath("$.length()").isEqualTo(0);

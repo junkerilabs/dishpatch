@@ -109,7 +109,8 @@ public class Plans implements PlanCatalog {
   private Plan load(UUID id) {
     return plans
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No plan " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No plan %s".formatted(id)));
   }
 
   private void audit(UUID operatorId, String action, Plan plan) {
@@ -124,7 +125,8 @@ public class Plans implements PlanCatalog {
         CODE_CONSTRAINT,
         () ->
             new DomainException(
-                PlanErrorCode.PLAN_CODE_TAKEN, "Plan code " + plan.getCode() + " is already used"));
+                PlanErrorCode.PLAN_CODE_TAKEN,
+                "Plan code %s is already used".formatted(plan.getCode())));
   }
 
   private static PlanSummary summary(Plan plan) {

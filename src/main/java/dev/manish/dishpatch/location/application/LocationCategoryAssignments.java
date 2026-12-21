@@ -77,7 +77,7 @@ public class LocationCategoryAssignments {
     if (categoryIds.size() > LocationCategory.MAX_PER_LOCATION) {
       throw new DomainException(
           LocationErrorCode.LOCATION_CATEGORIES_INVALID,
-          "A location may be in " + LocationCategory.MAX_PER_LOCATION + " categories");
+          "A location may be in %d categories".formatted(LocationCategory.MAX_PER_LOCATION));
     }
     List<LocationCategoryAssignment> current = assignments.findByLocationId(locationId);
     Set<UUID> kept =
@@ -115,7 +115,8 @@ public class LocationCategoryAssignments {
 
   private void requireLocation(UUID locationId) {
     if (locations.findById(locationId).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + locationId);
+      throw new DomainException(
+          PlatformErrorCode.NOT_FOUND, "No location %s".formatted(locationId));
     }
   }
 

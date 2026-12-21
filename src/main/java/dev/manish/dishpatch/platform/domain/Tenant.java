@@ -136,7 +136,7 @@ public class Tenant extends AuditedEntity {
     if (!List.of(from).contains(status)) {
       throw new DomainException(
           TenantErrorCode.TENANT_STATUS_CONFLICT,
-          "A tenant that is " + status + " cannot become " + to);
+          "A tenant that is %s cannot become %s".formatted(status, to));
     }
     status = to;
   }

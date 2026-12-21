@@ -7,6 +7,7 @@ import com.cloudinary.Cloudinary;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,9 @@ import org.junit.jupiter.api.Test;
 /** The Cloudinary store against a local stand-in for Cloudinary's API. */
 class CloudinaryImageStoreTest {
 
+  private static final String TEST_API_KEY = TestData.secret("", 15);
+  private static final String TEST_API_SECRET = TestData.secret("", 27);
+
   private HttpServer server;
   private volatile int status;
   private volatile String body;
@@ -38,8 +42,8 @@ class CloudinaryImageStoreTest {
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.createContext("/", this::answer);
     server.start();
-    cloudinary = new Cloudinary("cloudinary://key-1:secret-1@demo");
-    cloudinary.config.uploadPrefix = "http://127.0.0.1:" + server.getAddress().getPort();
+    cloudinary = new Cloudinary("cloudinary://%s:%s@demo".formatted(TEST_API_KEY, TEST_API_SECRET));
+    cloudinary.config.uploadPrefix = "http://127.0.0.1:%d".formatted(server.getAddress().getPort());
     store =
         new CloudinaryImageStore(
             cloudinary, Clock.fixed(Instant.ofEpochSecond(1_700_000_000L), ZoneOffset.UTC));
@@ -60,9 +64,9 @@ class CloudinaryImageStoreTest {
     params.put("timestamp", 1_700_000_000L);
     assertThat(ticket.signature())
         .isEqualTo(
-            cloudinary.apiSignRequest(params, "secret-1", cloudinary.config.signatureVersion));
+            cloudinary.apiSignRequest(params, TEST_API_SECRET, cloudinary.config.signatureVersion));
     assertThat(ticket.uploadUrl()).isEqualTo("https://api.cloudinary.com/v1_1/demo/image/upload");
-    assertThat(ticket.apiKey()).isEqualTo("key-1");
+    assertThat(ticket.apiKey()).isEqualTo(TEST_API_KEY);
     assertThat(ticket.timestamp()).isEqualTo(1_700_000_000L);
   }
 

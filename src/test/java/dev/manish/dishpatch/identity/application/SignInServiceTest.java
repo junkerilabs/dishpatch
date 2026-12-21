@@ -11,6 +11,7 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,14 +40,16 @@ class SignInServiceTest {
   void refresh_accountGoneOrDisabled_endsTheSessionAndAsksToSignInAgain() {
     UUID userId = UUID.randomUUID();
     UUID familyId = UUID.randomUUID();
+    String cookie = TestData.secret("", 43);
     RefreshTokens.IssuedRefreshToken next =
-        new RefreshTokens.IssuedRefreshToken("next", Instant.parse("2027-01-18T00:00:00Z"));
-    when(refreshTokens.rotate("token"))
+        new RefreshTokens.IssuedRefreshToken(
+            TestData.secret("", 43), Instant.parse("2027-01-18T00:00:00Z"));
+    when(refreshTokens.rotate(cookie))
         .thenReturn(Optional.of(new RefreshTokens.Rotation(userId, familyId, next)));
     when(accounts.loadById(userId)).thenReturn(Optional.empty());
 
     assertThatExceptionOfType(DomainException.class)
-        .isThrownBy(() -> service.refresh("token"))
+        .isThrownBy(() -> service.refresh(cookie))
         .satisfies(refusal ->
             assertThat(refusal.code()).isEqualTo(IdentityErrorCode.INVALID_REFRESH_TOKEN));
     verify(refreshTokens).endSession(familyId);
@@ -74,8 +77,10 @@ class SignInServiceTest {
 
   @Test
   void signOut_cookie_endsItsSession() {
-    service.signOut("token");
+    String cookie = TestData.secret("", 43);
 
-    verify(refreshTokens).endSession("token");
+    service.signOut(cookie);
+
+    verify(refreshTokens).endSession(cookie);
   }
 }

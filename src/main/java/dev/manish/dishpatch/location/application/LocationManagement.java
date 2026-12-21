@@ -14,6 +14,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -69,13 +70,32 @@ public class LocationManagement {
   }
 
   /**
-   * A page of the restaurant's locations, archived ones left out.
+   * A page of the restaurant's locations, archived ones left out: every location for an owner, the
+   * ones they work at for a staff member or manager (BR-007).
+   *
+   * @param staff the signed-in worker
+   * @param pageable the page, already checked against the sort allow-list
+   * @return the locations
+   */
+  @Transactional(readOnly = true)
+  public Page<AdminLocation> list(StaffMember staff, Pageable pageable) {
+    if (staff.everyLocation()) {
+      return listAll(pageable);
+    }
+    if (staff.locationIds().isEmpty()) {
+      return Page.empty(pageable);
+    }
+    return locations.findAllByIdIn(staff.locationIds(), pageable).map(AdminLocation::of);
+  }
+
+  /**
+   * A page of every location of the bound tenant, for a platform operator.
    *
    * @param pageable the page, already checked against the sort allow-list
    * @return the locations
    */
   @Transactional(readOnly = true)
-  public Page<AdminLocation> list(Pageable pageable) {
+  public Page<AdminLocation> listAll(Pageable pageable) {
     return locations.findAllBy(pageable).map(AdminLocation::of);
   }
 
@@ -318,7 +338,8 @@ public class LocationManagement {
       allEntries = true)
   public AdminLocation restore(UUID id) {
     if (!archived.restore(id)) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No archived location " + id);
+      throw new DomainException(
+          PlatformErrorCode.NOT_FOUND, "No archived location %s".formatted(id));
     }
     audit("LOCATION_RESTORED", id);
     return AdminLocation.of(load(id));
@@ -335,7 +356,8 @@ public class LocationManagement {
   private Location load(UUID id) {
     return locations
         .findById(id)
-        .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location " + id));
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No location %s".formatted(id)));
   }
 
   private Location save(Location location) {
@@ -345,7 +367,7 @@ public class LocationManagement {
         () ->
             new DomainException(
                 LocationErrorCode.LOCATION_SLUG_TAKEN,
-                "Slug " + location.getSlug() + " is already used"));
+                "Slug %s is already used".formatted(location.getSlug())));
   }
 
   private void audit(String action, UUID id) {
@@ -357,7 +379,8 @@ public class LocationManagement {
     try {
       return ZoneId.of(id);
     } catch (DateTimeException e) {
-      throw new DomainException(LocationErrorCode.INVALID_TIME_ZONE, "Unknown time zone " + id);
+      throw new DomainException(
+          LocationErrorCode.INVALID_TIME_ZONE, "Unknown time zone %s".formatted(id));
     }
   }
 
@@ -369,7 +392,8 @@ public class LocationManagement {
       }
       return currency;
     } catch (IllegalArgumentException e) {
-      throw new DomainException(LocationErrorCode.INVALID_CURRENCY, "Unknown currency " + code);
+      throw new DomainException(
+          LocationErrorCode.INVALID_CURRENCY, "Unknown currency %s".formatted(code));
     }
   }
 }

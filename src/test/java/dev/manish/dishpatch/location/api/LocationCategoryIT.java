@@ -78,41 +78,43 @@ class LocationCategoryIT {
     Tenant tenant = tenant();
     JsonNode created =
         read(
-            asOperator(post(CATEGORIES).content(name(" Pizza " + marker + " ")))
+            asOperator(post(CATEGORIES).content(name(" Pizza %s ".formatted(marker))))
                 .andExpect(status().isCreated())
                 .andExpect(matchesContract())
                 .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
-                .andExpect(jsonPath("$.name").value("Pizza " + marker)));
+                .andExpect(jsonPath("$.name").value("Pizza %s".formatted(marker))));
     String id = created.get("id").asString();
     publicList(tenant)
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=300, public"));
-    assertThat(publicNames(tenant)).contains("Pizza " + marker);
+    assertThat(publicNames(tenant)).contains("Pizza %s".formatted(marker));
 
-    asOperator(post(CATEGORIES).content(name("PIZZA " + marker)))
+    asOperator(post(CATEGORIES).content(name("PIZZA %s".formatted(marker))))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LOCATION_CATEGORY_NAME_TAKEN"));
-    asOperator(put(CATEGORIES + "/" + id).content(name("Pizzeria " + marker)))
+    asOperator(
+            put("%s/%s".formatted(CATEGORIES, id)).content(name("Pizzeria %s".formatted(marker))))
         .andExpect(status().isPreconditionRequired());
     asOperator(
-            put(CATEGORIES + "/" + id)
+            put("%s/%s".formatted(CATEGORIES, id))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
-                .content(name("Pizzeria " + marker)))
+                .content(name("Pizzeria %s".formatted(marker))))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""));
-    assertThat(publicNames(tenant)).contains("Pizzeria " + marker);
+    assertThat(publicNames(tenant)).contains("Pizzeria %s".formatted(marker));
 
-    asOperator(post(CATEGORIES + "/" + id + "/archive").header(HttpHeaders.IF_MATCH, "\"1\""))
+    asOperator(
+            post("%s/%s/archive".formatted(CATEGORIES, id)).header(HttpHeaders.IF_MATCH, "\"1\""))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.archivedAt").isNotEmpty());
-    assertThat(publicNames(tenant)).doesNotContain("Pizzeria " + marker);
+    assertThat(publicNames(tenant)).doesNotContain("Pizzeria %s".formatted(marker));
     asOperator(get(CATEGORIES))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$[?(@.id == '" + id + "')].archivedAt").isNotEmpty());
+        .andExpect(jsonPath("$[?(@.id == '%s')].archivedAt".formatted(id)).isNotEmpty());
     assertThat(platformActions(id))
         .containsExactly(
             "LOCATION_CATEGORY_CREATED", "LOCATION_CATEGORY_RENAMED", "LOCATION_CATEGORY_ARCHIVED");
@@ -120,8 +122,8 @@ class LocationCategoryIT {
 
   @Test
   void reorder_needsEveryCategoryInUseOnce() throws Exception {
-    create("Burgers " + marker);
-    create("Sushi " + marker);
+    create("Burgers %s".formatted(marker));
+    create("Sushi %s".formatted(marker));
     List<String> inUse = new ArrayList<>();
     for (JsonNode category : read(asOperator(get(CATEGORIES)))) {
       if (!category.has("archivedAt") || category.get("archivedAt").isNull()) {
@@ -130,15 +132,15 @@ class LocationCategoryIT {
     }
     Collections.reverse(inUse);
 
-    asOperator(put(CATEGORIES + "/order").content(order(inUse.subList(1, inUse.size()))))
+    asOperator(put("%s/order".formatted(CATEGORIES)).content(order(inUse.subList(1, inUse.size()))))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("LOCATION_CATEGORY_ORDER_INVALID"));
     List<String> duplicated = new ArrayList<>(inUse);
     duplicated.set(1, duplicated.get(0));
-    asOperator(put(CATEGORIES + "/order").content(order(duplicated)))
+    asOperator(put("%s/order".formatted(CATEGORIES)).content(order(duplicated)))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("LOCATION_CATEGORY_ORDER_INVALID"));
-    asOperator(put(CATEGORIES + "/order").content(order(inUse)))
+    asOperator(put("%s/order".formatted(CATEGORIES)).content(order(inUse)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$[0].id").value(inUse.get(0)))
@@ -149,19 +151,23 @@ class LocationCategoryIT {
   void assign_keepsArchivedOnesButRefusesNewArchivedOrUnknownOnes() throws Exception {
     Tenant tenant = tenant();
     String location = location(tenant);
-    String pizza = create("Pizza " + marker);
-    String vegan = create("Vegan " + marker);
-    String closed = create("Closed " + marker);
-    asOperator(post(CATEGORIES + "/" + closed + "/archive").header(HttpHeaders.IF_MATCH, "\"0\""))
+    String pizza = create("Pizza %s".formatted(marker));
+    String vegan = create("Vegan %s".formatted(marker));
+    String closed = create("Closed %s".formatted(marker));
+    asOperator(
+            post("%s/%s/archive".formatted(CATEGORIES, closed))
+                .header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isOk());
     String categories =
-        "/api/v1/platform/tenants/" + tenant.getId() + "/locations/" + location + "/categories";
+        "/api/v1/platform/tenants/%s/locations/%s/categories".formatted(tenant.getId(), location);
 
     asOperator(put(categories).content(ids(pizza, vegan)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.length()").value(2));
-    asOperator(post(CATEGORIES + "/" + vegan + "/archive").header(HttpHeaders.IF_MATCH, "\"0\""))
+    asOperator(
+            post("%s/%s/archive".formatted(CATEGORIES, vegan))
+                .header(HttpHeaders.IF_MATCH, "\"0\""))
         .andExpect(status().isOk());
     asOperator(put(categories).content(ids(vegan)))
         .andExpect(status().isOk())
@@ -179,17 +185,16 @@ class LocationCategoryIT {
         .andExpect(jsonPath("$[0].id").value(vegan));
     asOperator(
             get(
-                "/api/v1/platform/tenants/"
-                    + tenant().getId()
-                    + "/locations/"
-                    + location
-                    + "/categories"))
+                "/api/v1/platform/tenants/%s/locations/%s/categories"
+                    .formatted(tenant().getId(), location)))
         .andExpect(status().isNotFound());
     assertThat(
             JdbcClient.create(dataSource)
                 .sql(
-                    "select actor_type || ':' || action from audit_events where tenant_id = ?"
-                        + " and action = 'LOCATION_CATEGORIES_CHANGED'")
+                    """
+                    select actor_type || ':' || action from audit_events where tenant_id = ? \
+                    and action = 'LOCATION_CATEGORIES_CHANGED'\
+                    """)
                 .param(tenant.getId())
                 .query(String.class)
                 .list())
@@ -207,11 +212,8 @@ class LocationCategoryIT {
     }
 
     asOperator(
-            put("/api/v1/platform/tenants/"
-                    + tenant.getId()
-                    + "/locations/"
-                    + location
-                    + "/categories")
+            put("/api/v1/platform/tenants/%s/locations/%s/categories"
+                    .formatted(tenant.getId(), location))
                 .content(ids(many)))
         .andExpect(status().isBadRequest());
   }
@@ -237,16 +239,16 @@ class LocationCategoryIT {
     long existing = jdbc.sql("select count(*) from location_categories").query(Long.class).single();
     for (long i = existing; i < 200; i++) {
       jdbc.sql("insert into location_categories (id, name) values (gen_random_uuid(), ?)")
-          .param("Filler " + marker + " " + i)
+          .param("Filler %s %d".formatted(marker, i))
           .update();
     }
     try {
-      asOperator(post(CATEGORIES).content(name("One too many " + marker)))
+      asOperator(post(CATEGORIES).content(name("One too many %s".formatted(marker))))
           .andExpect(status().isConflict())
           .andExpect(jsonPath("$.code").value("LOCATION_CATEGORY_LIMIT_REACHED"));
     } finally {
       jdbc.sql("delete from location_categories where name like ?")
-          .param("Filler " + marker + " %")
+          .param("Filler %s %%".formatted(marker))
           .update();
     }
   }
@@ -254,19 +256,19 @@ class LocationCategoryIT {
   @Test
   void unknownCategory_isNotFound() throws Exception {
     asOperator(
-            put(CATEGORIES + "/" + UUID.randomUUID())
+            put("%s/%s".formatted(CATEGORIES, UUID.randomUUID()))
                 .header(HttpHeaders.IF_MATCH, "\"0\"")
-                .content(name("Nothing " + marker)))
+                .content(name("Nothing %s".formatted(marker))))
         .andExpect(status().isNotFound());
   }
 
   private Tenant tenant() {
-    return tenantRepository.save(new Tenant("lc-" + UUID.randomUUID(), "Categories"));
+    return tenantRepository.save(new Tenant("lc-%s".formatted(UUID.randomUUID()), "Categories"));
   }
 
   private String location(Tenant tenant) throws Exception {
     return read(asOperator(
-                post("/api/v1/platform/tenants/" + tenant.getId() + "/locations")
+                post("/api/v1/platform/tenants/%s/locations".formatted(tenant.getId()))
                     .content(NEW_LOCATION))
             .andExpect(status().isCreated()))
         .get("id")
@@ -296,29 +298,31 @@ class LocationCategoryIT {
   private ResultActions asOperator(MockHttpServletRequestBuilder request) throws Exception {
     return mvc.perform(
         request
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + operatorToken)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(operatorToken))
             .contentType(MediaType.APPLICATION_JSON));
   }
 
   private List<String> platformActions(String categoryId) {
     return JdbcClient.create(dataSource)
         .sql(
-            "select action from platform_audit_events where target_type = 'location_category'"
-                + " and target_id = ? order by created_at")
+            """
+            select action from platform_audit_events where target_type = 'location_category' \
+            and target_id = ? order by created_at\
+            """)
         .param(categoryId)
         .query(String.class)
         .list();
   }
 
   private static String name(String name) {
-    return "{\"name\": \"" + name + "\"}";
+    return "{\"name\": \"%s\"}".formatted(name);
   }
 
   private static String order(List<String> ids) {
-    return "{\"categoryIds\": [\"" + String.join("\", \"", ids) + "\"]}";
+    return ids(ids.toArray(String[]::new));
   }
 
   private static String ids(String... ids) {
-    return "{\"categoryIds\": [\"" + String.join("\", \"", ids) + "\"]}";
+    return "{\"categoryIds\": [\"%s\"]}".formatted(String.join("\", \"", ids));
   }
 }
