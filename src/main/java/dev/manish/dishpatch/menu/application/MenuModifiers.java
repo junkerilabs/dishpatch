@@ -272,12 +272,15 @@ public class MenuModifiers {
   public ModifierChoiceLocation setChoiceAvailabilityAt(
       StaffMember staff, UUID groupId, UUID choiceId, UUID locationId, boolean available) {
     requireSharedChoiceAt(staff, groupId, choiceId, locationId);
-    Optional<ModifierChoiceLocation> current =
+    Optional<ModifierChoiceLocation> seen =
         choiceLocations.findByChoiceIdAndLocationId(choiceId, locationId);
-    if (current.isPresent() && current.get().isAvailable() == available) {
-      return current.get();
+    if (seen.isPresent() && seen.get().isAvailable() == available) {
+      return seen.get();
     }
     access.lock(locationId);
+    // Read again under the lock: a request that held it first may have saved a row since.
+    Optional<ModifierChoiceLocation> current =
+        choiceLocations.findByChoiceIdAndLocationId(choiceId, locationId);
     ModifierChoiceLocation row =
         current.orElseGet(() -> new ModifierChoiceLocation(choiceId, locationId, available));
     row.makeAvailable(available);
@@ -300,13 +303,15 @@ public class MenuModifiers {
   public void clearChoiceAvailabilityAt(
       StaffMember staff, UUID groupId, UUID choiceId, UUID locationId) {
     requireSharedChoiceAt(staff, groupId, choiceId, locationId);
+    if (choiceLocations.findByChoiceIdAndLocationId(choiceId, locationId).isEmpty()) {
+      return;
+    }
+    access.lock(locationId);
+    // Read again under the lock: a request that held it first may have removed the row since.
     choiceLocations
         .findByChoiceIdAndLocationId(choiceId, locationId)
-        .ifPresent(row -> {
-          access.lock(locationId);
-          choiceLocations.delete(row);
-          access.changed(locationId);
-        });
+        .ifPresent(choiceLocations::delete);
+    access.changed(locationId);
   }
 
   /**
