@@ -2,6 +2,7 @@ package dev.manish.dishpatch.loyalty.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -88,6 +89,7 @@ class LoyaltyProgramIT {
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=60")))
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("public")))
+        .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
         .andExpect(jsonPath("$.enabled").value(false))
         .andExpect(jsonPath("$.redeemValue").value("5.00"))
         .andExpect(jsonPath("$.tiers").isEmpty())

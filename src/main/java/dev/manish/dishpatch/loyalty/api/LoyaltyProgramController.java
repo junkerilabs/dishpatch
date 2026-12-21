@@ -33,6 +33,9 @@ public class LoyaltyProgramController {
   /** How long browsers and proxies may reuse a response. */
   static final CacheControl CACHE = CacheControl.maxAge(Duration.ofMinutes(1)).cachePublic();
 
+  /** The header that names the restaurant; loyalty may not use the platform module's constant. */
+  static final String TENANT_HEADER = "X-Tenant";
+
   private final LoyaltyProgram program;
 
   /**
@@ -53,7 +56,11 @@ public class LoyaltyProgramController {
   @Operation(operationId = "getLoyaltyProgram", summary = "Read the loyalty program")
   @ApiResponse(responseCode = "200", description = "OK")
   public ResponseEntity<ProgramResponse> get() {
-    return ResponseEntity.ok().cacheControl(CACHE).body(ProgramResponse.from(program.get()));
+    // The tenant comes from a header, so a shared cache must keep one copy per tenant.
+    return ResponseEntity.ok()
+        .cacheControl(CACHE)
+        .varyBy(TENANT_HEADER)
+        .body(ProgramResponse.from(program.get()));
   }
 
   /**
