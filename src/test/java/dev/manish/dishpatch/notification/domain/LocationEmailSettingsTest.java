@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.support.TestData;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -16,9 +17,10 @@ class LocationEmailSettingsTest {
 
     assertThat(settings.choice()).isEqualTo(Choice.DEFAULT);
 
-    settings.choose(new Choice(false, true, false, true, Optional.of("  hi@harbor.test ")));
+    String replyTo = TestData.email();
+    settings.choose(new Choice(false, true, false, true, Optional.of("  %s ".formatted(replyTo))));
     assertThat(settings.choice())
-        .isEqualTo(new Choice(false, true, false, true, Optional.of("hi@harbor.test")));
+        .isEqualTo(new Choice(false, true, false, true, Optional.of(replyTo)));
     settings.choose(new Choice(true, true, true, true, Optional.of("  ")));
     assertThat(settings.choice().replyTo()).isEmpty();
   }

@@ -257,14 +257,18 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT,
               "/api/v1/locations/{locationId}/email-settings",
               EnumSet.of(Caller.MANAGER, Caller.OWNER),
-              "{\"orderConfirmed\":true,\"orderReady\":true,\"orderOutForDelivery\":true,"
-                  + "\"orderCancelled\":true}"),
+              """
+              {"orderConfirmed": true, "orderReady": true, "orderOutForDelivery": true,
+               "orderCancelled": true}
+              """),
           new Endpoint(HttpMethod.GET, "/api/v1/me/email-preferences", EnumSet.of(Caller.CUSTOMER)),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/me/email-preferences",
               EnumSet.of(Caller.CUSTOMER),
-              "{\"orderUpdates\":false}"),
+              """
+              {"orderUpdates": false}
+              """),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
           new Endpoint(

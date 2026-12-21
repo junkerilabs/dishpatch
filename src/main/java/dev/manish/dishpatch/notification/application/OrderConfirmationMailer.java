@@ -96,13 +96,12 @@ public class OrderConfirmationMailer {
       return;
     }
     Optional<LocationProfile> location = locations.find(order.locationId());
-    ZoneId zone = location.map(LocationProfile::timeZone).orElse(UTC);
     Map<String, Object> variables = new LinkedHashMap<>();
     variables.put("name", recipient.get().name());
     variables.put("orderNumber", order.orderNumber());
     variables.put("locationName", location.map(LocationProfile::name).orElse(""));
     variables.put("delivery", order.deliveryAddress().isPresent());
-    variables.put("placedAt", PLACED_AT.format(order.placedAt().atZone(zone)));
+    variables.put("placedAt", placedAt(order, location));
     variables.put("lines", lines(order));
     variables.put("totals", totals(order.totals()));
     variables.put("link", recipient.get().link().orElse(""));
@@ -113,6 +112,18 @@ public class OrderConfirmationMailer {
             "order-confirmation",
             variables,
             settings.forLocation(order.locationId()).replyTo().orElse(null)));
+  }
+
+  /**
+   * When an order was placed, in its location's time zone, as every order email shows it.
+   *
+   * @param order the order
+   * @param location its location, if it still exists
+   * @return the time, such as "Saturday, December 19 at 12:00 PM EST"
+   */
+  static String placedAt(OrderView order, Optional<LocationProfile> location) {
+    ZoneId zone = location.map(LocationProfile::timeZone).orElse(UTC);
+    return PLACED_AT.format(order.placedAt().atZone(zone));
   }
 
   private static List<Map<String, Object>> lines(OrderView order) {

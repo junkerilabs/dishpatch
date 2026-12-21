@@ -15,6 +15,7 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.support.TestData;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class OrderStatusMailerTest {
+
+  private static final String REPLY_TO = TestData.email();
 
   private final OrderLookup orders = mock(OrderLookup.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
@@ -45,7 +48,7 @@ class OrderStatusMailerTest {
     OrderView order = guestOrder();
     when(orders.find(order.id())).thenReturn(Optional.of(order));
     when(settings.forLocation(order.locationId()))
-        .thenReturn(new Choice(true, true, true, true, Optional.of("hi@harbor.test")));
+        .thenReturn(new Choice(true, true, true, true, Optional.of(REPLY_TO)));
     when(links.issueLink(order.id())).thenReturn("tok");
 
     mailer.send(order.id(), OrderStatus.READY_FOR_PICKUP);
@@ -54,10 +57,11 @@ class OrderStatusMailerTest {
     verify(mail).send(sent.capture());
     assertThat(sent.getValue().subject()).isEqualTo("Your order MS-9 is ready to pick up");
     assertThat(sent.getValue().template()).isEqualTo("order-status");
-    assertThat(sent.getValue().replyTo()).isEqualTo("hi@harbor.test");
+    assertThat(sent.getValue().replyTo()).isEqualTo(REPLY_TO);
     assertThat(sent.getValue().variables())
         .containsEntry("update", "READY")
         .containsEntry("locationName", "")
+        .containsEntry("placedAt", "Monday, March 15 at 12:00 PM UTC")
         .containsEntry("link", "https://shop.test/o?token=tok");
   }
 
@@ -69,7 +73,7 @@ class OrderStatusMailerTest {
     when(settings.forLocation(order.locationId())).thenReturn(Choice.DEFAULT);
     when(settings.wantsOrderUpdates(customer)).thenReturn(false);
     when(customers.find(customer))
-        .thenReturn(Optional.of(new CustomerContacts.Contact("bo@example.com", "Bo")));
+        .thenReturn(Optional.of(new CustomerContacts.Contact(TestData.email(), "Bo")));
 
     mailer.send(order.id(), OrderStatus.CONFIRMED);
     verify(mail, never()).send(any());
@@ -101,8 +105,7 @@ class OrderStatusMailerTest {
   }
 
   private static OrderView guestOrder() {
-    return order(
-        Optional.empty(), Optional.of(new OrderView.Guest("Ana", "ana@example.com", "+1")));
+    return order(Optional.empty(), Optional.of(new OrderView.Guest("Ana", TestData.email(), "+1")));
   }
 
   private static OrderView customerOrder(UUID customer) {

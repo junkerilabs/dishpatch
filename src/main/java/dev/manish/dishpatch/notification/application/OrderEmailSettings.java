@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.notification.application;
 
+import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.notification.domain.CustomerEmailPreference;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings;
@@ -26,6 +27,7 @@ public class OrderEmailSettings {
   private final LocationEmailSettingsRepository locationSettings;
   private final CustomerEmailPreferenceRepository preferences;
   private final LocationProfiles locations;
+  private final CustomerContacts customers;
 
   /**
    * Creates the service.
@@ -33,14 +35,17 @@ public class OrderEmailSettings {
    * @param locationSettings the locations' settings
    * @param preferences the customers' choices
    * @param locations tells whether a location exists
+   * @param customers tells whether a customer's account is still on
    */
   OrderEmailSettings(
       LocationEmailSettingsRepository locationSettings,
       CustomerEmailPreferenceRepository preferences,
-      LocationProfiles locations) {
+      LocationProfiles locations,
+      CustomerContacts customers) {
     this.locationSettings = locationSettings;
     this.preferences = preferences;
     this.locations = locations;
+    this.customers = customers;
   }
 
   /**
@@ -118,9 +123,14 @@ public class OrderEmailSettings {
    *
    * @param userId the customer
    * @param orderUpdates whether they want them
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the account is gone or
+   *     turned off, though its access token has not run out yet
    */
   @Transactional
   public void chooseOrderUpdates(UUID userId, boolean orderUpdates) {
+    if (customers.find(userId).isEmpty()) {
+      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such customer");
+    }
     preferences
         .findByUserId(userId)
         .ifPresentOrElse(
