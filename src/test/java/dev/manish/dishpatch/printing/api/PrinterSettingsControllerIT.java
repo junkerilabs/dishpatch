@@ -178,7 +178,7 @@ class PrinterSettingsControllerIT {
   }
 
   private static String settings(Tenant tenant) {
-    return "/api/v1/locations/" + tenant.locationId() + "/printer-settings";
+    return "/api/v1/locations/%s/printer-settings".formatted(tenant.locationId());
   }
 
   private ResultActions replace(Tenant tenant, String ifMatch, String body) throws Exception {
@@ -197,6 +197,6 @@ class PrinterSettingsControllerIT {
             .value();
     return request
         .header("X-Tenant", tenant.slug())
-        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token));
   }
 }
