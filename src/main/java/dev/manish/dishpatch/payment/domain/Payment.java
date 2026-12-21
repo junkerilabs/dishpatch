@@ -26,6 +26,13 @@ public class Payment extends TenantOwnedEntity {
 
   static final int MAX_FLAG_REASON = 500;
 
+  /** Why a cancelled attempt that Stripe later reports as succeeded is flagged. */
+  public static final String SUCCEEDED_AFTER_CANCEL =
+      """
+      Stripe reports this attempt succeeded after it was ended here as cancelled; \
+      the money was collected and the order is paid.\
+      """;
+
   @Column(nullable = false, updatable = false)
   private UUID orderId;
 
@@ -134,6 +141,18 @@ public class Payment extends TenantOwnedEntity {
     this.flagReason = reason;
     this.flaggedAt = Objects.requireNonNull(at, "at");
     return true;
+  }
+
+  /**
+   * Flags an attempt ended here as cancelled that the provider then reports as succeeded. The
+   * payment stays cancelled, since a cancelled payment is final, and the flag tells staff the money
+   * was collected anyway.
+   *
+   * @param at when the success arrived
+   * @return true if this flagged the payment
+   */
+  public boolean flagSucceededAfterCancel(Instant at) {
+    return status == PaymentStatus.CANCELED && flag(SUCCEEDED_AFTER_CANCEL, at);
   }
 
   /**

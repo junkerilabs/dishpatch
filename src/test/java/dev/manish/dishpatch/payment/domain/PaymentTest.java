@@ -60,6 +60,22 @@ class PaymentTest {
   }
 
   @Test
+  void succeededAfterCancel_flagsOnlyCancelledAttempts_once() {
+    Payment cancelled = payment(PaymentStatus.CANCELED);
+    Payment processing = payment(PaymentStatus.PROCESSING);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+
+    assertThat(cancelled.flagSucceededAfterCancel(at)).isTrue();
+    assertThat(cancelled.flagSucceededAfterCancel(at.plusSeconds(60))).isFalse();
+    assertThat(processing.flagSucceededAfterCancel(at)).isFalse();
+
+    assertThat(cancelled.getStatus()).isEqualTo(PaymentStatus.CANCELED);
+    assertThat(cancelled.getFlagReason()).contains(Payment.SUCCEEDED_AFTER_CANCEL);
+    assertThat(cancelled.getFlaggedAt()).contains(at);
+    assertThat(processing.getFlagReason()).isEmpty();
+  }
+
+  @Test
   void flag_saysWhyAndWhen() {
     Payment payment = payment(PaymentStatus.SUCCEEDED);
     Instant at = Instant.parse("2026-12-19T20:00:00Z");

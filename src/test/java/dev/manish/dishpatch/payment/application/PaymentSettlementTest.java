@@ -118,7 +118,7 @@ class PaymentSettlementTest {
         .isEqualTo(Settlement.PAID);
 
     assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELED);
-    assertThat(payment.getFlagReason()).contains(PaymentSettlement.SUCCEEDED_AFTER_CANCEL);
+    assertThat(payment.getFlagReason()).contains(Payment.SUCCEEDED_AFTER_CANCEL);
     verify(orders).markPaid(orderId);
     verify(events, times(2)).publishEvent(any(AuditEvent.class));
   }

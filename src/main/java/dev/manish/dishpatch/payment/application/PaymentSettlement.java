@@ -30,11 +30,6 @@ public class PaymentSettlement {
 
   private static final Logger LOG = LoggerFactory.getLogger(PaymentSettlement.class);
   private static final String TARGET = "payment";
-  static final String SUCCEEDED_AFTER_CANCEL =
-      """
-      Stripe reports this attempt succeeded after it was ended here as cancelled; \
-      the money was collected and the order is paid.\
-      """;
   static final String CANCELLED_BEFORE_PAYMENT =
       "The order was cancelled before this payment arrived; refund the customer.";
 
@@ -102,8 +97,7 @@ public class PaymentSettlement {
       payments.saveAndFlush(payment);
       return Settlement.FLAGGED;
     }
-    if (payment.getStatus() == PaymentStatus.CANCELED
-        && payment.flag(SUCCEEDED_AFTER_CANCEL, clock.instant())) {
+    if (payment.flagSucceededAfterCancel(clock.instant())) {
       audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
     }
     payments.saveAndFlush(payment);
