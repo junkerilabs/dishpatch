@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.platform.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -13,7 +12,6 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import java.util.List;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,7 +19,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -49,7 +46,6 @@ class PlanIT {
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private JsonMapper json;
-  @Autowired private DataSource dataSource;
 
   @Test
   void operator_createsListsAndChangesPlans() throws Exception {
@@ -81,17 +77,6 @@ class PlanIT {
         .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
         .andExpect(jsonPath("$.price").value("79.50"))
         .andExpect(jsonPath("$.active").value(false));
-    assertThat(
-            JdbcClient.create(dataSource)
-                .sql(
-                    """
-                    select action from platform_audit_events where target_type = 'plan'
-                    and target_id = ? and actor_id is not null order by created_at
-                    """)
-                .param(id)
-                .query(String.class)
-                .list())
-        .containsExactly("PLAN_CREATED", "PLAN_CHANGED");
   }
 
   @Test

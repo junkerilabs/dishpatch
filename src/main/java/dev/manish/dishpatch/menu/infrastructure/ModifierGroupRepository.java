@@ -1,8 +1,13 @@
 package dev.manish.dishpatch.menu.infrastructure;
 
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves the current tenant's menu rows of this kind, archived ones included. */
@@ -31,4 +36,48 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
    * @return the row, or empty when the tenant has no such row
    */
   Optional<ModifierGroup> findById(UUID id);
+
+  /**
+   * A location's own modifier groups, archived ones included, by name, with their choices.
+   *
+   * @param locationId the location
+   * @return the groups
+   */
+  @EntityGraph(attributePaths = "choices")
+  @BoundedResult("a location has tens of modifier groups")
+  List<ModifierGroup> findByLocationIdOrderByNameAscIdAsc(UUID locationId);
+
+  /**
+   * The modifier groups every location shares, archived ones included, by name, with their choices.
+   *
+   * @return the groups
+   */
+  @EntityGraph(attributePaths = "choices")
+  @BoundedResult("a brand has tens of shared modifier groups")
+  List<ModifierGroup> findByLocationIdIsNullOrderByNameAscIdAsc();
+
+  /**
+   * Finds several groups at once.
+   *
+   * @param ids the group ids
+   * @return the groups this tenant has
+   */
+  @BoundedResult("the groups one item offers, a handful")
+  List<ModifierGroup> findByIdIn(Collection<UUID> ids);
+
+  /**
+   * The active modifier groups a location's items may offer, the shared ones and the location's
+   * own, with their choices loaded in the same query.
+   *
+   * @param locationId the location
+   * @return the groups, by name
+   */
+  @Query(
+      """
+      select g from ModifierGroup g left join fetch g.choices
+       where (g.locationId is null or g.locationId = :locationId) and g.archivedAt is null
+       order by g.name, g.id
+      """)
+  @BoundedResult("a menu has tens of modifier groups")
+  List<ModifierGroup> findShownAt(UUID locationId);
 }
