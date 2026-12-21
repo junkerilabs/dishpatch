@@ -22,7 +22,7 @@ final class Modules {
       Map.ofEntries(
           Map.entry(SHARED, Set.of()),
           Map.entry("identity", Set.of()),
-          Map.entry("platform", Set.of("identity")),
+          Map.entry("platform", Set.of("identity", "pricing")),
           Map.entry("location", Set.of("identity", "platform")),
           Map.entry("menu", Set.of("location")),
           Map.entry("pricing", Set.of()),

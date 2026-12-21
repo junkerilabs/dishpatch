@@ -5,7 +5,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -20,9 +19,11 @@ import java.time.LocalTime;
 @Table(name = "location_hours")
 public class WeeklyHours extends TenantOwnedEntity {
 
-  // Owns the location_id column for Hibernate; the domain reads hours through Location.
+  // Owns the location_id column for Hibernate; the domain reads hours through Location. Eager,
+  // because Hibernate refuses a lazy to-one to a @SoftDelete entity (it fails at startup once the
+  // binding order reaches it); rows load with their Location, which is already in the session.
   @SuppressWarnings("UnusedVariable")
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @ManyToOne(optional = false)
   @JoinColumn(name = "location_id", nullable = false, updatable = false)
   private Location location;
 
