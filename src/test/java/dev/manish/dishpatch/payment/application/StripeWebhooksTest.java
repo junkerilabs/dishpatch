@@ -130,11 +130,11 @@ class StripeWebhooksTest {
             argThat((UnroutedStripeEvent event) ->
                 event.getExternalEventId().equals("evt_1")
                     && event.getEndpoint() == Endpoint.CONNECT
-                    && event.accountId().equals(Optional.of("acct_1Stranger"))));
+                    && event.getAccountId().equals("acct_1Stranger")));
   }
 
   @Test
-  void eventNamingNoAccount_isKeptAside() {
+  void eventNamingNoAccount_isOnlyLogged() {
     String platformOnly =
         """
         {"id":"evt_2","object":"event","type":"balance.available","data":{"object":{}}}\
@@ -143,12 +143,9 @@ class StripeWebhooksTest {
     assertThat(
             webhooks.receivePlatform(
                 bytes(platformOnly), signed(platformOnly, NOW, PLATFORM_SECRET)))
-        .isEqualTo(Receipt.UNROUTED);
+        .isEqualTo(Receipt.IGNORED);
 
-    verify(unrouted)
-        .saveAndFlush(
-            argThat((UnroutedStripeEvent event) ->
-                event.getEndpoint() == Endpoint.PLATFORM && event.accountId().isEmpty()));
+    verifyNoInteractions(unrouted, inbox);
     verify(accounts, never()).find(anyString());
   }
 

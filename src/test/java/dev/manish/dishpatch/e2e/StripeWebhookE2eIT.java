@@ -83,6 +83,26 @@ class StripeWebhookE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void platformEventsNamingNoAccount_areAnswered_butNeverKept() {
+    String eventId = "evt_%s".formatted(TestData.hex(24));
+    String event =
+        """
+        {"id":"%s","object":"event","type":"balance.available","data":{"object":{}}}\
+        """
+            .formatted(eventId);
+    ApiSession stripe = browser(newTenant());
+
+    StripeStub.deliverToPlatform(
+            stripe, event, StripeStub.signed(event, StripeStub.PLATFORM_WEBHOOK_SECRET))
+        .expectStatus()
+        .isOk();
+
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    assertThat(count(jdbc, "stripe_unrouted_events", eventId)).isZero();
+    assertThat(count(jdbc, "integration_events", eventId)).isZero();
+  }
+
+  @Test
   void platformEvents_areRoutedByTheAccountOnTheApplicationFee() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);

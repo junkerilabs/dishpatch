@@ -129,9 +129,18 @@ public class StripeWebhooks {
   private Receipt route(Map<String, Object> event, Endpoint endpoint, Optional<String> account) {
     String eventId = (String) event.get("id");
     String type = (String) event.get("type");
-    Optional<Owner> owner = account.flatMap(accounts::find);
+    if (account.isEmpty()) {
+      // Such an event can never belong to a restaurant, so it is only logged, never kept.
+      LOG.info(
+          "Ignored Stripe event {} of type {} from the {} endpoint: it names no account",
+          eventId,
+          type,
+          endpoint);
+      return Receipt.IGNORED;
+    }
+    Optional<Owner> owner = accounts.find(account.get());
     if (owner.isEmpty()) {
-      return keepUnrouted(event, endpoint, account.orElse(null));
+      return keepUnrouted(eventId, type, endpoint, account.get());
     }
     try (TenantContext.Scope scope = TenantContext.open(owner.get().tenantId())) {
       inbox.store(owner.get().locationId(), eventId, type, event);
@@ -143,11 +152,9 @@ public class StripeWebhooks {
     }
   }
 
-  private Receipt keepUnrouted(Map<String, Object> event, Endpoint endpoint, String account) {
-    String eventId = (String) event.get("id");
-    String type = (String) event.get("type");
+  private Receipt keepUnrouted(String eventId, String type, Endpoint endpoint, String account) {
     try {
-      unrouted.saveAndFlush(new UnroutedStripeEvent(eventId, type, endpoint, account, event));
+      unrouted.saveAndFlush(new UnroutedStripeEvent(eventId, type, endpoint, account));
     } catch (DataIntegrityViolationException failed) {
       redeliveryOrRethrow(failed, UNROUTED_EVENT_ID_CONSTRAINT);
       return Receipt.REDELIVERED;
@@ -218,7 +225,9 @@ public class StripeWebhooks {
     STORED,
     /** Already stored; nothing changed. */
     REDELIVERED,
-    /** It names no connected account Dishpatch knows, so it was kept aside and not processed. */
-    UNROUTED
+    /** It names a connected account no location has, so it was kept aside and not processed. */
+    UNROUTED,
+    /** It names no connected account at all, so it can never be a restaurant's: only logged. */
+    IGNORED
   }
 }

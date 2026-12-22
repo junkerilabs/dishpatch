@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 
 class StripeClientsTest {
 
@@ -59,7 +58,8 @@ class StripeClientsTest {
   @Test
   void bothRefuse_disconnectedAccount() {
     PaymentAccount account = ConnectedAccounts.charging(location, ACCOUNT_ID);
-    ReflectionTestUtils.setField(account, "disconnectedAt", Instant.now());
+    // What account.application.deauthorized does to the account.
+    account.disconnect(Instant.parse("2027-01-15T12:00:00Z"));
     StripeClients clients = new StripeClients(platform, ConnectedAccounts.holding(account));
 
     assertNotConfigured(() -> clients.account(location));

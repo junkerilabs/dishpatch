@@ -7,15 +7,12 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 /**
- * A signed Stripe event that names no connected account Dishpatch knows (KAN-217). It belongs to no
+ * A signed Stripe event that names a connected account no location has (KAN-217). It belongs to no
  * restaurant, so it is kept outside every tenant, once per Stripe event id, and never processed.
+ * Only what identifies it is kept, never its payload, which can hold customer data.
  *
  * <p>Not final: Hibernate subclasses it for lazy references.
  */
@@ -42,12 +39,8 @@ public class UnroutedStripeEvent extends AuditedEntity {
   @Column(nullable = false, updatable = false)
   private Endpoint endpoint;
 
-  @Column(updatable = false)
-  private String accountId;
-
-  @JdbcTypeCode(SqlTypes.JSON)
   @Column(nullable = false, updatable = false)
-  private Map<String, Object> payload;
+  private String accountId;
 
   /** For Hibernate. */
   protected UnroutedStripeEvent() {}
@@ -58,20 +51,14 @@ public class UnroutedStripeEvent extends AuditedEntity {
    * @param externalEventId Stripe's id for the event
    * @param eventType Stripe's event type
    * @param endpoint the endpoint that received it
-   * @param accountId the connected account it names, if any
-   * @param payload the event as Stripe sent it
+   * @param accountId the connected account it names
    */
   public UnroutedStripeEvent(
-      String externalEventId,
-      String eventType,
-      Endpoint endpoint,
-      String accountId,
-      Map<String, Object> payload) {
+      String externalEventId, String eventType, Endpoint endpoint, String accountId) {
     this.externalEventId = Objects.requireNonNull(externalEventId, "externalEventId");
     this.eventType = Objects.requireNonNull(eventType, "eventType");
     this.endpoint = Objects.requireNonNull(endpoint, "endpoint");
-    this.accountId = accountId;
-    this.payload = Objects.requireNonNull(payload, "payload");
+    this.accountId = Objects.requireNonNull(accountId, "accountId");
   }
 
   /**
@@ -104,9 +91,9 @@ public class UnroutedStripeEvent extends AuditedEntity {
   /**
    * The connected account the event names.
    *
-   * @return the account id, empty when the event names none
+   * @return the account id
    */
-  public Optional<String> accountId() {
-    return Optional.ofNullable(accountId);
+  public String getAccountId() {
+    return accountId;
   }
 }
