@@ -291,7 +291,9 @@ public class PrinterController {
   }
 
   /**
-   * The code a printer printed when it was added.
+   * The code a printer printed when it was added. The constraints document the format; the body is
+   * not validated before method security, and a missing or malformed code fails like any wrong
+   * code, with the same answer and as one of the tries.
    *
    * @param code the eight digits on the page
    */
