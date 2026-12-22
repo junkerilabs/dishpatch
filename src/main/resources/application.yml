@@ -310,6 +310,8 @@ dishpatch:
       # Where Stripe returns an owner who connected an existing account (KAN-220); register it in
       # Stripe's Connect settings > Redirects.
       oauth-redirect-url: ${STRIPE_OAUTH_REDIRECT_URL:http://localhost:5173/settings/payments/connected}
+      # How long the owner has to finish on Stripe's page; the state is refused after it.
+      oauth-state-lifetime: ${STRIPE_OAUTH_STATE_LIFETIME:PT15M}
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s

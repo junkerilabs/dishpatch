@@ -182,6 +182,21 @@ class ExistingAccountConnectionTest {
   }
 
   @Test
+  void complete_whenTheStatusCannotBeRead_keepsTheAccountAnyway() {
+    connection.start(locationId, ownerId);
+    when(authorization.exchange("ac_code")).thenReturn("acct_1Existing");
+    when(stripe.status("acct_1Existing"))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "slow"));
+
+    PaymentAccount account =
+        connection.complete(locationId, ownerId, new Answer(issued.get(), "ac_code", null));
+
+    assertThat(account.getExternalId()).isEqualTo("acct_1Existing");
+    assertThat(account.canCharge()).isFalse();
+    verify(events).publishEvent(audit(ExistingAccountConnection.CONNECTED));
+  }
+
+  @Test
   void complete_withNoState_isRefused() {
     assertRefused(
         () -> connection.complete(locationId, ownerId, new Answer(null, "ac_code", null)),

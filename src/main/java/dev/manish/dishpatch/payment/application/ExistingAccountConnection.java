@@ -16,6 +16,7 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -186,12 +187,14 @@ public class ExistingAccountConnection {
   }
 
   private PaymentAccount connect(UUID locationId, UUID ownerId, String accountId) {
-    PaymentAccount.AccountStatus accountStatus = stripe.status(accountId);
+    // Stripe has used the code up by now, so the account is kept even when its status cannot be
+    // read; the next read of the location's account asks Stripe again.
+    Optional<PaymentAccount.AccountStatus> accountStatus = readStatus(accountId);
     Instant asOf = clock.instant();
     try {
       return transactions.execute(status -> {
         PaymentAccount account = new PaymentAccount(locationId, accountId);
-        account.report(accountStatus, asOf);
+        accountStatus.ifPresent(reported -> account.report(reported, asOf));
         PaymentAccount saved = accounts.saveAndFlush(account);
         audit(CONNECTED, AuditEvent.Outcome.SUCCESS, ownerId, locationId);
         return saved;
@@ -202,6 +205,17 @@ public class ExistingAccountConnection {
       throw new DomainException(
           PaymentErrorCode.PAYMENT_ACCOUNT_EXISTS,
           "This Stripe account or location is already connected.");
+    }
+  }
+
+  private Optional<PaymentAccount.AccountStatus> readStatus(String accountId) {
+    try {
+      return Optional.of(stripe.status(accountId));
+    } catch (DomainException unreachable) {
+      if (unreachable.code() != PaymentErrorCode.PAYMENT_PROVIDER_FAILED) {
+        throw unreachable;
+      }
+      return Optional.empty();
     }
   }
 
