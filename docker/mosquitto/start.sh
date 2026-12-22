@@ -16,6 +16,20 @@ for account in ${MQTT_PRINTER_ACCOUNTS:-}; do
   mosquitto_passwd -b /mosquitto/auth/passwd "${account%%:*}" "${account#*:}"
 done
 sed "s/\${MQTT_WORKER_USERNAME}/$MQTT_WORKER_USERNAME/" /mosquitto/config/acl > /mosquitto/auth/acl
+
+# The staging and production config loads any listener placed in /mosquitto/conf.d. The plain
+# printer listener (deploy/mosquitto/printer-plain.conf) goes there only when it is turned on, with
+# a password file that holds the printer accounts and not the worker's.
+mkdir -p /mosquitto/conf.d
+rm -f /mosquitto/conf.d/printer-plain.conf /mosquitto/auth/printers-passwd
+if [ "${MQTT_PLAIN_PRINTER_LISTENER:-false}" = "true" ]; then
+  : "${MQTT_PRINTER_ACCOUNTS:?MQTT_PRINTER_ACCOUNTS is required for the plain printer listener}"
+  touch /mosquitto/auth/printers-passwd
+  for account in $MQTT_PRINTER_ACCOUNTS; do
+    mosquitto_passwd -b /mosquitto/auth/printers-passwd "${account%%:*}" "${account#*:}"
+  done
+  cp /mosquitto/config/printer-plain.conf /mosquitto/conf.d/printer-plain.conf
+fi
 chown -R mosquitto:mosquitto /mosquitto/auth /mosquitto/data
 
 exec mosquitto -c /mosquitto/config/mosquitto.conf
