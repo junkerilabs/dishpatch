@@ -13,6 +13,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
@@ -196,9 +197,15 @@ class GracefulShutdownIT {
               throw new IllegalStateException(e);
             }
             // Answers directly: an error status would go through Tomcat's error dispatch, which is
-            // not what this test is about.
+            // not what this test is about. The whole response goes out before the filter returns.
+            // Spring Boot counts a request as finished once the servlet returns, and Tomcat writes
+            // what is still buffered only after that, so a buffered answer could race the server
+            // closing its connections.
+            byte[] body = FINISHED.getBytes(StandardCharsets.UTF_8);
             response.setContentType("text/plain");
-            response.getWriter().write(FINISHED);
+            response.setContentLength(body.length);
+            response.getOutputStream().write(body);
+            response.flushBuffer();
             finished.set(true);
           };
       FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(filter);
