@@ -204,10 +204,12 @@ class SignInIT {
         .update();
 
     // The count kept through the lock, so the next wrong password locks again, for twice as long.
+    // The time is taken before the request, so a slow run cannot make the check fail.
+    Instant beforeWrongPassword = Instant.now();
     login(email, wrongPassword).andExpect(status().isUnauthorized());
 
     assertThat(failedCount(user)).isEqualTo(6);
-    assertThat(lockedUntil(user)).isAfter(Instant.now().plusSeconds(110));
+    assertThat(lockedUntil(user)).isAfter(beforeWrongPassword.plusSeconds(110));
   }
 
   @Test
