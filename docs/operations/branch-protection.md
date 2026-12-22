@@ -41,10 +41,10 @@ Nobody has to update a branch or re-run its checks by hand.
 Every workflow that produces a required check also runs on the `merge_group` event. SonarCloud,
 DeepSource and CodePeel analyse only pull requests and `main`, so they never report on a queue
 commit and cannot be required checks themselves. `Third-party reviews`
-(`.github/workflows/review-gate.yml`) requires them instead: on a pull request it waits for
-`SonarCloud Code Analysis`, `DeepSource: Java` and `codepeel/premerge` on the head commit and
-passes only if all three passed, accepting each only from the app that posts it; in the queue it
-reads the queued pull request's results again. The SonarCloud and DeepSource coverage steps are
+(`.github/workflows/review-gate.yml`) reads the queued pull request's `SonarCloud Code Analysis`,
+`DeepSource: Java` and `codepeel/premerge` results again in the queue, accepting each only from
+the app that posts it. It does not run on pull requests: it is not a required check, and waiting
+there held a hosted runner for up to an hour on every push. The SonarCloud and DeepSource coverage steps are
 skipped in the queue.
 
 To queue a pull request, use "Merge when ready" on the pull request, or enable auto-merge with the

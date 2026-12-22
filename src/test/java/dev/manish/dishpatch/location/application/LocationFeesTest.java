@@ -1,0 +1,177 @@
+package dev.manish.dishpatch.location.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.location.application.LocationFees.FeeSetting;
+import dev.manish.dishpatch.location.application.LocationFees.Option;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.FeeProperties;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.platform.FeeSchedules;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
+import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
+import dev.manish.dishpatch.pricing.DishpatchFee;
+import dev.manish.dishpatch.pricing.FeeBreakdown;
+import dev.manish.dishpatch.pricing.FeePayer;
+import dev.manish.dishpatch.pricing.ProcessingFee;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.web.IfMatch;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Currency;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.assertj.core.groups.Tuple;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
+
+class LocationFeesTest {
+
+  private static final Instant NOW = Instant.parse("2026-12-21T12:00:00Z");
+  private static final UUID TENANT = UUID.randomUUID();
+  private static final UUID LOCATION = UUID.randomUUID();
+  private static final UUID OPERATOR = UUID.randomUUID();
+
+  private final LocationRepository locations = mock(LocationRepository.class);
+  private final FeeSchedules schedules = mock(FeeSchedules.class);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private final TransactionTemplate transactions = mock(TransactionTemplate.class);
+  private Location location;
+
+  @BeforeEach
+  void stubs() {
+    location =
+        new Location(
+            "main",
+            "Main Street",
+            new PostalAddress("1 Main St", null, "New York", "NY", "10001", "us"),
+            "+12125550123",
+            ZoneId.of("America/New_York"),
+            Currency.getInstance("USD"),
+            "MS-");
+    when(locations.findById(LOCATION)).thenReturn(Optional.of(location));
+    when(locations.saveAndFlush(location)).thenReturn(location);
+    when(transactions.execute(any()))
+        .thenAnswer(call -> call.<TransactionCallback<?>>getArgument(0).doInTransaction(null));
+    when(schedules.processingFee(eq(TENANT), any(), eq(FeeSchedules.CARD), any(), eq(NOW)))
+        .thenReturn(new ProcessingFee(new BigDecimal("0.029"), usd("0.30")));
+    when(schedules.dishpatchFee(
+            eq(TENANT), any(), eq(usd("40.00")), eq(usd("40.00")), eq(true), eq(NOW)))
+        .thenReturn(DishpatchFee.of(usd("1.00")));
+    when(schedules.dishpatchFeeTiers(eq(TENANT), any(), any(), eq(NOW)))
+        .thenReturn(new FeeTiers(false, List.of(new FeeTier(usd("0.00"), usd("1.00")))));
+  }
+
+  @Test
+  void newLocations_letTheCustomerPayTheDishpatchFee_withPreviewOfEachAvailableOption() {
+    FeeSetting setting = fees(false).forOperator(TENANT, LOCATION);
+
+    assertThat(setting.feePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+    assertThat(setting.options())
+        .containsExactly(
+            new Option(FeePayer.RESTAURANT, true),
+            new Option(FeePayer.CUSTOMER_PLATFORM_FEE, true),
+            new Option(FeePayer.CUSTOMER_ALL, false));
+    assertThat(setting.previews())
+        .extracting(FeeBreakdown::payer, FeeBreakdown::charge, FeeBreakdown::restaurantKeeps)
+        .containsExactly(
+            Tuple.tuple(FeePayer.RESTAURANT, usd("40.00"), usd("37.54")),
+            Tuple.tuple(FeePayer.CUSTOMER_PLATFORM_FEE, usd("41.00"), usd("38.51")));
+  }
+
+  @Test
+  void withOptionThreeOn_thePreviewShowsTheCustomerPayingEverything() {
+    FeeSetting setting = fees(true).forOperator(TENANT, LOCATION);
+
+    assertThat(setting.options()).contains(new Option(FeePayer.CUSTOMER_ALL, true));
+    assertThat(setting.previews().get(2).serviceFee()).isEqualTo(usd("2.53"));
+    assertThat(setting.previews().get(2).restaurantKeeps()).isEqualTo(usd("40.00"));
+  }
+
+  @Test
+  void change_isAuditedWithTheOldAndNewOption() {
+    FeeSetting setting =
+        fees(false)
+            .change(TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.RESTAURANT, OPERATOR);
+
+    assertThat(setting.feePayer()).isEqualTo(FeePayer.RESTAURANT);
+    ArgumentCaptor<AuditEvent> audited = ArgumentCaptor.forClass(AuditEvent.class);
+    verify(events).publishEvent(audited.capture());
+    assertThat(audited.getValue().action()).isEqualTo("LOCATION_FEE_PAYER_CHANGED");
+    assertThat(audited.getValue().actorId()).isEqualTo(OPERATOR);
+    assertThat(audited.getValue().targetId())
+        .isEqualTo("%s:CUSTOMER_PLATFORM_FEE>RESTAURANT".formatted(LOCATION));
+  }
+
+  @Test
+  void optionThree_isRefusedWhileItsFlagIsOff_andAcceptedWhenOn() {
+    assertThatThrownBy(() ->
+            fees(false)
+                .change(
+                    TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.CUSTOMER_ALL, OPERATOR))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refused ->
+                assertThat(refused.code()).isEqualTo(LocationErrorCode.FEE_PAYER_NOT_AVAILABLE));
+    assertThat(location.getFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+
+    fees(true).change(TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.CUSTOMER_ALL, OPERATOR);
+    assertThat(location.getFeePayer()).isEqualTo(FeePayer.CUSTOMER_ALL);
+  }
+
+  @Test
+  void turningOptionThreeOff_leavesLocationsAlreadyOnIt_andReportsItUnavailable() {
+    location.changeFeePayer(FeePayer.CUSTOMER_ALL);
+
+    FeeSetting setting =
+        fees(false)
+            .change(TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.CUSTOMER_ALL, OPERATOR);
+
+    assertThat(setting.feePayer()).isEqualTo(FeePayer.CUSTOMER_ALL);
+    assertThat(setting.options()).contains(new Option(FeePayer.CUSTOMER_ALL, false));
+    verify(events, never()).publishEvent(any());
+  }
+
+  @Test
+  void feesNotConfigured_leaveThePreviewEmpty() {
+    when(schedules.dishpatchFee(
+            eq(TENANT), any(), eq(usd("40.00")), eq(usd("40.00")), eq(true), eq(NOW)))
+        .thenThrow(new DomainException(PlatformFeeErrorCode.FEES_NOT_CONFIGURED, "none"));
+
+    assertThat(fees(false).forOperator(TENANT, LOCATION).previews()).isEmpty();
+  }
+
+  private LocationFees fees(boolean optionThree) {
+    return new LocationFees(
+        locations,
+        schedules,
+        new FeeProperties(optionThree),
+        events,
+        transactions,
+        Clock.fixed(NOW, ZoneOffset.UTC));
+  }
+
+  private static Money usd(String amount) {
+    return Money.of(amount, "USD");
+  }
+}
