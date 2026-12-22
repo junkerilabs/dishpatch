@@ -17638,7 +17638,7 @@
           },
           "reason" : {
             "type" : "string",
-            "enum" : [ "AUTOMATIC", "REPRINT", "TEST", "CLAIM_CODE" ]
+            "enum" : [ "AUTOMATIC", "REPRINT", "TEST" ]
           },
           "requestedBy" : {
             "type" : "string",
