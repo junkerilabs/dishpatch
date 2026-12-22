@@ -61,7 +61,7 @@ public class PasswordEmails {
   @Transactional
   public Optional<PasswordResetMail> issueReset(UUID userId) {
     Instant now = clock.instant();
-    return activeUser(userId)
+    return lockedActiveUser(userId)
         .map(user -> {
           Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now);
           return new PasswordResetMail(
@@ -82,7 +82,7 @@ public class PasswordEmails {
   public Optional<EmailVerificationMail> issueVerification(
       UUID userId, EmailVerificationProperties verification) {
     Instant now = clock.instant();
-    return activeUser(userId)
+    return lockedActiveUser(userId)
         .filter(user -> user.getEmailVerifiedAt().isEmpty())
         .map(user -> {
           Link link = issueLink(user, verification.url(), verification.tokenTimeToLive(), now);
@@ -102,7 +102,7 @@ public class PasswordEmails {
   @Transactional
   public Optional<AccountExistsMail> issueAccountExists(UUID userId) {
     Instant now = clock.instant();
-    return activeUser(userId)
+    return lockedActiveUser(userId)
         .map(user -> {
           Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now);
           return new AccountExistsMail(
@@ -120,7 +120,7 @@ public class PasswordEmails {
   @Transactional
   public Optional<InvitationMail> issueInvitation(UUID userId, InvitationProperties invitations) {
     Instant now = clock.instant();
-    return activeUser(userId)
+    return lockedActiveUser(userId)
         .flatMap(user -> user.getStaffRole().map(role -> invitation(user, role, invitations, now)));
   }
 
@@ -195,4 +195,16 @@ public class PasswordEmails {
    * @param expiresAt when the token stops working
    */
   private record Link(String url, Instant expiresAt) {}
+
+  /**
+   * Locks and loads a user who may still sign in, before their tokens change. Revoking an
+   * invitation deletes the user and then its tokens, so taking the locks in the other order could
+   * deadlock with it.
+   *
+   * @param userId the user
+   * @return the user, or empty when gone or disabled
+   */
+  private Optional<User> lockedActiveUser(UUID userId) {
+    return users.lockById(userId).flatMap(this::activeUser);
+  }
 }

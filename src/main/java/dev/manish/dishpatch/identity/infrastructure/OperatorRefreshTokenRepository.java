@@ -31,30 +31,27 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<OperatorRefreshToken> findLockedByTokenHash(String tokenHash);
 
   /**
-   * Whether a family has any token yet; it has none while its session is being started.
+   * The operator of a token written without the second-step mark, by code from before that step
+   * (KAN-244).
    *
-   * @param familyId the family
-   * @return true once the family has a token
+   * @param tokenHash the SHA-256 hash, in hex
+   * @return the operator, or empty for a marked or unknown token
    */
-  boolean existsByFamilyId(UUID familyId);
+  @Query(
+      """
+      select t.operatorId from OperatorRefreshToken t
+      where t.tokenHash = :tokenHash and t.secondStepPassed = false
+      """)
+  Optional<UUID> findOperatorIdOfUnmarkedToken(String tokenHash);
 
   /**
-   * Whether a family was started after both sign-in steps (KAN-244).
+   * When a family's session started, as its tokens carry it (KAN-242).
    *
    * @param familyId the family
-   * @return true when any of its tokens is marked as having passed the second step
+   * @return the start, or empty for an unknown family or one written by older code
    */
-  boolean existsByFamilyIdAndSecondStepPassedTrue(UUID familyId);
-
-  /**
-   * When a family's session started: when its first token was issued, right after the operator
-   * entered their authenticator code.
-   *
-   * @param familyId the family
-   * @return the start, or empty for an unknown family
-   */
-  @Query("select min(t.createdAt) from OperatorRefreshToken t where t.familyId = :familyId")
-  Optional<Instant> findStartOfFamily(UUID familyId);
+  @Query("select max(t.sessionStartedAt) from OperatorRefreshToken t where t.familyId = :familyId")
+  Optional<Instant> findSessionStartOfFamily(UUID familyId);
 
   /**
    * Revokes every live token in a family.
