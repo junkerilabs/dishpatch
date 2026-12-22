@@ -171,8 +171,8 @@ configuration is kept as code in `deploy/mosquitto/`:
 - **TLS only, on 8883.** The certificate and key are mounted from the host at
   `/mosquitto/certs/fullchain.pem` and `/mosquitto/certs/privkey.pem`, readable only by the
   broker. They never enter the repository. The broker reads them at start, so restart it after
-  each renewal. A plain 1883 listener for printers that can't use TLS needs the owner's sign-off
-  first, recorded as an accepted risk; the worker role always uses TLS.
+  each renewal. The worker role always uses TLS. A plain listener for printers that can't use
+  TLS exists but is off (see "Plain port for printers without TLS" below).
 - **Accounts.** No anonymous access. The worker account comes from `MQTT_WORKER_USERNAME` and
   `MQTT_WORKER_PASSWORD`, and one account per printer from `MQTT_PRINTER_ACCOUNTS`, all in
   `deploy/.env`. `docker/mosquitto/start.sh` builds the password file from them at every start.
@@ -202,6 +202,35 @@ The app reaches the broker by `MQTT_HOST` inside the host (a network alias), so 
 connection checks the same certificate the printers see. Monitoring and alerts (KAN-169) and the
 runbook for restarts, adding a printer and rotating credentials (KAN-203) come with those
 stories.
+
+### Plain port for printers without TLS
+
+The HSPOS HS-C830ULWB checked on Dec 21, 2026 (KAN-142) has no documented TLS support. If it
+can't connect on 8883, the broker can also listen for printers on plain MQTT, port 1883:
+
+- **Off by default.** It runs only when the broker is started with
+  `deploy/compose.plain-printers.yaml`, which sets `MQTT_PLAIN_PRINTER_LISTENER=true`, publishes
+  port 1883 (`MQTT_PLAIN_PRINTER_PORT`) and mounts `deploy/mosquitto/printer-plain.conf`.
+- **Printers only.** The plain listener has its own password file, built from
+  `MQTT_PRINTER_ACCOUNTS` alone, so the worker can't sign in there and keeps using TLS. The topic
+  rules are the same as on 8883, so a printer still reads only its own command topic.
+- **The risk.** On this port the printer's password and every kitchen ticket, including customer
+  names, phone numbers and delivery addresses, cross the internet unencrypted. Someone who can
+  watch that traffic could read the tickets and use the printer's login to read its jobs or send
+  false replies and heartbeats for it. Other printers and the worker stay out of reach.
+- **Before turning it on**, the owner signs off this risk, recorded in KAN-205. A firewall
+  outside the host then admits port 1883 only from the restaurants' public addresses: on
+  DigitalOcean, a Cloud Firewall inbound rule for TCP 1883 listing those addresses (it costs
+  nothing). A firewall on the host itself, such as ufw, is not enough, because Docker publishes
+  ports around it. A restaurant whose address changes needs the rule updated, or its printers
+  can't connect.
+
+To turn it on: `docker compose -f compose.yaml -f compose.plain-printers.yaml up -d`, then point
+each printer at port 1883. While it is on, every command that starts or restarts the broker
+needs both files, or the broker comes back without port 1883. To turn it off, start the broker
+again without the second file.
+`DeployBrokerIT` checks that the port stays closed by default, admits only printers when turned
+on, and applies the same topic rules.
 
 ### Testing with real printers
 
