@@ -4,13 +4,15 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.platform.LocationCurrencies;
+import java.util.Currency;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Looks up location details for other modules (KAN-141). */
-public class LocationProfileLookup implements LocationProfiles {
+public class LocationProfileLookup implements LocationProfiles, LocationCurrencies {
 
   private final LocationRepository locations;
 
@@ -28,6 +30,14 @@ public class LocationProfileLookup implements LocationProfiles {
   public Optional<LocationProfile> find(UUID id) {
     // Location is a soft-deleted entity, so Hibernate leaves archived rows out of findById.
     return locations.findById(Objects.requireNonNull(id, "id")).map(LocationProfileLookup::profile);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<Currency> currency(UUID locationId) {
+    return locations
+        .findById(Objects.requireNonNull(locationId, "locationId"))
+        .map(Location::getCurrency);
   }
 
   /**
