@@ -51,5 +51,15 @@ class StripePayloadRedactorTest {
   void redact_withoutDataObject_keepsOnlyEventFields() {
     assertThat(redactor.redact(Map.of("id", "evt_1", "type", "ping", "secret", "x")))
         .containsOnlyKeys("id", "type");
+    assertThat(redactor.redact(Map.of("id", "evt_1", "data", "not-an-object")))
+        .containsOnlyKeys("id");
+    assertThat(
+            redactor.redact(
+                Map.of(
+                    "id",
+                    "evt_1",
+                    "data",
+                    Map.of("object", Map.of("id", "pi_1", "metadata", "not-an-object")))))
+        .containsEntry("data", Map.of("object", Map.of("id", "pi_1")));
   }
 }
