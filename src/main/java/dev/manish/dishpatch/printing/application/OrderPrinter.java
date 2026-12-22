@@ -213,23 +213,21 @@ public class OrderPrinter {
    * never overwritten, and the code is printed only once it is saved.
    */
   private void printClaimCode(PrintJobs broker, PrintTask task, PrintOptions options) {
-    ClaimCode started =
+    Optional<ClaimCode> started =
         inTransaction.execute(status ->
             printers
                 .lockByIdAndLocationId(task.printerId(), task.locationId())
                 .filter(printer -> !printer.isClaimed())
-                .map(this::startClaim)
-                .orElse(null));
-    if (started == null) {
-      return;
-    }
-    for (byte[] part :
-        bytes(
-            options,
-            writer ->
-                ClaimCodePage.lines(started.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))) {
-      broker.print(started.topic(), UUID.randomUUID().toString(), part);
-    }
+                .map(this::startClaim));
+    started.ifPresent(claim -> {
+      for (byte[] part :
+          bytes(
+              options,
+              writer ->
+                  ClaimCodePage.lines(claim.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))) {
+        broker.print(claim.topic(), UUID.randomUUID().toString(), part);
+      }
+    });
   }
 
   private ClaimCode startClaim(Printer printer) {
