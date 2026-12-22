@@ -17,6 +17,7 @@ Paths and commands assume the deploy directory on the host (`/opt/dishpatch/depl
 | [Printer or broker outage](#printer-or-broker-outage) | kitchen tickets stop printing |
 | [Add a printer](#add-a-printer) | a restaurant gets a new or replacement printer |
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
+| [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
 
@@ -107,10 +108,12 @@ then retire the old value.
 | Cloudflare Turnstile (`TURNSTILE_SECRET_KEY`) | Rotate it in the Cloudflare dashboard, update `.env`, restart the app | A restart |
 | MQTT accounts (`MQTT_WORKER_PASSWORD`, `MQTT_PRINTER_ACCOUNTS`) | Change the password in `.env`, restart the broker and the app; for a printer, set the same password on the printer | Printing pauses for the restart; jobs are retried |
 | SonarCloud token | [SonarCloud token renewal](sonarcloud-token.md) | None |
+| Platform Stripe keys (`STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`) | Create a new key in the platform account (Developers > API keys; for the secret key, roll it with the old one kept active), update `.env`, restart the app, then expire the old key | A restart; the platform client is built at start |
+| Platform webhook secrets (`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`) | Roll the endpoint's signing secret in Stripe with the old one kept active, update `.env`, restart the app, then let the old one expire. While both are active Stripe signs each event with both, so the app accepts events either side of the restart | A restart |
+| Connect client id (`STRIPE_CONNECT_CLIENT_ID`) | Changes only if the platform account changes; update `.env` and restart the app | A restart |
 
 Restaurants' own SMTP passwords and each location's Stripe secret key and webhook signing secret
-are stored encrypted with `SECRETS_KEYSET`, per location; there is no platform-wide Stripe key.
-To rotate a location's Stripe secret key, create a new secret key in that location's Stripe
+are stored encrypted with `SECRETS_KEYSET`, per location, beside the platform keys above. To rotate a location's Stripe secret key, create a new secret key in that location's Stripe
 account, save it in the location's Stripe settings, then delete the old key in Stripe. For the
 webhook signing secret, roll it in Stripe with the old one kept active (Stripe allows up to seven
 days), save the new one in the location's Stripe settings, then let the old one expire. The app
@@ -191,6 +194,108 @@ redelivered event is answered 200 again and never processed twice.
    `payment-stripe-event` in [background task backlog](#background-task-backlog) and run the kept
    task again once the cause is fixed. Event types the app doesn't handle are marked `IGNORED`;
    that is expected.
+
+## Stripe Connect
+
+Restaurants connect their Stripe accounts to the platform account ([Stripe Connect setup](stripe-connect.md)).
+What is built today: hosted onboarding, connecting an existing account, the account's status, and
+the operator's fee-payer setting. Card payments, refunds and their webhooks still run on each
+location's own Stripe key ([webhook failures](#stripe-webhook-failures-and-replays)). Disconnects,
+the `account.updated` event, the platform and Connect webhook endpoints, and the Dishpatch fee on
+each payment arrive with KAN-215 to KAN-219; this section grows with them.
+
+### Onboarding stuck or Stripe needs more information
+
+1. **Where it stands.** The owner opens their payments page, which reads
+   `GET /api/v1/admin/locations/{locationId}/payments/account` live from Stripe. `state` is
+   `NOT_STARTED`, `ONBOARDING` (details not submitted), `RESTRICTED` (Stripe needs something:
+   `requirementsDue` lists it), `ACTIVE` or `DISCONNECTED`. To look without the owner, read the
+   last saved status; it is only as fresh as `status_as_of`, because the app saves it when the
+   owner reads it:
+
+   ```sql
+   SELECT location_id, external_id, charges_enabled, payouts_enabled, details_submitted,
+          requirements_due, status_as_of, disconnected_at
+   FROM payment_accounts WHERE location_id = '<location id>';
+   ```
+
+2. **Start again.** The owner presses the onboarding button again
+   (`POST /api/v1/admin/locations/{locationId}/payments/onboarding`). Each call returns a new
+   single-use Stripe link for the same account, so an expired or lost link is never a problem.
+   Coming back to the return page doesn't mean Stripe has everything: the status above does.
+3. **Stripe refuses.** The call answers 502 `PAYMENT_PROVIDER_FAILED` and the app log shows
+   `Stripe could not ... (request <id>, code <code>)`. Look up the request id in the platform
+   account's Dashboard (Developers > Logs). The audit log has `PAYMENT_ACCOUNT_CREATED` and
+   `PAYMENT_ONBOARDING_STARTED` for each attempt.
+
+### A restaurant with its own Stripe account
+
+The owner connects it through Stripe's OAuth page instead of onboarding
+(`POST .../payments/connect-existing`, then Stripe sends them back to `STRIPE_OAUTH_REDIRECT_URL`,
+whose page calls `.../connect-existing/complete`). The page's link works for
+`STRIPE_OAUTH_STATE_LIFETIME` (15 minutes) and once.
+
+| Answer | Meaning | What to do |
+|---|---|---|
+| 422 `PAYMENTS_NOT_CONFIGURED` | `STRIPE_CONNECT_CLIENT_ID` is empty | Set it ([Stripe Connect setup](stripe-connect.md#restaurants-with-an-existing-stripe-account)) and restart |
+| 409 `PAYMENT_ACCOUNT_EXISTS` | The location already has an account, onboarded or connected | Use the one it has; replacing an account is not built yet |
+| 422 `PAYMENT_CONNECT_REFUSED` | The owner declined on Stripe's page, the link expired, or it was used already | Start again |
+
+The audit log records `PAYMENT_ACCOUNT_CONNECT_STARTED`, `PAYMENT_ACCOUNT_CONNECTED` and
+`PAYMENT_ACCOUNT_CONNECT_FAILED`.
+
+### A refund stays pending
+
+A refund is sent to Stripe by a background task and settles from Stripe's refund events. On a
+restaurant whose Stripe balance can't cover it, Stripe keeps it `pending` until the balance can,
+and the app shows `PENDING` until then.
+
+1. **Which refunds.**
+
+   ```sql
+   SELECT id, order_id, amount, status, external_id, failure_reason, created_at
+   FROM refunds WHERE status = 'PENDING' ORDER BY created_at;
+   ```
+
+   One with no `external_id` hasn't reached Stripe: its task is waiting or failing (the log shows
+   `Stripe could not refund ...`); see [background task backlog](#background-task-backlog). One with
+   an `external_id` waits on Stripe.
+2. **Waiting on Stripe.** In the location's Stripe Dashboard, the refund's page says why. For a low
+   balance the restaurant adds funds or waits for incoming payments; Stripe completes it on its own
+   and the refund event marks it `SUCCEEDED`. A refund Stripe gives up on becomes `FAILED` with
+   Stripe's reason in `failure_reason`; tell the restaurant what Stripe said.
+3. **Failed after it succeeded.** Stripe can fail a refund it reported as succeeded. The log shows
+   `Refund <id> failed after it succeeded; the order still shows it`, and the audit log
+   `REFUND_FAILED_AFTER_SUCCESS`. Tell the restaurant: the customer didn't get the money back.
+
+### A payment is disputed
+
+When a customer disputes a payment with their bank, the app flags the payment
+(`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
+restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows. The
+app doesn't follow the dispute after that yet, and no Dishpatch fee is taken on payments yet, so
+there is no fee to return.
+
+```sql
+SELECT id, order_id, amount, flag_reason, flagged_at FROM payments
+WHERE flagged_at IS NOT NULL ORDER BY flagged_at DESC;
+```
+
+### Change a location's fee payer
+
+Only a platform operator can, signed in with the second step and from an allowed network:
+
+1. `GET /api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees` returns the setting, a
+   preview of a sample order under each choice, and an `ETag`.
+2. `PUT` the same path with `If-Match: <ETag>` and the new `feePayer`: `CUSTOMER_PLATFORM_FEE` (the
+   default), `RESTAURANT`, or `CUSTOMER_ALL`, which needs `FEES_CUSTOMER_PAYS_ALL_ENABLED=true` and
+   otherwise answers 422 `FEE_PAYER_NOT_AVAILABLE`. A 412 means someone changed it since you read
+   it: read again.
+3. The audit log records `LOCATION_FEE_PAYER_CHANGED` with the old and new values and the operator.
+   The owner sees the setting, read-only, on their fees page.
+
+The setting is stored for new orders. Order pricing starts reading it with the order fee snapshot
+(KAN-230); until then it changes only the preview.
 
 ## Background task backlog
 
