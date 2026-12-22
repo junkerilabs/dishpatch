@@ -117,7 +117,7 @@ class StaffManagementTest {
     User squatted = unverified(Role.CUSTOMER);
 
     assertThatThrownBy(() -> staff.changeRole(caller.getId(), squatted.getId(), Role.MANAGER))
-        .satisfies(e -> assertCode(e, IdentityErrorCode.EMAIL_NOT_VERIFIED));
+        .satisfies(e -> assertCode(e, IdentityErrorCode.STAFF_EMAIL_NOT_VERIFIED));
     assertThat(squatted.getStaffRole()).isEmpty();
     verify(users, never()).saveAndFlush(any());
   }

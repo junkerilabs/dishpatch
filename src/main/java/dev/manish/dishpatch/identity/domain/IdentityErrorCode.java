@@ -44,7 +44,7 @@ public enum IdentityErrorCode implements ErrorCode {
    * A staff role was refused because the account's owner never confirmed the email address, so it
    * may belong to someone else (KAN-241). Invite the address instead.
    */
-  EMAIL_NOT_VERIFIED(HttpStatus.CONFLICT, "Email address not confirmed"),
+  STAFF_EMAIL_NOT_VERIFIED(HttpStatus.CONFLICT, "Email address not confirmed"),
 
   /** A password change named the wrong current password. */
   CURRENT_PASSWORD_INCORRECT(HttpStatus.UNPROCESSABLE_CONTENT, "Current password is incorrect"),

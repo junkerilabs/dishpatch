@@ -59,7 +59,7 @@ Managers act on every location until per-location assignments come back with KAN
 - Nobody changes a user who ranks above them, so a manager cannot demote or disable an owner.
 - Nobody changes their own role or status through these endpoints.
 - Only an account whose owner confirmed the email, or a pending invitation, gets a staff role;
-  otherwise the change is refused with `EMAIL_NOT_VERIFIED` (KAN-241). Inviting the address of an
+  otherwise the change is refused with `STAFF_EMAIL_NOT_VERIFIED` (KAN-241). Inviting the address of an
   unconfirmed customer account takes the account over for the invited person: its password stops
   working, its sessions end and the invitation link goes to the inbox
   (`UNVERIFIED_ACCOUNT_CLAIMED`). A confirmed account's address is refused with

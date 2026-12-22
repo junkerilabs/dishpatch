@@ -260,7 +260,7 @@ public class StaffManagement {
     requireWithin(user, authority);
     if (!user.mayHoldStaffRole()) {
       throw new DomainException(
-          IdentityErrorCode.EMAIL_NOT_VERIFIED,
+          IdentityErrorCode.STAFF_EMAIL_NOT_VERIFIED,
           "The person has not confirmed their email address; invite the address instead");
     }
     if (user.getStaffRole().filter(Role.OWNER::equals).isPresent() && role != Role.OWNER) {

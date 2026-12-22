@@ -208,7 +208,7 @@ class UserManagementIT {
     as(owner, put(rolePath(squatted.getId())).content("{\"role\": \"MANAGER\"}"))
         .andExpect(status().isConflict())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+        .andExpect(jsonPath("$.code").value("STAFF_EMAIL_NOT_VERIFIED"));
     assertThat(asTenant(() -> users.findWithRolesById(squatted.getId())).orElseThrow().getRoles())
         .containsExactly(Role.CUSTOMER);
   }
