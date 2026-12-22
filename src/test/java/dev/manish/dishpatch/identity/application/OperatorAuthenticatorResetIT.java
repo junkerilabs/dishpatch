@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.identity.application;
 
-import static dev.manish.dishpatch.support.Mailbox.text;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -134,8 +133,13 @@ class OperatorAuthenticatorResetIT {
         .contains(
             "OPERATOR_SECURITY_ALERT action=OPERATOR_TOTP_RESET_BREAK_GLASS operator=%s actor=-"
                 .formatted(operator.getId()));
-    assertThat(text(mailbox.await("Platform operator security alert", operator.getEmail())))
-        .contains("reset with the break-glass command");
+    // The lockout above sends its own alert with the same subject, so wait for this one.
+    assertThat(
+            mailbox.await(
+                "Platform operator security alert",
+                operator.getEmail(),
+                "reset with the break-glass command"))
+        .isNotNull();
   }
 
   @Test

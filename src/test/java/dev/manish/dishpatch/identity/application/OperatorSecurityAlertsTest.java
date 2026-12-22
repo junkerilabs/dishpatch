@@ -9,6 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
+import com.github.kagkarlsson.scheduler.serializer.Jackson3Serializer;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import dev.manish.dishpatch.identity.application.OperatorSecurityAlerts.OperatorAlert;
 import dev.manish.dishpatch.identity.domain.Operator;
@@ -18,6 +19,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
 import dev.manish.dishpatch.support.TestData;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -117,18 +119,21 @@ class OperatorSecurityAlertsTest {
   }
 
   @Test
-  void taskData_holdsIdsOnly_neverAnAddress() {
+  void taskData_asStored_holdsNoAddress() {
     alerts.onOperatorAuditEvent(
         onOperator("OPERATOR_TOTP_ENROLLED", Outcome.SUCCESS, first.getId()));
 
-    assertThat(OperatorAlert.class.getRecordComponents())
-        .extracting(component -> component.getName())
-        .noneMatch(name -> name.toLowerCase().contains("email"));
+    // What the scheduler writes to scheduled_tasks, with the serializer it is built with.
+    Jackson3Serializer serializer = new Jackson3Serializer();
     assertThat(scheduled(2))
-        .allSatisfy(alert ->
-            assertThat(alert.toString())
-                .doesNotContain(first.getEmail())
-                .doesNotContain(second.getEmail()));
+        .allSatisfy(alert -> {
+          String stored = new String(serializer.serialize(alert), StandardCharsets.UTF_8);
+          assertThat(stored)
+              .contains(alert.operatorId().toString())
+              .doesNotContain(first.getEmail())
+              .doesNotContain(second.getEmail())
+              .doesNotContain("@");
+        });
   }
 
   @Test

@@ -19,19 +19,18 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class OperatorSecurityAlertConfiguration {
 
-  private static final Clock CLOCK = Clock.systemUTC();
-
   /**
    * Logs the alerts and schedules their emails.
    *
    * @param scheduler db-scheduler's client
    * @param operators the operator table
+   * @param clock the application's clock
    * @return the event listener
    */
   @Bean
   OperatorSecurityAlerts operatorSecurityAlerts(
-      SchedulerClient scheduler, OperatorRepository operators) {
-    return new OperatorSecurityAlerts(scheduler, operators, CLOCK);
+      SchedulerClient scheduler, OperatorRepository operators, Clock clock) {
+    return new OperatorSecurityAlerts(scheduler, operators, clock);
   }
 
   /**
