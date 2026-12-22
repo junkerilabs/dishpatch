@@ -40,8 +40,10 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -102,8 +104,12 @@ class ExistingAccountConnectionTest {
 
     assertThat(link.url().getHost()).isEqualTo("connect.stripe.com");
     assertThat(link.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
-    verify(states).saveAndFlush(any(ConnectState.class));
-    verify(states, never()).findByTokenHash(issued.get());
+    ArgumentCaptor<ConnectState> saved = ArgumentCaptor.forClass(ConnectState.class);
+    verify(states).saveAndFlush(saved.capture());
+    assertThat(saved.getValue())
+        .extracting("tokenHash")
+        .isEqualTo(OpaqueTokens.hash(issued.get()))
+        .isNotEqualTo(issued.get());
     verify(events).publishEvent(audit(ExistingAccountConnection.CONNECT_STARTED));
   }
 
@@ -128,17 +134,47 @@ class ExistingAccountConnectionTest {
   @Test
   void complete_forAnotherOwnerOrForgedState_changesNothing() {
     connection.start(locationId, ownerId);
+    UUID anotherOwner = UUID.randomUUID();
 
     assertRefused(
         () ->
             connection.complete(
-                locationId, UUID.randomUUID(), new Answer(issued.get(), "ac_code", null)),
+                locationId, anotherOwner, new Answer(issued.get(), "ac_code", null)),
         PaymentErrorCode.PAYMENT_CONNECT_REFUSED);
     assertRefused(
         () -> connection.complete(locationId, ownerId, new Answer("forged", "ac_code", null)),
         PaymentErrorCode.PAYMENT_CONNECT_REFUSED);
     verify(authorization, never()).exchange(anyString());
     verify(accounts, never()).saveAndFlush(any());
+    // One failure each: the other owner's, then the forged state's.
+    verify(events).publishEvent(audit(ExistingAccountConnection.CONNECT_FAILED, anotherOwner));
+    verify(events).publishEvent(audit(ExistingAccountConnection.CONNECT_FAILED));
+  }
+
+  @Test
+  void complete_whenStripeRefusesTheCode_isAuditedAsFailed() {
+    connection.start(locationId, ownerId);
+    when(authorization.exchange("ac_expired"))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_CONNECT_REFUSED, "expired"));
+
+    assertRefused(
+        () ->
+            connection.complete(locationId, ownerId, new Answer(issued.get(), "ac_expired", null)),
+        PaymentErrorCode.PAYMENT_CONNECT_REFUSED);
+    verify(events).publishEvent(audit(ExistingAccountConnection.CONNECT_FAILED));
+    verify(accounts, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void complete_thatLosesTheRaceForTheState_isRefusedAndAudited() {
+    // The commit of the other callback's use of the state wins; this one's fails the same way.
+    when(states.findByTokenHash(OpaqueTokens.hash("raced")))
+        .thenThrow(new ObjectOptimisticLockingFailureException(ConnectState.class, "state"));
+
+    assertRefused(
+        () -> connection.complete(locationId, ownerId, new Answer("raced", "ac_code", null)),
+        PaymentErrorCode.PAYMENT_CONNECT_REFUSED);
+    verify(authorization, never()).exchange(anyString());
     verify(events).publishEvent(audit(ExistingAccountConnection.CONNECT_FAILED));
   }
 
@@ -189,9 +225,13 @@ class ExistingAccountConnectionTest {
   }
 
   private AuditEvent audit(String action) {
+    return audit(action, ownerId);
+  }
+
+  private AuditEvent audit(String action, UUID actor) {
     return argThat((AuditEvent event) ->
         event.action().equals(action)
-            && event.actorId().equals(ownerId)
+            && event.actorId().equals(actor)
             && event.targetId().equals(locationId.toString()));
   }
 

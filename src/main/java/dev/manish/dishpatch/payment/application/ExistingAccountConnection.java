@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -129,24 +130,44 @@ public class ExistingAccountConnection {
    */
   public PaymentAccount complete(UUID locationId, UUID ownerId, Answer answer) {
     requireLocation(locationId);
-    Instant now = clock.instant();
-    boolean valid =
-        Boolean.TRUE.equals(
-            transactions.execute(status ->
-                states
-                    .findByTokenHash(OpaqueTokens.hash(answer.state()))
-                    .map(state -> state.use(locationId, ownerId, now))
-                    .orElse(false)));
-    if (!valid || answer.code() == null || answer.code().isBlank()) {
-      transactions.executeWithoutResult(
-          status -> audit(CONNECT_FAILED, AuditEvent.Outcome.FAILURE, ownerId, locationId));
+    if (!claim(answer.state(), locationId, ownerId)
+        || answer.code() == null
+        || answer.code().isBlank()) {
+      auditFailure(ownerId, locationId);
       throw refused(
           answer.declined()
               ? "The Stripe account was not connected because access was declined."
               : "This connection link has expired or was already used. Please start again.");
     }
+    try {
+      return connect(locationId, ownerId, answer.code());
+    } catch (RuntimeException failure) {
+      auditFailure(ownerId, locationId);
+      throw failure;
+    }
+  }
+
+  /**
+   * Uses the state once. A second callback with the same state that loses the race on the row's
+   * version is refused like a used state.
+   */
+  private boolean claim(String state, UUID locationId, UUID ownerId) {
+    Instant now = clock.instant();
+    try {
+      return Boolean.TRUE.equals(
+          transactions.execute(status ->
+              states
+                  .findByTokenHash(OpaqueTokens.hash(state))
+                  .map(found -> found.use(locationId, ownerId, now))
+                  .orElse(false)));
+    } catch (OptimisticLockingFailureException usedMeanwhile) {
+      return false;
+    }
+  }
+
+  private PaymentAccount connect(UUID locationId, UUID ownerId, String code) {
     requireNoAccount(locationId);
-    String accountId = authorization.exchange(answer.code());
+    String accountId = authorization.exchange(code);
     PaymentAccount.AccountStatus accountStatus = stripe.status(accountId);
     Instant asOf = clock.instant();
     try {
@@ -164,6 +185,11 @@ public class ExistingAccountConnection {
           PaymentErrorCode.PAYMENT_ACCOUNT_EXISTS,
           "This Stripe account or location is already connected.");
     }
+  }
+
+  private void auditFailure(UUID ownerId, UUID locationId) {
+    transactions.executeWithoutResult(
+        status -> audit(CONNECT_FAILED, AuditEvent.Outcome.FAILURE, ownerId, locationId));
   }
 
   private void requireLocation(UUID locationId) {
