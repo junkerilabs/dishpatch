@@ -73,7 +73,8 @@ services:
       # Cloudflare Turnstile's secret key for this site; the prod profile has no default.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in deploy/.env}
       # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are
-      # encrypted with. STARTTLS is required unless MAIL_STARTTLS=false.
+      # encrypted with. Mail needs MAIL_STARTTLS or MAIL_IMPLICIT_TLS: the app refuses to start
+      # with both off, except for staging's Mailpit (KAN-270).
       MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
       MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
@@ -84,7 +85,8 @@ services:
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
       SECRETS_KEYSET: ${SECRETS_KEYSET:?Set SECRETS_KEYSET in deploy/.env}
       # The printers' MQTT broker (KAN-205) and the worker account on it. Printing stays off until
-      # PRINTING_ENABLED=true; TLS on 8883 is the default.
+      # PRINTING_ENABLED=true; TLS on 8883 is required, so the app refuses to start with
+      # MQTT_TLS=false (KAN-270).
       PRINTING_ENABLED: ${PRINTING_ENABLED:-false}
       MQTT_HOST: ${MQTT_HOST:-}
       MQTT_PORT: ${MQTT_PORT:-8883}
