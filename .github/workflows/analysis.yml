@@ -47,8 +47,9 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      # Takes the pull request number from the artifact, then accepts it only if GitHub says that
-      # pull request's head is the commit this build ran for.
+      # Takes the pull request number and merge commit from the artifact, then accepts them only if
+      # GitHub says that pull request's head is the commit this build ran for and its merge commit
+      # is the one the build compiled.
       - name: Find the pull request
         id: pr
         if: steps.input.outcome == 'success'
@@ -65,6 +66,13 @@ jobs:
           pr="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${number}")"
           if [ "$(jq -r .head.sha <<< "$pr")" != "$HEAD_SHA" ]; then
             echo "Pull request #${number} has moved on from this build's commit; skipping."
+            exit 0
+          fi
+          # The build ran the pull request's code, so its merge commit is checked against the one
+          # GitHub made: otherwise a pull request could have another, clean commit analysed in its
+          # place. After main moves, GitHub's merge commit changes and the next build matches again.
+          if [ "$(jq -r .merge_commit_sha <<< "$pr")" != "$merge_sha" ]; then
+            echo "Pull request #${number}'s merge commit is not the one this build compiled; skipping."
             exit 0
           fi
           # Branch names come from the pull request's author: only plain names are passed on.
