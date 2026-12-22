@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,6 +21,9 @@ import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.location.LocationOrdering;
 import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
+import dev.manish.dishpatch.loyalty.LoyaltyOrders;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
@@ -82,6 +87,8 @@ class CheckoutTest {
   private final OrderRepository orders = mock();
   private final OrderQueries queries = mock();
   private final IdempotentRequests idempotentRequests = mock();
+  private final LoyaltyQuotes loyaltyQuotes = mock();
+  private final LoyaltyOrders loyalty = mock();
   private final Checkout checkout =
       new Checkout(
           carts,
@@ -90,6 +97,8 @@ class CheckoutTest {
           coupons,
           couponUsage,
           new OrderPricing(),
+          loyaltyQuotes,
+          loyalty,
           numbers,
           placement,
           orders,
@@ -106,6 +115,10 @@ class CheckoutTest {
             new IdempotentResponse<>(
                 HttpStatus.CREATED, ((Supplier<Object>) call.getArgument(3)).get(), false));
     when(carts.check(any())).thenAnswer(call -> checked(call.getArgument(0)));
+    when(loyalty.place(any()))
+        .thenAnswer(call ->
+            LoyaltyOrders.Placed.none(
+                call.<LoyaltyOrders.OrderLoyalty>getArgument(0).subtotalAfterCoupon()));
     when(locations.charges(LOCATION))
         .thenReturn(new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false));
     when(profiles.find(LOCATION))
@@ -193,6 +206,112 @@ class CheckoutTest {
   }
 
   @Test
+  void customersPoints_comeOffBeforeTax_withTheCoupon_andAreSpentWithTheOrder() {
+    UUID coupon = UUID.randomUUID();
+    when(coupons.check(any())).thenReturn(new CouponQuote(coupon, "SAVE2", usd("2.00")));
+    when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
+    doReturn(new LoyaltyOrders.Placed(usd("5.00"), 100, null, new LoyaltyQuotes.Earn(0, List.of())))
+        .when(loyalty)
+        .place(any());
+
+    checkout.place(withPoints(100, "SAVE2"), new OrderCustomer.SignedIn(CUSTOMER), "k10");
+
+    // 20.00 less 2.00 coupon and 5.00 points: tax 8% of 13.00 is 1.04.
+    NewOrder written = written();
+    assertThat(written.breakdown().discount()).isEqualTo(usd("7.00"));
+    assertThat(written.breakdown().tax()).isEqualTo(usd("1.04"));
+    ArgumentCaptor<LoyaltyQuotes.QuoteRequest> quoted =
+        ArgumentCaptor.forClass(LoyaltyQuotes.QuoteRequest.class);
+    verify(loyaltyQuotes).quote(quoted.capture());
+    assertThat(quoted.getValue().subtotalAfterCoupon()).isEqualTo(usd("18.00"));
+    assertThat(quoted.getValue().zone()).isEqualTo(ZoneId.of("America/New_York"));
+    assertThat(quoted.getValue().lines().getFirst().basePrice()).isEqualTo(usd("9.00"));
+    assertThat(quoted.getValue().lines().getFirst().lineTotal()).isEqualTo(usd("20.00"));
+    ArgumentCaptor<LoyaltyOrders.OrderLoyalty> spent =
+        ArgumentCaptor.forClass(LoyaltyOrders.OrderLoyalty.class);
+    verify(loyalty).place(spent.capture());
+    assertThat(spent.getValue().orderId()).isEqualTo(ORDER);
+    assertThat(spent.getValue().customerId()).isEqualTo(CUSTOMER);
+    assertThat(spent.getValue().redeemPoints()).isEqualTo(100);
+    assertThat(spent.getValue().subtotalAfterCoupon()).isEqualTo(usd("18.00"));
+  }
+
+  @Test
+  void noLoyaltyChoice_asksForNoQuote_butStillRecordsWhatTheOrderEarns() {
+    checkout.place(
+        order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null),
+        new OrderCustomer.SignedIn(CUSTOMER),
+        "k11");
+
+    verify(loyaltyQuotes, never()).quote(any());
+    verify(loyalty).place(any());
+    assertThat(written().breakdown().discount()).isEqualTo(usd("0.00"));
+  }
+
+  @Test
+  void unusableChoice_isPricedWithout_andLeftToPlacementToRefuse() {
+    when(loyaltyQuotes.quote(any()))
+        .thenReturn(
+            new LoyaltyQuotes.Quote(
+                true,
+                null,
+                List.of(),
+                null,
+                new LoyaltyQuotes.Selection(
+                    null, 5_000, usd("0.00"), LoyaltyQuotes.Unavailable.NOT_ENOUGH_POINTS),
+                new LoyaltyQuotes.Earn(0, List.of())));
+    doThrow(new DomainException(LoyaltyErrorCode.LOYALTY_INSUFFICIENT_POINTS, "Too few"))
+        .when(loyalty)
+        .place(any());
+
+    assertCode(
+        () -> checkout.place(withPoints(5_000, null), new OrderCustomer.SignedIn(CUSTOMER), "k12"),
+        LoyaltyErrorCode.LOYALTY_INSUFFICIENT_POINTS);
+    assertThat(written().breakdown().discount()).isEqualTo(usd("0.00"));
+  }
+
+  @Test
+  void pointsThatChangeBeforeTheyAreSpent_placeNoOrder() {
+    when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
+    doReturn(new LoyaltyOrders.Placed(usd("2.50"), 50, null, new LoyaltyQuotes.Earn(0, List.of())))
+        .when(loyalty)
+        .place(any());
+
+    assertCode(
+        () -> checkout.place(withPoints(100, null), new OrderCustomer.SignedIn(CUSTOMER), "k13"),
+        OrderErrorCode.LOYALTY_DISCOUNT_CHANGED);
+  }
+
+  @Test
+  void placeOrder_refusesNegativePoints() {
+    assertThatThrownBy(() ->
+            new PlaceOrder(pickupCart(), PaymentMethod.ONLINE, null, null, null, null, null, -1))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static LoyaltyQuotes.Quote quoteTakingOff(Money discount) {
+    return new LoyaltyQuotes.Quote(
+        true,
+        null,
+        List.of(),
+        null,
+        new LoyaltyQuotes.Selection(null, 100, discount, null),
+        new LoyaltyQuotes.Earn(0, List.of()));
+  }
+
+  private static PlaceOrder withPoints(int points, String coupon) {
+    return new PlaceOrder(
+        pickupCart(),
+        PaymentMethod.ONLINE,
+        BigDecimal.ZERO,
+        Optional.ofNullable(coupon),
+        "",
+        null,
+        null,
+        points);
+  }
+
+  @Test
   void guestsCoupon_isNeverFirstOrder() {
     when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
 
@@ -250,7 +369,9 @@ class CheckoutTest {
             BigDecimal.ZERO,
             Optional.empty(),
             "",
-            null);
+            null,
+            null,
+            0);
 
     assertCode(
         () -> checkout.place(pointOnly, GUEST, "k7"), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
@@ -265,7 +386,9 @@ class CheckoutTest {
             new BigDecimal("1.005"),
             Optional.empty(),
             "",
-            null);
+            null,
+            null,
+            0);
 
     assertCode(() -> checkout.place(order, GUEST, "k8"), PricingErrorCode.TIP_SCALE);
     verify(numbers, never()).next(any(), any(), any(), any());
@@ -306,20 +429,24 @@ class CheckoutTest {
         new BigDecimal("3.00"),
         Optional.ofNullable(coupon),
         "",
-        fulfillment == Fulfillment.DELIVERY ? "Ring twice" : null);
+        fulfillment == Fulfillment.DELIVERY ? "Ring twice" : null,
+        null,
+        0);
   }
 
   @Test
   void placeOrder_readsMissingTipCouponAndNoteAsNone_andNeedsCartAndPaymentMethod() {
-    PlaceOrder order = new PlaceOrder(pickupCart(), PaymentMethod.ONLINE, null, null, null, null);
+    PlaceOrder order =
+        new PlaceOrder(pickupCart(), PaymentMethod.ONLINE, null, null, null, null, null, 0);
 
     assertThat(order.tip()).isEqualByComparingTo(BigDecimal.ZERO);
     assertThat(order.couponCode()).isEmpty();
     assertThat(order.specialInstructions()).isEmpty();
     assertThat(order.deliveryInstructions()).isNull();
-    assertThatThrownBy(() -> new PlaceOrder(null, PaymentMethod.ONLINE, null, null, null, null))
+    assertThatThrownBy(
+            () -> new PlaceOrder(null, PaymentMethod.ONLINE, null, null, null, null, null, 0))
         .isInstanceOf(NullPointerException.class);
-    assertThatThrownBy(() -> new PlaceOrder(pickupCart(), null, null, null, null, null))
+    assertThatThrownBy(() -> new PlaceOrder(pickupCart(), null, null, null, null, null, null, 0))
         .isInstanceOf(NullPointerException.class);
   }
 

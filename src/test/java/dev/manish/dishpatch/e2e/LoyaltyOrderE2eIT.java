@@ -1,0 +1,297 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.LocationSettings;
+import dev.manish.dishpatch.location.domain.OpeningWindow;
+import dev.manish.dishpatch.location.domain.OrderingRules;
+import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.application.OrderStatuses;
+import dev.manish.dishpatch.payment.RefundSucceeded;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
+import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.Currency;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient.BodyContentSpec;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Loyalty points on real orders (KAN-123, KAN-124, BR-015, ADR 0018): a member pays with points at
+ * checkout, taken off before tax; an online order earns when it is paid and a cash order when it is
+ * picked up; a cancel gives the spent points back; a partial refund takes back what was earned and
+ * a full refund then gives back what was spent. Status changes and refund settlement have no HTTP
+ * endpoint of their own here, so the test drives them through the services the payment provider's
+ * webhook and the staff screens use.
+ */
+class LoyaltyOrderE2eIT extends ApiE2eTest {
+
+  private static final String SETTINGS = "/api/v1/loyalty/settings";
+  private static final String PHONE = "+12125550123";
+
+  @Autowired private LocationRepository locations;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private ModifierGroupRepository groups;
+  @Autowired private TransactionTemplate transactions;
+  @Autowired private OrderStatuses statuses;
+  @Autowired private ApplicationEventPublisher events;
+  @Autowired private DataSource dataSource;
+
+  private Tenant tenant;
+  private UUID location;
+  private OrderMenu menu;
+  private UUID customerId;
+  private ApiSession customer;
+
+  @BeforeEach
+  void openLocationWithProgramAndMember() {
+    tenant = newTenant();
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              location = locations.save(openLocation()).getId();
+              menu = OrderMenu.save(categories, items, groups);
+              return null;
+            }));
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .send(HttpMethod.PUT, SETTINGS, settings(), headers -> headers.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+    String email = newEmail();
+    customerId = saveUser(tenant, email, Role.CUSTOMER).getId();
+    customer = browser(tenant);
+    customer.signIn(email, PASSWORD);
+    owner
+        .post(
+            "/api/v1/loyalty/members/%s/adjustments".formatted(customerId),
+            Map.of("points", 200, "reason", "Welcome"))
+        .expectStatus()
+        .isOk();
+  }
+
+  @Test
+  void pointsPaidAtCheckout_comeOffBeforeTax_earnOnPayment_andRefundsTakeThemBack() {
+    // 21.50 less 5.00 for 100 points: tax 8% of 16.50 is 1.32, plus the 1.00 fee and 2.40 tip.
+    String orderId =
+        placed(
+            place(customer, "pts-1", order("ONLINE", 100))
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .jsonPath("$.totals.discount")
+                .isEqualTo("5.00")
+                .jsonPath("$.totals.tax")
+                .isEqualTo("1.32")
+                .jsonPath("$.totals.total")
+                .isEqualTo("21.22"));
+    assertThat(balance()).isEqualTo(100);
+
+    inTenant(() -> statuses.recordPaymentReceived(UUID.fromString(orderId)));
+    // Two points a dollar on the 16.50 paid after the points.
+    assertThat(balance()).isEqualTo(133);
+    inTenant(() -> statuses.recordPaymentReceived(UUID.fromString(orderId)));
+    assertThat(balance()).isEqualTo(133);
+
+    refund(orderId, false);
+    assertThat(balance()).isEqualTo(100);
+    refund(orderId, true);
+    assertThat(balance()).isEqualTo(200);
+  }
+
+  @Test
+  void cashOrder_earnsWhenPickedUp_andCancelGivesSpentPointsBack() {
+    String cash = placed(place(customer, "cash-1", order("CASH_ON_PICKUP", 0)));
+    assertThat(balance()).isEqualTo(200);
+    inTenant(() -> statuses.changeBySystem(UUID.fromString(cash), OrderStatus.PICKED_UP, "Paid"));
+    assertThat(balance()).isEqualTo(243);
+
+    String cancelled = placed(place(customer, "cash-2", order("CASH_ON_PICKUP", 100)));
+    assertThat(balance()).isEqualTo(143);
+    inTenant(() ->
+        statuses.changeBySystem(UUID.fromString(cancelled), OrderStatus.CANCELLED, "Changed"));
+    assertThat(balance()).isEqualTo(243);
+  }
+
+  @Test
+  void pointsTheMemberCannotUse_orPointsFromGuests_placeNoOrder() {
+    place(customer, "too-many", order("ONLINE", 1_000)).expectStatus().isEqualTo(422);
+    Map<String, Object> guest = new HashMap<>(order("ONLINE", 100));
+    guest.put(
+        "guest", Map.of("name", TestData.fullName(), "email", TestData.email(), "phone", PHONE));
+    place(browser(tenant), "guest-pts", guest)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_SIGN_IN_REQUIRED");
+
+    assertThat(balance()).isEqualTo(200);
+    assertThat(
+            jdbc()
+                .sql("select count(*) from orders where tenant_id = :tenantId")
+                .param("tenantId", tenant.getId())
+                .query(Integer.class)
+                .single())
+        .isZero();
+  }
+
+  private void refund(String orderId, boolean paidBackInFull) {
+    inTenant(() -> {
+      events.publishEvent(
+          new RefundSucceeded(
+              UUID.randomUUID(),
+              UUID.fromString(orderId),
+              location,
+              Money.of("1.00", "USD"),
+              paidBackInFull));
+      return null;
+    });
+  }
+
+  private <T> void inTenant(Supplier<T> work) {
+    TwoTenants.as(tenant, () -> transactions.execute(status -> work.get()));
+  }
+
+  private int balance() {
+    return jdbc()
+        .sql(
+            """
+            select coalesce(max(balance), 0) from loyalty_members
+             where tenant_id = :tenantId and user_id = :userId
+            """)
+        .param("tenantId", tenant.getId())
+        .param("userId", customerId)
+        .query(Integer.class)
+        .single();
+  }
+
+  private JdbcClient jdbc() {
+    return JdbcClient.create(dataSource);
+  }
+
+  private static String placed(ResponseSpec response) {
+    byte[] body = response.expectStatus().isCreated().expectBody().returnResult().getResponseBody();
+    return JsonMapper.shared().readTree(body).get("id").asString();
+  }
+
+  private static String placed(BodyContentSpec body) {
+    return JsonMapper.shared().readTree(body.returnResult().getResponseBody()).get("id").asString();
+  }
+
+  private ResponseSpec place(ApiSession session, String key, Map<String, Object> body) {
+    return session.send(
+        HttpMethod.POST,
+        "/api/v1/locations/%s/orders".formatted(location),
+        body,
+        headers -> headers.set(IdempotentRequest.HEADER, key));
+  }
+
+  /** Two burgers and a cola for pickup with a 2.40 tip: 21.50, tax 1.72, fee 1.00. */
+  private Map<String, Object> order(String paymentMethod, int redeemPoints) {
+    Map<String, Object> body = new HashMap<>();
+    body.put("fulfillment", "PICKUP");
+    body.put("paymentMethod", paymentMethod);
+    body.put("tip", "2.40");
+    body.put(
+        "lines",
+        List.of(
+            Map.of("itemId", menu.burgerId(), "quantity", 2),
+            Map.of("itemId", menu.colaId(), "quantity", 1)));
+    if (redeemPoints > 0) {
+      body.put("redeemPoints", redeemPoints);
+    }
+    return body;
+  }
+
+  /** Two points a dollar; 100 points pay 5.00, at most half the order; no signup bonus. */
+  private Map<String, Object> settings() {
+    return Map.ofEntries(
+        Map.entry("enabled", true),
+        Map.entry("pointsPerDollar", "2.00"),
+        Map.entry("pointsDiscountEnabled", true),
+        Map.entry("redeemPoints", 100),
+        Map.entry("redeemValue", "5.00"),
+        Map.entry("minRedeemPoints", 100),
+        Map.entry("maxRedeemPercent", 50),
+        Map.entry("signupBonus", 0),
+        Map.entry("tiersEnabled", false),
+        Map.entry("tierWindowMonths", 12),
+        Map.entry("expiryEnabled", false),
+        Map.entry("expiryMonths", 12),
+        Map.entry("locationIds", List.of(location.toString())));
+  }
+
+  private static Location openLocation() {
+    Location location =
+        new Location(
+            "main-street",
+            "Main Street",
+            new PostalAddress("1 Main St", null, "New York", "NY", "10001", "US"),
+            PHONE,
+            ZoneId.of("America/New_York"),
+            Currency.getInstance("USD"),
+            "MS-");
+    // Open every hour of every day with no last-order buffer, so the test never meets closing time.
+    location.replaceWeeklyHours(
+        Arrays.stream(DayOfWeek.values())
+            .map(day -> new OpeningWindow(day, LocalTime.MIDNIGHT, LocalTime.MIDNIGHT))
+            .toList());
+    BigDecimal zero = new BigDecimal("0.00");
+    location.changeOrderingRules(
+        new OrderingRules(
+            new BigDecimal("0.08"),
+            new BigDecimal("1.00"),
+            new BigDecimal("4.00"),
+            zero,
+            null,
+            null,
+            30,
+            null,
+            null,
+            0,
+            true,
+            true));
+    LocationSettings defaults = LocationSettings.defaults();
+    location.changeSettings(
+        new LocationSettings(
+            new LocationSettings.PaymentMethods(true, false, true),
+            defaults.tips(),
+            defaults.socialLinks(),
+            defaults.sendOrderEmails()));
+    return location;
+  }
+}

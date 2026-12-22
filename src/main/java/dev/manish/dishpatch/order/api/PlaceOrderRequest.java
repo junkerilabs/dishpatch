@@ -33,6 +33,9 @@ import java.util.UUID;
  * @param couponCode a store coupon's code, when the customer has one
  * @param specialInstructions a note for the whole order, saved as typed
  * @param guest the guest's details, for an order placed without signing in only
+ * @param rewardId the loyalty reward to use, for a signed-in member only; none when left out
+ * @param redeemPoints the loyalty points to pay with, for a signed-in member only; none when left
+ *     out. Use a reward or points, not both.
  */
 @Schema(name = "PlaceOrderRequest")
 record PlaceOrderRequest(
@@ -43,7 +46,12 @@ record PlaceOrderRequest(
     @Schema(type = "string") BigDecimal tip,
     @Size(max = 50) String couponCode,
     @Size(max = Cart.MAX_INSTRUCTIONS) String specialInstructions,
-    @Valid GuestDetails guest) {
+    @Valid GuestDetails guest,
+    UUID rewardId,
+    @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints) {
+
+  /** More points than any balance holds, so a larger number is a mistake. */
+  static final int MAX_REDEEM_POINTS = 10_000_000;
 
   PlaceOrder toPlaceOrder(UUID locationId) {
     return new PlaceOrder(
@@ -56,7 +64,9 @@ record PlaceOrderRequest(
         tip == null ? BigDecimal.ZERO : tip,
         Optional.ofNullable(couponCode).filter(code -> !code.isBlank()),
         Objects.requireNonNullElse(specialInstructions, ""),
-        delivery == null ? null : delivery.instructions());
+        delivery == null ? null : delivery.instructions(),
+        rewardId,
+        redeemPoints == null ? 0 : redeemPoints);
   }
 
   /**
