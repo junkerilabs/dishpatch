@@ -4176,6 +4176,95 @@
         "tags" : [ "public-menu-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/orders" : {
+      "post" : {
+        "operationId" : "placeOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PlaceOrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "Placed",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true on a retry",
+                "style" : "simple"
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Place an order as a customer or a guest",
+        "tags" : [ "checkout-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/orders/{orderId}/print-jobs" : {
       "get" : {
         "operationId" : "listOrderPrintJobs",
@@ -10928,6 +11017,177 @@
         "tags" : [ "modifier-group-controller" ]
       }
     },
+    "/api/v1/orders" : {
+      "get" : {
+        "operationId" : "listOrders",
+        "parameters" : [ {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Only this status",
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+          }
+        }, {
+          "description" : "Only pickup or delivery orders",
+          "in" : "query",
+          "name" : "fulfillment",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          }
+        }, {
+          "description" : "Only orders placed at or after this time",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "description" : "Only orders placed before this time",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "description" : "Only the order with this number",
+          "in" : "query",
+          "name" : "orderNumber",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most orders on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the orders the caller may see, newest first",
+        "tags" : [ "order-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}" : {
+      "get" : {
+        "operationId" : "getOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The order's version, for a conditional status change",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read one order with its status history",
+        "tags" : [ "order-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/payment" : {
       "post" : {
         "operationId" : "startOrderPayment",
@@ -15473,6 +15733,28 @@
           }
         }
       },
+      "GuestDetailsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "phone" : {
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "\\+[1-9][0-9]{6,14}"
+          }
+        },
+        "required" : [ "email", "name", "phone" ]
+      },
       "HistoryEntry" : {
         "type" : "object",
         "properties" : {
@@ -16482,6 +16764,351 @@
         },
         "required" : [ "closesAt", "day", "opensAt" ]
       },
+      "OrderAddress" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string"
+          },
+          "countryCode" : {
+            "type" : "string"
+          },
+          "instructions" : {
+            "type" : "string"
+          },
+          "line1" : {
+            "type" : "string"
+          },
+          "line2" : {
+            "type" : "string"
+          },
+          "postalCode" : {
+            "type" : "string"
+          },
+          "region" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OrderAddressRequest" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "countryCode" : {
+            "type" : "string",
+            "example" : "US",
+            "minLength" : 1,
+            "pattern" : "[A-Z]{2}"
+          },
+          "line1" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "line2" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "postalCode" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
+          "region" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "OrderDeliveryRequest" : {
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "$ref" : "#/components/schemas/OrderAddressRequest"
+          },
+          "instructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "latitude" : {
+            "type" : "number",
+            "format" : "double",
+            "maximum" : 90,
+            "minimum" : -90
+          },
+          "longitude" : {
+            "type" : "number",
+            "format" : "double",
+            "maximum" : 180,
+            "minimum" : -180
+          }
+        },
+        "required" : [ "address" ]
+      },
+      "OrderGuest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OrderHistoryEntry" : {
+        "type" : "object",
+        "properties" : {
+          "changedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "changedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "from" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "to" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+          }
+        }
+      },
+      "OrderItem" : {
+        "type" : "object",
+        "properties" : {
+          "itemName" : {
+            "type" : "string"
+          },
+          "lineTotal" : {
+            "type" : "string"
+          },
+          "modifiers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderItemChoice"
+            }
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "specialInstructions" : {
+            "type" : "string"
+          },
+          "unitPrice" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OrderItemChoice" : {
+        "type" : "object",
+        "properties" : {
+          "choiceName" : {
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "priceDelta" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OrderLineRequest" : {
+        "type" : "object",
+        "properties" : {
+          "choiceIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid"
+            },
+            "maxItems" : 100,
+            "minItems" : 0
+          },
+          "itemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "quantity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 50,
+            "minimum" : 1
+          },
+          "specialInstructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "itemId" ]
+      },
+      "OrderPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "orders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderSummaryResponse"
+            }
+          }
+        }
+      },
+      "OrderResponse" : {
+        "type" : "object",
+        "properties" : {
+          "customerId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "deliveryAddress" : {
+            "$ref" : "#/components/schemas/OrderAddress"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "guest" : {
+            "$ref" : "#/components/schemas/OrderGuest"
+          },
+          "history" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderHistoryEntry"
+            }
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderItem"
+            }
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "payment" : {
+            "type" : "string",
+            "enum" : [ "PAID", "AWAITING_CARD_PAYMENT", "CASH_DUE", "PARTIALLY_REFUNDED", "REFUNDED" ]
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "specialInstructions" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/OrderTotals"
+          }
+        }
+      },
+      "OrderSummaryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "guestName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "payment" : {
+            "type" : "string",
+            "enum" : [ "PAID", "AWAITING_CARD_PAYMENT", "CASH_DUE", "PARTIALLY_REFUNDED", "REFUNDED" ]
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+          },
+          "total" : {
+            "type" : "string"
+          }
+        }
+      },
+      "OrderTotals" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "deliveryFee" : {
+            "type" : "string"
+          },
+          "discount" : {
+            "type" : "string"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "serviceFee" : {
+            "type" : "string"
+          },
+          "subtotal" : {
+            "type" : "string"
+          },
+          "tax" : {
+            "type" : "string"
+          },
+          "tip" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "string"
+          }
+        }
+      },
       "PageMetadata" : {
         "type" : "object",
         "properties" : {
@@ -16818,6 +17445,47 @@
             "enum" : [ "REQUIRES_PAYMENT_METHOD", "REQUIRES_CONFIRMATION", "REQUIRES_ACTION", "PROCESSING", "REQUIRES_CAPTURE", "CANCELED", "SUCCEEDED" ]
           }
         }
+      },
+      "PlaceOrderRequest" : {
+        "type" : "object",
+        "properties" : {
+          "couponCode" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
+          },
+          "delivery" : {
+            "$ref" : "#/components/schemas/OrderDeliveryRequest"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "guest" : {
+            "$ref" : "#/components/schemas/GuestDetailsRequest"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderLineRequest"
+            },
+            "maxItems" : 50,
+            "minItems" : 1
+          },
+          "paymentMethod" : {
+            "type" : "string",
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+          },
+          "specialInstructions" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "tip" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "fulfillment", "lines", "paymentMethod" ]
       },
       "Plan" : {
         "type" : "object",
