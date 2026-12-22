@@ -6010,7 +6010,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -6685,7 +6685,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -8205,7 +8205,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -8356,7 +8356,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -14233,7 +14233,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
           }
         }
       },
@@ -14427,7 +14427,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
           }
         }
       },
@@ -14865,6 +14865,10 @@
           "name" : {
             "type" : "string"
           },
+          "pointsOwed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "tierId" : {
             "type" : "string",
             "format" : "uuid"
@@ -15028,6 +15032,10 @@
           },
           "nextTier" : {
             "$ref" : "#/components/schemas/NextTier"
+          },
+          "pointsOwed" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "programEnabled" : {
             "type" : "boolean"
