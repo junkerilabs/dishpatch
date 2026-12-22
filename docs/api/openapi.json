@@ -4007,6 +4007,129 @@
         "tags" : [ "delivery-check-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/email-settings" : {
+      "get" : {
+        "operationId" : "getLocationEmailSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LocationEmailSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The settings' version, for a change",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read which order emails a location sends",
+        "tags" : [ "order-email-settings-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeLocationEmailSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LocationEmailSettingsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LocationEmailSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The settings' version, for a change",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose which order emails a location sends and where replies go",
+        "tags" : [ "order-email-settings-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/menu" : {
       "get" : {
         "operationId" : "getLocationMenu",
@@ -9215,6 +9338,92 @@
         "tags" : [ "profile-controller" ]
       }
     },
+    "/api/v1/me/email-preferences" : {
+      "get" : {
+        "operationId" : "getEmailPreferences",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether the signed-in customer gets order updates",
+        "tags" : [ "order-email-settings-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeEmailPreferences",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailPreferences"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn the signed-in customer's order updates on or off",
+        "tags" : [ "order-email-settings-controller" ]
+      }
+    },
     "/api/v1/menu/categories" : {
       "get" : {
         "operationId" : "listMenuCategories",
@@ -11178,6 +11387,169 @@
         },
         "summary" : "Count orders and sales per day at the caller's locations",
         "tags" : [ "order-analytics-controller" ]
+      }
+    },
+    "/api/v1/orders/lookup" : {
+      "post" : {
+        "operationId" : "lookUpGuestOrder",
+        "parameters" : [ {
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one",
+          "in" : "header",
+          "name" : "X-Turnstile-Token",
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 2048
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GuestOrderLookupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request failed validation, or needs a valid Turnstile token (TURNSTILE_REQUIRED or TURNSTILE_FAILED)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The bot check could not reach Cloudflare. Try again shortly."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Find a guest's order by its number and the guest's email",
+        "tags" : [ "guest-order-controller" ]
+      }
+    },
+    "/api/v1/orders/lookup/{token}" : {
+      "get" : {
+        "operationId" : "getGuestOrderByLink",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Open a guest's order by the link in their confirmation email",
+        "tags" : [ "guest-order-controller" ]
       }
     },
     "/api/v1/orders/{orderId}" : {
@@ -15297,6 +15669,15 @@
           }
         }
       },
+      "EmailPreferences" : {
+        "type" : "object",
+        "properties" : {
+          "orderUpdates" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "orderUpdates" ]
+      },
       "FeeTierRequest" : {
         "type" : "object",
         "properties" : {
@@ -15445,6 +15826,23 @@
           }
         },
         "required" : [ "email", "name", "phone" ]
+      },
+      "GuestOrderLookupRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "orderNumber" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "email", "orderNumber" ]
       },
       "HistoryEntry" : {
         "type" : "object",
@@ -15881,6 +16279,44 @@
           "trialEndsAt" : {
             "type" : "string",
             "format" : "date-time"
+          }
+        }
+      },
+      "LocationEmailSettingsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "orderConfirmed" : {
+            "type" : "boolean"
+          },
+          "orderOutForDelivery" : {
+            "type" : "boolean"
+          },
+          "orderReady" : {
+            "type" : "boolean"
+          },
+          "replyTo" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "orderConfirmed", "orderOutForDelivery", "orderReady" ]
+      },
+      "LocationEmailSettingsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "orderConfirmed" : {
+            "type" : "boolean"
+          },
+          "orderOutForDelivery" : {
+            "type" : "boolean"
+          },
+          "orderReady" : {
+            "type" : "boolean"
+          },
+          "replyTo" : {
+            "type" : "string"
           }
         }
       },

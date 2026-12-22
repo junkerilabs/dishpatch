@@ -9,6 +9,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;

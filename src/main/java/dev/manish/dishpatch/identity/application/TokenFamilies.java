@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.application;
 import dev.manish.dishpatch.identity.application.RefreshTokens.IssuedRefreshToken;
 import dev.manish.dishpatch.identity.application.RefreshTokens.Rotation;
 import dev.manish.dishpatch.identity.domain.RotatingToken;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

@@ -471,6 +471,25 @@ class AuthorizationMatrixIT {
               MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/email-settings",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/email-settings",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER),
+              """
+              {"orderConfirmed": true, "orderReady": true, "orderOutForDelivery": true}
+              """),
+          new Endpoint(HttpMethod.GET, "/api/v1/me/email-preferences", EnumSet.of(Caller.CUSTOMER)),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/me/email-preferences",
+              EnumSet.of(Caller.CUSTOMER),
+              """
+              {"orderUpdates": false}
+              """),
+          new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/staff", EnumSet.of(Caller.OWNER)),
           new Endpoint(
               HttpMethod.PUT,
@@ -796,9 +815,13 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/coupons/{couponId}/uses/export", EnumSet.of(Caller.OWNER)),
           new Endpoint(
-              HttpMethod.GET,
-              "/api/v1/orders/analytics",
-              EnumSet.of(Caller.MANAGER, Caller.OWNER)));
+              HttpMethod.GET, "/api/v1/orders/analytics", EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup",
+              PUBLIC,
+              json("orderNumber", "MS-1", "email", TestData.email())),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
