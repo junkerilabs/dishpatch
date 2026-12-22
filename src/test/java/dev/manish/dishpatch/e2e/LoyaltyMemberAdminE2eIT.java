@@ -54,6 +54,8 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
         .jsonPath("$.members[0].userId")
         .isEqualTo(customerId.toString())
         .jsonPath("$.members[0].balance")
+        .isEqualTo(0)
+        .jsonPath("$.members[0].pointsOwed")
         .isEqualTo(0);
     manager
         .post(
@@ -112,7 +114,9 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
         .jsonPath("$.tierChanges[0].reason")
         .isEqualTo("OVERRIDE_CLEARED")
         .jsonPath("$.standing.balance")
-        .isEqualTo(200);
+        .isEqualTo(200)
+        .jsonPath("$.standing.pointsOwed")
+        .isEqualTo(0);
   }
 
   private static String etag(ApiSession session, String member) {
