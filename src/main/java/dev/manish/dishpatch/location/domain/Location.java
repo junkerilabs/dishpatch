@@ -8,6 +8,7 @@ import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -109,7 +110,10 @@ public class Location extends TenantOwnedEntity {
 
   private UUID surchargeAcknowledgedBy;
 
-  @OneToMany(mappedBy = "location", cascade = CascadeType.ALL, orphanRemoval = true)
+  // The hours own no link back: Hibernate refuses a lazy to-one link to an entity with
+  // @SoftDelete, and whether it notices depends on the order it reads the entities in.
+  @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
+  @JoinColumn(name = "location_id", nullable = false, updatable = false)
   // Hours live in their own table, so without this a change to the hours alone would not raise
   // the version that If-Match checks.
   @OptimisticLock(excluded = false)
@@ -176,7 +180,7 @@ public class Location extends TenantOwnedEntity {
    */
   public void replaceWeeklyHours(Collection<OpeningWindow> windows) {
     hours.clear();
-    windows.stream().map(window -> new WeeklyHours(this, window)).forEach(hours::add);
+    windows.stream().map(WeeklyHours::new).forEach(hours::add);
   }
 
   /**

@@ -124,12 +124,7 @@ class StripeAuthorizationTest {
             TestData.secret("whsec_", 24),
             TestData.secret("whsec_", 24),
             connectClientId),
-        new StripeProperties(
-            Duration.ofSeconds(5),
-            Duration.ofSeconds(5),
-            0,
-            Duration.ofMinutes(5),
-            STRIPE.baseUrl()));
+        new StripeProperties(Duration.ofSeconds(5), Duration.ofSeconds(5), 0, STRIPE.baseUrl()));
   }
 
   private static com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder json(
