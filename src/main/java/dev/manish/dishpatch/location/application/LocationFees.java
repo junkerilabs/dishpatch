@@ -1,12 +1,15 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
+import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.ProcessingFee;
@@ -32,10 +35,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Who pays the fees at a location (KAN-221, KAN-228). Platform operators read and change it, with a
  * preview of each option on a $40.00 order; owners only read it. A change applies to orders placed
- * after it and is audited under the location's tenant with the old and new option.
+ * after it and is audited under the location's tenant with the old and new option. Checkout reads
+ * an order's fees here (KAN-230).
  */
 @Service
-public class LocationFees {
+public class LocationFees implements LocationOrderFees {
 
   /** The order the preview prices, as the plan compares the options. */
   static final BigDecimal PREVIEW_ORDER = new BigDecimal("40.00");
@@ -44,6 +48,7 @@ public class LocationFees {
   static final String AUDIT_TARGET = "location_fee_payer";
 
   private final LocationRepository locations;
+  private final LocationSubscriptionRepository subscriptions;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
@@ -54,6 +59,7 @@ public class LocationFees {
    * Creates the service.
    *
    * @param locations the locations
+   * @param subscriptions the locations' plans
    * @param schedules the fee tiers and processing rates in effect
    * @param properties whether option 3 may be chosen
    * @param events publishes audit events
@@ -62,12 +68,14 @@ public class LocationFees {
    */
   public LocationFees(
       LocationRepository locations,
+      LocationSubscriptionRepository subscriptions,
       FeeSchedules schedules,
       FeeProperties properties,
       ApplicationEventPublisher events,
       TransactionTemplate transactions,
       Clock clock) {
     this.locations = locations;
+    this.subscriptions = subscriptions;
     this.schedules = schedules;
     this.properties = properties;
     this.events = events;
@@ -137,6 +145,26 @@ public class LocationFees {
   public OwnerFees forOwner(UUID locationId) {
     Location location = load(locationId);
     return new OwnerFees(location.getFeePayer(), tiers(location));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public OrderFees fees(UUID locationId, Money foodSubtotal, Money baseTotal, boolean card) {
+    Location location = load(locationId);
+    UUID tenantId = TenantContext.require();
+    Instant now = clock.instant();
+    DishpatchFee fee =
+        schedules.dishpatchFee(tenantId, locationId, foodSubtotal, baseTotal, card, now);
+    ProcessingFee rate =
+        card
+            ? schedules.processingFee(
+                tenantId, locationId, FeeSchedules.CARD, baseTotal.currency(), now)
+            : new ProcessingFee(BigDecimal.ZERO, Money.zero(baseTotal.currency()));
+    return new OrderFees(
+        ServiceFees.calculate(location.getFeePayer(), fee, rate, baseTotal),
+        subscriptions
+            .findByLocationId(locationId)
+            .map(subscription -> subscription.getBilling().planId()));
   }
 
   private FeeSetting setting(Location location) {
