@@ -3,7 +3,9 @@ package dev.manish.dishpatch.loyalty.domain;
 /**
  * How many points one manual adjustment may add or remove, by the role of the member of staff who
  * makes it (KAN-127). Owners may make any adjustment the ledger takes; managers make small ones,
- * such as a goodwill gesture after a complaint, and leave larger ones to an owner. Pure.
+ * such as a goodwill gesture after a complaint, and leave larger ones to an owner. A manager may
+ * also add at most {@value #MANAGER_DAILY_POINTS} points in 24 hours across all members, so
+ * splitting a large adjustment into small ones gains nothing (KAN-261). Pure.
  */
 public enum AdjustmentLimit {
 
@@ -15,6 +17,15 @@ public enum AdjustmentLimit {
 
   /** The most points a manager may add or remove in one adjustment. */
   public static final int MANAGER_POINTS = 500;
+
+  /** The most points a manager may add across all members in 24 hours. */
+  public static final int MANAGER_DAILY_POINTS = 1_000;
+
+  /**
+   * How many adjustments one member of staff makes in 24 hours before owners are alerted, and again
+   * at each further multiple.
+   */
+  public static final int ALERT_EVERY = 10;
 
   private final int points;
 

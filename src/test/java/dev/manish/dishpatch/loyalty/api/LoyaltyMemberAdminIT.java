@@ -63,6 +63,7 @@ class LoyaltyMemberAdminIT {
 
   private static final String LOYALTY = "/api/v1/loyalty";
   private static final String MEMBERS = LOYALTY + "/members";
+  private static final String PENDING = LOYALTY + "/pending-adjustments";
 
   private static final String TIERS_ON =
       """
@@ -316,7 +317,7 @@ class LoyaltyMemberAdminIT {
   }
 
   @Test
-  void adjust_isLimitedForManagers_butNotForOwners() throws Exception {
+  void adjust_overManagerLimits_waitsForOwner_butNotForOwners() throws Exception {
     UUID user = member(0);
     int limit = AdjustmentLimit.MANAGER_POINTS;
 
@@ -329,19 +330,193 @@ class LoyaltyMemberAdminIT {
             "MANAGER",
             post("%s/%s/adjustments".formatted(MEMBERS, user))
                 .content(adjustment(limit + 1, "Sorry")))
-        .andExpect(status().isUnprocessableContent())
+        .andExpect(status().isAccepted())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$.code").value("LOYALTY_ADJUSTMENT_OVER_LIMIT"));
-    staff(
-            "MANAGER",
-            post("%s/%s/adjustments".formatted(MEMBERS, user))
-                .content(adjustment(-limit - 1, "Oops")))
-        .andExpect(jsonPath("$.code").value("LOYALTY_ADJUSTMENT_OVER_LIMIT"));
+        .andExpect(jsonPath("$.status").value("PENDING"))
+        .andExpect(jsonPath("$.why").value("OVER_ONE_ADJUSTMENT"))
+        .andExpect(jsonPath("$.userId").value(user.toString()))
+        .andExpect(jsonPath("$.requestedBy").value(manager.toString()));
     owner(post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(limit + 1, "Gift")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.balanceAfter").value(2 * limit + 1));
+    owner(post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(1_000_001, "Gift")))
+        .andExpect(status().isBadRequest());
 
-    assertThat(auditActions()).hasSize(2);
+    assertThat(auditActions())
+        .containsExactly(
+            "LOYALTY_POINTS_ADJUSTED", "LOYALTY_ADJUSTMENT_REQUESTED", "LOYALTY_POINTS_ADJUSTED");
+  }
+
+  @Test
+  void adjust_splitIntoSmallOnes_stillStopsAtTheManagersDailyTotal_butRemovalsGoThrough()
+      throws Exception {
+    UUID first = member(0);
+    UUID second = member(0);
+    int half = AdjustmentLimit.MANAGER_DAILY_POINTS / 2;
+
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, first)).content(adjustment(half, "A")))
+        .andExpect(status().isOk());
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, second)).content(adjustment(half, "B")))
+        .andExpect(status().isOk());
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, first)).content(adjustment(1, "C")))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.why").value("OVER_DAILY_TOTAL"));
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, second)).content(adjustment(-10, "D")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.balanceAfter").value(half - 10));
+    // Another manager has a day total of their own.
+    UUID other = user(tenant, TestData.fullName());
+    staffIn(
+            tenant,
+            other,
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, first)).content(adjustment(1, "E")))
+        .andExpect(status().isOk());
+
+    assertThat(balanceOf(first)).isEqualTo(half + 1);
+  }
+
+  @Test
+  void adjust_ownPoints_isRefusedForEveryone() throws Exception {
+    TwoTenants.as(tenant, () -> ledger.memberFor(manager));
+
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, manager)).content(adjustment(5, "Me")))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOYALTY_ADJUSTMENT_SELF"));
+    owner(post("%s/%s/adjustments".formatted(MEMBERS, owner)).content(adjustment(5, "Me")))
+        .andExpect(jsonPath("$.code").value("LOYALTY_ADJUSTMENT_SELF"));
+
+    assertThat(balanceOf(manager)).isZero();
+    assertThat(auditActions()).isEmpty();
+  }
+
+  @Test
+  void pending_ownerApprovesOnce_whichPostsThePointsAsTheOwner_orDeclines() throws Exception {
+    UUID user = member(0);
+    UUID approved = request(user, 800, "Big apology");
+    UUID declined = request(user, 900, "Too generous");
+
+    owner(get(PENDING))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$", hasSize(2)))
+        .andExpect(jsonPath("$[0].id").value(approved.toString()));
+    staff("MANAGER", post("%s/%s/approve".formatted(PENDING, approved)))
+        .andExpect(status().isForbidden());
+
+    owner(post("%s/%s/approve".formatted(PENDING, approved)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.status").value("APPROVED"))
+        .andExpect(jsonPath("$.decidedBy").value(owner.toString()))
+        .andExpect(jsonPath("$.entryId").isNotEmpty());
+    owner(post("%s/%s/approve".formatted(PENDING, approved)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LOYALTY_PENDING_ADJUSTMENT_DECIDED"));
+    owner(post("%s/%s/decline".formatted(PENDING, declined)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("DECLINED"));
+    owner(post("%s/%s/approve".formatted(PENDING, UUID.randomUUID())))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("LOYALTY_PENDING_ADJUSTMENT_NOT_FOUND"));
+
+    assertThat(balanceOf(user)).isEqualTo(800);
+    assertThat(
+            jdbc.sql(
+                    """
+                    select created_by from loyalty_ledger_entries
+                     where tenant_id = :tenantId and entry_type = 'ADJUSTMENT'
+                    """)
+                .param("tenantId", tenant.getId())
+                .query(UUID.class)
+                .list())
+        .containsExactly(owner);
+    owner(get(PENDING)).andExpect(jsonPath("$", hasSize(0)));
+    assertThat(auditActions())
+        .containsExactly(
+            "LOYALTY_ADJUSTMENT_REQUESTED",
+            "LOYALTY_ADJUSTMENT_REQUESTED",
+            "LOYALTY_POINTS_ADJUSTED",
+            "LOYALTY_ADJUSTMENT_APPROVED",
+            "LOYALTY_ADJUSTMENT_DECLINED");
+  }
+
+  @Test
+  void pending_anOwnerCannotApproveTheirOwnPoints() throws Exception {
+    UUID request = request(owner, 800, "For the owner");
+
+    owner(post("%s/%s/approve".formatted(PENDING, request)))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("LOYALTY_ADJUSTMENT_SELF"));
+
+    UUID secondOwner = user(tenant, TestData.fullName());
+    staffIn(tenant, secondOwner, "OWNER", post("%s/%s/approve".formatted(PENDING, request)))
+        .andExpect(status().isOk());
+    assertThat(balanceOf(owner)).isEqualTo(800);
+  }
+
+  @Test
+  void alerts_onEachOwnerRequest_andEveryTenthAdjustmentByOneManagerPerDay() throws Exception {
+    UUID user = member(0);
+    for (int i = 0; i < AdjustmentLimit.ALERT_EVERY; i++) {
+      staff(
+              "MANAGER",
+              post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(1, "Hi")))
+          .andExpect(status().isOk());
+    }
+    assertThat(alerts()).containsExactly(manager.toString());
+
+    request(user, 600, "Big");
+    assertThat(alerts()).containsExactly(manager.toString(), manager.toString());
+  }
+
+  private UUID request(UUID user, int points, String reason) throws Exception {
+    String body =
+        staff(
+                "MANAGER",
+                post("%s/%s/adjustments".formatted(MEMBERS, user))
+                    .content(adjustment(points, reason)))
+            .andExpect(status().isAccepted())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return UUID.fromString(json.readTree(body).get("id").asString());
+  }
+
+  private int balanceOf(UUID user) {
+    return jdbc.sql(
+            """
+            select coalesce(max(balance), 0) from loyalty_members
+             where tenant_id = :tenantId and user_id = :userId
+            """)
+        .param("tenantId", tenant.getId())
+        .param("userId", user)
+        .query(Integer.class)
+        .single();
+  }
+
+  private List<String> alerts() {
+    return jdbc.sql(
+            """
+            select target_id from audit_events
+             where tenant_id = :tenantId and action = 'LOYALTY_ADJUSTMENT_ALERT'
+               and target_type = 'loyalty_staff'
+             order by created_at, id
+            """)
+        .param("tenantId", tenant.getId())
+        .query(String.class)
+        .list();
   }
 
   @Test
