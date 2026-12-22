@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.menu.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -24,9 +25,7 @@ class MenuLimitsTest {
     assertThatThrownBy(() -> MenuLimits.requireCategoryRoom(MenuLimits.MAX_CATEGORIES))
         .isInstanceOfSatisfying(
             DomainException.class,
-            error ->
-                org.assertj.core.api.Assertions.assertThat(error.code())
-                    .isEqualTo(MenuErrorCode.MENU_LIMIT_REACHED));
+            error -> assertThat(error.code()).isEqualTo(MenuErrorCode.MENU_LIMIT_REACHED));
     assertThatThrownBy(() -> MenuLimits.requireItemRoom(MenuLimits.MAX_ITEMS + 1))
         .isInstanceOf(DomainException.class);
     assertThatThrownBy(() -> MenuLimits.requireModifierGroupRoom(MenuLimits.MAX_MODIFIER_GROUPS))

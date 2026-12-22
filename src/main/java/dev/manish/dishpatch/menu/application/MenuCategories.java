@@ -238,18 +238,18 @@ public class MenuCategories {
         : categories.findByLocationIdOrderBySortOrderAscNameAsc(locationId);
   }
 
-  /**
-   * The position after the last active category of a menu.
-   *
-   * @param locationId the location, or {@code null} for the brand-wide menu
-   * @return the number of active categories
-   */
   private long activeCount(UUID locationId) {
     return locationId == null
         ? categories.countByLocationIdIsNullAndArchivedAtIsNull()
         : categories.countByLocationIdAndArchivedAtIsNull(locationId);
   }
 
+  /**
+   * The position after the last active category of a menu.
+   *
+   * @param locationId the location, or {@code null} for the brand-wide menu
+   * @return the number of active categories
+   */
   private int nextPosition(UUID locationId) {
     return (int) inScope(locationId).stream().filter(c -> !c.isArchived()).count();
   }
