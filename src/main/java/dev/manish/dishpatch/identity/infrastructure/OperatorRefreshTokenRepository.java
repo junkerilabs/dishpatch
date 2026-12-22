@@ -31,6 +31,22 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<OperatorRefreshToken> findLockedByTokenHash(String tokenHash);
 
   /**
+   * Whether a family has any token yet; it has none while its session is being started.
+   *
+   * @param familyId the family
+   * @return true once the family has a token
+   */
+  boolean existsByFamilyId(UUID familyId);
+
+  /**
+   * Whether a family was started after both sign-in steps (KAN-244).
+   *
+   * @param familyId the family
+   * @return true when any of its tokens is marked as having passed the second step
+   */
+  boolean existsByFamilyIdAndSecondStepPassedTrue(UUID familyId);
+
+  /**
    * Revokes every live token in a family.
    *
    * @param familyId the family

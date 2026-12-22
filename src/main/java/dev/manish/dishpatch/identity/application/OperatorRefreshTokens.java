@@ -52,7 +52,15 @@ public class OperatorRefreshTokens {
               @Override
               public void save(
                   UUID operatorId, UUID familyId, String tokenHash, Instant expiresAt) {
-                tokens.save(new OperatorRefreshToken(operatorId, familyId, tokenHash, expiresAt));
+                // Only this code starts sessions, and only after both steps, so a family's first
+                // token passed them. Later tokens keep what the family started with: a family
+                // started by older code, which writes no mark, never gains one (KAN-244).
+                boolean secondStepPassed =
+                    !tokens.existsByFamilyId(familyId)
+                        || tokens.existsByFamilyIdAndSecondStepPassedTrue(familyId);
+                tokens.save(
+                    new OperatorRefreshToken(
+                        operatorId, familyId, tokenHash, expiresAt, secondStepPassed));
               }
 
               @Override
@@ -101,6 +109,17 @@ public class OperatorRefreshTokens {
   @Transactional
   public Optional<Rotation> rotate(String value) {
     return families.rotate(value);
+  }
+
+  /**
+   * Whether a session was started after both sign-in steps (KAN-244).
+   *
+   * @param familyId the session
+   * @return false for sessions started by code from before the second step
+   */
+  @Transactional(readOnly = true)
+  public boolean passedSecondStep(UUID familyId) {
+    return tokens.existsByFamilyIdAndSecondStepPassedTrue(familyId);
   }
 
   /**

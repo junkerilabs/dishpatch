@@ -269,7 +269,8 @@ public class OperatorSignInService {
    * @param refreshToken the token from the cookie, or {@code null}
    * @return the new access token and refresh token
    * @throws DomainException with {@code INVALID_REFRESH_TOKEN} when the token is missing, unknown,
-   *     expired, revoked or reused, or the operator was disabled or locked
+   *     expired, revoked or reused, the operator was disabled or locked, or the session did not
+   *     pass the authenticator app step
    */
   public SignIn refresh(String refreshToken) {
     if (refreshToken == null || refreshToken.isBlank()) {
@@ -285,6 +286,19 @@ public class OperatorSignInService {
             .isPresent();
     if (!allowed) {
       sessions.endSession(rotation.familyId());
+      throw invalidRefreshToken();
+    }
+    // A session started by code from before the second step (a rolling deploy or a rollback),
+    // or one whose authenticator has since been reset, never refreshes into a token that claims
+    // both steps (KAN-244).
+    if (!sessions.passedSecondStep(rotation.familyId())
+        || !authenticators.isEnrolled(rotation.subjectId())) {
+      sessions.endSession(rotation.familyId());
+      auditOperator(
+          "OPERATOR_REFRESH_WITHOUT_SECOND_STEP",
+          Outcome.DENIED,
+          rotation.subjectId(),
+          rotation.subjectId());
       throw invalidRefreshToken();
     }
     return new SignIn(accessTokens.issueForOperator(rotation.subjectId(), ROLES), rotation.next());

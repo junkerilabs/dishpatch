@@ -19,10 +19,14 @@ import dev.manish.dishpatch.support.AuthenticatorApp;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -502,6 +506,86 @@ class OperatorSignInIT {
     refresh(cookie).andExpect(status().isUnauthorized());
   }
 
+  @Test
+  void refresh_ofSessionStartedWithoutTheSecondStep_isRefusedAndEnded() throws Exception {
+    signInFirstTime();
+    // A row as code from before the second step writes it, during a rolling deploy or after a
+    // rollback: the mark column is left out (KAN-244).
+    UUID family = UUID.randomUUID();
+    String value = TestData.secret("", 43);
+    jdbc.sql(
+            """
+            insert into operator_refresh_tokens (id, operator_id, family_id, token_hash, expires_at)
+            values (?, ?, ?, ?, ?)
+            """)
+        .params(
+            UUID.randomUUID(),
+            operator.getId(),
+            family,
+            sha256(value),
+            OffsetDateTime.now(ZoneOffset.UTC).plusHours(1))
+        .update();
+
+    refresh(new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, value))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+    assertThat(actions()).endsWith("OPERATOR_REFRESH_WITHOUT_SECOND_STEP");
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from operator_refresh_tokens
+                    where family_id = ? and revoked_at is null
+                    """)
+                .param(family)
+                .query(Integer.class)
+                .single())
+        .isZero();
+    // The session that passed both steps is untouched.
+    refresh(lastSession).andExpect(status().isOk());
+  }
+
+  @Test
+  void refresh_afterOlderCodeRotatedTheSession_stillWorks() throws Exception {
+    signInFirstTime();
+    UUID family =
+        jdbc.sql("select family_id from operator_refresh_tokens where token_hash = ?")
+            .param(sha256(lastSession.getValue()))
+            .query(UUID.class)
+            .single();
+    // Older code rotating a session started after both steps writes a row without the mark.
+    String value = TestData.secret("", 43);
+    jdbc.sql(
+            """
+            insert into operator_refresh_tokens (id, operator_id, family_id, token_hash, expires_at)
+            values (?, ?, ?, ?, ?)
+            """)
+        .params(
+            UUID.randomUUID(),
+            operator.getId(),
+            family,
+            sha256(value),
+            OffsetDateTime.now(ZoneOffset.UTC).plusHours(1))
+        .update();
+
+    ResultActions refreshed =
+        refresh(new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, value))
+            .andExpect(status().isOk());
+
+    assertThat(claims(accessToken(refreshed.andReturn())).get("amr"))
+        .isEqualTo(List.of("pwd", "otp"));
+    assertThat(
+            jdbc.sql(
+                    """
+                    select second_step_passed from operator_refresh_tokens
+                    where token_hash = ?
+                    """)
+                .param(sha256(refreshCookie(refreshed).getValue()))
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+  }
+
   private ResultActions login(String email, String password) throws Exception {
     return mvc.perform(
         post("%s/login".formatted(AUTH))
@@ -573,6 +657,12 @@ class OperatorSignInIT {
 
   private Map<?, ?> claims(String token) {
     return json.readValue(Base64.getUrlDecoder().decode(token.split("\\.")[1]), Map.class);
+  }
+
+  private static String sha256(String value) throws NoSuchAlgorithmException {
+    return HexFormat.of()
+        .formatHex(
+            MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII)));
   }
 
   private List<String> actions() {
