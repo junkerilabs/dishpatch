@@ -29,7 +29,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Changing a password needs the current one and ends the user's other sessions | `PasswordResetIT.changePassword_*` | Met |
 | A new email address is confirmed by a link, and the old address is told | `EmailChangeIT` | Met |
 | Disabled accounts can't sign in or use a token they still hold | `SignInIT.login_disabledUser_isRefused`, `ProfileIT.disabledAccount_cannotReadItsProfile` | Met |
-| Platform operators sign in with a second factor | KAN-199 (phase 10) | Open |
+| Platform operators sign in with a second factor | `OperatorSignInIT`, `OperatorSignInE2eIT`, `AuthorizationMatrixIT` (KAN-199) | Met |
 | Restaurant owners and staff can turn on a second factor | KAN-182 | After launch |
 
 ## Sessions and tokens

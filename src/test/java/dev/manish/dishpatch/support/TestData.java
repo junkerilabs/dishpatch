@@ -106,6 +106,16 @@ public final class TestData {
   }
 
   /**
+   * A random string of decimal digits, such as a one-time code.
+   *
+   * @param length how many digits
+   * @return the string
+   */
+  public static String digits(int length) {
+    return locked(() -> FAKER.number().digits(length));
+  }
+
+  /**
    * A fake key or secret of letters and digits after a prefix, such as {@code sk_test_}, for checks
    * that a value of the right shape is stored, masked or refused.
    *
