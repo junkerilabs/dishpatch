@@ -129,7 +129,8 @@ class PayableOrderAccess implements PayableOrders {
                     new Money(line.getUnitPrice(), currency),
                     line.getQuantity(),
                     line.getRefundedQuantity()))
-            .toList());
+            .toList(),
+        order.getOnlineOrderingFee());
   }
 
   private static PayableOrder payable(Order order) {

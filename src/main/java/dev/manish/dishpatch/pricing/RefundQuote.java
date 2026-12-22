@@ -2,6 +2,7 @@ package dev.manish.dishpatch.pricing;
 
 import dev.manish.dishpatch.shared.Money;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -16,6 +17,8 @@ import java.util.UUID;
  *     false for an amount refund
  * @param paidBackInFull whether the customer then has everything back, fees and tip included, which
  *     makes the order's payment refunded rather than partly refunded
+ * @param feeShare for an item refund, the units' share of the online ordering fee (KAN-226); zero
+ *     otherwise
  */
 public record RefundQuote(
     Money amount,
@@ -24,7 +27,8 @@ public record RefundQuote(
     Money discountShare,
     Map<UUID, Integer> units,
     boolean allItemsRefunded,
-    boolean paidBackInFull) {
+    boolean paidBackInFull,
+    Money feeShare) {
 
   /**
    * Keeps a copy of the units.
@@ -36,8 +40,40 @@ public record RefundQuote(
    * @param units the units per line
    * @param allItemsRefunded whether every unit is then refunded
    * @param paidBackInFull whether everything is then paid back
+   * @param feeShare their share of the online ordering fee
    */
   public RefundQuote {
     units = Map.copyOf(units);
+    Objects.requireNonNull(feeShare, "feeShare");
+  }
+
+  /**
+   * A refund that carries no share of the online ordering fee.
+   *
+   * @param amount what goes back
+   * @param itemValue the units' value
+   * @param taxShare their share of tax
+   * @param discountShare their share of discount
+   * @param units the units per line
+   * @param allItemsRefunded whether every unit is then refunded
+   * @param paidBackInFull whether everything is then paid back
+   */
+  public RefundQuote(
+      Money amount,
+      Money itemValue,
+      Money taxShare,
+      Money discountShare,
+      Map<UUID, Integer> units,
+      boolean allItemsRefunded,
+      boolean paidBackInFull) {
+    this(
+        amount,
+        itemValue,
+        taxShare,
+        discountShare,
+        units,
+        allItemsRefunded,
+        paidBackInFull,
+        Money.zero(amount.currency()));
   }
 }

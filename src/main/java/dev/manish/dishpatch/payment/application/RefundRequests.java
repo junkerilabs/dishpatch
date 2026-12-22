@@ -254,7 +254,8 @@ public class RefundRequests {
                     line.unitPrice(),
                     line.quantity(),
                     line.refundedUnits() + units.getOrDefault(line.lineId(), 0)))
-            .toList());
+            .toList(),
+        stored.onlineOrderingFee());
   }
 
   private RefundQuote price(RefundAsk ask, RefundableOrder order) {
