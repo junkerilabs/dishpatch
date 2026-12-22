@@ -3,14 +3,27 @@ package dev.manish.dishpatch.platform.domain;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
-/** Errors from managing tenants (KAN-156). */
+/** Errors from managing tenants (KAN-156) and their domains (KAN-158). */
 public enum TenantErrorCode implements ErrorCode {
 
   /** Another tenant already has the slug. */
   TENANT_SLUG_TAKEN(HttpStatus.CONFLICT, "Tenant slug already used"),
 
   /** The tenant's status does not allow the change, such as suspending an archived tenant. */
-  TENANT_STATUS_CONFLICT(HttpStatus.CONFLICT, "Tenant status does not allow this");
+  TENANT_STATUS_CONFLICT(HttpStatus.CONFLICT, "Tenant status does not allow this"),
+
+  /** The domain is not a valid host name of at least two labels. */
+  TENANT_DOMAIN_INVALID(HttpStatus.BAD_REQUEST, "Domain not valid"),
+
+  /** Another tenant, or this one, already has the domain. */
+  TENANT_DOMAIN_TAKEN(HttpStatus.CONFLICT, "Domain already used"),
+
+  /** The tenant has the most domains it may have. */
+  TENANT_DOMAIN_LIMIT_REACHED(HttpStatus.CONFLICT, "Domain limit reached"),
+
+  /** No TXT record holding the domain's verification token was found. */
+  TENANT_DOMAIN_NOT_VERIFIED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Domain verification record not found");
 
   private final HttpStatus status;
   private final String title;
