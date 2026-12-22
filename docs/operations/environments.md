@@ -301,7 +301,7 @@ The hosting budget is under $50 a month for everything until there are paying cu
 
 | Item | Monthly cost |
 |---|---|
-| Staging: our own Docker host | To be confirmed |
+| Staging: the owner's own Linux machine, with its own deploy runner | No added cost |
 | Production host | Chosen at launch |
 | GitHub Actions and the GitHub container registry | Free for this public repository |
 | Grafana Cloud free tier | Free |
