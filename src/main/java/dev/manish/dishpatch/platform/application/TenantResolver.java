@@ -74,12 +74,14 @@ public class TenantResolver {
    * Finds the tenant whose registered storefront domain is the request's host.
    *
    * @param host the host name the request was sent to, in any letter case
-   * @return the tenant, or empty when the host is blank or not registered
+   * @return the tenant, or empty when the host is blank, not registered or not yet verified
    */
   private Optional<Tenant> byDomain(String host) {
     if (host == null || host.isBlank()) {
       return Optional.empty();
     }
-    return domains.findByDomain(TenantDomain.normalize(host)).map(TenantDomain::getTenant);
+    return domains
+        .findByDomainAndVerifiedAtIsNotNull(TenantDomain.normalize(host))
+        .map(TenantDomain::getTenant);
   }
 }

@@ -15,7 +15,7 @@ x-logging: &logging
 services:
   app:
     # The image built and scanned in CI, referenced by digest so a deploy is exactly what was
-    # tested: ghcr.io/manishshres/dishpatch@sha256:...
+    # tested: ghcr.io/junkerilabs/dishpatch@sha256:...
     image: ${APP_IMAGE:?Set APP_IMAGE in deploy/.env}
     restart: unless-stopped
     # Shutdown gives in-flight requests up to SHUTDOWN_TIMEOUT (30s by default) and then running
@@ -194,6 +194,21 @@ services:
       start_period: 10s
       timeout: 3s
       retries: 3
+    logging: *logging
+
+  mailpit:
+    # Catches every email the application sends, so test orders on staging never reach a real
+    # inbox (owner's decision, Dec 22). It runs only where COMPOSE_PROFILES includes "mailpit" in
+    # deploy/.env, set on staging and never in production. The application sends to mailpit:1025
+    # inside this project's network; the web page is published on the host's loopback only.
+    profiles: [mailpit]
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+    mem_limit: 64m
+    memswap_limit: 64m
+    security_opt: [no-new-privileges:true]
     logging: *logging
 
 # A fixed subnet keeps the gateway address, which TRUSTED_PROXIES names, the same across restarts.

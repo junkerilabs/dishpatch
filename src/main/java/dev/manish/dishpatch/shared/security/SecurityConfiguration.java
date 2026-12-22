@@ -150,8 +150,9 @@ public class SecurityConfiguration {
 
   /**
    * Platform actions that need an administrator who entered a code within {@link #STEP_UP_WINDOW}:
-   * inviting an owner, changing a member's role, suspending or archiving a tenant and resetting an
-   * operator's authenticator (KAN-242).
+   * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
+   * removing a custom domain, deleting a location and resetting an operator's authenticator
+   * (KAN-242).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -160,20 +161,33 @@ public class SecurityConfiguration {
           PLATFORM_MEMBER + "/invitation",
           PLATFORM_TENANT + "/suspend",
           PLATFORM_TENANT + "/archive",
+          PLATFORM_TENANT + "/domains",
           HttpMethod.PUT,
           PLATFORM_MEMBER + "/role",
           HttpMethod.DELETE,
-          "/api/v1/platform/operators/*/totp");
+          "/api/v1/platform/operators/*/totp",
+          PLATFORM_TENANT + "/locations/*",
+          PLATFORM_TENANT + "/domains/*");
 
-  /** Other changes to tenants and their members, for administrators only (KAN-242). */
+  /**
+   * Other changes to tenants, their members, locations and categories, for administrators only
+   * (KAN-242).
+   */
   private static final RequestMatcher PLATFORM_ADMIN_REQUESTS =
       anyOf(
           HttpMethod.POST,
           "/api/v1/platform/tenants",
           PLATFORM_TENANT + "/reactivate",
+          PLATFORM_TENANT + "/locations",
+          PLATFORM_TENANT + "/locations/*/restore",
+          "/api/v1/platform/location-categories",
+          "/api/v1/platform/location-categories/*/archive",
           HttpMethod.PUT,
           PLATFORM_TENANT,
           PLATFORM_TENANT + "/branding",
+          PLATFORM_TENANT + "/locations/*",
+          PLATFORM_TENANT + "/locations/*/categories",
+          "/api/v1/platform/location-categories/*",
           HttpMethod.DELETE,
           PLATFORM_MEMBER + "/invitation");
 
@@ -232,7 +246,8 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/reviews",
     "/api/v1/locations/*/menu",
     "/api/v1/locations/*/menu/items",
-    "/api/v1/loyalty/program"
+    "/api/v1/loyalty/program",
+    "/api/v1/location-categories"
   };
 
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */

@@ -306,6 +306,12 @@ class AuthorizationMatrixIT {
        "minOrderAmount": "15.00"}
       """;
 
+  /** A list of category ids that passes validation; an empty list is allowed. */
+  private static final String CATEGORY_IDS =
+      """
+      {"categoryIds": []}
+      """;
+
   /** A plan's terms that pass validation, including the primitive trial days. */
   private static final String PLAN_TERMS =
       """
@@ -495,6 +501,74 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/branding",
               ADMIN_OPERATORS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/locations", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/locations",
+              ADMIN_OPERATORS,
+              NEW_LOCATION.formatted("matrix-%d".formatted(System.nanoTime()))),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/locations/archived", OPERATORS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}",
+              ADMIN_OPERATORS,
+              LOCATION_DETAILS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}",
+              STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/restore",
+              ADMIN_OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/location-categories", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/location-categories",
+              ADMIN_OPERATORS,
+              json("name", "Matrix %d".formatted(System.nanoTime()))),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/location-categories/{categoryId}",
+              ADMIN_OPERATORS,
+              json("name", "Matrix %d".formatted(System.nanoTime()))),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/location-categories/order",
+              ADMIN_OPERATORS,
+              CATEGORY_IDS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/location-categories/{categoryId}/archive",
+              ADMIN_OPERATORS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/categories",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/categories",
+              ADMIN_OPERATORS,
+              CATEGORY_IDS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/domains", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/domains",
+              STEPPED_UP_ADMINS,
+              json("domain", "matrix-%d.example.com".formatted(System.nanoTime()))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/domains/{domainId}/verification",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/domains/{domainId}",
+              STEPPED_UP_ADMINS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/plans",
@@ -531,6 +605,7 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.PUT, "/api/v1/me/addresses/{addressId}", CUSTOMERS, ADDRESS),
           new Endpoint(HttpMethod.DELETE, "/api/v1/me/addresses/{addressId}", CUSTOMERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/location-categories", PUBLIC),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/delivery-check",
@@ -814,6 +889,9 @@ class AuthorizationMatrixIT {
               OWNERS,
               LOYALTY_TIER_OVERRIDE),
           new Endpoint(HttpMethod.DELETE, LOYALTY + "/members/{userId}/tier-override", OWNERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/pending-adjustments", OWNERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/pending-adjustments/{id}/approve", OWNERS),
+          new Endpoint(HttpMethod.POST, LOYALTY + "/pending-adjustments/{id}/decline", OWNERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/transactions", MANAGERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/transactions/export", MANAGERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/redemptions", MANAGERS),
@@ -845,6 +923,15 @@ class AuthorizationMatrixIT {
               HttpMethod.GET,
               "/api/v1/admin/locations/{locationId}/payments/account",
               EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/payments/connect-existing",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/payments/connect-existing/complete",
+              EnumSet.of(Caller.OWNER),
+              json("state", "matrix-state", "code", "ac_matrix")),
           new Endpoint(
               HttpMethod.POST,
               "/webhooks/stripe/{locationId}",

@@ -49,7 +49,8 @@ public class FailedSignIns {
 
   /**
    * Counts a wrong password and locks the account at the threshold. Each lock goes in the audit
-   * log; a sign-in while locked never reaches here, so every lock recorded is a new one.
+   * log. A wrong password while the account is locked is not counted, so every lock recorded is a
+   * new one.
    *
    * @param event published by the sign-in authentication manager
    */

@@ -1,7 +1,7 @@
 # dishpatch
 
 [![CI](https://github.com/manishshres/dishpatch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/manishshres/dishpatch/actions/workflows/ci.yml)
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=manishshres_dishpatch&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=manishshres_dishpatch)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=junkerilabs_dishpatch&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=junkerilabs_dishpatch)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Backend for multi-tenant restaurant online ordering: menus, orders, payments, loyalty,

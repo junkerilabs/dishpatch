@@ -31,7 +31,9 @@ public class SignInLockouts {
 
   /**
    * Counts a wrong password for the account a sign-in named, and locks the account once the count
-   * reaches the threshold. Each further wrong password doubles the lock, up to the maximum.
+   * reaches the threshold. Each further wrong password after a lock runs out doubles the next lock,
+   * up to the maximum. A wrong password while the account is still locked changes nothing, so
+   * guessing during a lock neither counts nor stretches it (KAN-239).
    *
    * @param email the email, already normalized
    * @param now the time of the attempt
@@ -39,7 +41,7 @@ public class SignInLockouts {
    * @param firstLock how long the first lock lasts
    * @param maxLock the longest lock
    * @return the account's count of wrong passwords after this one, or empty when the current tenant
-   *     has no such account
+   *     has no such account or the account is still locked
    */
   public Optional<Integer> recordFailure(
       String email, Instant now, int threshold, Duration firstLock, Duration maxLock) {
@@ -55,6 +57,7 @@ public class SignInLockouts {
                     ELSE locked_until
                 END
             WHERE tenant_id = :tenantId AND email = :email
+              AND (locked_until IS NULL OR locked_until <= CAST(:now AS timestamptz))
             RETURNING failed_login_count
             """)
         .param("email", email)

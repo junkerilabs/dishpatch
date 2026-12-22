@@ -46,7 +46,19 @@ public enum LocationErrorCode implements ErrorCode {
   PLAN_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "Plan not available"),
 
   /** A billing change is not allowed, such as a note that is too long. */
-  INVALID_BILLING(HttpStatus.BAD_REQUEST, "Invalid billing change");
+  INVALID_BILLING(HttpStatus.BAD_REQUEST, "Invalid billing change"),
+
+  /** Another category already has the name, whatever its case. */
+  LOCATION_CATEGORY_NAME_TAKEN(HttpStatus.CONFLICT, "Category name already used"),
+
+  /** The platform has the most categories it may. */
+  LOCATION_CATEGORY_LIMIT_REACHED(HttpStatus.CONFLICT, "Category limit reached"),
+
+  /** A new order does not list every category in use exactly once. */
+  LOCATION_CATEGORY_ORDER_INVALID(HttpStatus.BAD_REQUEST, "Category order does not match"),
+
+  /** A category to assign is unknown or archived, or a location would have too many. */
+  LOCATION_CATEGORIES_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Categories not accepted");
 
   private final HttpStatus status;
   private final String title;
