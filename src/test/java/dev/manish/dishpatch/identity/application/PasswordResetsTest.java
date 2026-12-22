@@ -66,7 +66,8 @@ class PasswordResetsTest {
     PasswordResetToken token =
         new PasswordResetToken(
             UUID.randomUUID(), OpaqueTokens.hash(code), Instant.parse("2027-01-02T00:00:00Z"));
-    given(tokens.findByTokenHash(OpaqueTokens.hash(code))).willReturn(Optional.of(token));
+    given(tokens.findUserIdByTokenHash(OpaqueTokens.hash(code)))
+        .willReturn(Optional.of(token.getUserId()));
     given(users.lockById(token.getUserId())).willReturn(Optional.of(token.getUserId()));
     given(tokens.findLockedByTokenHash(OpaqueTokens.hash(code))).willReturn(Optional.of(token));
     given(users.findByIdAndStatus(token.getUserId(), UserStatus.ACTIVE))

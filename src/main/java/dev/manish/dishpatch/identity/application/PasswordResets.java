@@ -118,8 +118,8 @@ public class PasswordResets {
     // tokens, so locking the token first could deadlock with it.
     UUID userId =
         tokens
-            .findByTokenHash(tokenHash)
-            .flatMap(unlocked -> users.lockById(unlocked.getUserId()))
+            .findUserIdByTokenHash(tokenHash)
+            .flatMap(users::lockById)
             .orElseThrow(PasswordResets::invalidToken);
     final PasswordResetToken found =
         tokens
