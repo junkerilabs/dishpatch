@@ -16,9 +16,13 @@ class StripeApplicationFeesTest {
   }
 
   @Test
-  void eachDispute_hasItsOwnIdempotencyKey() {
-    assertThat(StripeApplicationFees.idempotencyKey("dp_1")).isEqualTo("dispute-fee-dp_1");
-    assertThat(StripeApplicationFees.idempotencyKey("dp_2"))
-        .isNotEqualTo(StripeApplicationFees.idempotencyKey("dp_1"));
+  void share_isTheFeeTimesTheRefundedPart_roundedHalfUp() {
+    assertThat(StripeApplicationFees.share(100L, 1000, 4000)).isEqualTo(25);
+    assertThat(StripeApplicationFees.share(100L, 1063, 4000)).isEqualTo(27);
+    assertThat(StripeApplicationFees.share(100L, 4000, 4000)).isEqualTo(100);
+    assertThat(StripeApplicationFees.share(100L, 5000, 4000)).isEqualTo(100);
+    assertThat(StripeApplicationFees.share(253L, 1, 4253)).isZero();
+    assertThat(StripeApplicationFees.share(100L, 1000, 0)).isZero();
+    assertThat(StripeApplicationFees.share(null, 1000, 4000)).isZero();
   }
 }
