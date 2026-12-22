@@ -43,12 +43,14 @@ Paste the printed line after `SECRETS_KEYSET=` in `.env`, without quotes.
 2. Put `keyset-rotated.json` into `SECRETS_KEYSET` and deploy. New values use the new key; old
    values still decrypt with the old one.
 3. The nightly re-encryption jobs move every stored value to the new key:
-   `notification-mail-password-key-rotation` at 03:30 UTC for SMTP passwords. Check that it ran
-   in `scheduled_tasks` (`last_success`) and in the log line `Moved N SMTP passwords to the primary
-   encryption key`. If any restaurant's password could not be moved, the run fails and
+   `notification-mail-password-key-rotation` at 03:30 UTC for SMTP passwords, and
+   `identity-operator-totp-key-rotation` at 03:40 UTC for operators' authenticator secrets. Check
+   that both ran in `scheduled_tasks` (`last_success`) and in the log lines `Moved N SMTP passwords
+   to the primary encryption key` and `Moved N operator authenticator secrets to the primary
+   encryption key`. If any restaurant's password could not be moved, the mail job fails and
    `last_failure` is set: find the restaurant in the `Tenant job failed` log line and fix it
    before going on.
-4. After the job has run once without failing, remove the old key (`tinkey delete-key --key-id <old id> ...`),
+4. After both jobs have run once without failing, remove the old key (`tinkey delete-key --key-id <old id> ...`),
    update `SECRETS_KEYSET` and deploy again.
 
 Removing a key before the job has moved every value makes those values unreadable; each

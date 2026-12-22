@@ -84,15 +84,24 @@ class AuthorizationMatrixIT {
     STAFF,
     MANAGER,
     OWNER,
-    PLATFORM_OPERATOR
+    PLATFORM_OPERATOR,
+    /** An operator after the password and before the second step (KAN-199). */
+    OPERATOR_PASSWORD_STEP
   }
 
   /** Anyone signed in to the tenant, or no one. An operator token is for platform routes only. */
   private static final Set<Caller> PUBLIC =
-      EnumSet.complementOf(EnumSet.of(Caller.PLATFORM_OPERATOR));
+      EnumSet.complementOf(EnumSet.of(Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP));
 
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
+
+  /** An order that passes validation, for an item no tenant has. */
+  private static final String SAMPLE_ORDER =
+      """
+      {"fulfillment":"PICKUP","paymentMethod":"ONLINE","lines":[{"itemId":"%s","quantity":1}]}\
+      """
+          .formatted(UUID.randomUUID());
 
   /** A pickup cart that passes validation, for an item no tenant has. */
   private static final String SAMPLE_CART =
@@ -115,7 +124,14 @@ class AuthorizationMatrixIT {
    * checked against the operators' keys, fails, and is refused.
    */
   private static final Set<Caller> OPERATOR_SIGN_IN =
-      EnumSet.of(Caller.ANONYMOUS, Caller.PLATFORM_OPERATOR);
+      EnumSet.of(Caller.ANONYMOUS, Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
+
+  /**
+   * The operators' second sign-in step: open to an operator whose password was right, and to a
+   * fully signed-in one. Every other platform route needs both factors.
+   */
+  private static final Set<Caller> OPERATOR_SECOND_STEP =
+      EnumSet.of(Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
 
   /** A coupon that passes validation. */
   private static final String SAMPLE_COUPON =
@@ -369,6 +385,25 @@ class AuthorizationMatrixIT {
               json("email", TestData.email(), "password", PASSWORD)),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/refresh", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/logout", OPERATOR_SIGN_IN),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/auth/totp/enrolment", OPERATOR_SECOND_STEP),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/totp/enrolment/confirm",
+              OPERATOR_SECOND_STEP,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/totp/verify",
+              OPERATOR_SECOND_STEP,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/totp/recovery",
+              OPERATOR_SECOND_STEP,
+              json("code", TestData.hex(10))),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/platform/operators/{operatorId}/totp", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
           new Endpoint(
@@ -515,6 +550,14 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders",
+              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}",
+              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
               MANAGERS,
@@ -640,6 +683,11 @@ class AuthorizationMatrixIT {
               HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/locations/{locationId}/orders",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
+              SAMPLE_ORDER),
+          new Endpoint(
+              HttpMethod.POST,
               REVIEWS,
               MANAGERS_AND_OWNERS,
               """
@@ -730,6 +778,20 @@ class AuthorizationMatrixIT {
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment",
               EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}/refunds",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/refunds",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER),
+              "{\"kind\":\"FULL\",\"reason\":\"Cold food\"}"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/refunds/quote",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER),
+              "{\"kind\":\"FULL\"}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/payments/onboarding",
@@ -898,7 +960,8 @@ class AuthorizationMatrixIT {
    */
   private static int refusalStatus(Endpoint endpoint, Caller caller) {
     boolean platformRoute = endpoint.path().startsWith(PLATFORM_PREFIX);
-    boolean operator = caller == Caller.PLATFORM_OPERATOR;
+    boolean operator =
+        caller == Caller.PLATFORM_OPERATOR || caller == Caller.OPERATOR_PASSWORD_STEP;
     if (caller == Caller.ANONYMOUS || platformRoute != operator) {
       return 401;
     }
@@ -944,6 +1007,8 @@ class AuthorizationMatrixIT {
       case ANONYMOUS -> request.with(csrf());
       case PLATFORM_OPERATOR ->
           bearer(request, tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")));
+      case OPERATOR_PASSWORD_STEP ->
+          bearer(request, tokens.issueForOperatorPasswordStep(UUID.randomUUID()));
       case CUSTOMER ->
           bearer(
               request,

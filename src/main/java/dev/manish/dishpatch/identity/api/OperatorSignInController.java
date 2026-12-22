@@ -3,6 +3,8 @@ package dev.manish.dishpatch.identity.api;
 import dev.manish.dishpatch.identity.api.SignInController.LoginRequest;
 import dev.manish.dishpatch.identity.api.SignInController.TokenResponse;
 import dev.manish.dishpatch.identity.application.OperatorSignInService;
+import dev.manish.dishpatch.identity.application.OperatorSignInService.NextStep;
+import dev.manish.dishpatch.identity.application.OperatorSignInService.PasswordStep;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -10,6 +12,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.annotation.security.PermitAll;
 import jakarta.validation.Valid;
+import java.time.Instant;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -55,22 +58,32 @@ public class OperatorSignInController {
   }
 
   /**
-   * Signs an operator in.
+   * Checks an operator's password, the first of two sign-in steps (KAN-199). The token it returns
+   * opens only the second step; the session starts when the second step passes.
    *
    * @param request the email and password
-   * @return the access token, with the refresh token in a cookie
+   * @return the second step's token and which second step comes next
    */
   @PostMapping("/login")
   @PermitAll
-  @Operation(operationId = "signInOperator", summary = "Sign an operator in")
+  @Operation(
+      operationId = "signInOperator",
+      summary = "Check an operator's password, the first of two sign-in steps")
   @ApiResponse(
       responseCode = "200",
       description = "OK",
-      content = @Content(schema = @Schema(implementation = TokenResponse.class)))
+      content = @Content(schema = @Schema(implementation = PasswordStepResponse.class)))
   @RateLimitedResponse
-  public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
-    return SessionResponses.session(
-        signIns.signIn(request.email(), request.password()), REFRESH_COOKIE_KEY, AUTH_PATH);
+  public ResponseEntity<PasswordStepResponse> login(@Valid @RequestBody LoginRequest request) {
+    PasswordStep step = signIns.signIn(request.email(), request.password());
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(
+            new PasswordStepResponse(
+                step.accessToken().value(),
+                "Bearer",
+                step.accessToken().expiresAt(),
+                step.nextStep()));
   }
 
   /**
@@ -103,5 +116,22 @@ public class OperatorSignInController {
       @CookieValue(name = REFRESH_COOKIE_KEY, required = false) String refreshToken) {
     signIns.signOut(refreshToken);
     return SessionResponses.signedOut(REFRESH_COOKIE_KEY, AUTH_PATH);
+  }
+
+  /**
+   * The answer to a right password: a token for the second step only.
+   *
+   * @param accessToken the token, accepted only by the second step's endpoints
+   * @param tokenType always {@code Bearer}
+   * @param expiresAt when the token stops working
+   * @param nextStep set up an authenticator app, or enter its code
+   */
+  public record PasswordStepResponse(
+      String accessToken, String tokenType, Instant expiresAt, NextStep nextStep) {
+
+    @Override
+    public String toString() {
+      return "PasswordStepResponse[nextStep=%s]".formatted(nextStep);
+    }
   }
 }

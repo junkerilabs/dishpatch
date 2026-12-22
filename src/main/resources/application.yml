@@ -218,8 +218,7 @@ dishpatch:
       token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
   rate-limit:
     # Requests allowed per period for each client address, and for each user when signed in. Over
-    # the limit, the answer is 429 with Retry-After. The story that adds order creation adds its
-    # policy here.
+    # the limit, the answer is 429 with Retry-After.
     policies:
       # An address check can cost a Google lookup, so visitors get a few per minute.
       - name: delivery-check
@@ -234,6 +233,12 @@ dishpatch:
         path: /api/v1/locations/*/cart-check
         capacity: ${RATE_LIMIT_CART_CHECK:60}
         period: 1m
+      # Placing an order, for guests and customers alike; retries with the same key count too.
+      - name: order-create
+        method: POST
+        path: /api/v1/locations/*/orders
+        capacity: ${RATE_LIMIT_ORDER_CREATE:10}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
@@ -244,6 +249,12 @@ dishpatch:
         method: POST
         path: /api/v1/platform/auth/login
         capacity: ${RATE_LIMIT_OPERATOR_SIGN_IN:5}
+        period: 1m
+      # The operators' second step (KAN-199): a six-digit code must not be guessable by volume.
+      - name: operator-second-step
+        method: POST
+        path: /api/v1/platform/auth/totp/**
+        capacity: ${RATE_LIMIT_OPERATOR_SECOND_STEP:5}
         period: 1m
       - name: sign-up
         method: POST
@@ -292,6 +303,16 @@ dishpatch:
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
 
+  abandoned-orders:
+    # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
+    # the legacy system. Each run checks at most batch-size orders per restaurant.
+    after: 12h
+    batch-size: 100
+    interval: 5m
+    enabled: true
+
+  # refunds.owner-approval-above: refunds above this amount, in the order's currency, need an
+  # owner (KAN-117). Left unset, managers refund any amount at their own locations.
   stripe:
     # Dishpatch's own Stripe account, which reaches each location's connected account (KAN-213,
     # ADR 0019). No defaults: the application does not start without them. Tests set throwaway

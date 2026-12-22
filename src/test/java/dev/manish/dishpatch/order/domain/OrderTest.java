@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import dev.manish.dishpatch.order.OrderFixtures;
@@ -11,9 +12,11 @@ import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class OrderTest {
 
@@ -146,6 +149,78 @@ class OrderTest {
     assertThat(confirmed.getReason()).isEmpty();
     assertThat(cancelled.getReason()).contains("Payment never arrived");
     assertThat(cancelled.getFromStatus()).contains(OrderStatus.PENDING);
+  }
+
+  @Test
+  void recordRefund_partThenTheRest_movesToPartlyThenFullyRefunded() {
+    Order order = paidOrder();
+
+    order.recordRefund(Money.of("1.00", "USD"), Map.of(), false);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
+    assertThat(order.getRefundedAmount()).isEqualTo(Money.of("1.00", "USD"));
+
+    order.recordRefund(Money.of("1.50", "USD"), Map.of(), false);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+    assertThat(order.getRefundedAmount()).isEqualTo(Money.of("2.50", "USD"));
+  }
+
+  @Test
+  void recordRefund_items_countTheUnitsBack() {
+    Order order = paidOrder();
+    OrderLine line = order.getLines().get(0);
+
+    order.recordRefund(Money.of("2.50", "USD"), Map.of(line.getId(), 1), false);
+
+    assertThat(line.getRefundedQuantity()).isEqualTo(1);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+  }
+
+  @Test
+  void recordRefund_paidBackInFull_isRefundedEvenBelowTheTotal() {
+    Order order = paidOrder();
+
+    order.recordRefund(Money.of("2.00", "USD"), Map.of(), true);
+
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+  }
+
+  @Test
+  void recordRefund_refusesWhatDoesNotFit() {
+    Order unpaid =
+        Order.place(
+            OrderFixtures.customerPickupPaidOnline(
+                LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-3"));
+    Money one = Money.of("1.00", "USD");
+    assertThatIllegalStateException().isThrownBy(() -> unpaid.recordRefund(one, Map.of(), false));
+    Order cash =
+        Order.place(
+            OrderFixtures.customerDelivery(LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-4"));
+    cash.recordPaymentReceived();
+    assertThatIllegalStateException().isThrownBy(() -> cash.recordRefund(one, Map.of(), false));
+
+    Order order = paidOrder();
+    UUID lineId = order.getLines().get(0).getId();
+    assertThatIllegalStateException()
+        .isThrownBy(() -> order.recordRefund(Money.of("2.51", "USD"), Map.of(), false));
+    assertThatIllegalStateException()
+        .isThrownBy(() -> order.recordRefund(Money.of("0", "USD"), Map.of(), false));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> order.recordRefund(one, Map.of(UUID.randomUUID(), 1), false));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> order.recordRefund(one, Map.of(lineId, 2), false));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> order.recordRefund(one, Map.of(lineId, 0), false));
+    assertThat(order.getRefundedAmount()).isEqualTo(Money.of("0", "USD"));
+  }
+
+  private static Order paidOrder() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerPickupPaidOnline(
+                LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-2"));
+    ReflectionTestUtils.setField(order.getLines().get(0), "id", UUID.randomUUID());
+    order.recordPaymentReceived();
+    return order;
   }
 
   private static NewOrder withAddress(

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 
 import dev.manish.dishpatch.location.LocationOrdering;
+import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
@@ -13,6 +14,7 @@ import dev.manish.dishpatch.location.LocationProfiles.Address;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.DeliveryZone;
 import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
@@ -168,6 +170,46 @@ class LocationOrderingIT {
     assertThat(fallback).isEqualTo(new PickupCheck(true, Money.of("12.00", "USD")));
     assertThat(pickupOnly).isEqualTo(new PickupCheck(false, Money.of("8.00", "USD")));
     assertThatThrownBy(() -> TwoTenants.as(tenants.other(), () -> ordering.checkPickup(own)))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
+  }
+
+  @Test
+  void charges_giveTheTaxRateServiceFeePrefixAndPaymentMethods() {
+    UUID id = location(null);
+    JdbcClient.create(dataSource)
+        .sql("update locations set tax_rate = 0.08875, service_fee = 1.50 where id = ?")
+        .params(id)
+        .update();
+
+    Charges charges = TwoTenants.as(tenants.owner(), () -> ordering.charges(id));
+
+    assertThat(charges.taxRate()).isEqualByComparingTo("0.08875");
+    assertThat(charges.serviceFee()).isEqualTo(Money.of("1.50", "USD"));
+    assertThat(charges.orderPrefix()).isEqualTo("M-");
+    assertThat(charges.acceptsOnline()).isTrue();
+    assertThat(charges.acceptsCashOnPickup()).isFalse();
+    assertThat(charges.acceptsCashOnDelivery()).isFalse();
+    TwoTenants.as(
+        tenants.owner(),
+        () ->
+            transaction.execute(status -> {
+              Location location = locations.findById(id).orElseThrow();
+              LocationSettings settings = location.getSettings();
+              location.changeSettings(
+                  new LocationSettings(
+                      new LocationSettings.PaymentMethods(false, true, true),
+                      settings.tips(),
+                      settings.socialLinks(),
+                      settings.sendOrderEmails()));
+              return locations.save(location);
+            }));
+    Charges cash = TwoTenants.as(tenants.owner(), () -> ordering.charges(id));
+    assertThat(cash.acceptsOnline()).isFalse();
+    assertThat(cash.acceptsCashOnPickup()).isTrue();
+    assertThat(cash.acceptsCashOnDelivery()).isTrue();
+    assertThatThrownBy(() -> TwoTenants.as(tenants.other(), () -> ordering.charges(id)))
         .isInstanceOfSatisfying(
             DomainException.class,
             e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
