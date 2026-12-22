@@ -23,7 +23,11 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentRequests;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,10 +41,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Staff preview, ask for and list refunds of card-paid orders (KAN-117). Managers refund orders at
- * the locations they manage, owners anywhere, and a refund above the managers' limit needs an
- * owner. A request carries an idempotency key, is checked again against what is left on the order
- * (counting refunds still waiting on the provider), recorded as pending and audited, and a worker
- * task sends it to the provider with its own idempotency key, all in one transaction.
+ * the locations they manage, owners anywhere, and a manager's refunds above their cumulative limit
+ * (per order and per UTC day, KAN-254) need an owner. A request carries an idempotency key, is
+ * checked again against what is left on the order (counting refunds still waiting on the provider),
+ * recorded as pending and audited, and a worker task sends it to the provider with its own
+ * idempotency key, all in one transaction.
  */
 @Service
 @EnableConfigurationProperties(RefundProperties.class)
@@ -112,7 +117,7 @@ public class RefundRequests {
             .readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
             .orElse(null));
     RefundQuote quote = price(ask, refundable(orderId));
-    return new RefundPreview(quote, needsOwner(quote, staff));
+    return new RefundPreview(quote, needsOwner(orderId, quote, staff));
   }
 
   /**
@@ -174,7 +179,7 @@ public class RefundRequests {
                 .findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
                 .orElse(null));
     RefundQuote quote = price(ask, refundable(orderId));
-    if (needsOwner(quote, staff)) {
+    if (needsOwner(orderId, quote, staff)) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NEEDS_OWNER,
           "Refunds above this amount need an owner. Ask an owner to give it back.");
@@ -196,6 +201,17 @@ public class RefundRequests {
             .instance(refund.getId().toString())
             .data(task)
             .scheduledTo(clock.instant()));
+    if (staff.everyLocation()
+        && quote.amount().amount().compareTo(properties.ownerApprovalAbove()) > 0) {
+      // An owner giving back more than a manager may is an override of the limit (KAN-254).
+      events.publishEvent(
+          new AuditEvent(
+              "REFUND_OWNER_OVERRIDE",
+              AuditEvent.Outcome.SUCCESS,
+              staff.userId(),
+              "refund",
+              refund.getId().toString()));
+    }
     events.publishEvent(
         new AuditEvent(
             "REFUND_REQUESTED",
@@ -271,10 +287,26 @@ public class RefundRequests {
     };
   }
 
-  private boolean needsOwner(RefundQuote quote, StaffMember staff) {
-    return properties.ownerApprovalAbove() != null
-        && !staff.everyLocation()
-        && quote.amount().amount().compareTo(properties.ownerApprovalAbove()) > 0;
+  /**
+   * Whether this refund needs an owner: the manager's pending and succeeded refunds count towards
+   * the limit both on this order and across the current UTC day, so splitting one refund into many
+   * cannot defeat it (KAN-254). Failed refunds gave nothing back and do not count. The per-order
+   * check runs under the payment lock a request already holds; two requests on different orders at
+   * the same moment can both pass the day check, which the audit log shows.
+   */
+  private boolean needsOwner(UUID orderId, RefundQuote quote, StaffMember staff) {
+    if (staff.everyLocation()) {
+      return false;
+    }
+    List<RefundStatus> counted = List.of(RefundStatus.PENDING, RefundStatus.SUCCEEDED);
+    LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+    Instant dayStart = today.atStartOfDay(ZoneOffset.UTC).toInstant();
+    Instant dayEnd = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+    BigDecimal alreadyToday =
+        refunds.sumRequestedBetween(staff.userId(), counted, dayStart, dayEnd);
+    BigDecimal alreadyOnOrder = refunds.sumRequestedForOrder(orderId, staff.userId(), counted);
+    BigDecimal already = alreadyToday.max(alreadyOnOrder);
+    return already.add(quote.amount().amount()).compareTo(properties.ownerApprovalAbove()) > 0;
   }
 
   private static DomainException notFound() {

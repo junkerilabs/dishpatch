@@ -14,6 +14,7 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -158,7 +159,7 @@ class RefundE2eIT extends ApiE2eTest {
   void refundFailedWebhooks_giveTheMoneyBackToRefund() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
-    UUID order = paidOrder(tenant, location);
+    final UUID order = paidOrder(tenant, location);
     String stripeRefund = stubRefund("pending");
     ApiSession owner = signedIn(tenant, Role.OWNER);
     String refundId =
@@ -227,6 +228,36 @@ class RefundE2eIT extends ApiE2eTest {
         .param(order)
         .query(String.class)
         .single();
+  }
+
+  @Test
+  void managerSplitRefunds_hitTheCumulativeLimit() {
+    // The test limit is 2.00 (KAN-254): one 1.50 refund fits, a second split does not.
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID order = paidOrder(tenant, location);
+    stubRefund("pending");
+    String email = newEmail();
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, location);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    Map<String, String> amount = Map.of("kind", "AMOUNT", "amount", "1.50", "reason", "Cold");
+
+    refund(manager, order, "key-1", amount).expectStatus().isAccepted();
+    manager
+        .post(quotePath(order), Map.of("kind", "AMOUNT", "amount", "1.50"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.needsOwner")
+        .isEqualTo(true);
+    refund(manager, order, "key-2", amount)
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_NEEDS_OWNER");
   }
 
   @Test

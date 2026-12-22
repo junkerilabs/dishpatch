@@ -21,6 +21,7 @@ import dev.manish.dishpatch.payment.domain.RefundKind;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
+import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.util.List;
@@ -76,6 +77,34 @@ class RefundSettlementTest {
 
     verify(orders).recordRefund(refund.getOrderId(), refund.getAmount(), Map.of(line, 1), false);
     verify(coupons, never()).release(any());
+  }
+
+  @Test
+  void quotedAsFull_butPendingRefundFailed_isNotPaidBackInFullAtSettlement() {
+    // Quoted as full because a pending refund was counted; that refund failed, so only this
+    // 4.00 of 10.00 has settled (KAN-256).
+    Refund refund = stored(RefundKind.FULL, Map.of(), true);
+    refundable(refund, "0.00");
+
+    assertThat(settlement.settle(report(refund, RefundStatus.SUCCEEDED, null)))
+        .isEqualTo(Outcome.SUCCEEDED);
+
+    assertThat(refund.isPaidBackInFull()).isFalse();
+    verify(orders).recordRefund(refund.getOrderId(), refund.getAmount(), Map.of(), false);
+    verify(coupons, never()).release(any());
+  }
+
+  @Test
+  void quotedAsPartial_butSettledTotalReachesTheOrderTotal_isPaidBackInFull() {
+    Refund refund = stored(RefundKind.AMOUNT, Map.of(), false);
+    refundable(refund, "6.00");
+
+    assertThat(settlement.settle(report(refund, RefundStatus.SUCCEEDED, null)))
+        .isEqualTo(Outcome.SUCCEEDED);
+
+    assertThat(refund.isPaidBackInFull()).isTrue();
+    verify(orders).recordRefund(refund.getOrderId(), refund.getAmount(), Map.of(), true);
+    verify(coupons).release(refund.getOrderId());
   }
 
   @Test
@@ -143,7 +172,22 @@ class RefundSettlementTest {
             new Refund.Request(Money.of("4", "USD"), units, full, "Cold", UUID.randomUUID()));
     ReflectionTestUtils.setField(refund, "id", UUID.randomUUID());
     when(refunds.findById(refund.getId())).thenReturn(Optional.of(refund));
+    // A 4.00 refund of a 10.00 order: full only when 6.00 already settled (KAN-256).
+    refundable(refund, full ? "6.00" : "0.00");
     return refund;
+  }
+
+  private void refundable(Refund refund, String alreadySettled) {
+    when(orders.refundable(refund.getOrderId()))
+        .thenReturn(
+            Optional.of(
+                new RefundableOrder(
+                    Money.of("10.00", "USD"),
+                    Money.of("0.00", "USD"),
+                    Money.of("0.00", "USD"),
+                    Money.of("10.00", "USD"),
+                    Money.of(alreadySettled, "USD"),
+                    List.of())));
   }
 
   private static ReportedRefund report(Refund refund, RefundStatus status, String why) {

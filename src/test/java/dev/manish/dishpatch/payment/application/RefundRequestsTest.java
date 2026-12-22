@@ -87,6 +87,10 @@ class RefundRequestsTest {
                     Money.of("0.00", "USD"),
                     List.of(new RefundableOrder.Line(lineId, Money.of("4.00", "USD"), 2, 0)))));
     when(refunds.findByOrderIdOrderByCreatedAtAscIdAsc(any(), any(Limit.class))).thenReturn(stored);
+    when(refunds.sumRequestedBetween(any(), any(), any(), any()))
+        .thenAnswer(call -> sumRequested(call.getArgument(0)));
+    when(refunds.sumRequestedForOrder(any(), any(), any()))
+        .thenAnswer(call -> sumRequested(call.getArgument(1)));
     when(refunds.saveAndFlush(any()))
         .thenAnswer(call -> {
           Refund refund = call.getArgument(0);
@@ -179,6 +183,38 @@ class RefundRequestsTest {
   }
 
   @Test
+  void splitRefunds_hitTheCumulativeLimit() {
+    RefundRequests service = service(new BigDecimal("5.00"));
+    RefundAsk three = new RefundAsk(RefundKind.AMOUNT, new BigDecimal("3.00"), List.of());
+
+    assertThat(service.quote(orderId, three, manager).needsOwner()).isFalse();
+    service.request(orderId, three, "Cold", manager, "key-1");
+
+    // The pending 3.00 counts, so a second 3.00 split passes 5.00 in total (KAN-254).
+    assertThat(service.quote(orderId, three, manager).needsOwner()).isTrue();
+    assertRefused(
+        () -> service.request(orderId, three, "Cold again", manager, "key-2"),
+        PaymentErrorCode.REFUND_NEEDS_OWNER);
+    assertThat(service.quote(orderId, three, owner).needsOwner()).isFalse();
+  }
+
+  @Test
+  void unsetLimit_defaultsToFifty_andOwnerOverridesAreAudited() {
+    assertThat(new RefundProperties(null).ownerApprovalAbove())
+        .isEqualByComparingTo(RefundProperties.DEFAULT_OWNER_APPROVAL_ABOVE);
+
+    service(new BigDecimal("5.00")).request(orderId, ask(RefundKind.FULL), "Cold", owner, "key-1");
+
+    org.mockito.ArgumentCaptor<Object> published =
+        org.mockito.ArgumentCaptor.forClass(Object.class);
+    verify(events, org.mockito.Mockito.atLeast(1)).publishEvent(published.capture());
+    assertThat(published.getAllValues())
+        .filteredOn(AuditEvent.class::isInstance)
+        .map(event -> ((AuditEvent) event).action())
+        .contains("REFUND_OWNER_OVERRIDE", "REFUND_REQUESTED");
+  }
+
+  @Test
   void managersElsewhere_andMissingOrders_seeNoOrder() {
     StaffMember elsewhere = StaffMember.at(UUID.randomUUID(), Set.of(UUID.randomUUID()));
 
@@ -217,6 +253,15 @@ class RefundRequestsTest {
     assertRefused(
         () -> service(null).quote(orderId, ask(RefundKind.AMOUNT), owner),
         RefundErrorCode.REFUND_NOT_WHOLE_CENTS);
+  }
+
+  private BigDecimal sumRequested(UUID requestedBy) {
+    return stored.stream()
+        .filter(refund -> refund.getRequestedBy().equals(requestedBy))
+        .filter(
+            refund -> refund.getStatus() != dev.manish.dishpatch.payment.domain.RefundStatus.FAILED)
+        .map(refund -> refund.getAmount().amount())
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private RefundRequests service(BigDecimal limit) {
