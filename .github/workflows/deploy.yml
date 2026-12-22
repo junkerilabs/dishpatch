@@ -32,6 +32,7 @@ jobs:
     outputs:
       image: ${{ steps.push.outputs.image }}
       commit: ${{ github.event.workflow_run.head_sha }}
+      current: ${{ steps.head.outputs.current }}
     env:
       COMMIT: ${{ github.event.workflow_run.head_sha }}
     steps:
@@ -40,14 +41,31 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
 
+      # CI runs can finish out of order, and an older run can be re-run. Only main's current head
+      # is published and deployed, so staging never moves back to older code.
+      - name: Check the commit is main's head
+        id: head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$head" = "$COMMIT" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped $COMMIT: main is now at $head, which deploys on its own." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # A BuildKit container builder can both write the OCI layout that is scanned and push to the
       # registry; its cache makes the second build of the same commit reuse the first.
       - name: Set up the image builder
+        if: steps.head.outputs.current == 'true'
         run: docker buildx create --name deploy --driver docker-container --use
 
       # Built the same way as CI's image job, so the image is byte-for-byte reproducible from the
       # commit. Attestations are left out because they would carry the build's time.
       - name: Build image
+        if: steps.head.outputs.current == 'true'
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
@@ -57,6 +75,7 @@ jobs:
       # The same gate as CI: high or critical vulnerabilities with a fix available stop the deploy.
       # A fix published since the pull request merged is caught here, before anything is pushed.
       - name: Scan image for vulnerabilities
+        if: steps.head.outputs.current == 'true'
         env:
           TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         run: >-
@@ -66,6 +85,7 @@ jobs:
       # Pushes the same build, tagged with the commit, and checks that the registry holds exactly
       # the manifest that was scanned. Deploys then name the image by that digest.
       - name: Push image
+        if: steps.head.outputs.current == 'true'
         id: push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -89,6 +109,7 @@ jobs:
   staging:
     name: Deploy to staging
     needs: publish
+    if: needs.publish.outputs.current == 'true'
     # The runner on the staging host, which only this job uses (see the setup list in the docs).
     runs-on: [self-hosted, linux, dishpatch-staging]
     environment: staging

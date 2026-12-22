@@ -48,8 +48,10 @@ Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already ser
 
 ## Deploying a new version
 
-The deploy pipeline (`.github/workflows/deploy.yml`, KAN-197) does this for every commit on main
-that passes CI:
+The deploy pipeline (`.github/workflows/deploy.yml`, KAN-197) does this when a commit on main passes
+CI and is still main's newest commit. An older commit whose CI finishes late, or is run again, is
+skipped, so an environment never moves back to older code. When several commits wait for the same
+environment, only the newest deploys, since it holds every earlier change.
 
 1. **Publish:** on a GitHub-hosted runner, builds the image the same reproducible way as CI's image
    job, runs the same Trivy gate (high or critical vulnerabilities with a fix stop the deploy),
