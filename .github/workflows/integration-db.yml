@@ -306,8 +306,15 @@ jobs:
              union select left(rolname, -4) from pg_roles where rolname ~ '^ci_[0-9]+_[0-9]+_app$'" |
           while read -r leftover; do
             run_id="$(printf '%s' "$leftover" | cut -d_ -f2)"
-            [ "$run_id" != "$GITHUB_RUN_ID" ] || continue
-            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq .status 2>/dev/null || echo unknown)"
+            attempt="$(printf '%s' "$leftover" | cut -d_ -f3)"
+            if [ "$run_id" = "$GITHUB_RUN_ID" ]; then
+              # This run's own database is kept. An earlier attempt of this run has ended, since a
+              # run can only be re-run once it has finished.
+              [ "$attempt" != "$GITHUB_RUN_ATTEMPT" ] || continue
+              status=completed
+            else
+              status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq .status 2>/dev/null || echo unknown)"
+            fi
             # A run whose status can't be read is left alone.
             if [ "$status" = completed ]; then
               psql -v ON_ERROR_STOP=1 --no-psqlrc -c "DROP DATABASE IF EXISTS ${leftover} WITH (FORCE)"
