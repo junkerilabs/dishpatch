@@ -75,4 +75,25 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
       order by o.placedAt, o.id
       """)
   List<Order> findAwaitingPaymentPlacedBefore(Instant placedBefore, Limit limit);
+
+  /**
+   * Finds a guest's newest order with a number (KAN-208). Numbers repeat across locations, so the
+   * guest's email decides between them.
+   *
+   * @param orderNumber the order number
+   * @param guestEmail the guest's email, in lower case as orders store it
+   * @return the order with its lines, or empty when there is none
+   */
+  @EntityGraph(attributePaths = "lines")
+  Optional<Order> findFirstByOrderNumberAndGuestEmailOrderByPlacedAtDesc(
+      String orderNumber, String guestEmail);
+
+  /**
+   * Whether the tenant has this order and a guest placed it (KAN-208), so a lookup link may open
+   * it.
+   *
+   * @param id the order id
+   * @return true for a guest's order
+   */
+  boolean existsByIdAndCustomerIdIsNull(UUID id);
 }

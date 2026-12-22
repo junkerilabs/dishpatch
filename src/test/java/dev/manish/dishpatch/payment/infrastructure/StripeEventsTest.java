@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.stripe.model.Refund;
+import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -109,6 +112,52 @@ class StripeEventsTest {
     assertThatThrownBy(() ->
             events.read(
                 "payment_intent.succeeded", payload("{\"id\":\"dp_1\",\"object\":\"dispute\"}")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void accountUpdates_readWhatTheAccountCanDo_asOfWhenStripeCreatedTheEvent() {
+    Map<String, Object> event =
+        JSON.readValue(
+            """
+            {"id":"evt_2","object":"event","type":"account.updated","account":"acct_1",            "created":1805212800,"data":{"object":{"id":"acct_1","object":"account",            "charges_enabled":false,"payouts_enabled":true,"details_submitted":true,            "requirements":{"past_due":["external_account"],"currently_due":["tos_acceptance.date"]}}}}\
+            """,
+            new TypeReference<Map<String, Object>>() {});
+
+    assertThat(events.read("account.updated", event))
+        .isEqualTo(
+            new StripeEvents.Data.AccountUpdate(
+                "acct_1",
+                new AccountStatus(
+                    false, true, true, List.of("external_account", "tos_acceptance.date")),
+                Instant.ofEpochSecond(1_805_212_800L)));
+  }
+
+  @Test
+  void deauthorizations_nameTheEventsAccount() {
+    Map<String, Object> event =
+        JSON.readValue(
+            """
+            {"id":"evt_3","object":"event","type":"account.application.deauthorized",            "account":"acct_1","created":1805212800,            "data":{"object":{"id":"ca_1","object":"application","name":"Dishpatch"}}}\
+            """,
+            new TypeReference<Map<String, Object>>() {});
+
+    assertThat(events.read("account.application.deauthorized", event))
+        .isEqualTo(
+            new StripeEvents.Data.AccountDisconnected(
+                "acct_1", Instant.ofEpochSecond(1_805_212_800L)));
+  }
+
+  @Test
+  void accountEvents_withoutTheirAccountOrTime_cannotBeRead() {
+    Map<String, Object> noAccount =
+        JSON.readValue(
+            """
+            {"id":"evt_4","object":"event","type":"account.application.deauthorized",            "created":1805212800,"data":{"object":{"id":"ca_1","object":"application"}}}\
+            """,
+            new TypeReference<Map<String, Object>>() {});
+
+    assertThatThrownBy(() -> events.read("account.application.deauthorized", noAccount))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

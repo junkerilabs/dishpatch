@@ -9,7 +9,8 @@ import java.util.UUID;
  *
  * @param paymentId the payment attempt
  * @param clientSecret the secret the browser confirms the payment with
- * @param publishableKey the location's Stripe.js key
+ * @param publishableKey the platform's Stripe.js key
+ * @param stripeAccount the location's connected account, which Stripe.js starts for
  * @param status where the payment stands
  * @param amount the order's total, which the payment collects
  */
@@ -17,6 +18,7 @@ public record PaymentStart(
     UUID paymentId,
     String clientSecret,
     String publishableKey,
+    String stripeAccount,
     PaymentStatus status,
     Money amount) {
 
