@@ -45,6 +45,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class OrderPrinterTest {
 
@@ -62,7 +63,14 @@ class OrderPrinterTest {
   private final PrintJobs broker = mock(PrintJobs.class);
   private final OrderPrinter printer =
       new OrderPrinter(
-          orders, locations, settings, printers, jobs, brokers, Clock.fixed(NOW, ZoneOffset.UTC));
+          orders,
+          locations,
+          settings,
+          printers,
+          jobs,
+          brokers,
+          Clock.fixed(NOW, ZoneOffset.UTC),
+          mock(PlatformTransactionManager.class));
   private final Printer kitchen =
       TestPrinters.claimed(new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN));
   private final Printer counter =
@@ -220,7 +228,7 @@ class OrderPrinterTest {
     ready(options(1, 1), List.of(), PrintOutcome.PRINTED);
     UUID printerId = UUID.randomUUID();
     Printer unclaimed = new Printer(LOCATION, "new-1", "New", PrinterRole.RECEIPT);
-    given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(unclaimed));
+    given(printers.lockByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(unclaimed));
 
     printer.run(PrintTask.claimCode(LOCATION, printerId, STAFF));
 
@@ -238,7 +246,7 @@ class OrderPrinterTest {
   void run_claimCode_onClaimedPrinter_printsNothing() {
     ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
     UUID printerId = UUID.randomUUID();
-    given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
+    given(printers.lockByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
 
     printer.run(PrintTask.claimCode(LOCATION, printerId, STAFF));
 

@@ -17,8 +17,13 @@ import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -201,6 +206,33 @@ class PrinterControllerIT {
                 .query(Long.class)
                 .single())
         .isEqualTo(6);
+  }
+
+  @Test
+  void claim_fiveWrongCodesAtOnce_eachCounts_soTheRightCodeIsThenRefused() throws Exception {
+    String id = addedId(owner, newCpuId());
+    setCode(id, CODE);
+
+    try (ExecutorService threads = Executors.newFixedThreadPool(5)) {
+      List<Future<Integer>> guesses = new ArrayList<>();
+      for (int attempt = 0; attempt < 5; attempt++) {
+        guesses.add(
+            threads.submit(
+                () -> claim(owner, id, "00000000").andReturn().getResponse().getStatus()));
+      }
+      for (Future<Integer> guess : guesses) {
+        assertThat(guess.get(30, TimeUnit.SECONDS)).isEqualTo(422);
+      }
+    }
+
+    claim(owner, id, CODE).andExpect(status().isUnprocessableContent());
+    assertThat(
+            jdbc.sql("select claim_code_hash is null from printers where id = :id")
+                .param("id", UUID.fromString(id))
+                .query(Boolean.class)
+                .single())
+        .as("the fifth wrong code used the code up")
+        .isTrue();
   }
 
   @Test

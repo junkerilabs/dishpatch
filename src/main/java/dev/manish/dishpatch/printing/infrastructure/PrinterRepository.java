@@ -2,12 +2,16 @@ package dev.manish.dishpatch.printing.infrastructure;
 
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Reads and saves the current tenant's printers. */
 public interface PrinterRepository extends Repository<Printer, UUID> {
@@ -47,6 +51,19 @@ public interface PrinterRepository extends Repository<Printer, UUID> {
    * @return the printer, or empty if the location has no such printer
    */
   Optional<Printer> findByIdAndLocationId(UUID id, UUID locationId);
+
+  /**
+   * Reads one of a location's printers and locks its row until the transaction ends, so a claim and
+   * a new claim code never overwrite each other or count the same wrong guess twice (KAN-269).
+   *
+   * @param id the printer id
+   * @param locationId the location it must belong to
+   * @return the printer, or empty if the location has no such printer
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select p from Printer p where p.id = :id and p.locationId = :locationId")
+  Optional<Printer> lockByIdAndLocationId(
+      @Param("id") UUID id, @Param("locationId") UUID locationId);
 
   /**
    * Removes a printer.

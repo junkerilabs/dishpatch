@@ -34,6 +34,8 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Runs print tasks (KAN-141): builds each document, sends it to the location's printers and keeps
@@ -64,6 +66,7 @@ public class OrderPrinter {
   private final PrintJobRepository jobs;
   private final PrinterBrokers brokers;
   private final Clock clock;
+  private final TransactionTemplate inTransaction;
 
   /**
    * Creates the runner.
@@ -75,6 +78,7 @@ public class OrderPrinter {
    * @param jobs the print job history
    * @param brokers picks the broker for a location
    * @param clock the time source
+   * @param transactions saves a new claim code in a transaction of its own
    */
   public OrderPrinter(
       OrderLookup orders,
@@ -83,7 +87,8 @@ public class OrderPrinter {
       PrinterRepository printers,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
-      Clock clock) {
+      Clock clock,
+      PlatformTransactionManager transactions) {
     this.orders = orders;
     this.locations = locations;
     this.settings = settings;
@@ -91,6 +96,7 @@ public class OrderPrinter {
     this.jobs = jobs;
     this.brokers = brokers;
     this.clock = clock;
+    this.inTransaction = new TransactionTemplate(transactions);
   }
 
   /**
@@ -111,10 +117,7 @@ public class OrderPrinter {
     PrintOptions options = settings.current(task.locationId());
     Sender sender = new Sender(broker.get(), task);
     if (task.reason() == PrintReason.CLAIM_CODE) {
-      printers
-          .findByIdAndLocationId(task.printerId(), task.locationId())
-          .filter(printer -> !printer.isClaimed())
-          .ifPresent(printer -> printClaimCode(broker.get(), printer, options));
+      printClaimCode(broker.get(), task, options);
       return;
     }
     if (task.reason() == PrintReason.TEST) {
@@ -199,16 +202,38 @@ public class OrderPrinter {
    * Makes a new claim code, keeps its hash and prints it (KAN-269). How the print went is not
    * recorded: whether a printer answers would tell whoever added it that the printer exists. A
    * retry makes a new code, so only a code that reached paper can be the current one.
+   *
+   * <p>The printer's row is locked while the code is saved, so a claim made at the same moment is
+   * never overwritten, and the code is printed only once it is saved.
    */
-  private void printClaimCode(PrintJobs broker, Printer printer, PrintOptions options) {
+  private void printClaimCode(PrintJobs broker, PrintTask task, PrintOptions options) {
+    ClaimCode started =
+        inTransaction.execute(status ->
+            printers
+                .lockByIdAndLocationId(task.printerId(), task.locationId())
+                .filter(printer -> !printer.isClaimed())
+                .map(this::startClaim)
+                .orElse(null));
+    if (started == null) {
+      return;
+    }
+    broker.print(
+        started.topic(),
+        bytes(
+            options,
+            writer ->
+                ClaimCodePage.lines(started.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer)));
+  }
+
+  private ClaimCode startClaim(Printer printer) {
     String code = "%08d".formatted(RANDOM.nextInt(100_000_000));
     printer.startClaim(code, clock.instant().plus(CLAIM_CODE_LIFETIME));
     printers.saveAndFlush(printer);
-    broker.print(
-        printer.commandTopic(),
-        bytes(
-            options, writer -> ClaimCodePage.lines(code, CLAIM_CODE_LIFETIME.toMinutes(), writer)));
+    return new ClaimCode(printer.commandTopic(), code);
   }
+
+  /** A saved claim code and the printer topic it is printed on. */
+  private record ClaimCode(String topic, String code) {}
 
   private static byte[] bytes(
       PrintOptions options, Function<ReceiptWriter, List<ReceiptLine>> lay) {

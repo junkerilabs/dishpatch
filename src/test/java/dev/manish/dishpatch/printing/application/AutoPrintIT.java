@@ -42,6 +42,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -125,7 +126,14 @@ class AutoPrintIT {
         new PrintJobs(connection, broker, new SimpleMeterRegistry(), Clock.systemUTC());
     given(brokers.forLocation(LOCATION)).willReturn(Optional.of(printJobs));
     return new OrderPrinter(
-        orders, locations, settings, printers, jobs, brokers, Clock.systemUTC());
+        orders,
+        locations,
+        settings,
+        printers,
+        jobs,
+        brokers,
+        Clock.systemUTC(),
+        mock(PlatformTransactionManager.class));
   }
 
   private PrintJob saved() {

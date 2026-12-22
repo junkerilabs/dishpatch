@@ -178,7 +178,14 @@ public class Printers {
    */
   @Transactional(noRollbackFor = DomainException.class)
   public PrinterStatus claim(UUID locationId, UUID printerId, String code, UUID claimedBy) {
-    Printer printer = find(locationId, printerId);
+    requireLocation(locationId);
+    // Locked, so parallel guesses are counted one after another and a new code can't overwrite a
+    // claim that is being made.
+    Printer printer =
+        printers
+            .lockByIdAndLocationId(printerId, locationId)
+            .orElseThrow(
+                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such printer."));
     if (printer.isClaimed()) {
       throw new DomainException(
           PrintingErrorCode.PRINTER_ALREADY_CLAIMED, "This printer has already been claimed.");
