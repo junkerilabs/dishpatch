@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.api;
 
 import dev.manish.dishpatch.location.application.LocationFees;
+import dev.manish.dishpatch.location.application.LocationFees.FeePayerChange;
 import dev.manish.dishpatch.location.application.LocationFees.FeeSetting;
 import dev.manish.dishpatch.location.application.LocationFees.OwnerFees;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
@@ -102,6 +103,22 @@ public class LocationFeeController {
             IfMatch.require(ifMatch),
             request.feePayer(),
             UUID.fromString(operator.getSubject())));
+  }
+
+  /**
+   * The location's past fee payer changes, newest first, from the audit log.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @return the most recent changes
+   */
+  @GetMapping(OPERATOR_PATH + "/history")
+  @PreAuthorize("hasRole('OPERATOR')")
+  @Operation(
+      operationId = "listLocationFeePayerChanges",
+      summary = "List the changes to who pays a location's fees")
+  public List<FeePayerChange> history(@PathVariable UUID tenantId, @PathVariable UUID locationId) {
+    return fees.history(tenantId, locationId);
   }
 
   /**

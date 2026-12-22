@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
@@ -43,10 +44,17 @@ public class LocationFees {
   /** Audit target: the location id, then the old and the new fee payer. */
   static final String AUDIT_TARGET = "location_fee_payer";
 
+  /** The audited action for a change of fee payer. */
+  static final String CHANGED_ACTION = "LOCATION_FEE_PAYER_CHANGED";
+
+  /** How many past changes the operator console shows. */
+  static final int HISTORY_SIZE = 50;
+
   private final LocationRepository locations;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
+  private final AuditTrail audit;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -57,6 +65,7 @@ public class LocationFees {
    * @param schedules the fee tiers and processing rates in effect
    * @param properties whether option 3 may be chosen
    * @param events publishes audit events
+   * @param audit reads past changes back from the audit log
    * @param transactions runs an operator's request once the tenant is bound
    * @param clock the current time
    */
@@ -65,12 +74,14 @@ public class LocationFees {
       FeeSchedules schedules,
       FeeProperties properties,
       ApplicationEventPublisher events,
+      AuditTrail audit,
       TransactionTemplate transactions,
       Clock clock) {
     this.locations = locations;
     this.schedules = schedules;
     this.properties = properties;
     this.events = events;
+    this.audit = audit;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -118,12 +129,31 @@ public class LocationFees {
           Location saved = locations.saveAndFlush(location);
           events.publishEvent(
               new AuditEvent(
-                  "LOCATION_FEE_PAYER_CHANGED",
+                  CHANGED_ACTION,
                   AuditEvent.Outcome.SUCCESS,
                   operatorId,
                   AUDIT_TARGET,
                   "%s:%s>%s".formatted(locationId, old, feePayer)));
           return setting(saved);
+        });
+  }
+
+  /**
+   * The location's past fee payer changes, newest first, read back from the audit log.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @return up to {@value #HISTORY_SIZE} changes
+   */
+  public List<FeePayerChange> history(UUID tenantId, UUID locationId) {
+    return asTenant(
+        tenantId,
+        () -> {
+          load(locationId);
+          String prefix = locationId + ":";
+          return audit.recent(CHANGED_ACTION, AUDIT_TARGET, prefix, HISTORY_SIZE).stream()
+              .map(entry -> FeePayerChange.of(entry, prefix))
+              .toList();
         });
   }
 
@@ -236,4 +266,22 @@ public class LocationFees {
    * @param available false for option 3 while its flag is off
    */
   public record Option(FeePayer feePayer, boolean available) {}
+
+  /**
+   * One change of fee payer.
+   *
+   * @param at when it was made
+   * @param changedBy the operator who made it
+   * @param from the fee payer before
+   * @param to the fee payer after
+   */
+  public record FeePayerChange(Instant at, UUID changedBy, FeePayer from, FeePayer to) {
+
+    /** Reads a change from its audit entry, whose target is the location id, old{@code >}new. */
+    static FeePayerChange of(AuditTrail.Entry entry, String prefix) {
+      String[] payers = entry.targetId().substring(prefix.length()).split(">", 2);
+      return new FeePayerChange(
+          entry.at(), entry.actorId(), FeePayer.valueOf(payers[0]), FeePayer.valueOf(payers[1]));
+    }
+  }
 }
