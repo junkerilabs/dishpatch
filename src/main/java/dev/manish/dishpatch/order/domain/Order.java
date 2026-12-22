@@ -2,6 +2,8 @@ package dev.manish.dishpatch.order.domain;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
@@ -123,6 +125,18 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private BigDecimal processingRate;
 
+  // The credit card surcharge (KAN-238): the rate disclosed at checkout and its base are kept when
+  // the order is placed; the card's funding and the amount once the card is known, before payment.
+  private BigDecimal surchargeRate;
+
+  private BigDecimal surchargeBase;
+
+  @Enumerated(EnumType.STRING)
+  private CardFunding cardFunding;
+
+  @Column(nullable = false)
+  private BigDecimal creditCardSurcharge;
+
   @Column(nullable = false, updatable = false)
   private BigDecimal processingFixedFee;
 
@@ -185,6 +199,7 @@ public class Order extends TenantOwnedEntity {
     FeeBreakdown fees = order.fees();
     this.onlineOrderingFee = fees.serviceFee().amount();
     this.total = fees.charge().amount();
+    this.creditCardSurcharge = fees.creditCardSurcharge().amount();
     this.feePayer = fees.payer();
     this.dishpatchFee = fees.dishpatchFee().amount();
     this.noDishpatchFeeReason = fees.noDishpatchFee().orElse(null);
@@ -339,12 +354,81 @@ public class Order extends TenantOwnedEntity {
         money(dishpatchFee),
         Optional.ofNullable(noDishpatchFeeReason),
         new ProcessingFee(processingRate.stripTrailingZeros(), money(processingFixedFee)),
-        // The base is what the order cost before the online ordering fee, so it is not stored.
-        money(total.subtract(onlineOrderingFee)),
+        // The base is what the order cost before its online fees, so it is not stored.
+        money(total.subtract(onlineOrderingFee).subtract(creditCardSurcharge)),
         money(estimatedProcessingFee),
-        // Orders keep no credit card surcharge until checkout adds it for credit cards (KAN-238).
-        money(BigDecimal.ZERO),
-        Optional.empty());
+        money(creditCardSurcharge),
+        getCreditCardSurcharge());
+  }
+
+  /**
+   * Offers a credit card surcharge on this order at the rate its checkout disclosed (KAN-238). The
+   * card is surcharged only once it is known to be a credit card, before it is charged.
+   *
+   * @param rate the rate, as a fraction, such as {@code 0.029}
+   * @throws IllegalStateException if the order is not paid online by card, or was already offered
+   *     one
+   * @throws IllegalArgumentException if the rate is not above zero and below one
+   */
+  public void offerCreditCardSurcharge(BigDecimal rate) {
+    if (paymentMethod != PaymentMethod.ONLINE || surchargeRate != null) {
+      throw new IllegalStateException("Only a new card order can be offered a surcharge");
+    }
+    if (rate.signum() <= 0 || rate.compareTo(BigDecimal.ONE) >= 0) {
+      throw new IllegalArgumentException("A surcharge rate must be above 0 and below 1");
+    }
+    this.surchargeRate = rate;
+    this.surchargeBase = subtotal.subtract(discount);
+  }
+
+  /**
+   * The rate a credit card is surcharged on this order, as its checkout disclosed it.
+   *
+   * @return the rate, or empty when the order carries no surcharge
+   */
+  public Optional<BigDecimal> getCreditCardSurchargeRate() {
+    return Optional.ofNullable(surchargeRate).map(BigDecimal::stripTrailingZeros);
+  }
+
+  /**
+   * Charges the surcharge for the card about to pay (KAN-238): a credit card adds the offered rate
+   * on the food subtotal after discounts; any other card adds none. A card tried after another
+   * replaces its surcharge, and the total follows.
+   *
+   * @param funding how the card is funded, as Stripe reports it
+   * @return the surcharge, zero for a card that is not a credit card
+   * @throws IllegalStateException if the order offers no surcharge, or its payment already arrived
+   */
+  public CreditCardSurcharge chargeCreditCardSurcharge(CardFunding funding) {
+    Objects.requireNonNull(funding, "funding");
+    if (surchargeRate == null) {
+      throw new IllegalStateException("This order offers no credit card surcharge");
+    }
+    if (paymentStatus != PaymentStatus.PENDING && paymentStatus != PaymentStatus.FAILED) {
+      throw new IllegalStateException("The order's payment already arrived");
+    }
+    Money base = money(surchargeBase);
+    CreditCardSurcharge surcharge = CreditCardSurcharge.on(funding, base, List.of(surchargeRate));
+    this.total = total.subtract(creditCardSurcharge).add(surcharge.amount().amount());
+    this.creditCardSurcharge = surcharge.amount().amount();
+    this.cardFunding = funding;
+    return surcharge;
+  }
+
+  /**
+   * The surcharge the order's card carries, as its snapshot.
+   *
+   * @return the surcharge, or empty before a card was known or when the order offers none
+   */
+  public Optional<CreditCardSurcharge> getCreditCardSurcharge() {
+    if (surchargeRate == null || cardFunding == null) {
+      return Optional.empty();
+    }
+    BigDecimal applied =
+        cardFunding.surchargeable() ? surchargeRate.stripTrailingZeros() : BigDecimal.ZERO;
+    return Optional.of(
+        new CreditCardSurcharge(
+            cardFunding, applied, money(surchargeBase), money(creditCardSurcharge)));
   }
 
   /**

@@ -213,6 +213,10 @@ public class Checkout {
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 now));
+    if (request.paymentMethod() == PaymentMethod.ONLINE) {
+      // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
+      fees.creditCardSurchargeRate(locationId).ifPresent(order::offerCreditCardSurcharge);
+    }
     coupon.ifPresent(quote ->
         couponUsage.reserve(quote.couponId(), order.getId(), customerId, quote.discount()));
     return new PlacedOrder(order.getId());
