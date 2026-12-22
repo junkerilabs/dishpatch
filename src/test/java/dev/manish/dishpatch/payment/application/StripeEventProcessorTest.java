@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
@@ -17,6 +18,8 @@ import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeEvents;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -24,6 +27,8 @@ import java.util.Currency;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class StripeEventProcessorTest {
@@ -37,10 +42,29 @@ class StripeEventProcessorTest {
   private final StripeEvents stripeEvents = mock(StripeEvents.class);
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final RefundSettlement refunds = mock(RefundSettlement.class);
+  private final SchedulerClient scheduler = mock(SchedulerClient.class);
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final StripeEventProcessor processor =
       new StripeEventProcessor(
-          events, stripeEvents, settlement, refunds, Clock.fixed(NOW, ZoneOffset.UTC));
+          events,
+          stripeEvents,
+          settlement,
+          refunds,
+          scheduler,
+          meters,
+          Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID id = UUID.randomUUID();
+  private TenantContext.Scope tenant;
+
+  @BeforeEach
+  void bindTenant() {
+    tenant = TenantContext.open(UUID.randomUUID());
+  }
+
+  @AfterEach
+  void unbindTenant() {
+    tenant.close();
+  }
 
   @Test
   void paymentEvents_goThroughSettlement_once() {
@@ -84,11 +108,13 @@ class StripeEventProcessorTest {
     processor.process(id);
 
     assertThat(known.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
-    assertThat(unknown.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    // An unknown refund is retried, not ignored (KAN-255).
+    assertThat(unknown.getStatus()).isEqualTo(IntegrationEvent.Status.RECEIVED);
+    assertThat(unknown.getAttempts()).isEqualTo(1);
   }
 
   @Test
-  void disputesOfUnknownPayments_areIgnored() {
+  void disputesOfUnknownPayments_areRetried() {
     final IntegrationEvent event = stored("charge.dispute.created");
     when(stripeEvents.read(any(), any()))
         .thenReturn(new StripeEvents.Data.DisputeOpened("pi_9", "dp_9", "fraudulent"));
@@ -96,11 +122,51 @@ class StripeEventProcessorTest {
 
     processor.process(id);
 
-    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.RECEIVED);
+    verify(scheduler).scheduleIfNotExists(any());
   }
 
   @Test
-  void otherTypes_andUnknownPayments_areIgnored() {
+  void unknownPayment_settlesOnceItsRecordAppears_withoutDoubleSettlement() {
+    final IntegrationEvent event = stored("payment_intent.succeeded");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.PaymentUpdate(SUCCEEDED));
+    when(settlement.settle(SUCCEEDED))
+        .thenReturn(Settlement.UNKNOWN, Settlement.PAID, Settlement.UNCHANGED);
+
+    processor.process(id);
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.RECEIVED);
+
+    // The retry after the payment record commits settles it; a further run changes nothing.
+    processor.process(id);
+    processor.process(id);
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    verify(settlement, times(2)).settle(SUCCEEDED);
+  }
+
+  @Test
+  void unknownPayment_deadLettersAfterTheLastRetry_andIsCounted() {
+    final IntegrationEvent event = stored("payment_intent.succeeded");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.PaymentUpdate(SUCCEEDED));
+    when(settlement.settle(SUCCEEDED)).thenReturn(Settlement.UNKNOWN);
+
+    for (int run = 0; run <= StripeEventProcessor.RETRY_DELAYS.size(); run++) {
+      processor.process(id);
+    }
+
+    assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.FAILED);
+    assertThat(event.getError())
+        .hasValueSatisfying(error -> assertThat(error).contains("No payment or refund is stored"));
+    assertThat(
+            meters
+                .counter(StripeEventProcessor.DEAD_LETTER_METER, "outcome", "dead_letter")
+                .count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
+  void otherTypes_areIgnored_andUnknownPayments_areRetried() {
     final IntegrationEvent other = stored("charge.updated");
     when(stripeEvents.read(any(), any())).thenReturn(new StripeEvents.Data.Other());
     processor.process(id);
@@ -112,7 +178,7 @@ class StripeEventProcessorTest {
     processor.process(id);
 
     assertThat(other.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
-    assertThat(unknown.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    assertThat(unknown.getStatus()).isEqualTo(IntegrationEvent.Status.RECEIVED);
   }
 
   @Test
