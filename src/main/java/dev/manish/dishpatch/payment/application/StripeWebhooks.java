@@ -37,8 +37,12 @@ public class StripeWebhooks {
    */
   static final String WEBHOOK_SECRET_FIELD = "webhookSecret";
 
-  /** The unique constraint that holds each Stripe event id once; a clash is a redelivery. */
-  static final String EVENT_ID_CONSTRAINT = "uq_integration_events_provider_external_event_id";
+  /**
+   * The unique constraint that holds each Stripe event id once per restaurant; a clash is a
+   * redelivery.
+   */
+  static final String EVENT_ID_CONSTRAINT =
+      "uq_integration_events_tenant_id_provider_external_event_id";
 
   /** How old a signed webhook may be, in seconds, before it counts as a replay. */
   static final long TOLERANCE_SECONDS = Webhook.DEFAULT_TOLERANCE;

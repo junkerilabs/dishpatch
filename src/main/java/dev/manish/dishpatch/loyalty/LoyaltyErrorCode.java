@@ -34,6 +34,28 @@ public enum LoyaltyErrorCode implements ErrorCode {
   LOYALTY_POINTS_OVER_LIMIT(
       HttpStatus.UNPROCESSABLE_CONTENT, "Points can pay only part of this order"),
 
+  /** An order chose points or a reward where the program is off or does not run. */
+  LOYALTY_PROGRAM_OFF(HttpStatus.UNPROCESSABLE_CONTENT, "The rewards program is not active here"),
+
+  /** A guest's order chose points or a reward. */
+  LOYALTY_SIGN_IN_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "Sign in to use your points"),
+
+  /** An order chose points or a reward for a member who left the program. */
+  LOYALTY_MEMBERSHIP_LEFT(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Join the rewards program to use your points"),
+
+  /** An order chose both a reward and points; only one may be used. */
+  LOYALTY_REWARD_AND_POINTS(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Choose either a reward or points, not both"),
+
+  /**
+   * The reward an order chose cannot be used on it: it does not exist, is not offered now or here,
+   * is sold out, needs a higher tier, was used as often as allowed, needs a bigger subtotal or
+   * takes nothing off. The detail says which.
+   */
+  LOYALTY_REWARD_UNAVAILABLE(
+      HttpStatus.UNPROCESSABLE_CONTENT, "That reward can't be used on this order"),
+
   /** Another tier that is not archived has the same name, in any case. */
   LOYALTY_TIER_NAME_TAKEN(HttpStatus.CONFLICT, "A tier with that name already exists"),
 

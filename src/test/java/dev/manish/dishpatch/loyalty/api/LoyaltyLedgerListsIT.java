@@ -26,6 +26,8 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -38,6 +40,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -64,6 +68,7 @@ class LoyaltyLedgerListsIT {
   @Autowired private LoyaltyLedger ledger;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private Clock clock;
 
   private JdbcClient jdbc;
   private TwoTenants tenants;
@@ -212,9 +217,7 @@ class LoyaltyLedgerListsIT {
     // More rows than one database fetch, so the export reads through the cursor more than once.
     int rows = 1_201;
     UUID cy = user(tenant, TestData.fullName());
-    for (int i = 0; i < rows; i++) {
-      give(cy, Type.EARN, 1);
-    }
+    earnOnePointEach(cy, rows);
 
     List<String> lines = lines(export(get(LOYALTY + "/transactions/export")));
 
@@ -235,10 +238,10 @@ class LoyaltyLedgerListsIT {
         lines(export(get(LOYALTY + "/members/export").param("sort", "name,asc")));
     assertThat(members.get(0))
         .isEqualTo(
-            "Member ID,Name,Email,Tier,Balance,Lifetime points,Last activity,Points expire,"
-                .concat("Joined,Left"));
+            "Member ID,Name,Email,Tier,Balance,Points owed,Lifetime points,Last activity,"
+                .concat("Points expire,Joined,Left"));
     assertThat(members).hasSize(3);
-    assertThat(members.get(1)).startsWith(ana.toString()).contains(",800,900,");
+    assertThat(members.get(1)).startsWith(ana.toString()).contains(",800,0,900,");
     assertThat(members.get(2)).startsWith(cy.toString());
 
     List<String> redemptions = lines(export(get(LOYALTY + "/redemptions/export")));
@@ -325,6 +328,44 @@ class LoyaltyLedgerListsIT {
                     points,
                     Source.ORDER,
                     UUID.randomUUID())));
+  }
+
+  /**
+   * Writes many one-point earns for a member in one batch, a second apart and each with its running
+   * balance, as posting them one by one would; the batch keeps the test fast on a remote database.
+   */
+  private void earnOnePointEach(UUID user, int rows) {
+    UUID member = TwoTenants.as(tenant, () -> ledger.memberFor(user).getId());
+    OffsetDateTime first = OffsetDateTime.now(clock).minusDays(1);
+    MapSqlParameterSource[] batch = new MapSqlParameterSource[rows];
+    for (int i = 0; i < rows; i++) {
+      batch[i] =
+          new MapSqlParameterSource()
+              .addValue("id", UUID.randomUUID())
+              .addValue("tenant", tenant.getId())
+              .addValue("member", member)
+              .addValue("balance", i + 1)
+              .addValue("source", UUID.randomUUID())
+              .addValue("at", first.plusSeconds(i));
+    }
+    NamedParameterJdbcTemplate template = new NamedParameterJdbcTemplate(dataSource);
+    template.batchUpdate(
+        """
+        insert into loyalty_ledger_entries
+            (id, tenant_id, member_id, entry_type, points, balance_after, source_type, source_id,
+             created_at, updated_at)
+        values (:id, :tenant, :member, 'EARN', 1, :balance, 'ORDER', :source, :at, :at)
+        """,
+        batch);
+    jdbc.sql(
+            """
+            update loyalty_members set balance = :balance, lifetime_points = :balance
+             where tenant_id = :tenant and id = :id
+            """)
+        .param("balance", rows)
+        .param("tenant", tenant.getId())
+        .param("id", member)
+        .update();
   }
 
   private LedgerEntry redeem(UUID user, int points, UUID rewardId) {
