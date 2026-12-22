@@ -314,7 +314,7 @@ order table needs no loyalty columns.
   goes on, then fails so the task is retried. Every write is keyed, so a retry changes nothing
   twice.
 - Birthdays: users have no birthday, so a member sets month and day on
-  `PUT /api/v1/loyalty/me/birthday` (V456), as Toast Loyalty asks guests for month and date only.
+  `PUT /api/v1/loyalty/me/birthday` (V471), as Toast Loyalty asks guests for month and date only.
   A birthday set less than a day before the run is skipped (Toast also waits a day before a
   birthday reward can be used), February 29 is paid on February 28 in other years, and moving
   the birthday cannot pay a campaign twice in one year. Legacy's nightly order reconcile is not
