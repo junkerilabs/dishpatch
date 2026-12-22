@@ -364,6 +364,47 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/refresh", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/logout", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants",
+              OPERATORS,
+              json("slug", "matrix-%d".formatted(System.nanoTime()), "name", "Matrix Bistro")),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}", OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}",
+              OPERATORS,
+              json("name", "Matrix Bistro")),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/suspend", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/reactivate", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/archive", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/members/invitations",
+              OPERATORS,
+              json("email", TestData.email(), "name", TestData.fullName(), "role", "OWNER")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/role",
+              OPERATORS,
+              json("role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/branding",
+              OPERATORS,
+              json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/plans",
