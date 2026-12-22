@@ -65,6 +65,25 @@ history it doesn't know. So before rolling back:
   image. Fix forward with a new release, or, when data is wrong, restore the logical export taken
   before the migration ([backup and restore](backup-and-restore.md)).
 
+### Operator sessions across a rollback
+
+Operator sessions started by code from before the authenticator app step (V453) are marked as
+not having passed it, and the app refuses to refresh them (KAN-244), so an older instance during
+a rolling deploy or a rollback can't hand out a session that later claims both steps. Two steps
+keep that window closed:
+
+- Before a release that first adds V453 or V472, stop every older instance before the new one
+  migrates. Don't run old and new side by side against the same database.
+- After any rollback past V453 and the upgrade that follows, end every operator session so each
+  operator signs in again with their code:
+
+  ```sql
+  DELETE FROM operator_refresh_tokens;
+  ```
+
+  Operators lose only their sessions; their accounts and authenticators are untouched. Tell
+  on-call before running it, since every signed-in operator is signed out.
+
 Keep the previous digest in the deploy notes of each release so a rollback never has to search
 for it. The steps for the launch itself are rehearsed in KAN-170.
 
