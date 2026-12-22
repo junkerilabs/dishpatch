@@ -1,13 +1,16 @@
 package dev.manish.dishpatch.support;
 
+import com.github.kagkarlsson.scheduler.Scheduler;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationInitializer;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -27,6 +30,9 @@ import org.testcontainers.utility.MountableFile;
  * the Aiven integration workflow does. Migrations still run as the owner and the app as its login.
  * Test contexts then share that database, one at a time (the workflow keeps one cached context), so
  * each context empties the background-task queue it inherits, as a new container would.
+ *
+ * <p>Every context's background-task scheduler stops polling while the test framework has that
+ * context paused, so on a shared database only the context in use runs queued tasks.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class PostgresContainerConfiguration {
@@ -110,5 +116,41 @@ public class PostgresContainerConfiguration {
   InitializingBean emptyInheritedTaskQueue(
       FlywayMigrationInitializer migrations, DataSource dataSource) {
     return () -> JdbcClient.create(dataSource).sql("delete from scheduled_tasks").update();
+  }
+
+  /**
+   * Pauses this context's background-task scheduler whenever the test framework pauses the context.
+   *
+   * <p>Spring keeps finished test contexts cached and pauses the ones not in use, which stops their
+   * pausable lifecycle beans. db-scheduler's scheduler is not one, so without this a cached context
+   * keeps polling and, on a shared database, claims tasks another context queued and runs them
+   * without that context's stubs. Pausing only stops polling: a task already running finishes, and
+   * the scheduler resumes when the context is used again.
+   *
+   * @param scheduler the context's scheduler, if it has one
+   * @return the lifecycle bean the test framework pauses and restarts with the context
+   */
+  @Bean
+  SmartLifecycle pauseSchedulerWithContext(ObjectProvider<Scheduler> scheduler) {
+    return new SmartLifecycle() {
+      private volatile boolean running;
+
+      @Override
+      public void start() {
+        scheduler.ifAvailable(Scheduler::resume);
+        running = true;
+      }
+
+      @Override
+      public void stop() {
+        scheduler.ifAvailable(Scheduler::pause);
+        running = false;
+      }
+
+      @Override
+      public boolean isRunning() {
+        return running;
+      }
+    };
   }
 }
