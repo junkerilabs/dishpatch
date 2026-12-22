@@ -3,12 +3,14 @@ package dev.manish.dishpatch.payment.infrastructure;
 import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.PaymentIntent;
-import com.stripe.net.RequestOptions;
+import com.stripe.param.PaymentIntentCancelParams;
 import com.stripe.param.PaymentIntentCreateParams;
+import com.stripe.param.PaymentIntentRetrieveParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Currency;
@@ -21,9 +23,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Creates and reads Stripe PaymentIntents through each location's own account (KAN-111), with the
- * SDK's idempotency keys so a retried create never makes a second intent. An intent the account no
- * longer has reads as empty rather than as a provider failure, so callers can end that attempt.
+ * Creates and reads Stripe PaymentIntents on each location's connected account (KAN-111, KAN-215),
+ * with the SDK's idempotency keys so a retried create never makes a second intent. An intent the
+ * account no longer has reads as empty rather than as a provider failure, so callers can end that
+ * attempt.
  */
 @Component
 public class StripePaymentIntents {
@@ -67,15 +70,10 @@ public class StripePaymentIntents {
             .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
             .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString())
             .build();
-    RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
+    StripeAccount account = clients.chargingAccount(intent.locationId());
     try {
       return view(
-          clients
-              .account(intent.locationId())
-              .client()
-              .v1()
-              .paymentIntents()
-              .create(params, options));
+          account.client().v1().paymentIntents().create(params, account.options(idempotencyKey)));
     } catch (StripeException e) {
       throw failed("create a payment for order %s".formatted(intent.orderId()), e);
     }
@@ -93,8 +91,7 @@ public class StripePaymentIntents {
    */
   public Optional<Intent> retrieve(UUID locationId, String intentId) {
     try {
-      return Optional.of(
-          view(clients.account(locationId).client().v1().paymentIntents().retrieve(intentId)));
+      return Optional.of(view(fetch(clients.account(locationId), intentId)));
     } catch (InvalidRequestException e) {
       if (RESOURCE_MISSING.equals(e.getCode())) {
         LOG.warn("Stripe has no payment {} (request {})", intentId, e.getRequestId());
@@ -107,6 +104,30 @@ public class StripePaymentIntents {
   }
 
   /**
+   * Cancels a PaymentIntent nobody paid, so a late payment cannot arrive for a cancelled order
+   * (KAN-108). Stripe refuses to cancel one that succeeded or is processing.
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent
+   * @return the intent after the cancel
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
+   *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public Intent cancel(UUID locationId, String intentId) {
+    try {
+      StripeAccount account = clients.account(locationId);
+      return view(
+          account
+              .client()
+              .v1()
+              .paymentIntents()
+              .cancel(intentId, PaymentIntentCancelParams.builder().build(), account.options()));
+    } catch (StripeException e) {
+      throw failed("cancel payment %s".formatted(intentId), e);
+    }
+  }
+
+  /**
    * The key a location's checkout page uses with Stripe.js.
    *
    * @param locationId the location
@@ -114,6 +135,25 @@ public class StripePaymentIntents {
    */
   public String publishableKey(UUID locationId) {
     return clients.account(locationId).publishableKey();
+  }
+
+  /**
+   * The connected account a location's checkout page starts Stripe.js for.
+   *
+   * @param locationId the location
+   * @return Stripe's id for the account, such as {@code acct_123}
+   */
+  public String accountId(UUID locationId) {
+    return clients.account(locationId).accountId();
+  }
+
+  private static PaymentIntent fetch(StripeAccount account, String intentId)
+      throws StripeException {
+    return account
+        .client()
+        .v1()
+        .paymentIntents()
+        .retrieve(intentId, PaymentIntentRetrieveParams.builder().build(), account.options());
   }
 
   private static Intent view(PaymentIntent intent) {

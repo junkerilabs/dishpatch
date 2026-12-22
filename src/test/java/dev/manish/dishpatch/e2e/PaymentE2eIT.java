@@ -12,19 +12,12 @@ import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
-import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
-import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
-import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
-import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.domain.NewOrder;
-import dev.manish.dishpatch.order.domain.Order;
-import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
-import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
-import java.util.HashMap;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -34,22 +27,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
- * Paying for an order by card over real HTTP (KAN-111), with Stripe's API stubbed: the customer
- * gets one PaymentIntent for the stored total and asking again returns it, and only the customer or
- * a manager of the order's location may start it (BR-006).
+ * Paying for an order by card over real HTTP (KAN-111, KAN-119), with Stripe's API stubbed: the
+ * customer gets one PaymentIntent for the stored total and asking again returns it, and only the
+ * customer or a manager of the order's location may start it (BR-006).
  */
 class PaymentE2eIT extends ApiE2eTest {
 
   @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
-  @Autowired private OrderRepository orders;
-  @Autowired private MenuCategoryRepository categories;
-  @Autowired private MenuItemRepository items;
-  @Autowired private ModifierGroupRepository groups;
-  @Autowired private TransactionTemplate transactions;
+  @Autowired private StripeStub.Orders stripeOrders;
   @Autowired private DataSource dataSource;
 
   @AfterEach
@@ -80,6 +69,8 @@ class PaymentE2eIT extends ApiE2eTest {
           .isEqualTo("%s_secret_e2e".formatted(intentId))
           .jsonPath("$.publishableKey")
           .isEqualTo(StripeStub.PUBLISHABLE_KEY)
+          .jsonPath("$.stripeAccount")
+          .isEqualTo(StripeStub.accountId(location))
           .jsonPath("$.status")
           .isEqualTo("REQUIRES_PAYMENT_METHOD")
           .jsonPath("$.amount")
@@ -92,6 +83,7 @@ class PaymentE2eIT extends ApiE2eTest {
         1,
         postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
             .withHeader("Idempotency-Key", equalTo("order-%s-payment-1".formatted(order)))
+            .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
             .withRequestBody(containing("amount=250"))
             .withRequestBody(containing("currency=usd")));
   }
@@ -135,6 +127,85 @@ class PaymentE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void locationStillOnboarding_takesNoCardPayment_andStripeIsNotCalled() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant, false);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+
+    ana.post(path(order), Map.of())
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENTS_NOT_CONFIGURED");
+    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/payment_intents")));
+  }
+
+  @Test
+  void stripeTurningChargesOff_blocksCardCheckout_untilTurnedBackOn_andDisconnectingBlocksIt() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    final UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    stubIntent();
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    long now = Instant.now().getEpochSecond();
+
+    StripeStub.deliverFrom(ana, location, accountUpdated(location, false, now + 10))
+        .expectStatus()
+        .isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    notConfigured(ana.post(path(order), Map.of()));
+
+    // An older report delivered late changes nothing; a newer one turns charges back on.
+    StripeStub.deliverFrom(ana, location, accountUpdated(location, true, now + 5))
+        .expectStatus()
+        .isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    notConfigured(ana.post(path(order), Map.of()));
+    StripeStub.deliverFrom(ana, location, accountUpdated(location, true, now + 20))
+        .expectStatus()
+        .isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    ana.post(path(order), Map.of()).expectStatus().isOk();
+
+    String deauthorized =
+        """
+        {"id":"evt_%s","object":"event","type":"account.application.deauthorized",\
+        "created":%d,"data":{"object":{"id":"ca_e2e","object":"application"}}}\
+        """
+            .formatted(TestData.hex(24), now + 30);
+    StripeStub.deliverFrom(ana, location, deauthorized).expectStatus().isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    UUID secondOrder =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
+    notConfigured(ana.post(path(secondOrder), Map.of()));
+    assertThat(
+            jdbc.sql(
+                    "select disconnected_at is not null from payment_accounts where location_id ="
+                        + " ?")
+                .param(location)
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+  }
+
+  @Test
   void cashOrder_takesNoCardPayment() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
@@ -173,11 +244,9 @@ class PaymentE2eIT extends ApiE2eTest {
     String shortIntent = startPayment(ana, shortOrder);
 
     String success = succeeded(tenant, location, paidOrder, paidIntent, 250);
-    StripeStub.deliver(ana, location, success, StripeStub.signed(success)).expectStatus().isOk();
+    StripeStub.deliverFrom(ana, location, success).expectStatus().isOk();
     String underpaid = succeeded(tenant, location, shortOrder, shortIntent, 249);
-    StripeStub.deliver(ana, location, underpaid, StripeStub.signed(underpaid))
-        .expectStatus()
-        .isOk();
+    StripeStub.deliverFrom(ana, location, underpaid).expectStatus().isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
     await()
         .atMost(Duration.ofSeconds(60))
@@ -187,12 +256,73 @@ class PaymentE2eIT extends ApiE2eTest {
         });
 
     String dispute = disputed(paidIntent);
-    StripeStub.deliver(ana, location, dispute, StripeStub.signed(dispute)).expectStatus().isOk();
+    StripeStub.deliverFrom(ana, location, dispute).expectStatus().isOk();
 
     await()
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(flag(jdbc, paidIntent)).contains("disputed"));
     assertThat(paymentStatus(jdbc, shortOrder)).isEqualTo("PENDING");
+  }
+
+  @Test
+  void misroutedRepeatedAndLateWebhooks_changeNothing_andOtherRestaurantsSeeNoOrder() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String intent = startPayment(ana, order);
+
+    String success = succeeded(tenant, location, order, intent, 250);
+    Tenant otherRestaurant = newTenant();
+    UUID otherLocation = stripeAccounts.saveLocation(otherRestaurant);
+    StripeStub.deliverFrom(browser(otherRestaurant), otherLocation, success).expectStatus().isOk();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql("select status from integration_events where tenant_id = ?")
+                        .param(otherRestaurant.getId())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("IGNORED"));
+    assertThat(paymentStatus(jdbc, order)).isEqualTo("PENDING");
+
+    String lateFailure = failed(intent);
+    for (String event : new String[] {success, success, lateFailure}) {
+      StripeStub.deliverFrom(ana, location, event).expectStatus().isOk();
+    }
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> {
+          assertThat(waitingEvents(jdbc, tenant)).isZero();
+          assertThat(paymentStatus(jdbc, order)).isEqualTo("PAID");
+        });
+    assertThat(
+            jdbc.sql("select status from payments where external_id = ?")
+                .param(intent)
+                .query(String.class)
+                .single())
+        .isEqualTo("SUCCEEDED");
+    assertThat(
+            jdbc.sql("select count(*) from integration_events where tenant_id = ?")
+                .param(tenant.getId())
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
+
+    String otherEmail = newEmail();
+    saveUser(otherRestaurant, otherEmail, Role.CUSTOMER);
+    ApiSession stranger = browser(otherRestaurant);
+    stranger.signIn(otherEmail, PASSWORD);
+    stranger.post(path(order), Map.of()).expectStatus().isNotFound();
   }
 
   private String startPayment(ApiSession session, UUID order) {
@@ -212,13 +342,53 @@ class PaymentE2eIT extends ApiE2eTest {
             .formatted(intentId, amount, tenant.getId(), order, location));
   }
 
+  private static String failed(String intentId) {
+    return event(
+        "payment_intent.payment_failed",
+        """
+        {"id":"%s","object":"payment_intent","amount":250,"currency":"usd",\
+        "status":"requires_payment_method","metadata":{}}\
+        """
+            .formatted(intentId));
+  }
+
+  private static long waitingEvents(JdbcClient jdbc, Tenant tenant) {
+    return jdbc.sql(
+            "select count(*) from integration_events where tenant_id = ? and status = 'RECEIVED'")
+        .param(tenant.getId())
+        .query(Long.class)
+        .single();
+  }
+
+  private static String accountUpdated(UUID location, boolean chargesEnabled, long created) {
+    String event =
+        """
+        {"id":"evt_%s","object":"event","type":"account.updated","created":%d,\
+        "data":{"object":{"id":"%s","object":"account","charges_enabled":%s,\
+        "payouts_enabled":%s,"details_submitted":true,\
+        "requirements":{"past_due":[],"currently_due":[]}}}}\
+        """;
+    return event.formatted(
+        TestData.hex(24), created, StripeStub.accountId(location), chargesEnabled, chargesEnabled);
+  }
+
+  private static void notConfigured(ResponseSpec response) {
+    response
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENTS_NOT_CONFIGURED");
+  }
+
   private static String disputed(String intentId) {
     return event(
         "charge.dispute.created",
         """
-        {"id":"dp_%s","object":"dispute","payment_intent":"%s","reason":"fraudulent"}\
+        {"id":"dp_%s","object":"dispute","payment_intent":"%s","charge":"ch_%s",\
+        "amount":250,"currency":"usd","reason":"fraudulent","status":"needs_response"}\
         """
-            .formatted(TestData.hex(24), intentId));
+            .formatted(TestData.hex(24), intentId, TestData.hex(24)));
   }
 
   private static String event(String type, String object) {
@@ -243,20 +413,8 @@ class PaymentE2eIT extends ApiE2eTest {
         .single();
   }
 
-  /** Each restaurant's fixture menu, saved with its first order; a restaurant has one menu. */
-  private final Map<UUID, OrderMenu> menus = new HashMap<>();
-
-  /** Saves an order of the fixture menu's cola, and the menu with the restaurant's first order. */
   private UUID saveOrder(Tenant tenant, Function<UUID, NewOrder> order) {
-    return TwoTenants.as(
-        tenant,
-        () ->
-            transactions.execute(status -> {
-              OrderMenu menu =
-                  menus.computeIfAbsent(
-                      tenant.getId(), id -> OrderMenu.save(categories, items, groups));
-              return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
-            }));
+    return stripeOrders.save(tenant, order);
   }
 
   /** Stripe answers a create and a read of one new intent. */

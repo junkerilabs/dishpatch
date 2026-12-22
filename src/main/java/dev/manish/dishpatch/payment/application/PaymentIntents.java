@@ -171,6 +171,7 @@ public class PaymentIntents {
         payment.getId(),
         intent.clientSecret(),
         stripe.publishableKey(payment.getLocationId()),
+        stripe.accountId(payment.getLocationId()),
         payment.getStatus(),
         payment.getAmount());
   }

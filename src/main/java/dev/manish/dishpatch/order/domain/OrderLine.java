@@ -176,6 +176,20 @@ public class OrderLine extends TenantOwnedEntity {
   }
 
   /**
+   * Gives back some units of this line.
+   *
+   * @param units how many
+   * @throws IllegalArgumentException if that is not positive or more than are left
+   */
+  void refund(int units) {
+    if (units <= 0 || refundedQuantity + units > quantity) {
+      throw new IllegalArgumentException(
+          "Cannot refund %d of %d units left".formatted(units, quantity - refundedQuantity));
+    }
+    refundedQuantity += units;
+  }
+
+  /**
    * How many units have been refunded.
    *
    * @return the refunded units

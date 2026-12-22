@@ -1,5 +1,10 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.pricing.RefundableOrder;
+import dev.manish.dishpatch.shared.Money;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,4 +28,64 @@ public interface PayableOrders {
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
   void markPaid(UUID orderId);
+
+  /**
+   * An order's stored amounts and lines, for working out a refund (KAN-117). Refunds still waiting
+   * on the provider are not counted here; the payment module adds them.
+   *
+   * @param orderId the order
+   * @return the order, or empty when the tenant has no such order
+   */
+  Optional<RefundableOrder> refundable(UUID orderId);
+
+  /**
+   * Records money the payment provider gave back for an order (KAN-118): the amount, the units an
+   * item refund covered, and the order's payment status after it. Runs in the caller's transaction;
+   * call it once per settled refund.
+   *
+   * @param orderId the order
+   * @param amount what went back
+   * @param units the units per order line for an item refund; empty otherwise
+   * @param paidBackInFull whether the customer now has everything back
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  void recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull);
+
+  /**
+   * Online orders of the current tenant still waiting for their payment, placed before a time,
+   * oldest first, for the abandoned order job (KAN-108).
+   *
+   * @param placedBefore only orders placed before this
+   * @param limit the most to return
+   * @return the orders
+   */
+  List<PayableOrder> awaitingPaymentSince(Instant placedBefore, int limit);
+
+  /**
+   * Cancels an online order whose payment never arrived, through the order state machine, with the
+   * system as the actor. Runs in the caller's transaction.
+   *
+   * @param orderId the order
+   * @param reason why, kept in the order's history
+   * @return true if the order was cancelled; false if it is no longer waiting for its payment
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  boolean cancelUnpaid(UUID orderId, String reason);
+
+  /**
+   * Starts preparing an online order whose payment the abandoned-order check found and recorded
+   * (KAN-108). The order goes straight from pending to preparing with the system as the actor, so a
+   * paid customer is not left waiting for staff to accept it. Runs in the caller's transaction, the
+   * one that recorded the payment.
+   *
+   * @param orderId the order
+   * @param reason why, kept in the order's history
+   * @return true if the order moved; false if it is no longer pending or is not paid, so a repeat
+   *     moves nothing
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  boolean startPreparingPaid(UUID orderId, String reason);
 }

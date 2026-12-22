@@ -1,0 +1,311 @@
+package dev.manish.dishpatch.e2e;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Refunding a card-paid order over real HTTP (KAN-117), with Stripe's API stubbed: an owner
+ * previews and asks for a refund, a retry with the same key is answered from the first request,
+ * what is pending counts as given back, and the refund is sent to Stripe once with its own key.
+ * Stripe's answer and its refund webhooks settle the refund and the order (KAN-118).
+ */
+class RefundE2eIT extends ApiE2eTest {
+
+  private static final Map<String, String> FULL = Map.of("kind", "FULL", "reason", "Cold food");
+
+  @Autowired private WireMockServer stripeApi;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private StripeStub.Orders stripeOrders;
+  @Autowired private DataSource dataSource;
+
+  @AfterEach
+  void resetStripe() {
+    stripeApi.resetAll();
+  }
+
+  @Test
+  void owner_refundsOnce_andRetriesGetTheFirstAnswer() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    stubRefund("pending");
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    owner
+        .post(quotePath(order), Map.of("kind", "FULL"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.amount")
+        .isEqualTo("2.50")
+        .jsonPath("$.paidBackInFull")
+        .isEqualTo(true)
+        .jsonPath("$.needsOwner")
+        .isEqualTo(false);
+
+    JsonNode first =
+        JsonMapper.shared()
+            .readTree(
+                refund(owner, order, "key-1", FULL)
+                    .expectStatus()
+                    .isAccepted()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody());
+    String refundId = first.get("id").asString();
+    assertThat(first.get("status").asString()).isEqualTo("PENDING");
+    assertThat(first.get("amount").asString()).isEqualTo("2.50");
+    refund(owner, order, "key-1", FULL)
+        .expectStatus()
+        .isAccepted()
+        .expectHeader()
+        .valueEquals("Idempotent-Replayed", "true")
+        .expectBody()
+        .jsonPath("$.id")
+        .isEqualTo(refundId);
+    refund(owner, order, "key-2", FULL)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_ALREADY_REFUNDED");
+    owner
+        .get(path(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.pending")
+        .isEqualTo("2.50")
+        .jsonPath("$.remaining")
+        .isEqualTo("0.00")
+        .jsonPath("$.refunds.length()")
+        .isEqualTo(1);
+
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() ->
+            stripeApi.verify(
+                1,
+                postRequestedFor(urlPathEqualTo("/v1/refunds"))
+                    .withHeader("Idempotency-Key", equalTo("refund-%s".formatted(refundId)))
+                    .withHeader("Stripe-Account", matching("acct_\\w+"))));
+  }
+
+  @Test
+  void aLaterUnpaidAttempt_doesNotHideThePaymentFromThePreview() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    stripeOrders.started(
+        tenant, order, "pi_%s".formatted(TestData.hex(24)), PaymentStatus.CANCELED, 2);
+
+    signedIn(tenant, Role.OWNER)
+        .post(quotePath(order), Map.of("kind", "FULL"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.amount")
+        .isEqualTo("2.50");
+  }
+
+  @Test
+  void stripesSuccess_isRecordedOnTheOrderOnce() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    stubRefund("succeeded");
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    refund(owner, order, "key-1", FULL).expectStatus().isAccepted();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(paymentStatus(order)).isEqualTo("REFUNDED"));
+    owner
+        .get(path(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.refunded")
+        .isEqualTo("2.50")
+        .jsonPath("$.pending")
+        .isEqualTo("0.00")
+        .jsonPath("$.refunds[0].status")
+        .isEqualTo("SUCCEEDED");
+  }
+
+  @Test
+  void refundFailedWebhooks_giveTheMoneyBackToRefund() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID order = paidOrder(tenant, location);
+    String stripeRefund = stubRefund("pending");
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+    String refundId =
+        JsonMapper.shared()
+            .readTree(
+                refund(owner, order, "key-1", FULL)
+                    .expectStatus()
+                    .isAccepted()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+            .get("id")
+            .asString();
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() -> stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds"))));
+
+    String failed =
+        """
+        {"id":"evt_%s","object":"event","type":"refund.failed","data":{"object":\
+        {"id":"%s","object":"refund","status":"failed",\
+        "failure_reason":"expired_or_canceled_card","metadata":{"refundId":"%s"}}}}\
+        """
+            .formatted(TestData.hex(24), stripeRefund, refundId);
+    StripeStub.deliverFrom(browser(tenant), location, failed).expectStatus().isOk();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            owner
+                .get(path(order))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.refunds[0].status")
+                .isEqualTo("FAILED")
+                .jsonPath("$.refunds[0].failureReason")
+                .isEqualTo("expired_or_canceled_card")
+                .jsonPath("$.remaining")
+                .isEqualTo("2.50"));
+    assertThat(paymentStatus(order)).isEqualTo("PAID");
+  }
+
+  /** Stripe answers a refund request with a new refund in this status; returns its id. */
+  private String stubRefund(String status) {
+    // Stripe refund ids are unique, and the refunds table holds each one once.
+    String id = "re_%s".formatted(TestData.hex(24));
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/refunds"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"id":"%s","object":"refund","amount":250,"status":"%s"}\
+                        """
+                            .formatted(id, status))));
+    return id;
+  }
+
+  private String paymentStatus(UUID order) {
+    return JdbcClient.create(dataSource)
+        .sql("select payment_status from orders where id = ?")
+        .param(order)
+        .query(String.class)
+        .single();
+  }
+
+  @Test
+  void requests_needReasonsAndKeys() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    refund(owner, order, "key-1", Map.of("kind", "FULL"))
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("VALIDATION_FAILED");
+    owner
+        .post(path(order), FULL)
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("IDEMPOTENCY_KEY_INVALID");
+  }
+
+  @Test
+  void otherRestaurants_cannotSeeOrRefundTheOrder() {
+    UUID order = paidOrder(newTenant());
+    ApiSession stranger = signedIn(newTenant(), Role.OWNER);
+
+    stranger.post(quotePath(order), Map.of("kind", "FULL")).expectStatus().isNotFound();
+    refund(stranger, order, "key-1", FULL).expectStatus().isNotFound();
+    stranger.get(path(order)).expectStatus().isNotFound();
+    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+  }
+
+  @Test
+  void managersElsewhere_seeNoOrder_andStaffAreRefused() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+
+    signedIn(tenant, Role.MANAGER)
+        .post(quotePath(order), Map.of("kind", "FULL"))
+        .expectStatus()
+        .isNotFound();
+    signedIn(tenant, Role.STAFF).get(path(order)).expectStatus().isForbidden();
+  }
+
+  private UUID paidOrder(Tenant tenant) {
+    return paidOrder(tenant, stripeAccounts.saveLocation(tenant));
+  }
+
+  private UUID paidOrder(Tenant tenant, UUID location) {
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    stripeOrders.paid(tenant, order, "pi_%s".formatted(TestData.hex(24)));
+    return order;
+  }
+
+  private ApiSession signedIn(Tenant tenant, Role role) {
+    String email = newEmail();
+    saveUser(tenant, email, role);
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
+  }
+
+  private static ResponseSpec refund(
+      ApiSession session, UUID order, String key, Map<String, String> body) {
+    return session.send(
+        HttpMethod.POST, path(order), body, headers -> headers.set("Idempotency-Key", key));
+  }
+
+  private static String path(UUID order) {
+    return "/api/v1/orders/%s/refunds".formatted(order);
+  }
+
+  private static String quotePath(UUID order) {
+    return "/api/v1/orders/%s/refunds/quote".formatted(order);
+  }
+}

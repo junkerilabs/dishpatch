@@ -3,9 +3,20 @@ package dev.manish.dishpatch.payment.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.stripe.model.Refund;
+import dev.manish.dishpatch.payment.domain.DisputeStatus;
+import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
+import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import java.time.Instant;
+import java.util.Currency;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,15 +52,96 @@ class StripeEventsTest {
   }
 
   @Test
-  void disputes_nameTheDisputedIntentAndReason() {
-    assertThat(
+  void disputeEvents_readTheDisputeAtEachStage() {
+    String dispute =
+        """
+        {"id":"dp_1","object":"dispute","payment_intent":"pi_1","charge":"ch_1","amount":4000,\
+        "currency":"usd","reason":"fraudulent","status":"%s",\
+        "evidence_details":{"due_by":1805212800}}\
+        """;
+
+    for (String type :
+        List.of("charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed")) {
+      assertThat(events.read(type, payload(dispute.formatted("lost"))))
+          .isEqualTo(
+              new StripeEvents.Data.DisputeUpdate(
+                  new ReportedDispute(
+                      "dp_1",
+                      "pi_1",
+                      "ch_1",
+                      4000,
+                      Currency.getInstance("USD"),
+                      "fraudulent",
+                      DisputeStatus.LOST,
+                      Optional.of(Instant.ofEpochSecond(1_805_212_800L)))));
+    }
+    assertThat(events.read("charge.dispute.created", payload(dispute.formatted("needs_response"))))
+        .isInstanceOfSatisfying(
+            StripeEvents.Data.DisputeUpdate.class,
+            update ->
+                assertThat(update.dispute().status()).isEqualTo(DisputeStatus.NEEDS_RESPONSE));
+  }
+
+  @Test
+  void disputesMissingTheirChargeOrWithAnUnknownStatus_cannotBeRead() {
+    assertThatThrownBy(() ->
             events.read(
-                "charge.dispute.created",
+                "charge.dispute.closed",
                 payload(
                     """
-                    {"id":"dp_1","object":"dispute","payment_intent":"pi_1","reason":"fraudulent"}\
+                    {"id":"dp_1","object":"dispute","payment_intent":"pi_1","amount":4000,\
+                    "currency":"usd","status":"lost"}\
                     """)))
-        .isEqualTo(new StripeEvents.Data.DisputeOpened("pi_1", "dp_1", "fraudulent"));
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            events.read(
+                "charge.dispute.closed",
+                payload(
+                    """
+                    {"id":"dp_1","object":"dispute","payment_intent":"pi_1","charge":"ch_1",\
+                    "amount":4000,"currency":"usd","status":"made_up"}\
+                    """)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void refundEvents_readTheRefundAndOurId() {
+    UUID refundId = UUID.randomUUID();
+
+    assertThat(
+            events.read(
+                "refund.failed",
+                payload(
+                    """
+                    {"id":"re_1","object":"refund","status":"failed",\
+                    "failure_reason":"lost_or_stolen_card","metadata":{"refundId":"%s"}}\
+                    """
+                        .formatted(refundId))))
+        .isEqualTo(
+            new StripeEvents.Data.RefundUpdate(
+                new ReportedRefund(
+                    Optional.of(refundId),
+                    "re_1",
+                    RefundStatus.FAILED,
+                    Optional.of("lost_or_stolen_card"))));
+  }
+
+  @Test
+  void refundsMadeElsewhere_haveNoIdOfOurs() {
+    Refund elsewhere = new Refund();
+    elsewhere.setId("re_2");
+    elsewhere.setStatus("succeeded");
+    Refund foreignMetadata = new Refund();
+    foreignMetadata.setId("re_3");
+    foreignMetadata.setMetadata(Map.of("refundId", "x"));
+    ReportedRefund noMetadata = StripeEvents.reported(elsewhere);
+    ReportedRefund otherMetadata = StripeEvents.reported(foreignMetadata);
+
+    assertThat(noMetadata.refundId()).isEmpty();
+    assertThat(noMetadata.status()).isEqualTo(RefundStatus.SUCCEEDED);
+    assertThat(otherMetadata.refundId()).isEmpty();
+    assertThatThrownBy(() -> StripeEvents.reported(new Refund()))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -64,6 +156,52 @@ class StripeEventsTest {
     assertThatThrownBy(() ->
             events.read(
                 "payment_intent.succeeded", payload("{\"id\":\"dp_1\",\"object\":\"dispute\"}")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void accountUpdates_readWhatTheAccountCanDo_asOfWhenStripeCreatedTheEvent() {
+    Map<String, Object> event =
+        JSON.readValue(
+            """
+            {"id":"evt_2","object":"event","type":"account.updated","account":"acct_1",            "created":1805212800,"data":{"object":{"id":"acct_1","object":"account",            "charges_enabled":false,"payouts_enabled":true,"details_submitted":true,            "requirements":{"past_due":["external_account"],"currently_due":["tos_acceptance.date"]}}}}\
+            """,
+            new TypeReference<Map<String, Object>>() {});
+
+    assertThat(events.read("account.updated", event))
+        .isEqualTo(
+            new StripeEvents.Data.AccountUpdate(
+                "acct_1",
+                new AccountStatus(
+                    false, true, true, List.of("external_account", "tos_acceptance.date")),
+                Instant.ofEpochSecond(1_805_212_800L)));
+  }
+
+  @Test
+  void deauthorizations_nameTheEventsAccount() {
+    Map<String, Object> event =
+        JSON.readValue(
+            """
+            {"id":"evt_3","object":"event","type":"account.application.deauthorized",            "account":"acct_1","created":1805212800,            "data":{"object":{"id":"ca_1","object":"application","name":"Dishpatch"}}}\
+            """,
+            new TypeReference<Map<String, Object>>() {});
+
+    assertThat(events.read("account.application.deauthorized", event))
+        .isEqualTo(
+            new StripeEvents.Data.AccountDisconnected(
+                "acct_1", Instant.ofEpochSecond(1_805_212_800L)));
+  }
+
+  @Test
+  void accountEvents_withoutTheirAccountOrTime_cannotBeRead() {
+    Map<String, Object> noAccount =
+        JSON.readValue(
+            """
+            {"id":"evt_4","object":"event","type":"account.application.deauthorized",            "created":1805212800,"data":{"object":{"id":"ca_1","object":"application"}}}\
+            """,
+            new TypeReference<Map<String, Object>>() {});
+
+    assertThatThrownBy(() -> events.read("account.application.deauthorized", noAccount))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
