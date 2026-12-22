@@ -45,14 +45,13 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<UUID> findOperatorIdOfUnmarkedToken(String tokenHash);
 
   /**
-   * When a family's session started: when its first token was issued, right after the operator
-   * entered their authenticator code.
+   * When a family's session started, as its tokens carry it (KAN-242).
    *
    * @param familyId the family
-   * @return the start, or empty for an unknown family
+   * @return the start, or empty for an unknown family or one written by older code
    */
-  @Query("select min(t.createdAt) from OperatorRefreshToken t where t.familyId = :familyId")
-  Optional<Instant> findStartOfFamily(UUID familyId);
+  @Query("select max(t.sessionStartedAt) from OperatorRefreshToken t where t.familyId = :familyId")
+  Optional<Instant> findSessionStartOfFamily(UUID familyId);
 
   /**
    * Revokes every live token in a family.

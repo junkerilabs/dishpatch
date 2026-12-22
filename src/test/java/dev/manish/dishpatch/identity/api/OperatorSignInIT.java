@@ -668,15 +668,20 @@ class OperatorSignInIT {
   void refresh_keepsTheSessionsCodeTimeAndReadsTheRoleAgain() throws Exception {
     signInFirstTime();
     Instant sessionStart = Instant.now().minus(Duration.ofMinutes(10));
-    jdbc.sql("update operator_refresh_tokens set created_at = ? where operator_id = ?")
+    jdbc.sql("update operator_refresh_tokens set session_started_at = ? where operator_id = ?")
         .param(OffsetDateTime.ofInstant(sessionStart, ZoneOffset.UTC))
         .param(operator.getId())
         .update();
     jdbc.sql("update platform_operators set role = 'SUPPORT' where id = ?")
         .param(operator.getId())
         .update();
+    Cookie second = refreshCookie(refresh(lastSession).andExpect(status().isOk()));
+    // The nightly cleanup removes the session's first token; the start stays with the others.
+    jdbc.sql("delete from operator_refresh_tokens where token_hash = ?")
+        .param(sha256(lastSession.getValue()))
+        .update();
 
-    String refreshed = accessToken(refresh(lastSession).andExpect(status().isOk()).andReturn());
+    String refreshed = accessToken(refresh(second).andExpect(status().isOk()).andReturn());
 
     Map<?, ?> claims = claims(refreshed);
     assertThat(((Number) claims.get("auth_time")).longValue())
