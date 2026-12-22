@@ -2,6 +2,8 @@ package dev.manish.dishpatch.printing.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -46,5 +48,41 @@ class EscPosRendererTest {
     assertThat(bytes)
         .containsSubsequence(0x1d, '!', 0x01, 'a')
         .containsSubsequence(0x1d, '!', 0x10, 'b');
+  }
+
+  @Test
+  void renderInParts_longDocument_splitsAtLines_andOnlyTheLastPartCuts() {
+    List<ReceiptLine> lines = new ArrayList<>();
+    for (int line = 1; line <= 60; line++) {
+      lines.add(new ReceiptLine("line %02d".formatted(line), LineStyle.NORMAL.withBold()));
+    }
+    int max = 200;
+
+    List<byte[]> parts =
+        EscPosRenderer.renderInParts(lines, PROFILE, ReceiptCharset.ASCII, 16, max);
+
+    assertThat(parts).hasSizeGreaterThan(1);
+    assertThat(parts).allSatisfy(part -> assertThat(part.length).isLessThanOrEqualTo(max));
+    assertThat(parts.getLast()).endsWith(0x1d, 'V', 66, 0);
+    assertThat(parts.subList(0, parts.size() - 1))
+        .allSatisfy(part ->
+            assertThat(new String(part, StandardCharsets.ISO_8859_1))
+                .doesNotContain("\u001dVB\u0000"));
+    String text =
+        parts.stream()
+            .map(part -> new String(part, StandardCharsets.US_ASCII))
+            .reduce("", String::concat);
+    for (int line = 1; line <= 60; line++) {
+      assertThat(text).containsOnlyOnce("line %02d".formatted(line));
+    }
+  }
+
+  @Test
+  void renderInParts_documentThatFits_isOnePart_sameAsRender() {
+    List<ReceiptLine> lines = List.of(new ReceiptLine("short", LineStyle.NORMAL));
+
+    assertThat(EscPosRenderer.renderInParts(lines, PROFILE, ReceiptCharset.ASCII, 16, 16_000))
+        .singleElement()
+        .isEqualTo(EscPosRenderer.render(lines, PROFILE, ReceiptCharset.ASCII, 16));
   }
 }
