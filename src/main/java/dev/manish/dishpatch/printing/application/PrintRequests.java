@@ -9,6 +9,8 @@ import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
+import dev.manish.dishpatch.printing.domain.Printer;
+import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -156,8 +158,15 @@ public class PrintRequests {
    */
   @Transactional
   public void testPrint(UUID locationId, UUID printerId, UUID requestedBy) {
-    if (printers.findByIdAndLocationId(printerId, locationId).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "Printer not found");
+    Printer printer =
+        printers
+            .findByIdAndLocationId(printerId, locationId)
+            .orElseThrow(
+                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "Printer not found"));
+    if (!printer.isClaimed()) {
+      throw new DomainException(
+          PrintingErrorCode.PRINTER_NOT_CLAIMED,
+          "Enter the code the printer printed before printing a test page.");
     }
     Instant now = clock.instant();
     schedule(
@@ -171,6 +180,23 @@ public class PrintRequests {
             requestedBy,
             "printer",
             printerId.toString()));
+  }
+
+  /**
+   * Prints a new claim code on a printer that has not been claimed (KAN-269). The code is made when
+   * the task runs, so it is never stored anywhere but on the printer's paper.
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param requestedBy the manager
+   */
+  @Transactional
+  public void printClaimCode(UUID locationId, UUID printerId, UUID requestedBy) {
+    Instant now = clock.instant();
+    schedule(
+        "claim:%s:%d".formatted(printerId, now.toEpochMilli()),
+        PrintTask.claimCode(locationId, printerId, requestedBy),
+        now);
   }
 
   private boolean awaitsCardPayment(UUID orderId) {

@@ -123,7 +123,9 @@ public class PrinterController {
   }
 
   /**
-   * Adds a printer to a location by the CPU id on its self-test page.
+   * Adds a printer to a location by the CPU id on its self-test page. The printer prints a code,
+   * and stays unclaimed, with no orders and no status, until a manager types the code in with
+   * {@code POST .../claim} (KAN-269).
    *
    * @param locationId the location
    * @param request the printer
@@ -131,7 +133,7 @@ public class PrinterController {
    */
   @PostMapping
   @PreAuthorize("hasRole('MANAGER')")
-  @Operation(summary = "Add a printer to a location")
+  @Operation(summary = "Add a printer to a location; it prints a code to claim it with")
   @ApiResponse(
       responseCode = "201",
       description = "Created",
@@ -153,7 +155,7 @@ public class PrinterController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "A printer with this CPU id has already been added",
+      description = "This restaurant has already added a printer with this CPU id",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -162,8 +164,9 @@ public class PrinterController {
       @PathVariable UUID locationId,
       @RequestBody AddPrinterRequest request,
       @AuthenticationPrincipal Jwt accessToken) {
-    worksAt(accessToken, locationId);
-    PrinterStatus added = printers.add(locationId, request.cpuId(), request.name(), request.role());
+    StaffMember manager = worksAt(accessToken, locationId);
+    PrinterStatus added =
+        printers.add(locationId, request.cpuId(), request.name(), request.role(), manager.userId());
     URI location =
         URI.create(
             PATH.replace("{locationId}", locationId.toString()) + "/" + added.printer().getId());
@@ -197,10 +200,103 @@ public class PrinterController {
     return ResponseEntity.noContent().build();
   }
 
-  /** Staff and managers act only at their own locations (BR-007). */
-  private void worksAt(Jwt accessToken, UUID locationId) {
-    StaffMember.signedIn(accessToken, managedLocations).requireWorksAt(locationId);
+  /**
+   * Prints a new claim code on a printer that has not been claimed yet, for when the last one was
+   * lost, expired or tried too often (KAN-269).
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param accessToken the caller
+   * @return an empty 202
+   */
+  @PostMapping("/{printerId}/claim-code")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Print a new claim code on an unclaimed printer")
+  @ApiResponse(responseCode = "202", description = "Accepted: the code prints in the background")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such printer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The printer has already been claimed",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<Void> printClaimCode(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember manager = worksAt(accessToken, locationId);
+    printers.printNewClaimCode(locationId, printerId, manager.userId());
+    return ResponseEntity.accepted().build();
   }
+
+  /**
+   * Claims a printer with the code it printed, which proves the caller can see the printer
+   * (KAN-269). Only claimed printers get orders and show their status.
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param request the code
+   * @param accessToken the caller
+   * @return the claimed printer
+   */
+  @PostMapping("/{printerId}/claim")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(summary = "Claim a printer with the code it printed")
+  @ApiResponse(responseCode = "200", description = "OK: the printer is claimed")
+  @ApiResponse(
+      responseCode = "404",
+      description = "The location has no such printer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The printer has already been claimed",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description =
+          "The code is wrong, expired or tried too often, or the printer can't be claimed",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<PrinterResponse> claimPrinter(
+      @PathVariable UUID locationId,
+      @PathVariable UUID printerId,
+      @RequestBody ClaimPrinterRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember manager = worksAt(accessToken, locationId);
+    return ResponseEntity.ok(
+        PrinterResponse.from(
+            printers.claim(locationId, printerId, request.code(), manager.userId())));
+  }
+
+  /** Staff and managers act only at their own locations (BR-007). */
+  private StaffMember worksAt(Jwt accessToken, UUID locationId) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    staff.requireWorksAt(locationId);
+    return staff;
+  }
+
+  /**
+   * The code a printer printed when it was added.
+   *
+   * @param code the eight digits on the page
+   */
+  public record ClaimPrinterRequest(
+      @NotNull @Pattern(regexp = "[0-9]{8}") @Schema(example = "48201937") String code) {}
 
   /**
    * A printer to add. The constraints document the rules; {@link
@@ -224,6 +320,8 @@ public class PrinterController {
    * @param cpuId the CPU id on its self-test page
    * @param name what staff call it
    * @param role what it prints
+   * @param claimed whether someone typed in the code it printed; until then it gets no orders and
+   *     shows no status
    * @param online whether it was heard from recently and has not signed off
    * @param lastSeenAt when it last sent a message; absent if it never has
    * @param problems what its last status reported as wrong, in bit order; empty when it can print
@@ -234,6 +332,7 @@ public class PrinterController {
       String cpuId,
       String name,
       PrinterRole role,
+      boolean claimed,
       boolean online,
       Instant lastSeenAt,
       List<PrinterState.Problem> problems,
@@ -252,6 +351,7 @@ public class PrinterController {
           status.printer().getCpuId(),
           status.printer().getName(),
           status.printer().getRole(),
+          status.printer().isClaimed(),
           status.online(),
           status.printer().getLastSeenAt().orElse(null),
           state.problems().stream().sorted().toList(),

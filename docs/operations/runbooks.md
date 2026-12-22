@@ -132,9 +132,15 @@ shows ([environments](environments.md#printer-broker)).
 3. **Signed in.** `dc logs --tail 50 mosquitto` shows the CPU id as a new client, and a heartbeat
    arrives about every 30 seconds.
 4. **The app.** Add the printer to the location by its CPU id (`POST
-   /api/v1/locations/{locationId}/printers`), check that its status shows `"online":true`, and send
-   a test page (`POST .../printers/{printerId}/test-print`). The print job's outcome should be
-   `PRINTED`.
+   /api/v1/locations/{locationId}/printers`). The printer prints an eight-digit code; type it in
+   within 15 minutes (`POST .../printers/{printerId}/claim` with `{"code": "..."}`). Until then the
+   printer shows as unclaimed and gets no orders (KAN-269). If the page is lost, the code expired
+   or it was typed wrong five times, print a new one (`POST .../printers/{printerId}/claim-code`).
+   Once claimed, check that its status shows `"online":true`, and send a test page (`POST
+   .../printers/{printerId}/test-print`). The print job's outcome should be `PRINTED`.
+   A code that is refused looks the same whatever the reason, so if a correct code is refused,
+   check whether another restaurant has claimed the same CPU id (the audit log shows
+   `PRINTER_CLAIM_FAILED`).
 
 ## Stripe webhook failures and replays
 
@@ -205,6 +211,9 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_EMAIL_CONFIRM` | 10 per 15 minutes | `POST /api/v1/auth/email/confirm` |
 | `RATE_LIMIT_REPRINT` | 20 a minute | reprinting an order |
 | `RATE_LIMIT_TEST_PRINT` | 5 a minute | a printer's test page |
+| `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
+| `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
+| `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access

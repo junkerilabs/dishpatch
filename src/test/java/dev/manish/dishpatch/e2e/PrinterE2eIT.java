@@ -23,6 +23,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  */
 class PrinterE2eIT extends ApiE2eTest {
 
+  private static final String PRINTED_CODE = "48201937";
+
   @Autowired private DataSource dataSource;
   @Autowired private PrinterSightings sightings;
 
@@ -64,6 +66,8 @@ class PrinterE2eIT extends ApiE2eTest {
             .expectBody()
             .jsonPath("$.online")
             .isEqualTo(false)
+            .jsonPath("$.claimed")
+            .isEqualTo(false)
             .returnResult()
             .getResponseHeaders()
             .getLocation()
@@ -74,6 +78,27 @@ class PrinterE2eIT extends ApiE2eTest {
         .post(printers, Map.of("cpuId", "%sX".formatted(cpuId), "name", "Bar", "role", "RECEIPT"))
         .expectStatus()
         .isForbidden();
+
+    // Until it is claimed, the printer's messages show nothing (KAN-269).
+    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0802", ""));
+    staff.get(location).expectStatus().isOk().expectBody().jsonPath("$.online").isEqualTo(false);
+    staff.post(location + "/claim", Map.of("code", PRINTED_CODE)).expectStatus().isForbidden();
+    manager
+        .post(location + "/claim", Map.of("code", "00000000"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PRINTER_CLAIM_CODE_REJECTED");
+    printCode(location);
+    manager
+        .post(location + "/claim", Map.of("code", PRINTED_CODE))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.claimed")
+        .isEqualTo(true);
+    manager.post(location + "/claim-code", Map.of()).expectStatus().isEqualTo(409);
 
     sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0802", ""));
 
@@ -93,5 +118,109 @@ class PrinterE2eIT extends ApiE2eTest {
 
     manager.send(HttpMethod.DELETE, location, null, headers -> {}).expectStatus().isNoContent();
     staff.get(location).expectStatus().isNotFound();
+  }
+
+  @Test
+  void anotherRestaurant_addingClaimedPrinter_learnsNothing_andCannotClaimIt() {
+    String cpuId = "E2E%s".formatted(UUID.randomUUID().toString().replace("-", "").substring(0, 9));
+    Manager owner = managerAtNewLocation();
+    String ownersPrinter = addPrinter(owner, cpuId);
+    printCode(ownersPrinter);
+    owner
+        .session()
+        .post(ownersPrinter + "/claim", Map.of("code", PRINTED_CODE))
+        .expectStatus()
+        .isOk();
+
+    Manager other = managerAtNewLocation();
+    String othersPrinter = addPrinter(other, cpuId);
+    // Even with the printer's code in hand, the CPU id is taken, and the answer is the same one a
+    // wrong code gets.
+    printCode(othersPrinter);
+    other
+        .session()
+        .post(othersPrinter + "/claim", Map.of("code", PRINTED_CODE))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PRINTER_CLAIM_CODE_REJECTED");
+    other
+        .session()
+        .get(othersPrinter)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.claimed")
+        .isEqualTo(false);
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    "select count(*) from audit_events where action = 'PRINTER_CLAIM_FAILED'"
+                        + " and target_id = :id")
+                .param("id", othersPrinter.substring(othersPrinter.lastIndexOf('/') + 1))
+                .query(Long.class)
+                .single())
+        .isEqualTo(1);
+  }
+
+  /** A signed-in manager and the location they work at. */
+  private record Manager(ApiSession session, UUID locationId) {}
+
+  /** A manager of a new restaurant who works at its one location. */
+  private Manager managerAtNewLocation() {
+    Tenant tenant = newTenant();
+    String ownerEmail = newEmail();
+    String managerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    UUID managerId = saveUser(tenant, managerEmail, Role.MANAGER).getId();
+    UUID locationId = TestLocations.insert(JdbcClient.create(dataSource), tenant.getId());
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/locations/%s/staff/%s".formatted(locationId, managerId),
+            null,
+            headers -> {})
+        .expectStatus()
+        .isNoContent();
+    ApiSession manager = browser(tenant);
+    manager.signIn(managerEmail, PASSWORD);
+    return new Manager(manager, locationId);
+  }
+
+  private static String addPrinter(Manager manager, String cpuId) {
+    return manager
+        .session()
+        .post(
+            "/api/v1/locations/%s/printers".formatted(manager.locationId()),
+            Map.of("cpuId", cpuId, "name", "Kitchen", "role", "KITCHEN"))
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .returnResult()
+        .getResponseHeaders()
+        .getLocation()
+        .getPath();
+  }
+
+  /**
+   * Stands in for the page the printer prints: the broker is not part of these tests, so the code
+   * the printer would have printed is set directly.
+   */
+  private void printCode(String printer) {
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            update printers
+               set claim_code_hash = encode(sha256(convert_to(:code, 'UTF8')), 'hex'),
+                   claim_code_expires_at = now() + interval '15 minutes',
+                   claim_attempts = 0
+             where id = :id
+            """)
+        .param("code", PRINTED_CODE)
+        .param("id", UUID.fromString(printer.substring(printer.lastIndexOf('/') + 1)))
+        .update();
   }
 }

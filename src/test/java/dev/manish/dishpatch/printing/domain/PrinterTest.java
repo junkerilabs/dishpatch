@@ -124,4 +124,75 @@ class PrinterTest {
     assertThat(printer.state().problems()).containsExactly(PrinterState.Problem.OUT_OF_PAPER);
     assertThat(printer.state().connection()).isEqualTo(PrinterState.Connection.ETHERNET);
   }
+
+  @Test
+  void claim_withTheCurrentCode_claimsThePrinter_andForgetsTheCode() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim("48201937", now.plusSeconds(900));
+
+    assertThat(printer.isClaimed()).isFalse();
+    assertThat(printer.claim("48201937", now.plusSeconds(900))).isTrue();
+    assertThat(printer.isClaimed()).isTrue();
+    assertThat(printer.claim("48201937", now)).isFalse();
+  }
+
+  @Test
+  void claim_afterTheCodeExpires_fails_andTheCodeStopsWorking() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim("48201937", now);
+
+    assertThat(printer.claim("48201937", now.plusSeconds(1))).isFalse();
+    assertThat(printer.claim("48201937", now)).isFalse();
+    assertThat(printer.isClaimed()).isFalse();
+  }
+
+  @Test
+  void claim_fiveWrongCodes_useTheCodeUp_untilNewOneIsPrinted() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim("48201937", now.plusSeconds(900));
+    for (int attempt = 0; attempt < Printer.MAX_CLAIM_ATTEMPTS; attempt++) {
+      assertThat(printer.claim("00000000", now)).isFalse();
+    }
+
+    assertThat(printer.claim("48201937", now)).isFalse();
+
+    printer.startClaim("11112222", now.plusSeconds(900));
+    assertThat(printer.claim("11112222", now)).isTrue();
+  }
+
+  @Test
+  void claim_fourWrongCodesThenTheRightOne_claims() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim("48201937", now.plusSeconds(900));
+    for (int attempt = 1; attempt < Printer.MAX_CLAIM_ATTEMPTS; attempt++) {
+      assertThat(printer.claim("00000000", now)).isFalse();
+    }
+
+    assertThat(printer.claim("48201937", now)).isTrue();
+  }
+
+  @Test
+  void claim_withNoCodePrintedOrNoCodeTyped_fails() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+
+    assertThat(printer.claim("48201937", now)).isFalse();
+    printer.startClaim("48201937", now.plusSeconds(900));
+    assertThat(printer.claim(null, now)).isFalse();
+  }
+
+  @Test
+  void startClaim_onClaimedPrinter_isRefused() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim("48201937", now.plusSeconds(900));
+    printer.claim("48201937", now);
+
+    assertThatThrownBy(() -> printer.startClaim("11112222", now.plusSeconds(900)))
+        .isInstanceOf(IllegalStateException.class);
+  }
 }

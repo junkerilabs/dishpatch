@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.printing.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -72,6 +73,7 @@ class PrinterControllerIT {
             .andExpect(jsonPath("$.cpuId").value(cpuId))
             .andExpect(jsonPath("$.name").value("Kitchen"))
             .andExpect(jsonPath("$.role").value("KITCHEN"))
+            .andExpect(jsonPath("$.claimed").value(false))
             .andExpect(jsonPath("$.online").value(false))
             .andExpect(jsonPath("$.lastSeenAt").doesNotExist())
             .andExpect(jsonPath("$.problems").isEmpty())
@@ -96,7 +98,7 @@ class PrinterControllerIT {
   @Test
   void get_afterHeartbeatWithProblems_isOnlineWithTheProblemsInBitOrder() throws Exception {
     String cpuId = newCpuId();
-    String id = addedId(owner, cpuId);
+    String id = claimedId(owner, cpuId);
 
     sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "1803", ""));
 
@@ -117,14 +119,105 @@ class PrinterControllerIT {
   }
 
   @Test
-  void add_cpuIdAlreadyAddedByAnotherTenant_isConflict() throws Exception {
+  void add_cpuIdClaimedByAnotherTenant_looksLikeAnyNewPrinter() throws Exception {
     String cpuId = newCpuId();
-    addedId(other, cpuId);
+    claimedId(other, cpuId);
+    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0000", ""));
 
-    add(owner, "OWNER", cpuId, "Kitchen", "KITCHEN")
+    String id =
+        JsonMapper.shared()
+            .readTree(
+                add(owner, "OWNER", cpuId, "Kitchen", "KITCHEN")
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.claimed").value(false))
+                    .andExpect(jsonPath("$.online").value(false))
+                    .andExpect(jsonPath("$.lastSeenAt").doesNotExist())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString())
+            .get("id")
+            .asString();
+
+    // The printer is claimed elsewhere, so even its real code is refused, like a wrong one.
+    setCode(id, CODE);
+    claim(owner, id, CODE)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("PRINTER_CLAIM_CODE_REJECTED"))
+        .andExpect(matchesContract());
+    mvc.perform(as(other, "STAFF", get(PRINTER, other.locationId(), otherPrinter(cpuId))))
+        .andExpect(jsonPath("$.claimed").value(true));
+  }
+
+  @Test
+  void add_cpuIdThisTenantAlreadyAdded_isConflict() throws Exception {
+    String cpuId = newCpuId();
+    addedId(owner, cpuId);
+
+    add(owner, "OWNER", cpuId, "Bar", "RECEIPT")
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("PRINTER_ALREADY_ADDED"))
         .andExpect(matchesContract());
+  }
+
+  @Test
+  void claim_withThePrintedCode_claimsThePrinter_andItsStatusShows() throws Exception {
+    String cpuId = newCpuId();
+    String id = addedId(owner, cpuId);
+    setCode(id, CODE);
+
+    claim(owner, id, CODE)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.claimed").value(true))
+        .andExpect(matchesContract());
+    sightings.record(new PrinterMessage(PrinterMessage.Type.HEARTBEAT, cpuId, "0000", ""));
+
+    mvc.perform(as(owner, "STAFF", get(PRINTER, owner.locationId(), id)))
+        .andExpect(jsonPath("$.online").value(true));
+    claim(owner, id, CODE)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PRINTER_ALREADY_CLAIMED"))
+        .andExpect(matchesContract());
+    mvc.perform(as(owner, "MANAGER", post(PRINTER + "/claim-code", owner.locationId(), id)))
+        .andExpect(status().isConflict())
+        .andExpect(matchesContract());
+  }
+
+  @Test
+  void claim_wrongCodeFiveTimes_usesTheCodeUp_andEachFailureIsAudited() throws Exception {
+    String id = addedId(owner, newCpuId());
+    setCode(id, CODE);
+
+    for (int attempt = 0; attempt < 5; attempt++) {
+      claim(owner, id, "00000000")
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(jsonPath("$.code").value("PRINTER_CLAIM_CODE_REJECTED"));
+    }
+
+    claim(owner, id, CODE).andExpect(status().isUnprocessableContent());
+    assertThat(
+            jdbc.sql("select count(*) from audit_events where action = :action and target_id = :id")
+                .param("action", "PRINTER_CLAIM_FAILED")
+                .param("id", id)
+                .query(Long.class)
+                .single())
+        .isEqualTo(6);
+  }
+
+  @Test
+  void claimCode_onUnclaimedPrinter_isAccepted_andAudited() throws Exception {
+    String id = addedId(owner, newCpuId());
+
+    mvc.perform(as(owner, "MANAGER", post(PRINTER + "/claim-code", owner.locationId(), id)))
+        .andExpect(status().isAccepted());
+    mvc.perform(as(owner, "STAFF", post(PRINTER + "/claim-code", owner.locationId(), id)))
+        .andExpect(status().isForbidden());
+    assertThat(
+            jdbc.sql("select count(*) from audit_events where action = :action and target_id = :id")
+                .param("action", "PRINTER_CLAIM_CODE_REQUESTED")
+                .param("id", id)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1);
   }
 
   @Test
@@ -222,6 +315,7 @@ class PrinterControllerIT {
   }
 
   private static final String PRINTER = "/api/v1/locations/{locationId}/printers/{printerId}";
+  private static final String CODE = "48201937";
 
   private static String newCpuId() {
     return UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
@@ -254,6 +348,51 @@ class PrinterControllerIT {
             .getResponse()
             .getContentAsString();
     return JsonMapper.shared().readTree(body).get("id").asString();
+  }
+
+  /** Adds a printer and claims it, as a manager at the printer does with its printed code. */
+  private String claimedId(Tenant tenant, String cpuId) throws Exception {
+    String id = addedId(tenant, cpuId);
+    setCode(id, CODE);
+    claim(tenant, id, CODE).andExpect(status().isOk());
+    return id;
+  }
+
+  /**
+   * Stands in for the page the printer prints: no broker runs in these tests, so the code the
+   * printer would have printed is set directly.
+   */
+  private void setCode(String printerId, String code) {
+    jdbc.sql(
+            """
+            update printers
+               set claim_code_hash = encode(sha256(convert_to(:code, 'UTF8')), 'hex'),
+                   claim_code_expires_at = now() + interval '15 minutes',
+                   claim_attempts = 0
+             where id = :id
+            """)
+        .param("code", code)
+        .param("id", UUID.fromString(printerId))
+        .update();
+  }
+
+  private ResultActions claim(Tenant tenant, String printerId, String code) throws Exception {
+    return mvc.perform(
+        as(
+            tenant,
+            "MANAGER",
+            post(PRINTER + "/claim", tenant.locationId(), printerId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\": \"%s\"}".formatted(code))));
+  }
+
+  private String otherPrinter(String cpuId) {
+    return jdbc.sql("select id from printers where cpu_id = :cpuId and tenant_id = :tenantId")
+        .param("cpuId", cpuId)
+        .param("tenantId", other.id())
+        .query(UUID.class)
+        .single()
+        .toString();
   }
 
   private static String body(String cpuId, String name, String role) {

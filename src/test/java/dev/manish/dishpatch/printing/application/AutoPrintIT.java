@@ -17,6 +17,7 @@ import dev.manish.dishpatch.printing.domain.PrintOptions;
 import dev.manish.dishpatch.printing.domain.PrintOutcome;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
+import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.FakePrinter;
 import dev.manish.dishpatch.printing.infrastructure.MosquittoContainer;
 import dev.manish.dishpatch.printing.infrastructure.MqttPrinterConnection;
@@ -63,7 +64,8 @@ class AutoPrintIT {
   private final PrinterRepository printers = mock(PrinterRepository.class);
   private final PrintJobRepository jobs = mock(PrintJobRepository.class);
   private final PrinterBrokers brokers = mock(PrinterBrokers.class);
-  private final Printer counter = new Printer(LOCATION, PRINTER, "Counter", PrinterRole.RECEIPT);
+  private final Printer counter =
+      TestPrinters.claimed(new Printer(LOCATION, PRINTER, "Counter", PrinterRole.RECEIPT));
   private MqttPrinterConnection connection;
   private TenantContext.Scope tenant;
 
@@ -72,7 +74,7 @@ class AutoPrintIT {
     tenant = TenantContext.open(UUID.randomUUID());
     given(locations.find(LOCATION)).willReturn(Optional.of(location()));
     given(settings.current(LOCATION)).willReturn(PrintOptions.DEFAULT);
-    given(printers.findAllByLocationId(LOCATION)).willReturn(List.of(counter));
+    given(printers.findAllByLocationIdAndClaimedAtIsNotNull(LOCATION)).willReturn(List.of(counter));
     given(orders.find(ORDER)).willReturn(Optional.of(order()));
   }
 

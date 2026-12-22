@@ -31,13 +31,13 @@ public interface PrinterRepository extends Repository<Printer, UUID> {
   Page<Printer> findByLocationId(UUID locationId, Pageable pageable);
 
   /**
-   * All of a location's printers, for sending an order to each.
+   * A location's claimed printers, for sending an order to each (KAN-269).
    *
    * @param locationId the location
    * @return the printers
    */
   @BoundedResult("one location's printers, a few at a counter and in a kitchen")
-  List<Printer> findAllByLocationId(UUID locationId);
+  List<Printer> findAllByLocationIdAndClaimedAtIsNotNull(UUID locationId);
 
   /**
    * Reads one of a location's printers.

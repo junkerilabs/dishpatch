@@ -8,39 +8,66 @@ import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Clock;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The current tenant's printers at each location, with whether each is online (KAN-139). */
 @Service
 public class Printers {
 
-  private static final String CPU_ID_TAKEN = "uq_printers_cpu_id";
+  private static final String CPU_ID_ADDED = "uq_printers_tenant_id_cpu_id";
+  private static final String CPU_ID_CLAIMED = "uq_printers_claimed_cpu_id";
+  private static final String AUDIT_TARGET = "printer";
 
   private final PrinterRepository printers;
   private final Locations locations;
   private final PrintingSettings settings;
+  private final PrintRequests requests;
+  private final ApplicationEventPublisher events;
+  private final TransactionTemplate separately;
   private final Clock clock;
 
   /** Creates the service with the system clock. */
   @Autowired
-  Printers(PrinterRepository printers, Locations locations, PrintingSettings settings) {
-    this(printers, locations, settings, Clock.systemUTC());
+  Printers(
+      PrinterRepository printers,
+      Locations locations,
+      PrintingSettings settings,
+      PrintRequests requests,
+      ApplicationEventPublisher events,
+      PlatformTransactionManager transactions) {
+    this(printers, locations, settings, requests, events, transactions, Clock.systemUTC());
   }
 
   /** Creates the service with a clock that tests control. */
   Printers(
-      PrinterRepository printers, Locations locations, PrintingSettings settings, Clock clock) {
+      PrinterRepository printers,
+      Locations locations,
+      PrintingSettings settings,
+      PrintRequests requests,
+      ApplicationEventPublisher events,
+      PlatformTransactionManager transactions,
+      Clock clock) {
     this.printers = printers;
     this.locations = locations;
     this.settings = settings;
+    this.requests = requests;
+    this.events = events;
+    this.separately = new TransactionTemplate(transactions);
+    this.separately.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.clock = clock;
   }
 
@@ -81,31 +108,118 @@ public class Printers {
   }
 
   /**
-   * Adds a printer to a location. It shows as offline until its first message arrives.
+   * Adds a printer to a location, unclaimed, and has it print a claim code (KAN-269). Until someone
+   * types that code in, the printer gets no jobs and shows no status, and adding it says nothing
+   * about whether another restaurant has it.
    *
    * @param locationId the location
    * @param cpuId the CPU id from the printer's self-test page
    * @param name what staff call it
    * @param role what it prints
+   * @param addedBy the manager adding it
    * @return the new printer with its status
    * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location, {@code
-   *     VALIDATION_FAILED} when a detail is malformed, and {@code PRINTER_ALREADY_ADDED} when a
-   *     printer with this CPU id exists anywhere
+   *     VALIDATION_FAILED} when a detail is malformed, and {@code PRINTER_ALREADY_ADDED} when this
+   *     restaurant already has a printer with this CPU id
    */
   @Transactional
-  public PrinterStatus add(UUID locationId, String cpuId, String name, PrinterRole role) {
+  public PrinterStatus add(
+      UUID locationId, String cpuId, String name, PrinterRole role, UUID addedBy) {
     requireLocation(locationId);
+    Printer printer;
     try {
-      return status(printers.saveAndFlush(new Printer(locationId, cpuId, name, role)));
+      printer = printers.saveAndFlush(new Printer(locationId, cpuId, name, role));
     } catch (DataIntegrityViolationException e) {
-      if (e.getCause() instanceof ConstraintViolationException violation
-          && CPU_ID_TAKEN.equals(violation.getConstraintName())) {
+      if (violates(e, CPU_ID_ADDED)) {
         throw new DomainException(
             PrintingErrorCode.PRINTER_ALREADY_ADDED,
-            "A printer with this CPU id has already been added.");
+            "This restaurant has already added a printer with this CPU id.");
       }
       throw e;
     }
+    requests.printClaimCode(locationId, printer.getId(), addedBy);
+    audit("PRINTER_ADDED", AuditEvent.Outcome.SUCCESS, addedBy, printer.getId());
+    return status(printer);
+  }
+
+  /**
+   * Prints a new claim code on an unclaimed printer, replacing the last one.
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param requestedBy the manager
+   * @throws DomainException {@code NOT_FOUND} when the location has no such printer, and {@code
+   *     PRINTER_ALREADY_CLAIMED} when it is claimed
+   */
+  @Transactional
+  public void printNewClaimCode(UUID locationId, UUID printerId, UUID requestedBy) {
+    Printer printer = find(locationId, printerId);
+    if (printer.isClaimed()) {
+      throw new DomainException(
+          PrintingErrorCode.PRINTER_ALREADY_CLAIMED, "This printer has already been claimed.");
+    }
+    requests.printClaimCode(locationId, printerId, requestedBy);
+    audit("PRINTER_CLAIM_CODE_REQUESTED", AuditEvent.Outcome.SUCCESS, requestedBy, printerId);
+  }
+
+  /**
+   * Claims a printer with the code it printed. A wrong, expired or used-up code, and a printer
+   * another restaurant has already claimed, all fail the same way, and each failure is audited.
+   * Wrong codes are counted, so the transaction commits when the claim is refused.
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param code the code typed in
+   * @param claimedBy the manager
+   * @return the claimed printer with its status
+   * @throws DomainException {@code NOT_FOUND} when the location has no such printer, {@code
+   *     PRINTER_ALREADY_CLAIMED} when this restaurant already claimed it, and {@code
+   *     PRINTER_CLAIM_CODE_REJECTED} when the claim fails
+   */
+  @Transactional(noRollbackFor = DomainException.class)
+  public PrinterStatus claim(UUID locationId, UUID printerId, String code, UUID claimedBy) {
+    Printer printer = find(locationId, printerId);
+    if (printer.isClaimed()) {
+      throw new DomainException(
+          PrintingErrorCode.PRINTER_ALREADY_CLAIMED, "This printer has already been claimed.");
+    }
+    boolean claimed = printer.claim(code, clock.instant());
+    if (claimed) {
+      try {
+        printers.saveAndFlush(printer);
+        audit("PRINTER_CLAIMED", AuditEvent.Outcome.SUCCESS, claimedBy, printerId);
+        return status(printer);
+      } catch (DataIntegrityViolationException e) {
+        if (!violates(e, CPU_ID_CLAIMED)) {
+          throw e;
+        }
+        // Another restaurant claimed this CPU id first. The failed flush leaves nothing to save,
+        // so this transaction rolls back and the failure is audited in a transaction of its own.
+        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        separately.executeWithoutResult(ignored ->
+            audit("PRINTER_CLAIM_FAILED", AuditEvent.Outcome.FAILURE, claimedBy, printerId));
+        throw rejected();
+      }
+    }
+    printers.saveAndFlush(printer);
+    audit("PRINTER_CLAIM_FAILED", AuditEvent.Outcome.FAILURE, claimedBy, printerId);
+    throw rejected();
+  }
+
+  private static DomainException rejected() {
+    return new DomainException(
+        PrintingErrorCode.PRINTER_CLAIM_CODE_REJECTED,
+        "The code is wrong, has expired or has been tried too often. Print a new code and try"
+            + " again.");
+  }
+
+  private static boolean violates(DataIntegrityViolationException e, String constraint) {
+    return e.getCause() instanceof ConstraintViolationException violation
+        && constraint.equals(violation.getConstraintName());
+  }
+
+  private void audit(String action, AuditEvent.Outcome outcome, UUID actor, UUID printerId) {
+    events.publishEvent(new AuditEvent(action, outcome, actor, AUDIT_TARGET, printerId.toString()));
   }
 
   /**

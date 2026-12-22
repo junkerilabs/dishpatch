@@ -8,8 +8,12 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,6 +64,19 @@ public class Printer extends TenantOwnedEntity {
 
   @Column(insertable = false, updatable = false)
   private boolean signedOff;
+
+  // KAN-269: set once someone types in the code the printer printed. Until then the printer gets
+  // no jobs and no status, so its row says nothing about whether the printer exists.
+  private Instant claimedAt;
+
+  private String claimCodeHash;
+
+  private Instant claimCodeExpiresAt;
+
+  private int claimAttempts;
+
+  /** Wrong codes allowed for one printed code before it stops working. */
+  public static final int MAX_CLAIM_ATTEMPTS = 5;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected Printer() {}
@@ -161,6 +178,79 @@ public class Printer extends TenantOwnedEntity {
    */
   public Optional<Instant> getLastSeenAt() {
     return Optional.ofNullable(lastSeenAt);
+  }
+
+  /**
+   * Whether someone at the printer has typed in the code it printed (KAN-269). Only claimed
+   * printers get jobs and report their status.
+   *
+   * @return whether the printer is claimed
+   */
+  public boolean isClaimed() {
+    return claimedAt != null;
+  }
+
+  /**
+   * Starts a new claim code, replacing any earlier one and its wrong tries. Only the code's hash is
+   * kept; the code itself goes to the printer and nowhere else.
+   *
+   * @param code the code the printer is about to print
+   * @param expiresAt when the code stops working
+   * @throws IllegalStateException when the printer is already claimed
+   */
+  public void startClaim(String code, Instant expiresAt) {
+    if (isClaimed()) {
+      throw new IllegalStateException("Printer is already claimed");
+    }
+    this.claimCodeHash = hash(Objects.requireNonNull(code, "code"));
+    this.claimCodeExpiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+    this.claimAttempts = 0;
+  }
+
+  /**
+   * Claims the printer if the code is its current one, unexpired and not used up. A wrong code
+   * counts against the code; after {@link #MAX_CLAIM_ATTEMPTS} wrong codes it stops working and a
+   * new one has to be printed.
+   *
+   * @param code the code typed in
+   * @param now the current time
+   * @return whether the printer is now claimed
+   */
+  public boolean claim(String code, Instant now) {
+    if (isClaimed() || claimCodeHash == null) {
+      return false;
+    }
+    boolean current = !now.isAfter(claimCodeExpiresAt);
+    boolean matches =
+        code != null
+            && MessageDigest.isEqual(
+                claimCodeHash.getBytes(StandardCharsets.US_ASCII),
+                hash(code).getBytes(StandardCharsets.US_ASCII));
+    if (current && matches) {
+      claimedAt = now;
+      clearClaimCode();
+      return true;
+    }
+    claimAttempts++;
+    if (!current || claimAttempts >= MAX_CLAIM_ATTEMPTS) {
+      clearClaimCode();
+    }
+    return false;
+  }
+
+  private void clearClaimCode() {
+    claimCodeHash = null;
+    claimCodeExpiresAt = null;
+    claimAttempts = 0;
+  }
+
+  private static String hash(String code) {
+    try {
+      MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+      return HexFormat.of().formatHex(sha256.digest(code.getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("Every Java runtime has SHA-256", e);
+    }
   }
 
   /**

@@ -712,6 +712,12 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/claim-code", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              PRINTERS + "/{printerId}/claim",
+              MANAGERS_AND_OWNERS,
+              json("code", "48201937")),
           new Endpoint(HttpMethod.GET, PRINT_JOBS, STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST, PRINT_JOBS, STAFF_AND_ABOVE, json("document", "KITCHEN_TICKET")),

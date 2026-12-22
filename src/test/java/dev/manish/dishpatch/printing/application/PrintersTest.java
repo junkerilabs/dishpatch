@@ -18,7 +18,9 @@ import java.time.Clock;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** The failures of the printer service that the database tests cannot provoke. */
 class PrintersTest {
@@ -26,7 +28,14 @@ class PrintersTest {
   private final PrinterRepository repository = mock(PrinterRepository.class);
   private final Locations locations = mock(Locations.class);
   private final Printers printers =
-      new Printers(repository, locations, mock(PrintingSettings.class), Clock.systemUTC());
+      new Printers(
+          repository,
+          locations,
+          mock(PrintingSettings.class),
+          mock(PrintRequests.class),
+          mock(ApplicationEventPublisher.class),
+          mock(PlatformTransactionManager.class),
+          Clock.systemUTC());
 
   @Test
   void add_otherConstraintFails_isNotReportedAsDuplicate() {
@@ -69,6 +78,6 @@ class PrintersTest {
   }
 
   private void add() {
-    printers.add(UUID.randomUUID(), "A1", "Kitchen", PrinterRole.KITCHEN);
+    printers.add(UUID.randomUUID(), "A1", "Kitchen", PrinterRole.KITCHEN, UUID.randomUUID());
   }
 }

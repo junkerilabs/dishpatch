@@ -4591,7 +4591,7 @@
                 }
               }
             },
-            "description" : "A printer with this CPU id has already been added"
+            "description" : "This restaurant has already added a printer with this CPU id"
           },
           "500" : {
             "content" : {
@@ -4614,7 +4614,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Add a printer to a location",
+        "summary" : "Add a printer to a location; it prints a code to claim it with",
         "tags" : [ "printer-controller" ]
       }
     },
@@ -4738,6 +4738,171 @@
           }
         },
         "summary" : "Read a printer and whether it can print",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers/{printerId}/claim" : {
+      "post" : {
+        "operationId" : "claimPrinter",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClaimPrinterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterResponse"
+                }
+              }
+            },
+            "description" : "OK: the printer is claimed"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The printer has already been claimed"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The code is wrong, expired or tried too often, or the printer can't be claimed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Claim a printer with the code it printed",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers/{printerId}/claim-code" : {
+      "post" : {
+        "operationId" : "printClaimCode",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "description" : "Accepted: the code prints in the background"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The printer has already been claimed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Print a new claim code on an unclaimed printer",
         "tags" : [ "printer-controller" ]
       }
     },
@@ -14885,6 +15050,17 @@
           }
         }
       },
+      "ClaimPrinterRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "48201937",
+            "pattern" : "[0-9]{8}"
+          }
+        },
+        "required" : [ "code" ]
+      },
       "ClientBranding" : {
         "type" : "object",
         "properties" : {
@@ -17462,7 +17638,7 @@
           },
           "reason" : {
             "type" : "string",
-            "enum" : [ "AUTOMATIC", "REPRINT", "TEST" ]
+            "enum" : [ "AUTOMATIC", "REPRINT", "TEST", "CLAIM_CODE" ]
           },
           "requestedBy" : {
             "type" : "string",
@@ -17473,6 +17649,9 @@
       "PrinterResponse" : {
         "type" : "object",
         "properties" : {
+          "claimed" : {
+            "type" : "boolean"
+          },
           "connection" : {
             "type" : "string",
             "enum" : [ "UNKNOWN", "ETHERNET", "WIFI", "CELLULAR" ]
