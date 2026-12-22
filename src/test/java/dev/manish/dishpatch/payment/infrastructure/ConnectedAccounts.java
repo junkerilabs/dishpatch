@@ -35,8 +35,7 @@ final class ConnectedAccounts {
             TestData.secret("whsec_", 24),
             TestData.secret("whsec_", 24),
             null),
-        new StripeProperties(
-            Duration.ofSeconds(5), Duration.ofSeconds(5), 0, Duration.ofMinutes(5), apiBase));
+        new StripeProperties(Duration.ofSeconds(5), Duration.ofSeconds(5), 0, apiBase));
   }
 
   /**
