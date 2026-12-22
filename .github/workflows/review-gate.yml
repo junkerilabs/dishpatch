@@ -10,9 +10,12 @@ name: Review gate
 #
 # GitHub Actions has no built-in step and no widely used action that waits for commit statuses
 # filtered by the posting app, so this is a short script over the GitHub API.
+#
+# It no longer runs on pull requests: `Third-party reviews` is not a required check, PR-Agent is the
+# review, and the job held a hosted runner for up to an hour on every push while it waited, which
+# left the integration tests queued behind it (KAN-268). It still runs for the merge queue, if
+# that is ever turned on.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
   merge_group:
 
 permissions: {}
