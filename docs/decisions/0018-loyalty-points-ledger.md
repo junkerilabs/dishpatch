@@ -67,7 +67,7 @@ earns. The rules:
    and a `version`, so the ledger, members and orders keep pointing at them. Types and states are
    `text` with a `CHECK`.
 8. **A row is reversed at most once.** A reversal row names the row it reverses in
-   `reverses_entry_id`, and a partial unique index on that column (V428) refuses a second one,
+   `reverses_entry_id`, and a partial unique index on that column (V442.1) refuses a second one,
    whichever cancel or refund tries.
 
 ### Rules engine
@@ -243,7 +243,7 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 
 The order and payment modules call `LoyaltyOrders`, the module's public API; loyalty never listens
 to their events (ADR 0002). Every method is safe to repeat. Loyalty keeps its own record of each
-member order in `loyalty_orders` (V428): the order, member and location, what was spent and taken
+member order in `loyalty_orders` (V442.1): the order, member and location, what was spent and taken
 off, the earn breakdown as worked out at placement (`jsonb`, the rules engine's `EarnBreakdown`),
 whether it was the member's first order, and a status, `PLACED`, `EARNED` or `REVERSED`. The
 order table needs no loyalty columns.
@@ -317,7 +317,7 @@ order table needs no loyalty columns.
 | The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | `LoyaltyOrderService` (KAN-124) |
 | A partial refund took back a share of points by the order total, tip and fees included | Any refund takes back everything the order earned (BR-015) | `LoyaltyOrderService` (KAN-124) |
 | The nightly reconcile reversed a partial refund before crediting, so an order refunded before it earned still earned | A refund before the order earned means it never earns | `LoyaltyOrderService` (KAN-124) |
-| A take-back stopped at the balance and the rest was lost | The rest is owed and paid back from later earnings | `LoyaltyOrderService`, V428 (KAN-124) |
+| A take-back stopped at the balance and the rest was lost | The rest is owed and paid back from later earnings | `LoyaltyOrderService`, V442.1 (KAN-124) |
 | Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |
 | A reward that had been used was archived but one never used was deleted | Always archived; restore brings it back paused | `LoyaltyRewards`, `LoyaltyCampaigns` |
 
