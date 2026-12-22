@@ -1,0 +1,12 @@
+# Adds a TLS listener on 8883 to the local broker for the printer TLS check
+# (docs/operations/printer-test.md, "Check TLS on each printer"):
+#   docker compose -f docker-compose.yml -f docker-compose.printer-tls.yaml up -d --wait
+# Port 8883 is published on the local network so the printers can reach it; keep
+# MQTT_BIND_ADDRESS=127.0.0.1 in .env, so plain 1883 stays on this machine for the application.
+services:
+  mosquitto:
+    ports:
+      - "0.0.0.0:8883:8883"
+    volumes:
+      - ./docker/mosquitto/mosquitto-tls.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./target/printer-tls/active:/mosquitto/certs:ro
