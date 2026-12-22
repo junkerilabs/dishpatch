@@ -302,6 +302,11 @@ dishpatch:
       webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
       connect-webhook-secret: ${STRIPE_CONNECT_WEBHOOK_SECRET:}
       connect-client-id: ${STRIPE_CONNECT_CLIENT_ID:}
+    # Admin app pages Stripe's hosted onboarding returns the owner to (KAN-214). The location id is
+    # added as ?location=. Returning never means onboarding is finished; Stripe's status decides.
+    connect:
+      onboarding-return-url: ${STRIPE_ONBOARDING_RETURN_URL:http://localhost:5173/settings/payments}
+      onboarding-refresh-url: ${STRIPE_ONBOARDING_REFRESH_URL:http://localhost:5173/settings/payments/refresh}
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s
