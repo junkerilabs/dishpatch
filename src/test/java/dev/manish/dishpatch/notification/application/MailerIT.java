@@ -12,7 +12,9 @@ import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
+import dev.manish.dishpatch.notification.NotificationErrorCode;
 import dev.manish.dishpatch.notification.domain.TlsMode;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import dev.manish.dishpatch.shared.jobs.TenantTaskData;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -184,7 +186,10 @@ class MailerIT {
       SaveMailSettings command = settings(2525, "");
 
       assertThatThrownBy(() -> settingsService.save(command))
-          .isInstanceOf(IllegalArgumentException.class);
+          .isInstanceOfSatisfying(
+              DomainException.class,
+              error ->
+                  assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
     }
   }
 
