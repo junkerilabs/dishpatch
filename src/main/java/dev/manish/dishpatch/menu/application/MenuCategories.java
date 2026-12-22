@@ -72,6 +72,7 @@ public class MenuCategories {
   public MenuCategory create(StaffMember staff, UUID locationId, String name, String description) {
     access.requireEditor(staff, locationId);
     access.lock(locationId);
+    MenuLimits.requireCategoryRoom(activeCount(locationId));
     MenuCategory category =
         locationId == null
             ? MenuCategory.brandWide(name, description, nextPosition(null))
@@ -146,6 +147,7 @@ public class MenuCategories {
     }
     UUID locationId = category.getLocationId().orElse(null);
     access.lock(locationId);
+    MenuLimits.requireCategoryRoom(activeCount(locationId));
     category.restore(nextPosition(locationId));
     return save(category);
   }
@@ -242,6 +244,12 @@ public class MenuCategories {
    * @param locationId the location, or {@code null} for the brand-wide menu
    * @return the number of active categories
    */
+  private long activeCount(UUID locationId) {
+    return locationId == null
+        ? categories.countByLocationIdIsNullAndArchivedAtIsNull()
+        : categories.countByLocationIdAndArchivedAtIsNull(locationId);
+  }
+
   private int nextPosition(UUID locationId) {
     return (int) inScope(locationId).stream().filter(c -> !c.isArchived()).count();
   }

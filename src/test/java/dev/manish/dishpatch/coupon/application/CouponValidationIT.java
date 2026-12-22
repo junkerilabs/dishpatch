@@ -217,6 +217,51 @@ class CouponValidationIT {
   }
 
   @Test
+  void check_zeroDiscount_isRefusedAndSpendsNoUse() {
+    CouponTerms spend =
+        new CouponTerms(
+            CouponType.SPEND_X_GET_Y,
+            null,
+            new BigDecimal("5.00"),
+            new BigDecimal("30.00"),
+            null,
+            null,
+            null,
+            STARTED,
+            null,
+            1,
+            null,
+            false);
+    UUID spendId =
+        inOwner(
+            () -> coupons.save(Coupon.create("SPEND30", null, spend, CouponScopes.OPEN)).getId());
+    // The cart in check() totals 13.00, under the 30.00 spend (BR-024).
+    assertRefused(
+        () -> inOwner(() -> validation.check(check("SPEND30", Optional.of(customerId)))),
+        CouponErrorCode.COUPON_NO_DISCOUNT);
+    assertThat(inOwner(() -> coupons.findById(spendId).orElseThrow().getUsesCount())).isZero();
+
+    CouponTerms freeItem =
+        new CouponTerms(
+            CouponType.FREE_ITEM,
+            null,
+            null,
+            null,
+            UUID.randomUUID(),
+            null,
+            null,
+            STARTED,
+            null,
+            1,
+            null,
+            false);
+    inOwner(() -> coupons.save(Coupon.create("FREEBIE", null, freeItem, CouponScopes.OPEN)));
+    assertRefused(
+        () -> inOwner(() -> validation.check(check("FREEBIE", Optional.of(customerId)))),
+        CouponErrorCode.COUPON_NO_DISCOUNT);
+  }
+
+  @Test
   void check_findsNoCouponOfAnotherTenant() {
     inOwner(() -> coupons.save(Coupon.create("MINE", null, percentOff("10"), CouponScopes.OPEN)));
 

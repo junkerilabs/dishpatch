@@ -111,6 +111,7 @@ public class MenuItems {
       throw new DomainException(
           MenuErrorCode.CATEGORY_ARCHIVED, "Restore the category before adding items to it");
     }
+    MenuLimits.requireItemRoom(activeCount(draft.locationId()));
     int position = activeIn(draft.categoryId()).size();
     MenuItem item =
         draft.locationId() == null
@@ -222,6 +223,7 @@ public class MenuItems {
       throw new DomainException(
           MenuErrorCode.CATEGORY_ARCHIVED, "Restore the item's category first");
     }
+    MenuLimits.requireItemRoom(activeCount(item.getLocationId().orElse(null)));
     item.restore(activeIn(item.getCategoryId()).size());
     return save(item);
   }
@@ -375,6 +377,12 @@ public class MenuItems {
       }
     }
     items.flush();
+  }
+
+  private long activeCount(UUID locationId) {
+    return locationId == null
+        ? items.countByLocationIdIsNullAndArchivedAtIsNull()
+        : items.countByLocationIdAndArchivedAtIsNull(locationId);
   }
 
   private List<MenuItem> activeIn(UUID categoryId) {

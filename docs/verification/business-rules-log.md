@@ -62,6 +62,7 @@ on hold until loyalty returns.
 | BR-021 | Fix | Approved |
 | BR-022 | Fix | Approved |
 | BR-023 | Fix | Answered |
+| BR-024 | Fix | Proposed |
 
 ## Entries
 
@@ -392,3 +393,20 @@ on hold until loyalty returns.
   The order state scenarios hold only the status rules until this is answered.
 - **Story:** KAN-98, KAN-112; scenarios in KAN-192
 - **Recommendation (2026-12-18):** Fix: answer the question with yes: an online order whose payment is not paid can only wait or be cancelled. Legacy starts it as pending (`services/order.service.ts:167-173`), and pending allows confirm, prepare, ready and out for delivery (`services/order.service.ts:1670-1677`).
+
+### BR-024: A zero-discount coupon spends a limited use
+
+- **Kind:** fix
+- **Status:** proposed (2026-12-22, KAN-264). The corrected scenarios name this entry; the
+  product owner's approval is still needed before merge, as the log's rules require.
+- **Legacy behaviour:** a coupon whose computed discount is $0 is accepted and its use is
+  consumed: a spend-x-get-y coupon below its spend, or a free-item coupon whose item is not in
+  the cart, burns one of a limited number of uses for nothing.
+- **Evidence:** `services/coupon.service.ts` `calculateDiscount`, pinned by
+  `coupon-discount-16` and `coupon-discount-21` in `coupons/discounts.csv`.
+- **New behaviour:** the coupon is refused with `COUPON_NO_DISCOUNT` (422) and no use is
+  consumed, at quote/check time and again when a use would be reserved. The discount
+  calculation itself is unchanged; only accepting a $0 result changes.
+- **Story:** KAN-264
+- **Recommendation (2026-12-22):** Fix: refuse the coupon with a clear problem code so the
+  customer can add items or drop the code, instead of silently spending the use.
