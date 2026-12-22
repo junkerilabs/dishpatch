@@ -152,6 +152,11 @@ final class ApiSession {
           .expectStatus()
           .isOk();
     } else {
+      if (authenticator == null) {
+        throw new IllegalStateException(
+            "%s set up the authenticator in another session; sign in with that one"
+                .formatted(email));
+      }
       post("%s/verify".formatted(step), Map.of("code", authenticator.nextCode()))
           .expectStatus()
           .isOk();

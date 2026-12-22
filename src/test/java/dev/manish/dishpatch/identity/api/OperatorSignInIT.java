@@ -177,7 +177,8 @@ class OperatorSignInIT {
             .query(String.class)
             .list();
     assertThat(hashes).hasSize(10);
-    assertThat(hashes).noneMatch(hash -> codes.stream().anyMatch(hash::contains));
+    assertThat(hashes)
+        .noneMatch(hash -> codes.stream().anyMatch(code -> hash.contains(code.replace("-", ""))));
     // Each code is hashed with the password encoder, as typed without its dash.
     assertThat(codes)
         .allMatch(code ->
