@@ -11,18 +11,14 @@ ALTER TABLE orders ADD COLUMN no_dishpatch_fee_reason text;
 ALTER TABLE orders ADD COLUMN plan_id uuid;
 ALTER TABLE orders ADD COLUMN processing_rate numeric(6, 5) NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN processing_fixed_fee numeric(12, 2) NOT NULL DEFAULT 0;
-ALTER TABLE orders ADD COLUMN fee_base_total numeric(12, 2) NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN estimated_processing_fee numeric(12, 2) NOT NULL DEFAULT 0;
 
--- Orders written before this change had no online fees, so their base total is their total.
-UPDATE orders SET fee_base_total = total;
-
+-- Orders written before this change had no online fees, so the defaults describe them. The fee
+-- base total is the total less the online ordering fee, so it is not stored.
 ALTER TABLE orders DROP CONSTRAINT ck_orders_total;
 ALTER TABLE orders ADD CONSTRAINT ck_orders_total
     CHECK (total = subtotal - discount + tax + service_fee + delivery_fee + tip
         + online_ordering_fee);
-ALTER TABLE orders ADD CONSTRAINT ck_orders_fee_base_total
-    CHECK (fee_base_total = total - online_ordering_fee);
 ALTER TABLE orders ADD CONSTRAINT ck_orders_fee_payer
     CHECK (fee_payer IN ('RESTAURANT', 'CUSTOMER_PLATFORM_FEE', 'CUSTOMER_ALL'));
 ALTER TABLE orders ADD CONSTRAINT ck_orders_no_dishpatch_fee_reason

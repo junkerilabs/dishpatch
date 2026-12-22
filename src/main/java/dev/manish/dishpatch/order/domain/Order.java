@@ -127,9 +127,6 @@ public class Order extends TenantOwnedEntity {
   private BigDecimal processingFixedFee;
 
   @Column(nullable = false, updatable = false)
-  private BigDecimal feeBaseTotal;
-
-  @Column(nullable = false, updatable = false)
   private BigDecimal estimatedProcessingFee;
 
   @Column(nullable = false)
@@ -194,7 +191,6 @@ public class Order extends TenantOwnedEntity {
     this.planId = order.planId().orElse(null);
     this.processingRate = fees.processing().rate();
     this.processingFixedFee = fees.processing().fixedFee().amount();
-    this.feeBaseTotal = fees.baseTotal().amount();
     this.estimatedProcessingFee = fees.estimatedProcessingFee().amount();
     this.refundedAmount = BigDecimal.ZERO.setScale(2);
     order
@@ -343,7 +339,8 @@ public class Order extends TenantOwnedEntity {
         money(dishpatchFee),
         Optional.ofNullable(noDishpatchFeeReason),
         new ProcessingFee(processingRate.stripTrailingZeros(), money(processingFixedFee)),
-        money(feeBaseTotal),
+        // The base is what the order cost before the online ordering fee, so it is not stored.
+        money(total.subtract(onlineOrderingFee)),
         money(estimatedProcessingFee));
   }
 
