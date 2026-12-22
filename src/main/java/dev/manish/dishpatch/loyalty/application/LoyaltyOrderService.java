@@ -44,8 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
  * cannot both buy the last one. It then asks {@link LoyaltyQuotes} with the same request, so the
  * order spends and promises exactly what the checkout quote showed.
  *
- * <p>Reversal rows point at the rows they reverse, and a row is reversed at most once (V428), so a
- * second cancel or refund finds nothing left to reverse.
+ * <p>Reversal rows point at the rows they reverse, and a row is reversed at most once (V442.1), so
+ * a second cancel or refund finds nothing left to reverse.
  */
 @Service
 public class LoyaltyOrderService implements LoyaltyOrders {
