@@ -124,7 +124,28 @@ class OrderStatusPropertiesTest {
               ? Order.place(
                   OrderFixtures.customerDelivery(
                       UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"))
-              : OrderStatusScenarioTest.paidOrder(fulfillment);
+              : cashPickup();
     };
+  }
+
+  /** A guest's pickup order paid in cash when it is collected. */
+  private static Order cashPickup() {
+    NewOrder placed =
+        OrderFixtures.guestPickup(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+    return Order.place(
+        new NewOrder(
+            placed.locationId(),
+            placed.orderNumber(),
+            placed.customer(),
+            placed.fulfillment(),
+            placed.deliveryAddress(),
+            PaymentMethod.CASH_ON_PICKUP,
+            placed.taxRate(),
+            placed.breakdown(),
+            placed.lines(),
+            placed.coupon(),
+            placed.specialInstructions(),
+            placed.placedAt()));
   }
 }

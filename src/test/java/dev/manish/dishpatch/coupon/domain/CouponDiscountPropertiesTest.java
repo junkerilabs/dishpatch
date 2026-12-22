@@ -150,11 +150,20 @@ class CouponDiscountPropertiesTest {
               new CouponScopes(
                   Set.of(),
                   Set.of(),
-                  Set.of(lines.get(random.nextInt(lines.size())).itemId()),
+                  Set.of(
+                      random.nextInt(4) == 0
+                          ? UUID.randomUUID()
+                          : lines.get(random.nextInt(lines.size())).itemId()),
                   Set.of());
           default ->
               new CouponScopes(
-                  Set.of(), Set.of(), Set.of(), Set.of(random.nextBoolean() ? MAINS : DRINKS));
+                  Set.of(),
+                  Set.of(),
+                  Set.of(),
+                  Set.of(
+                      random.nextInt(4) == 0
+                          ? UUID.randomUUID()
+                          : random.nextBoolean() ? MAINS : DRINKS));
         };
     return new Case(terms, scopes, List.copyOf(lines));
   }

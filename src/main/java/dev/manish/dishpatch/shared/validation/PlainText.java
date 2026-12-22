@@ -7,11 +7,14 @@ package dev.manish.dishpatch.shared.validation;
  */
 public final class PlainText {
 
+  // Control characters (Unicode category Cc) spelled as hex ranges rather than \p{Cc}: the patterns
+  // are published in the OpenAPI document, whose clients read them as ECMA-262 regular expressions.
+
   /** One line of text, such as a name or an address line: no control characters at all. */
-  public static final String ONE_LINE = "[^\\p{Cc}]*";
+  public static final String ONE_LINE = "[^\\x00-\\x1F\\x7F-\\x9F]*";
 
   /** A note that may run over several lines: tabs and line breaks only. */
-  public static final String LINES = "[\\P{Cc}\\t\\n\\r]*";
+  public static final String LINES = "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*";
 
   private PlainText() {}
 }

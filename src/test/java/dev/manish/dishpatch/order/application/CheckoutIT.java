@@ -274,6 +274,8 @@ class CheckoutIT {
                         status -> checkout.place(order(null), guest(), "key-eve"))));
 
     assertThat(count("orders")).isZero();
+    assertThat(count("order_status_history")).isZero();
+    assertThat(count("idempotency_keys")).isZero();
     assertThat(
             jdbc.sql("select count(*) from orders where tenant_id = ?")
                 .param(tenants.other().getId())

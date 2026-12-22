@@ -37,6 +37,21 @@ class PlainTextTest {
     assertThat(VALIDATOR.validate(new Text("Ana\nSmith", "ok"))).hasSize(1);
   }
 
+  @Test
+  void hexRanges_matchJavasControlCharacterCategory_onEveryBmpCharacter() {
+    java.util.regex.Pattern oneLine = java.util.regex.Pattern.compile(PlainText.ONE_LINE);
+    java.util.regex.Pattern lines = java.util.regex.Pattern.compile(PlainText.LINES);
+    for (char c = 0; c < Character.MAX_VALUE; c++) {
+      String text = String.valueOf(c);
+      boolean control = Character.getType(c) == Character.CONTROL;
+      assertThat(oneLine.matcher(text).matches()).as("U+%04X", (int) c).isEqualTo(!control);
+      boolean lineBreakOrTab = c == '\t' || c == '\n' || c == '\r';
+      assertThat(lines.matcher(text).matches())
+          .as("U+%04X", (int) c)
+          .isEqualTo(!control || lineBreakOrTab);
+    }
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"\u0000", "\u0007", "\u001b[2J", "\u007f", "\u0085"})
   void controlCharacters_areRefusedEverywhere(String control) {
