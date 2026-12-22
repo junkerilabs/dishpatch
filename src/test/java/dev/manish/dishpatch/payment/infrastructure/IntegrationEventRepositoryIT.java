@@ -1,18 +1,16 @@
-package dev.manish.dishpatch.location.infrastructure;
+package dev.manish.dishpatch.payment.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.location.domain.Location;
-import dev.manish.dishpatch.location.domain.LocationIntegration;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
-import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
-import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -33,17 +31,13 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Maps location integrations and integration events against the real schema (KAN-144): JSON
- * settings and ciphertexts round trip, a redelivered webhook is refused by the database, and one
- * restaurant never sees another's rows.
+ * Maps integration events against the real schema (KAN-144): a redelivered webhook is refused by
+ * the database, and one restaurant never sees another's rows.
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
-class IntegrationRepositoriesIT {
+class IntegrationEventRepositoryIT {
 
-  private static final String KEY = TestData.secret("pk_test_", 24);
-
-  @Autowired private LocationIntegrationRepository integrations;
   @Autowired private IntegrationEventRepository events;
   @Autowired private LocationRepository locations;
   @Autowired private TenantRepository tenantRepository;
@@ -58,74 +52,10 @@ class IntegrationRepositoriesIT {
   }
 
   @Test
-  void integration_roundTripsSettingsSecretsAndState() {
+  void otherTenant_seesNoEvent() {
     UUID location = saveLocation(owner());
-    inTransaction(
-        owner(),
-        () -> {
-          LocationIntegration stripe =
-              new LocationIntegration(location, IntegrationProvider.STRIPE);
-          stripe.replaceSettings(Map.of("publishableKey", KEY));
-          stripe.putSecret("secretKey", "AQ-secret-ciphertext");
-          stripe.putSecret("webhookSecret", "AQ-webhook-ciphertext");
-          stripe.enable();
-          return integrations.saveAndFlush(stripe);
-        });
-
-    LocationIntegration found =
-        inTransaction(
-            owner(),
-            () ->
-                integrations
-                    .findByLocationIdAndProvider(location, IntegrationProvider.STRIPE)
-                    .orElseThrow());
-
-    assertThat(found.isEnabled()).isTrue();
-    assertThat(found.getSettings()).containsExactlyEntriesOf(Map.of("publishableKey", KEY));
-    assertThat(found.secret("secretKey")).contains("AQ-secret-ciphertext");
-    assertThat(found.secret("webhookSecret")).contains("AQ-webhook-ciphertext");
-    assertThat(inTransaction(owner(), () -> integrations.findByLocationIdOrderByProvider(location)))
-        .hasSize(1);
-  }
-
-  @Test
-  void integration_change_raisesTheVersion() {
-    UUID location = saveLocation(owner());
-    long first = saveStripe(owner(), location).getVersion();
-
-    long second =
-        inTransaction(
-                owner(),
-                () -> {
-                  LocationIntegration stripe =
-                      integrations
-                          .findByLocationIdAndProvider(location, IntegrationProvider.STRIPE)
-                          .orElseThrow();
-                  stripe.replaceSettings(Map.of("publishableKey", KEY));
-                  return integrations.saveAndFlush(stripe);
-                })
-            .getVersion();
-
-    assertThat(second).isGreaterThan(first);
-  }
-
-  @Test
-  void secondIntegrationWithTheSameProvider_isRefused() {
-    UUID location = saveLocation(owner());
-    saveStripe(owner(), location);
-
-    assertThatThrownBy(() -> saveStripe(owner(), location))
-        .isInstanceOf(DataIntegrityViolationException.class);
-  }
-
-  @Test
-  void otherTenant_seesNoIntegrationOrEvent() {
-    UUID location = saveLocation(owner());
-    saveStripe(owner(), location);
     IntegrationEvent event = saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
 
-    assertThat(inTransaction(other(), () -> integrations.findByLocationIdOrderByProvider(location)))
-        .isEmpty();
     assertThat(inTransaction(other(), () -> events.findById(event.getId()))).isEmpty();
   }
 
@@ -233,32 +163,19 @@ class IntegrationRepositoriesIT {
   }
 
   @Test
-  void deletingTheLocation_removesItsIntegrationsAndEvents() {
+  void deletingTheLocation_removesItsEvents() {
     UUID location = saveLocation(owner());
-    saveStripe(owner(), location);
     saveReceived(owner(), location, "evt_%s".formatted(UUID.randomUUID()));
     JdbcClient jdbc = JdbcClient.create(dataSource);
 
     jdbc.sql("delete from locations where id = ?").param(location).update();
 
     assertThat(
-            jdbc.sql(
-                    """
-                    select (select count(*) from location_integrations where location_id = :id)
-                      + (select count(*) from integration_events where location_id = :id)\
-                    """)
+            jdbc.sql("select count(*) from integration_events where location_id = :id")
                 .param("id", location)
                 .query(Long.class)
                 .single())
         .isZero();
-  }
-
-  private LocationIntegration saveStripe(Tenant tenant, UUID location) {
-    return inTransaction(
-        tenant,
-        () ->
-            integrations.saveAndFlush(
-                new LocationIntegration(location, IntegrationProvider.STRIPE)));
   }
 
   private IntegrationEvent saveReceived(Tenant tenant, UUID location, String eventId) {

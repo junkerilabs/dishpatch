@@ -250,6 +250,18 @@ dishpatch:
         path: /api/v1/locations/*/orders
         capacity: ${RATE_LIMIT_ORDER_CREATE:10}
         period: 1m
+      # Guests checking an order (KAN-208): a wrong number and email pair answers 404, so this keeps
+      # anyone from guessing pairs.
+      - name: guest-order-lookup
+        method: POST
+        path: /api/v1/orders/lookup
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LOOKUP:10}
+        period: 15m
+      - name: guest-order-link
+        method: GET
+        path: /api/v1/orders/lookup/*
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
@@ -344,14 +356,11 @@ dishpatch:
       oauth-redirect-url: ${STRIPE_OAUTH_REDIRECT_URL:http://localhost:5173/settings/payments/connected}
       # How long the owner has to finish on Stripe's page; the state is refused after it.
       oauth-state-lifetime: ${STRIPE_OAUTH_STATE_LIFETIME:PT15M}
-    # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
+    # Every call to Stripe goes through the platform's client (KAN-215). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s
     read-timeout: 30s
     max-network-retries: 2
-    # A location's client is rebuilt from its saved key at least this often, so a key changed on
-    # another instance takes effect within this time; this instance drops it at once.
-    client-ttl: 5m
 
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.
