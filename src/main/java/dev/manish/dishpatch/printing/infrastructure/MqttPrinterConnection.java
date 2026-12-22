@@ -16,12 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
@@ -46,11 +46,26 @@ public final class MqttPrinterConnection implements SmartLifecycle {
   private final ConcurrentHashMap<String, BlockingQueue<PrinterMessage>> waiting =
       new ConcurrentHashMap<>();
   // One thread, so the listener sees each printer's messages in the order they arrived and a
-  // heartbeat never overwrites a later sign-off. Printers send about one message every 30 seconds,
-  // so the queue stays short even while the listener waits on the database.
+  // heartbeat never overwrites a later sign-off. The queue is bounded (KAN-272): a flooding
+  // printer's messages are dropped and logged instead of growing memory without bound, and the
+  // per-printer rate limit below keeps one printer from filling it in the first place.
+  private static final int MAX_QUEUED_MESSAGES = 256;
+  private static final int MAX_REPLIES_PER_JOB = 16;
+  private static final int MAX_WAITING_JOBS = 128;
+  private static final int MAX_PAYLOAD_BYTES = 1_024;
+
+  private final PrinterMessageRateLimit rateLimit = new PrinterMessageRateLimit();
   private final ExecutorService messages =
-      Executors.newSingleThreadExecutor(Thread.ofVirtual().name("printer-message").factory());
+      new ThreadPoolExecutor(
+          1,
+          1,
+          0L,
+          TimeUnit.MILLISECONDS,
+          new ArrayBlockingQueue<>(MAX_QUEUED_MESSAGES),
+          Thread.ofVirtual().name("printer-message").factory(),
+          (task, executor) -> log.warn("Printer message queue is full; dropping a message"));
   private volatile boolean running;
+  private volatile boolean subscribed;
 
   /**
    * Builds the client; it connects when the application starts.
@@ -102,6 +117,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
   @Override
   public void stop() {
     running = false;
+    subscribed = false;
     try {
       client.toBlocking().disconnect();
     } catch (MqttClientStateException e) {
@@ -120,12 +136,32 @@ public final class MqttPrinterConnection implements SmartLifecycle {
   }
 
   /**
+   * Whether the reply and heartbeat subscriptions are in place (KAN-285). Connected without
+   * subscribing means jobs can be sent but no printer answer is ever seen, so the two states are
+   * reported separately for health checks and logs.
+   */
+  public boolean isSubscribed() {
+    return subscribed;
+  }
+
+  /** Messages waiting for the listener; a growing queue means the listener cannot keep up. */
+  int queuedMessages() {
+    return ((ThreadPoolExecutor) messages).getQueue().size();
+  }
+
+  /**
    * Starts collecting the printer replies for one ticket id. Call it before publishing, so a fast
    * reply is not missed, and close it when the job has ended.
    */
   public Replies expect(String ticketId) {
-    BlockingQueue<PrinterMessage> queue = new LinkedBlockingQueue<>();
-    waiting.put(ticketId, queue);
+    BlockingQueue<PrinterMessage> queue = new ArrayBlockingQueue<>(MAX_REPLIES_PER_JOB);
+    if (waiting.size() >= MAX_WAITING_JOBS) {
+      // Bounded (KAN-272): the job is not registered, so it ends as not received instead of
+      // letting waiting jobs grow without bound.
+      log.warn("Too many print jobs waiting for replies; not collecting replies for {}", ticketId);
+    } else {
+      waiting.put(ticketId, queue);
+    }
     return new Replies(ticketId, queue);
   }
 
@@ -167,6 +203,7 @@ public final class MqttPrinterConnection implements SmartLifecycle {
 
   /** Logs a failed or lost connection while running; after a stop, ends the retries instead. */
   private void onDisconnected(MqttClientDisconnectedContext context) {
+    subscribed = false;
     if (running) {
       log.warn(
           "Printer broker connection failed or lost; retrying: {}",
@@ -213,17 +250,22 @@ public final class MqttPrinterConnection implements SmartLifecycle {
    * ticket id; other traffic is ignored.
    */
   private void onMessage(Mqtt3Publish publish) {
+    if (publish.getPayload().map(bytes -> bytes.remaining() > MAX_PAYLOAD_BYTES).orElse(false)) {
+      log.warn("Dropping an oversized printer message on {}", publish.getTopic());
+      return;
+    }
     String payload =
         publish
             .getPayload()
             .map(bytes -> StandardCharsets.UTF_8.decode(bytes).toString())
             .orElse("");
     PrinterMessage.parse(payload)
+        .filter(message -> rateLimit.allow(message.printerId()))
         .ifPresent(message -> {
           messages.execute(() -> notifyListener(message));
           BlockingQueue<PrinterMessage> queue = waiting.get(message.ticketId());
-          if (queue != null) {
-            queue.add(message);
+          if (queue != null && !queue.offer(message)) {
+            log.warn("Dropping a surplus reply for print job {}", message.ticketId());
           }
         });
   }

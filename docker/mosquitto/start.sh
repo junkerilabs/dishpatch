@@ -1,6 +1,13 @@
 #!/bin/sh
 # Builds the password file and access rules from environment variables, so no credential is
 # stored in the repository, then starts the broker in the foreground.
+#
+# The password file is rebuilt from scratch on every start (KAN-285): an account removed from
+# MQTT_PRINTER_ACCOUNTS stops working at the next broker start, and a changed password replaces
+# the old one. Passwords reach mosquitto_passwd on stdin, never in argv, where any local user
+# could read them from the process list. Account names are restricted to letters, digits, hyphens
+# and underscores, which keeps them safe in the ACL template substitution below and stops a
+# printer account from colliding with the worker account.
 set -eu
 
 : "${MQTT_WORKER_USERNAME:?MQTT_WORKER_USERNAME is required}"
@@ -8,28 +15,85 @@ set -eu
 # skipcq: SCT-A000
 : "${MQTT_WORKER_PASSWORD:?MQTT_WORKER_PASSWORD is required}"
 
-mkdir -p /mosquitto/auth
-umask 077
-mosquitto_passwd -c -b /mosquitto/auth/passwd "$MQTT_WORKER_USERNAME" "$MQTT_WORKER_PASSWORD"
-# Optional printer accounts for local testing, as space-separated printer-id:password pairs.
-for account in ${MQTT_PRINTER_ACCOUNTS:-}; do
-  mosquitto_passwd -b /mosquitto/auth/passwd "${account%%:*}" "${account#*:}"
-done
-sed "s/\${MQTT_WORKER_USERNAME}/$MQTT_WORKER_USERNAME/" /mosquitto/config/acl > /mosquitto/auth/acl
+# Directory overrides exist for scripts/mosquitto-start-test.sh; deployments use the defaults.
+auth_dir=${MOSQUITTO_AUTH_DIR:-/mosquitto/auth}
+config_dir=${MOSQUITTO_CONFIG_DIR:-/mosquitto/config}
+data_dir=${MOSQUITTO_DATA_DIR:-/mosquitto/data}
+conf_d=${MOSQUITTO_CONF_D:-/mosquitto/conf.d}
 
-# The staging and production config loads any listener placed in /mosquitto/conf.d. The plain
-# printer listener (deploy/mosquitto/printer-plain.conf) goes there only when it is turned on, with
-# a password file that holds the printer accounts and not the worker's.
-mkdir -p /mosquitto/conf.d
-rm -f /mosquitto/conf.d/printer-plain.conf /mosquitto/auth/printers-passwd
+fail() {
+  echo "mosquitto start: $1" >&2
+  exit 1
+}
+
+check_name() {
+  case $1 in
+    '' | *[!A-Za-z0-9_-]*) fail "account name '$1' must be letters, digits, hyphens or underscores" ;;
+  esac
+}
+
+# Adds one account, reading the password from stdin so it never appears in argv. The second
+# argument is the password; it is only ever written to the pipe.
+add_account() {
+  file=$1
+  name=$2
+  password=$3
+  if [ -f "$file" ]; then
+    printf '%s\n%s\n' "$password" "$password" | mosquitto_passwd "$file" "$name" >/dev/null
+  else
+    printf '%s\n%s\n' "$password" "$password" | mosquitto_passwd -c "$file" "$name" >/dev/null
+  fi
+}
+
+check_name "$MQTT_WORKER_USERNAME"
+
+# Validates every printer account before anything is written: shape, name, a non-empty password,
+# no collision with the worker, and no duplicates (a duplicate would silently replace the first
+# printer's password).
+seen=' '
+for account in ${MQTT_PRINTER_ACCOUNTS:-}; do
+  case $account in
+    *:* ) ;;
+    *) fail "printer account '$account' must be printer-id:password" ;;
+  esac
+  printer=${account%%:*}
+  check_name "$printer"
+  [ -n "${account#*:}" ] || fail "printer account '$printer' has an empty password"
+  [ "$printer" != "$MQTT_WORKER_USERNAME" ] \
+    || fail "printer account '$printer' collides with the worker account"
+  case $seen in
+    *" $printer "*) fail "printer account '$printer' is listed twice" ;;
+  esac
+  seen="$seen$printer "
+done
+
+mkdir -p "$auth_dir" "$data_dir" "$conf_d"
+umask 077
+# Rebuilt from scratch, so removed or rotated accounts take effect at this start.
+rm -f "$auth_dir/passwd"
+add_account "$auth_dir/passwd" "$MQTT_WORKER_USERNAME" "$MQTT_WORKER_PASSWORD"
+# Optional printer accounts, as space-separated printer-id:password pairs.
+for account in ${MQTT_PRINTER_ACCOUNTS:-}; do
+  add_account "$auth_dir/passwd" "${account%%:*}" "${account#*:}"
+done
+# The worker name is validated above, so it holds no sed metacharacters.
+sed "s/\${MQTT_WORKER_USERNAME}/$MQTT_WORKER_USERNAME/" "$config_dir/acl" > "$auth_dir/acl"
+
+# The staging and production config loads any listener placed in conf.d. The plain printer
+# listener (deploy/mosquitto/printer-plain.conf) goes there only when it is turned on, with a
+# password file that holds the printer accounts and not the worker's.
+rm -f "$conf_d/printer-plain.conf" "$auth_dir/printers-passwd"
 if [ "${MQTT_PLAIN_PRINTER_LISTENER:-false}" = "true" ]; then
   : "${MQTT_PRINTER_ACCOUNTS:?MQTT_PRINTER_ACCOUNTS is required for the plain printer listener}"
-  touch /mosquitto/auth/printers-passwd
   for account in $MQTT_PRINTER_ACCOUNTS; do
-    mosquitto_passwd -b /mosquitto/auth/printers-passwd "${account%%:*}" "${account#*:}"
+    add_account "$auth_dir/printers-passwd" "${account%%:*}" "${account#*:}"
   done
-  cp /mosquitto/config/printer-plain.conf /mosquitto/conf.d/printer-plain.conf
+  cp "$config_dir/printer-plain.conf" "$conf_d/printer-plain.conf"
 fi
-chown -R mosquitto:mosquitto /mosquitto/auth /mosquitto/data
+# Only root can hand the files to the broker user; a container already running as that user
+# (cap-drop/non-root hardening) owns what it just wrote.
+if [ "$(id -u)" = "0" ] && id mosquitto >/dev/null 2>&1; then
+  chown -R mosquitto:mosquitto "$auth_dir" "$data_dir"
+fi
 
-exec mosquitto -c /mosquitto/config/mosquitto.conf
+exec mosquitto -c "$config_dir/mosquitto.conf"

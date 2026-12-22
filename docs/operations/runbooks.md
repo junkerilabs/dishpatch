@@ -136,6 +136,22 @@ shows ([environments](environments.md#printer-broker)).
    a test page (`POST .../printers/{printerId}/test-print`). The print job's outcome should be
    `PRINTED`.
 
+## Remove or rotate a printer account
+
+The broker's password file is rebuilt from `MQTT_PRINTER_ACCOUNTS` on every broker start, so
+removing a printer's pair and recreating the broker revokes its credential; nothing of the old
+account is kept. Removing the printer in the app alone does not revoke the broker account.
+
+1. **Revoke.** Delete the printer's `CPUID:password` pair from `MQTT_PRINTER_ACCOUNTS` in `.env`
+   (for a rotation, replace the password instead), then `dc up -d --force-recreate mosquitto`,
+   adding `-f compose.plain-printers.yaml` after `-f compose.yaml` where the plain port is on.
+   The old password stops working at that start; printing pauses for the restart.
+2. **Rotate on the printer.** For a rotation, set the new password on the printer itself, then
+   check it signs in and heartbeats as in "Add a printer" step 3. For a removal, also remove the
+   printer from its location in the app.
+3. **Worker account.** Rotating `MQTT_WORKER_PASSWORD` needs the same new value in the app's
+   environment and a restart of both the broker and the app (see the rotation table above).
+
 ## Stripe webhook failures and replays
 
 Each location's Stripe account sends its events to `https://<api-domain>/webhooks/stripe/<location id>`.

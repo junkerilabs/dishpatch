@@ -38,5 +38,7 @@ class MqttPrinterConnectionTest {
     MqttPrinterConnection connection = new MqttPrinterConnection(settings(false), message -> {});
 
     assertThatNoException().isThrownBy(connection::subscribe);
+    assertThat(connection.isSubscribed()).isFalse();
+    assertThat(connection.queuedMessages()).isZero();
   }
 }
