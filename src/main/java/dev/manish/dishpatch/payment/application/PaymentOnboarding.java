@@ -18,6 +18,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -43,6 +45,11 @@ public class PaymentOnboarding {
 
   /** Audited each time an owner is sent to Stripe's onboarding. */
   static final String ONBOARDING_STARTED = "PAYMENT_ONBOARDING_STARTED";
+
+  /** How many times a status read retries its write when another write changed the row. */
+  static final int WRITE_ATTEMPTS = 3;
+
+  private static final Logger LOG = LoggerFactory.getLogger(PaymentOnboarding.class);
 
   /** The query parameter that tells the admin app which location came back. */
   static final String LOCATION_PARAM = "location";
@@ -131,15 +138,22 @@ public class PaymentOnboarding {
     // The time Stripe answered, not the time of the write, so a slower overlapping read can never
     // stamp an older answer as the newer one.
     Instant asOf = clock.instant();
-    try {
-      return transactions.execute(tx -> {
-        PaymentAccount account = accounts.findByLocationId(locationId).orElseThrow();
-        account.report(status, asOf);
-        return Optional.of(accounts.saveAndFlush(account));
-      });
-    } catch (OptimisticLockingFailureException concurrent) {
-      // Another read or a Stripe event updated the row meanwhile; it is at least as new.
-      return accounts.findByLocationId(locationId);
+    // Another read or a Stripe event may update the row meanwhile. Each try re-reads it and applies
+    // this answer again, which report() ignores when the stored one is newer.
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return transactions.execute(tx -> {
+          PaymentAccount account = accounts.findByLocationId(locationId).orElseThrow();
+          account.report(status, asOf);
+          return Optional.of(accounts.saveAndFlush(account));
+        });
+      } catch (OptimisticLockingFailureException concurrent) {
+        if (attempt == WRITE_ATTEMPTS) {
+          throw concurrent;
+        }
+        LOG.debug(
+            "Payment account of location {} changed while being read; trying again", locationId);
+      }
     }
   }
 
