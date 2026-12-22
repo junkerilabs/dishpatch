@@ -9,6 +9,16 @@ import dev.manish.dishpatch.location.domain.LocationIntegration;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationIntegrationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.order.domain.NewOrder;
+import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
@@ -22,6 +32,8 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpMethod;
@@ -109,6 +121,116 @@ class StripeStub {
     return new StripeAccounts(locations, integrations, cipher, transactions);
   }
 
+  @Bean
+  Orders stripeOrders(
+      OrderRepository orders,
+      PaymentRepository payments,
+      MenuCategoryRepository categories,
+      MenuItemRepository items,
+      ModifierGroupRepository groups,
+      TransactionTemplate transactions) {
+    return new Orders(
+        orders, payments, categories, items, groups, transactions, new ConcurrentHashMap<>());
+  }
+
+  /**
+   * Saves orders sold from the fixture menu, and their card payments. A restaurant's menu is saved
+   * with its first order and kept in {@code menus}, since a second copy would clash on its names
+   * and order.
+   */
+  record Orders(
+      OrderRepository orders,
+      PaymentRepository payments,
+      MenuCategoryRepository categories,
+      MenuItemRepository items,
+      ModifierGroupRepository groups,
+      TransactionTemplate transactions,
+      Map<UUID, OrderMenu> menus) {
+
+    /**
+     * Saves an order of the fixture menu's cola, and the menu with the restaurant's first order.
+     *
+     * @param tenant the restaurant
+     * @param order the order, given the cola's id
+     * @return the order id
+     */
+    UUID save(Tenant tenant, Function<UUID, NewOrder> order) {
+      return TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(status -> {
+                OrderMenu menu =
+                    menus.computeIfAbsent(
+                        tenant.getId(), id -> OrderMenu.save(categories, items, groups));
+                return orders.saveAndFlush(Order.place(order.apply(menu.colaId()))).getId();
+              }));
+    }
+
+    /**
+     * Records a card payment started for an order, with a status no webhook has changed yet.
+     *
+     * @param tenant the restaurant
+     * @param orderId the order
+     * @param intentId the Stripe PaymentIntent
+     * @param status the stored status
+     */
+    void started(Tenant tenant, UUID orderId, String intentId, PaymentStatus status) {
+      started(tenant, orderId, intentId, status, 1);
+    }
+
+    /**
+     * Records a numbered card payment attempt for an order, such as a later one after a payment.
+     *
+     * @param tenant the restaurant
+     * @param orderId the order
+     * @param intentId the Stripe PaymentIntent
+     * @param status the stored status
+     * @param attempt which attempt this is, from 1
+     */
+    void started(Tenant tenant, UUID orderId, String intentId, PaymentStatus status, int attempt) {
+      TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(state -> {
+                Order order = orders.findById(orderId).orElseThrow();
+                return payments.saveAndFlush(
+                    Payment.stripe(
+                        orderId,
+                        order.getLocationId(),
+                        attempt,
+                        intentId,
+                        status,
+                        order.getTotal()));
+              }));
+    }
+
+    /**
+     * Records that an order's card payment succeeded, as verified webhooks do.
+     *
+     * @param tenant the restaurant
+     * @param orderId the order
+     * @param intentId the Stripe PaymentIntent
+     */
+    void paid(Tenant tenant, UUID orderId, String intentId) {
+      TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(status -> {
+                Order order = orders.findById(orderId).orElseThrow();
+                order.recordPaymentReceived();
+                orders.saveAndFlush(order);
+                return payments.saveAndFlush(
+                    Payment.stripe(
+                        orderId,
+                        order.getLocationId(),
+                        1,
+                        intentId,
+                        PaymentStatus.SUCCEEDED,
+                        order.getTotal()));
+              }));
+    }
+  }
+
   /** Saves locations with Stripe turned on. */
   record StripeAccounts(
       LocationRepository locations,
@@ -132,7 +254,7 @@ class StripeStub {
                     locations
                         .save(
                             new Location(
-                                "main",
+                                "main-%s".formatted(TestData.hex(6)),
                                 "Main Street",
                                 new PostalAddress(
                                     "1 Main St", null, "New York", "NY", "10001", "US"),

@@ -38,7 +38,15 @@ public enum PaymentErrorCode implements ErrorCode {
   PAYMENT_ACCOUNT_EXISTS(HttpStatus.CONFLICT, "Location already has a Stripe account"),
 
   /** Stripe could not be reached or refused the call; trying again later may work. */
-  PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer");
+  PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer"),
+
+  /**
+   * Only an order paid by card, whose payment arrived, is refunded here; cash goes back in person.
+   */
+  REFUND_NOT_REFUNDABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This order takes no card refund"),
+
+  /** The refund is above the restaurant's limit for managers, so an owner must ask for it. */
+  REFUND_NEEDS_OWNER(HttpStatus.FORBIDDEN, "Refund needs an owner");
 
   private final HttpStatus status;
   private final String title;
