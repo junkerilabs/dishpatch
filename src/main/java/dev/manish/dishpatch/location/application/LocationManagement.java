@@ -1,11 +1,13 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.domain.ArchivedLocation;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.domain.SpecialHours;
+import dev.manish.dishpatch.location.infrastructure.ArchivedLocations;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -41,6 +43,7 @@ public class LocationManagement {
 
   private final LocationRepository locations;
   private final SpecialHoursRepository specialHours;
+  private final ArchivedLocations archived;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -49,16 +52,19 @@ public class LocationManagement {
    *
    * @param locations the location table
    * @param specialHours the special hours table
+   * @param archived the archived locations, which JPA does not see
    * @param events publishes audit events
    * @param clock the source of the current time
    */
   public LocationManagement(
       LocationRepository locations,
       SpecialHoursRepository specialHours,
+      ArchivedLocations archived,
       ApplicationEventPublisher events,
       Clock clock) {
     this.locations = locations;
     this.specialHours = specialHours;
+    this.archived = archived;
     this.events = events;
     this.clock = clock;
   }
@@ -74,12 +80,23 @@ public class LocationManagement {
   @Transactional(readOnly = true)
   public Page<AdminLocation> list(StaffMember staff, Pageable pageable) {
     if (staff.everyLocation()) {
-      return locations.findAllBy(pageable).map(AdminLocation::of);
+      return listAll(pageable);
     }
     if (staff.locationIds().isEmpty()) {
       return Page.empty(pageable);
     }
     return locations.findAllByIdIn(staff.locationIds(), pageable).map(AdminLocation::of);
+  }
+
+  /**
+   * A page of every location of the bound tenant, for a platform operator.
+   *
+   * @param pageable the page, already checked against the sort allow-list
+   * @return the locations
+   */
+  @Transactional(readOnly = true)
+  public Page<AdminLocation> listAll(Pageable pageable) {
+    return locations.findAllBy(pageable).map(AdminLocation::of);
   }
 
   /**
@@ -294,6 +311,38 @@ public class LocationManagement {
     precondition.check(location.getVersion());
     locations.delete(location);
     audit("LOCATION_ARCHIVED", id);
+  }
+
+  /**
+   * A page of the restaurant's archived locations, most recently archived first.
+   *
+   * @param pageable the page
+   * @return the archived locations
+   */
+  @Transactional(readOnly = true)
+  public Page<ArchivedLocation> listArchived(Pageable pageable) {
+    return archived.list(pageable);
+  }
+
+  /**
+   * Brings an archived location back with its details, hours and zones. Its slug stayed taken, so
+   * links to it work again.
+   *
+   * @param id the location id
+   * @return the location after the change
+   * @throws DomainException with {@code NOT_FOUND} when there is no archived location with that id
+   */
+  @Transactional
+  @CacheEvict(
+      cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
+      allEntries = true)
+  public AdminLocation restore(UUID id) {
+    if (!archived.restore(id)) {
+      throw new DomainException(
+          PlatformErrorCode.NOT_FOUND, "No archived location %s".formatted(id));
+    }
+    audit("LOCATION_RESTORED", id);
+    return AdminLocation.of(load(id));
   }
 
   private void removeSpecialHoursRow(UUID id, LocalDate date) {
