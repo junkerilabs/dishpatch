@@ -177,9 +177,12 @@ class SignInIT {
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
 
-    // A further wrong password doubles the lock.
-    login(email, wrongPassword).andExpect(status().isUnauthorized());
-    assertThat(lockedUntil(user)).isAfter(Instant.now().plusSeconds(110));
+    // A wrong password during the lock is refused without counting or stretching it (KAN-239).
+    login(email, wrongPassword)
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    assertThat(failedCount(user)).isEqualTo(5);
+    assertThat(lockedUntil(user)).isEqualTo(lockedUntil);
 
     // Once the lock runs out, the right password signs in and clears the count.
     jdbc.sql("update users set locked_until = now() - interval '1 second' where id = ?")
@@ -188,6 +191,25 @@ class SignInIT {
     login(email, password).andExpect(status().isOk());
     assertThat(failedCount(user)).isZero();
     assertThat(lockedUntil(user)).isNull();
+  }
+
+  @Test
+  void login_wrongPasswordAfterTheLockRunsOut_locksAgainForTwiceAsLong() throws Exception {
+    User user = saveUser(email, Role.CUSTOMER);
+    for (int i = 0; i < 5; i++) {
+      login(email, wrongPassword).andExpect(status().isUnauthorized());
+    }
+    jdbc.sql("update users set locked_until = now() - interval '1 second' where id = ?")
+        .param(user.getId())
+        .update();
+
+    // The count kept through the lock, so the next wrong password locks again, for twice as long.
+    // The time is taken before the request, so a slow run cannot make the check fail.
+    Instant beforeWrongPassword = Instant.now();
+    login(email, wrongPassword).andExpect(status().isUnauthorized());
+
+    assertThat(failedCount(user)).isEqualTo(6);
+    assertThat(lockedUntil(user)).isAfter(beforeWrongPassword.plusSeconds(110));
   }
 
   @Test

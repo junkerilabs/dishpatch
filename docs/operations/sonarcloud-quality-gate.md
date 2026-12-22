@@ -8,7 +8,7 @@ by a project administrator, as described here.
 
 ## Quality gate
 
-In **SonarCloud > mshrestha60 > dishpatch > Administration > Quality Gate**, use the built-in
+In **SonarCloud > junkerilabs > dishpatch > Administration > Quality Gate**, use the built-in
 **Sonar way** gate. Its conditions on new code match the coverage and quality story:
 
 | Condition on new code | Required |

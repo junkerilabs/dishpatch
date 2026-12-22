@@ -132,11 +132,12 @@ public class SignInConfiguration {
     DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts);
     provider.setPasswordEncoder(passwordEncoder);
     provider.setUserDetailsPasswordService(accounts);
-    // Locked and disabled accounts are refused before the password is checked, so a wrong
-    // password sent during a lock is not counted and cannot stretch the lock. The caller gets the
-    // same "email or password is incorrect" answer either way.
-    provider.setPreAuthenticationChecks(new AccountStatusUserDetailsChecker());
-    provider.setPostAuthenticationChecks(user -> {});
+    // As for tenant users, the account checks run after the password check, so a locked or
+    // disabled operator takes as long to refuse as an unknown email or a wrong password and timing
+    // shows nothing about the account (KAN-240). A wrong password during a lock is not counted:
+    // OperatorLockouts skips an operator who is still locked.
+    provider.setPreAuthenticationChecks(user -> {});
+    provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
     return new OperatorSignInService(
         new ProviderManager(provider),
         accounts,
