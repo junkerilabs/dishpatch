@@ -55,7 +55,14 @@ about 90 MB after each collection, the process holds about 445 MB, and the conta
 Outside the heap, the application needs about 230 MB: roughly 135 MB of class metadata, 40 to 60
 MB of compiled code and 45 MB of symbols. The earlier heap share of 60% (about 310 MB) would let
 the process reach about 590 MB, so the kernel would kill it under load. When more modules make the
-headroom too small, raise the container's `mem_limit` before raising the heap share.
+headroom too small, raise the container's memory limit before raising the heap share.
+
+Production runs with `APP_MEMORY_LIMIT=2g` and `APP_MEMORY_RESERVATION=512m`: the host keeps 512 MB
+for the app and lets it grow to 2 GB. The heap share is taken from the limit, so production gets a
+heap of about 715 MB. At most the process then holds about 1.1 GB (heap, the 192 MB metaspace cap,
+the 64 MB code cache, about 70 MB of symbols and other native memory, and the health check's JVM),
+well inside 2 GB. Checked the same way with those two settings: healthy in about 80 seconds, about
+450 MB held after 8,000 requests, a peak of about 610 MB. Staging keeps 512 MB for both.
 
 ## Reproducible builds
 

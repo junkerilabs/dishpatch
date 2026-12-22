@@ -163,6 +163,9 @@ fake those headers.
   start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,
   `STRIPE_ONBOARDING_REFRESH_URL` and `STRIPE_OAUTH_REDIRECT_URL` are the admin app's pages Stripe
   sends owners back to. Where each value comes from is in [Stripe Connect setup](stripe-connect.md).
+- `APP_MEMORY_LIMIT` and `APP_MEMORY_RESERVATION` are the app container's memory limit and the
+  memory the host keeps for it: `512m` and `512m` on staging, `2g` and `512m` on production. The
+  JVM sizes its heap from the limit ([container image](container-image.md)).
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
   allows any address. `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_BROWSER_KEY` and `CLOUDINARY_URL` are
   optional; without them address lookups and image uploads answer 503.
