@@ -265,6 +265,7 @@ class OperatorSignInIT {
     secondStep("/enrolment", passwordStep, null)
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("SECOND_FACTOR_ALREADY_SET_UP"));
+    assertThat(actions()).contains("OPERATOR_SECOND_FACTOR_ALREADY_SET_UP");
     secondStep("/enrolment/confirm", passwordStep, app.nextCode()).andExpect(status().isConflict());
   }
 
@@ -280,7 +281,9 @@ class OperatorSignInIT {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("SECOND_FACTOR_NOT_SET_UP"));
     secondStep("/verify", passwordStep, "12345").andExpect(status().isBadRequest());
-    // Steps taken out of order are not wrong codes and do not count towards the lock.
+    // Steps taken out of order are audited as refusals, but they are not wrong codes and do not
+    // count towards the lock.
+    assertThat(actions()).contains("OPERATOR_SECOND_FACTOR_NOT_SET_UP");
     assertThat(
             jdbc.sql("select failed_login_count from platform_operators where id = ?")
                 .param(operator.getId())

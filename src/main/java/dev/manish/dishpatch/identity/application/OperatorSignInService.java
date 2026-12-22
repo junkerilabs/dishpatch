@@ -142,13 +142,17 @@ public class OperatorSignInService {
    */
   public Enrolment startEnrolment(UUID operatorId) {
     Operator operator = signingIn(operatorId);
-    return transactions.execute(status -> {
-      lockOperator(operatorId);
-      if (authenticators.isEnrolled(operatorId)) {
-        throw alreadySetUp();
-      }
-      return authenticators.start(operatorId, operator.getEmail());
-    });
+    try {
+      return transactions.execute(status -> {
+        lockOperator(operatorId);
+        if (authenticators.isEnrolled(operatorId)) {
+          throw alreadySetUp();
+        }
+        return authenticators.start(operatorId, operator.getEmail());
+      });
+    } catch (DomainException e) {
+      throw outOfOrder(operatorId, e);
+    }
   }
 
   /**
@@ -163,19 +167,24 @@ public class OperatorSignInService {
    */
   public ConfirmedSignIn confirmEnrolment(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
-    Optional<List<String>> confirmed =
-        transactions.execute(status -> {
-          lockOperator(operatorId);
-          if (authenticators.isEnrolled(operatorId)) {
-            throw alreadySetUp();
-          }
-          // Confirming before set-up is a step out of order, not a wrong code, so it is not
-          // counted towards the lock.
-          if (!authenticators.isEnrolmentStarted(operatorId)) {
-            throw notSetUp();
-          }
-          return authenticators.confirm(operatorId, code);
-        });
+    Optional<List<String>> confirmed;
+    try {
+      confirmed =
+          transactions.execute(status -> {
+            lockOperator(operatorId);
+            if (authenticators.isEnrolled(operatorId)) {
+              throw alreadySetUp();
+            }
+            // Confirming before set-up is a step out of order, not a wrong code, so it is not
+            // counted towards the lock.
+            if (!authenticators.isEnrolmentStarted(operatorId)) {
+              throw notSetUp();
+            }
+            return authenticators.confirm(operatorId, code);
+          });
+    } catch (DomainException e) {
+      throw outOfOrder(operatorId, e);
+    }
     List<String> recoveryCodes =
         confirmed.orElseThrow(() -> wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator));
     auditOperator("OPERATOR_TOTP_ENROLLED", Outcome.SUCCESS, operatorId, operatorId);
@@ -195,7 +204,7 @@ public class OperatorSignInService {
   public SignIn verify(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
     if (!authenticators.isEnrolled(operatorId)) {
-      throw notSetUp();
+      throw outOfOrder(operatorId, notSetUp());
     }
     if (!authenticators.verify(operatorId, code)) {
       throw wrongCode("OPERATOR_SECOND_STEP_FAILED", operator);
@@ -216,7 +225,7 @@ public class OperatorSignInService {
   public RecoveredSignIn recover(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
     if (!authenticators.isEnrolled(operatorId)) {
-      throw notSetUp();
+      throw outOfOrder(operatorId, notSetUp());
     }
     if (!authenticators.useRecoveryCode(operatorId, code)) {
       throw wrongCode("OPERATOR_RECOVERY_CODE_FAILED", operator);
@@ -366,6 +375,19 @@ public class OperatorSignInService {
     auditOperator(action, Outcome.FAILURE, operator.getId(), operator.getId());
     return new DomainException(
         IdentityErrorCode.INVALID_SECOND_FACTOR_CODE, "The code is incorrect or was used already.");
+  }
+
+  /**
+   * Records a second step taken out of order, such as a code before set-up, in the platform audit
+   * log. It runs after the transaction that refused the step has rolled back, so the entry stays.
+   */
+  private DomainException outOfOrder(UUID operatorId, DomainException refusal) {
+    String action =
+        refusal.code() == IdentityErrorCode.SECOND_FACTOR_ALREADY_SET_UP
+            ? "OPERATOR_SECOND_FACTOR_ALREADY_SET_UP"
+            : "OPERATOR_SECOND_FACTOR_NOT_SET_UP";
+    auditOperator(action, Outcome.DENIED, operatorId, operatorId);
+    return refusal;
   }
 
   private static DomainException alreadySetUp() {
