@@ -136,11 +136,13 @@ class OperatorRepositoriesIT {
     String second = TestData.hex(64);
     String other = TestData.hex(64);
     transaction.executeWithoutResult(status -> {
-      tokens.save(new OperatorRefreshToken(operator.getId(), family, first, NOW.plusSeconds(60)));
-      tokens.save(new OperatorRefreshToken(operator.getId(), family, second, NOW.plusSeconds(60)));
+      tokens.save(
+          new OperatorRefreshToken(operator.getId(), family, first, NOW.plusSeconds(60), true));
+      tokens.save(
+          new OperatorRefreshToken(operator.getId(), family, second, NOW.plusSeconds(60), true));
       tokens.save(
           new OperatorRefreshToken(
-              operator.getId(), UUID.randomUUID(), other, NOW.plusSeconds(60)));
+              operator.getId(), UUID.randomUUID(), other, NOW.plusSeconds(60), true));
     });
 
     transaction.executeWithoutResult(status -> {
@@ -172,10 +174,11 @@ class OperatorRepositoriesIT {
     String expired = TestData.hex(64);
     String live = TestData.hex(64);
     transaction.executeWithoutResult(status -> {
-      tokens.save(new OperatorRefreshToken(operator.getId(), UUID.randomUUID(), expired, NOW));
+      tokens.save(
+          new OperatorRefreshToken(operator.getId(), UUID.randomUUID(), expired, NOW, true));
       tokens.save(
           new OperatorRefreshToken(
-              operator.getId(), UUID.randomUUID(), live, NOW.plusSeconds(3600)));
+              operator.getId(), UUID.randomUUID(), live, NOW.plusSeconds(3600), true));
     });
 
     expiredTokens.removeExpiredBefore(NOW.plusSeconds(1));
