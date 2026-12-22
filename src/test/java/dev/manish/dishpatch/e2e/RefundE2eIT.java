@@ -232,7 +232,8 @@ class RefundE2eIT extends ApiE2eTest {
 
   @Test
   void managerSplitRefunds_hitTheCumulativeLimit() {
-    // The test limit is 2.00 (KAN-254): one 1.50 refund fits, a second split does not.
+    // The test limit is 2.00 and the order is 2.50 (KAN-254): one 1.20 refund fits, a second
+    // 1.20 split is within what is left but over the cumulative limit.
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
     final UUID order = paidOrder(tenant, location);
@@ -242,11 +243,11 @@ class RefundE2eIT extends ApiE2eTest {
     TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, location);
     ApiSession manager = browser(tenant);
     manager.signIn(email, PASSWORD);
-    Map<String, String> amount = Map.of("kind", "AMOUNT", "amount", "1.50", "reason", "Cold");
+    Map<String, String> amount = Map.of("kind", "AMOUNT", "amount", "1.20", "reason", "Cold");
 
     refund(manager, order, "key-1", amount).expectStatus().isAccepted();
     manager
-        .post(quotePath(order), Map.of("kind", "AMOUNT", "amount", "1.50"))
+        .post(quotePath(order), Map.of("kind", "AMOUNT", "amount", "1.20"))
         .expectStatus()
         .isOk()
         .expectBody()
