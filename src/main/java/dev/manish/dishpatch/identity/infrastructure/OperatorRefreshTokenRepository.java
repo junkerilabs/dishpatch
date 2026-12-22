@@ -31,6 +31,20 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<OperatorRefreshToken> findLockedByTokenHash(String tokenHash);
 
   /**
+   * The operator of a token written without the second-step mark, by code from before that step
+   * (KAN-244).
+   *
+   * @param tokenHash the SHA-256 hash, in hex
+   * @return the operator, or empty for a marked or unknown token
+   */
+  @Query(
+      """
+      select t.operatorId from OperatorRefreshToken t
+      where t.tokenHash = :tokenHash and t.secondStepPassed = false
+      """)
+  Optional<UUID> findOperatorIdOfUnmarkedToken(String tokenHash);
+
+  /**
    * Revokes every live token in a family.
    *
    * @param familyId the family
