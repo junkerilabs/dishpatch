@@ -15,10 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
  * Processes one stored Stripe event in the worker (KAN-115). An event already finished is left
  * alone, so a task that runs twice changes nothing. Payment events go through {@link
  * PaymentSettlement}, which re-reads the stored payment and order and verifies a success before the
- * order counts as paid, so late, repeated or out-of-order events are harmless. A new dispute flags
- * the payment for staff. Other types, and payments this application did not create, are marked
- * ignored. Refund events go through {@link RefundSettlement} (KAN-118), and connected account
- * events through {@link PaymentAccountSync} (KAN-219).
+ * order counts as paid, so late, repeated or out-of-order events are harmless. Other types, and
+ * payments this application did not create, are marked ignored. Refund events go through {@link
+ * RefundSettlement} (KAN-118), dispute events through {@link Disputes} (KAN-223), and connected
+ * account events through {@link PaymentAccountSync} (KAN-219).
  */
 @Service
 public class StripeEventProcessor {
@@ -29,6 +29,7 @@ public class StripeEventProcessor {
   private final StripeEvents stripeEvents;
   private final PaymentSettlement settlement;
   private final RefundSettlement refunds;
+  private final Disputes disputes;
   private final PaymentAccountSync accounts;
   private final Clock clock;
 
@@ -37,8 +38,9 @@ public class StripeEventProcessor {
    *
    * @param events reads and updates stored events
    * @param stripeEvents reads what a stored event reports
-   * @param settlement applies payment reports and disputes
+   * @param settlement applies payment reports
    * @param refunds applies refund reports
+   * @param disputes applies dispute reports
    * @param accounts applies connected account reports
    * @param clock when an event finished
    */
@@ -47,12 +49,14 @@ public class StripeEventProcessor {
       StripeEvents stripeEvents,
       PaymentSettlement settlement,
       RefundSettlement refunds,
+      Disputes disputes,
       PaymentAccountSync accounts,
       Clock clock) {
     this.events = events;
     this.stripeEvents = stripeEvents;
     this.settlement = settlement;
     this.refunds = refunds;
+    this.disputes = disputes;
     this.accounts = accounts;
     this.clock = clock;
   }
@@ -83,8 +87,7 @@ public class StripeEventProcessor {
         switch (data) {
           case StripeEvents.Data.PaymentUpdate update ->
               settlement.settle(update.payment()) != Settlement.UNKNOWN;
-          case StripeEvents.Data.DisputeOpened dispute ->
-              settlement.dispute(dispute.paymentIntentId(), dispute.reason()) != Settlement.UNKNOWN;
+          case StripeEvents.Data.DisputeUpdate update -> disputes.report(update.dispute());
           case StripeEvents.Data.RefundUpdate update ->
               refunds.settle(update.refund()) != RefundSettlement.Outcome.UNKNOWN;
           case StripeEvents.Data.AccountUpdate update ->
