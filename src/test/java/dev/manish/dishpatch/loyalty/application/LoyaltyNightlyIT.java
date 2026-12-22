@@ -260,6 +260,22 @@ class LoyaltyNightlyIT {
   }
 
   @Test
+  void managerAdjustmentWaitingMoreThanSevenDays_expires_evenWithTheProgramOff() {
+    program(false);
+    UUID member = member();
+    UUID manager = user();
+    UUID stale = pendingAdjustment(member, manager, now().minus(8, ChronoUnit.DAYS));
+    UUID fresh = pendingAdjustment(member, manager, now().minus(6, ChronoUnit.DAYS));
+
+    Summary summary = run(today);
+
+    assertThat(summary.adjustmentsExpired()).isEqualTo(1);
+    assertThat(adjustmentStatus(stale)).isEqualTo("EXPIRED");
+    assertThat(adjustmentStatus(fresh)).isEqualTo("PENDING");
+    assertThat(run(today).adjustmentsExpired()).isZero();
+  }
+
+  @Test
   void programOff_runsOnlyTheBalanceCheck_whichReportsBalancesTheLedgerDoesNotExplain() {
     program(false);
     UUID idle = member();
@@ -354,6 +370,33 @@ class LoyaltyNightlyIT {
         .param("setAt", utc(setAt))
         .param("member", member)
         .update();
+  }
+
+  private UUID pendingAdjustment(UUID member, UUID manager, Instant createdAt) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into loyalty_pending_adjustments
+                (id, tenant_id, member_id, points, reason, requested_by, why, created_at)
+            values (:id, :tenantId, :member, 600, 'Sorry', :manager, 'OVER_ONE_ADJUSTMENT', :at)
+            """)
+        .param("id", id)
+        .param("tenantId", tenant.getId())
+        .param("member", member)
+        .param("manager", manager)
+        .param("at", utc(createdAt))
+        .update();
+    return id;
+  }
+
+  private String adjustmentStatus(UUID id) {
+    return jdbc.sql(
+            "select status from loyalty_pending_adjustments where tenant_id = :tenantId and id ="
+                + " :id")
+        .param("tenantId", tenant.getId())
+        .param("id", id)
+        .query(String.class)
+        .single();
   }
 
   private int balance(UUID member) {
