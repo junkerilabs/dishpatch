@@ -43,11 +43,11 @@ class OrderSearchRepositoryImpl implements OrderSearchRepository {
     if (!search.everyLocation()) {
       where.add(order.get("locationId").in(search.locationIds()));
     }
-    equal(cb, where, order.get("customerId"), search.customerId());
-    equal(cb, where, order.get("locationId"), search.locationId());
-    equal(cb, where, order.get("status"), search.status());
-    equal(cb, where, order.get("fulfillment"), search.fulfillment());
-    equal(cb, where, order.get("orderNumber"), search.orderNumber());
+    whereEqual(cb, where, order.get("customerId"), search.customerId());
+    whereEqual(cb, where, order.get("locationId"), search.locationId());
+    whereEqual(cb, where, order.get("status"), search.status());
+    whereEqual(cb, where, order.get("fulfillment"), search.fulfillment());
+    whereEqual(cb, where, order.get("orderNumber"), search.orderNumber());
     Path<Instant> placedAt = order.get(PLACED_AT);
     if (search.placedFrom() != null) {
       where.add(cb.greaterThanOrEqualTo(placedAt, search.placedFrom()));
@@ -70,7 +70,8 @@ class OrderSearchRepositoryImpl implements OrderSearchRepository {
     return entityManager.createQuery(query).setMaxResults(limit.max()).getResultList();
   }
 
-  private static void equal(CriteriaBuilder cb, List<Predicate> where, Path<?> path, Object value) {
+  private static void whereEqual(
+      CriteriaBuilder cb, List<Predicate> where, Path<?> path, Object value) {
     if (value != null) {
       where.add(cb.equal(path, value));
     }

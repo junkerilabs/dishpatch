@@ -153,20 +153,26 @@ class OrderQueriesTest {
   void detail_showsTheOrderAndItsHistory_toThoseWhoMaySeeIt() {
     Order order = saved(customerOrder());
     when(orders.findById(order.getId())).thenReturn(Optional.of(order));
-    when(history.findByOrderIdOrderByChangedAtAscIdAsc(
+    when(history.findByOrderIdOrderByChangedAtDescIdDesc(
             order.getId(), Limit.of(OrderQueries.MAX_HISTORY)))
-        .thenReturn(List.of(OrderStatusChange.placed(order.getId(), order.getPlacedAt())));
+        .thenReturn(
+            List.of(
+                OrderStatusChange.bySystem(
+                    order.getId(),
+                    OrderStatus.PENDING,
+                    OrderStatus.CANCELLED,
+                    "Payment never arrived",
+                    order.getPlacedAt().plusSeconds(60)),
+                OrderStatusChange.placed(order.getId(), order.getPlacedAt())));
 
     OrderQueries.Detail detail = queries.detail(new OrderViewer.Customer(customer), order.getId());
 
     assertThat(detail.order().id()).isEqualTo(order.getId());
     assertThat(detail.fulfillment()).isEqualTo(Fulfillment.PICKUP);
     assertThat(detail.history())
-        .singleElement()
-        .satisfies(change -> {
-          assertThat(change.from()).isEmpty();
-          assertThat(change.to()).isEqualTo(OrderStatus.PENDING);
-        });
+        .extracting(OrderQueries.StatusChange::to)
+        .containsExactly(OrderStatus.PENDING, OrderStatus.CANCELLED);
+    assertThat(detail.history().getFirst().from()).isEmpty();
     assertThat(queries.detail(staffAt(location), order.getId()).order().id())
         .isEqualTo(order.getId());
     assertNotFound(new OrderViewer.Customer(UUID.randomUUID()), order.getId());

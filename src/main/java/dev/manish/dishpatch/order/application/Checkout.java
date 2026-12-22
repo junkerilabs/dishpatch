@@ -40,6 +40,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -304,7 +305,17 @@ public class Checkout {
       BigDecimal tip,
       Optional<String> couponCode,
       String specialInstructions,
-      String deliveryInstructions) {}
+      String deliveryInstructions) {
+
+    /** Requires the cart and payment method, and reads a left-out tip, coupon or note as none. */
+    public PlaceOrder {
+      Objects.requireNonNull(cart, "cart");
+      Objects.requireNonNull(paymentMethod, "paymentMethod");
+      tip = Objects.requireNonNullElse(tip, BigDecimal.ZERO);
+      couponCode = Objects.requireNonNullElse(couponCode, Optional.empty());
+      specialInstructions = Objects.requireNonNullElse(specialInstructions, "");
+    }
+  }
 
   /**
    * What a request with a key is answered with again, saved as JSON with the key.

@@ -309,6 +309,20 @@ class CheckoutTest {
         fulfillment == Fulfillment.DELIVERY ? "Ring twice" : null);
   }
 
+  @Test
+  void placeOrder_readsMissingTipCouponAndNoteAsNone_andNeedsCartAndPaymentMethod() {
+    PlaceOrder order = new PlaceOrder(pickupCart(), PaymentMethod.ONLINE, null, null, null, null);
+
+    assertThat(order.tip()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(order.couponCode()).isEmpty();
+    assertThat(order.specialInstructions()).isEmpty();
+    assertThat(order.deliveryInstructions()).isNull();
+    assertThatThrownBy(() -> new PlaceOrder(null, PaymentMethod.ONLINE, null, null, null, null))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new PlaceOrder(pickupCart(), null, null, null, null, null))
+        .isInstanceOf(NullPointerException.class);
+  }
+
   private static Cart pickupCart() {
     return new Cart(
         LOCATION, Fulfillment.PICKUP, null, List.of(new Cart.Line(ITEM, 2, List.of(), "")));

@@ -120,8 +120,12 @@ public class OrderQueries {
    * @return the order's detail
    */
   Detail detailOf(Order order) {
+    // Read newest first so the limit drops the oldest entries, then show them oldest first.
     List<StatusChange> changes =
-        history.findByOrderIdOrderByChangedAtAscIdAsc(order.getId(), Limit.of(MAX_HISTORY)).stream()
+        history
+            .findByOrderIdOrderByChangedAtDescIdDesc(order.getId(), Limit.of(MAX_HISTORY))
+            .reversed()
+            .stream()
             .map(OrderQueries::change)
             .toList();
     return new Detail(OrderViews.view(order), order.getFulfillment(), order.getVersion(), changes);
