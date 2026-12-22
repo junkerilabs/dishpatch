@@ -77,6 +77,7 @@ class PrintRequestsTest {
     assertThat(task.locationId()).isEqualTo(LOCATION);
     assertThat(task.orderId()).isEqualTo(ORDER);
     assertThat(task.document()).isNull();
+    assertThat(task.requestedAt()).isEqualTo(NOW);
   }
 
   @Test

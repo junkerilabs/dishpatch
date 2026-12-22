@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.application;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.CustomerReceipt;
 import dev.manish.dishpatch.printing.domain.DueTime;
@@ -23,11 +24,20 @@ import dev.manish.dishpatch.printing.domain.ReceiptWriter;
 import dev.manish.dishpatch.printing.domain.TestPage;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,12 +59,25 @@ public class OrderPrinter {
   /** Every location prints on the HS-C830ULWB profile, checked on a real printer (KAN-142). */
   private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB;
 
+  // Stale-task expiry (KAN-286): a kitchen ticket printed half an hour late is worse than none,
+  // and a test page is only useful while someone stands at the printer.
+  private static final Duration ORDER_TASK_MAX_AGE = Duration.ofMinutes(30);
+  private static final Duration TEST_TASK_MAX_AGE = Duration.ofMinutes(5);
+
+  /** The most copies one task sends, so fan-out cannot amplify load without bound (KAN-286). */
+  private static final int MAX_SENDS_PER_TASK = 20;
+
+  /** Order states an automatic print still makes sense in; cancelled or finished orders skip. */
+  private static final Set<OrderStatus> PRINTABLE =
+      EnumSet.of(OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PREPARING);
+
   private final OrderLookup orders;
   private final LocationProfiles locations;
   private final PrintSettings settings;
   private final PrinterRepository printers;
   private final PrintJobRepository jobs;
   private final PrinterBrokers brokers;
+  private final PrintingSettings printing;
   private final Clock clock;
 
   /**
@@ -66,6 +89,8 @@ public class OrderPrinter {
    * @param printers the printer table
    * @param jobs the print job history
    * @param brokers picks the broker for a location
+   * @param printing the broker settings, for how long a printer may stay silent before it counts as
+   *     offline
    * @param clock the time source
    */
   public OrderPrinter(
@@ -75,6 +100,7 @@ public class OrderPrinter {
       PrinterRepository printers,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
+      PrintingSettings printing,
       Clock clock) {
     this.orders = orders;
     this.locations = locations;
@@ -82,6 +108,7 @@ public class OrderPrinter {
     this.printers = printers;
     this.jobs = jobs;
     this.brokers = brokers;
+    this.printing = printing;
     this.clock = clock;
   }
 
@@ -91,6 +118,13 @@ public class OrderPrinter {
    * @param task what to print
    */
   public void run(PrintTask task) {
+    if (isExpired(task)) {
+      LOG.warn(
+          "Print task for location {} expired before it ran (requested at {}); not printing",
+          task.locationId(),
+          task.requestedAt());
+      return;
+    }
     Optional<PrintJobs> broker = brokers.forLocation(task.locationId());
     Optional<LocationProfile> location = locations.find(task.locationId());
     if (broker.isEmpty() || location.isEmpty()) {
@@ -101,11 +135,17 @@ public class OrderPrinter {
       return;
     }
     PrintOptions options = settings.current(task.locationId());
-    Sender sender = new Sender(broker.get(), task);
+    List<Send> sends = new ArrayList<>();
     if (task.reason() == PrintReason.TEST) {
       printers
           .findByIdAndLocationId(task.printerId(), task.locationId())
-          .ifPresent(printer -> sender.send(printer, testPage(location.get(), printer, options)));
+          .ifPresent(printer ->
+              sends.add(
+                  new Send(
+                      printer,
+                      PrintDocument.TEST_PAGE,
+                      testPage(location.get(), printer, options))));
+      dispatch(broker.get(), task, sends);
       return;
     }
     if (task.reason() == PrintReason.AUTOMATIC
@@ -117,6 +157,13 @@ public class OrderPrinter {
       LOG.warn("Print task for order {} skipped: the order is gone", task.orderId());
       return;
     }
+    // State recheck (KAN-286): an automatic print for an order cancelled or finished while the
+    // task waited must not reach the kitchen. A staff reprint is explicit, so it still runs.
+    if (task.reason() == PrintReason.AUTOMATIC && !PRINTABLE.contains(order.get().status())) {
+      LOG.warn(
+          "Print task for order {} skipped: the order is {}", task.orderId(), order.get().status());
+      return;
+    }
     LocationProfile profile = location.get();
     PrintableOrder document =
         OrderDocuments.from(
@@ -125,11 +172,104 @@ public class OrderPrinter {
     List<Printer> available = printers.findAllByLocationId(task.locationId());
     for (PrintDocument kind : documents(task, options)) {
       int copies = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
+      byte[] rendered = render(kind, document, store, options);
       for (Printer printer : printersFor(kind, available)) {
         for (int copy = 0; copy < copies; copy++) {
-          sender.send(printer, kind, render(kind, document, store, options));
+          sends.add(new Send(printer, kind, rendered));
         }
       }
+    }
+    dispatch(broker.get(), task, sends);
+  }
+
+  /** Whether the task waited longer than its kind allows; old stored tasks count as fresh. */
+  private boolean isExpired(PrintTask task) {
+    if (task.requestedAt() == null) {
+      return false;
+    }
+    Duration maxAge = task.reason() == PrintReason.TEST ? TEST_TASK_MAX_AGE : ORDER_TASK_MAX_AGE;
+    return task.requestedAt().plus(maxAge).isBefore(clock.instant());
+  }
+
+  /**
+   * Sends every copy concurrently on virtual threads, bounded per task, then records the jobs in
+   * order on this thread (KAN-286). One slow or offline printer no longer holds up the copies
+   * behind it, and a printer known to be offline is recorded at once instead of burning every
+   * acknowledgement timeout. A printer never heard from is still tried: it may have just been added
+   * and not heartbeated yet.
+   */
+  private void dispatch(PrintJobs broker, PrintTask task, List<Send> sends) {
+    List<Send> bounded = sends;
+    if (sends.size() > MAX_SENDS_PER_TASK) {
+      LOG.warn(
+          "Print task for location {} asked for {} sends; sending the first {}",
+          task.locationId(),
+          sends.size(),
+          MAX_SENDS_PER_TASK);
+      bounded = sends.subList(0, MAX_SENDS_PER_TASK);
+    }
+    List<Callable<PrintOutcome>> calls =
+        bounded.stream().map(send -> (Callable<PrintOutcome>) () -> sendOne(broker, send)).toList();
+    List<PrintOutcome> outcomes = new ArrayList<>();
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (Future<PrintOutcome> future : executor.invokeAll(calls)) {
+        outcomes.add(future.get());
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      LOG.warn("Print task for location {} was interrupted while sending", task.locationId());
+      return;
+    } catch (ExecutionException e) {
+      // sendOne records printer outcomes instead of throwing; anything here is a defect, and
+      // rethrowing lets db-scheduler retry the task rather than silently losing the jobs.
+      throw new IllegalStateException("Sending a print job failed unexpectedly", e.getCause());
+    }
+    for (int i = 0; i < bounded.size(); i++) {
+      Send send = bounded.get(i);
+      jobs.save(
+          new PrintJob(
+              task.orderId(),
+              send.printer(),
+              send.kind(),
+              task.reason(),
+              task.requestedBy(),
+              outcomes.get(i)));
+    }
+  }
+
+  /** One copy: fast-fail a printer known to be offline, otherwise publish and await the outcome. */
+  private PrintOutcome sendOne(PrintJobs broker, Send send) {
+    Printer printer = send.printer();
+    Instant now = clock.instant();
+    if (printer.getLastSeenAt().isPresent() && !printer.isOnline(now, printing.offlineAfter())) {
+      LOG.warn("Printer {} is offline; recording the job as not received", printer.getName());
+      return PrintOutcome.NOT_RECEIVED;
+    }
+    return broker.print(printer.commandTopic(), send.document());
+  }
+
+  /** One copy to send: a printer, the document kind, and its rendered bytes. */
+  private static final class Send {
+    private final Printer printer;
+    private final PrintDocument kind;
+    private final byte[] document;
+
+    private Send(Printer printer, PrintDocument kind, byte[] document) {
+      this.printer = printer;
+      this.kind = kind;
+      this.document = document.clone();
+    }
+
+    private Printer printer() {
+      return printer;
+    }
+
+    private PrintDocument kind() {
+      return kind;
+    }
+
+    private byte[] document() {
+      return document.clone();
     }
   }
 
@@ -199,27 +339,5 @@ public class OrderPrinter {
     }
     lines.add("%s, %s %s".formatted(address.city(), address.region(), address.postalCode()));
     return new PrintableStore(location.name(), lines, location.phone(), "");
-  }
-
-  /** Sends documents and records each job. */
-  private final class Sender {
-
-    private final PrintJobs broker;
-    private final PrintTask task;
-
-    Sender(PrintJobs broker, PrintTask task) {
-      this.broker = broker;
-      this.task = task;
-    }
-
-    void send(Printer printer, byte[] document) {
-      send(printer, PrintDocument.TEST_PAGE, document);
-    }
-
-    void send(Printer printer, PrintDocument kind, byte[] document) {
-      PrintOutcome outcome = broker.print(printer.commandTopic(), document);
-      jobs.save(
-          new PrintJob(task.orderId(), printer, kind, task.reason(), task.requestedBy(), outcome));
-    }
   }
 }

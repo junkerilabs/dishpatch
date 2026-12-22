@@ -7,6 +7,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -51,6 +52,7 @@ public class PrintingTasks {
    * @param printers the printer table
    * @param jobs the print job history
    * @param brokers picks the broker for a location
+   * @param printing the broker settings, for the printer offline threshold
    * @param clock the time source
    * @return the runner
    */
@@ -62,8 +64,9 @@ public class PrintingTasks {
       PrinterRepository printers,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
+      PrintingSettings printing,
       Clock clock) {
-    return new OrderPrinter(orders, locations, settings, printers, jobs, brokers, clock);
+    return new OrderPrinter(orders, locations, settings, printers, jobs, brokers, printing, clock);
   }
 
   /**

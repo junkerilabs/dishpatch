@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,12 @@ public class PrintJobs {
   private final PrintingSettings settings;
   private final MeterRegistry meters;
   private final Clock clock;
+
+  // Bounded fan-out (KAN-286): at most this many jobs wait on printers at once across all
+  // tasks, so a burst of orders cannot flood the broker or the waiting-reply map. Virtual
+  // threads make waiting cheap; the semaphore is the limit, not the thread count.
+  private static final int MAX_CONCURRENT_JOBS = 8;
+  private final Semaphore permits = new Semaphore(MAX_CONCURRENT_JOBS);
 
   /** Creates the service with the system clock. */
   @Autowired
@@ -67,8 +74,16 @@ public class PrintJobs {
     String ticketId = UUID.randomUUID().toString();
     byte[] frame = PrintFrame.job(ticketId, settings.replyTopic(), escPos);
     PrintOutcome outcome;
+    try {
+      permits.acquire();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return PrintOutcome.NOT_RECEIVED;
+    }
     try (Replies replies = connection.expect(ticketId)) {
       outcome = send(commandTopic, frame, replies);
+    } finally {
+      permits.release();
     }
     meters
         .counter("dishpatch.printing.jobs", "outcome", outcome.name().toLowerCase(Locale.ROOT))
@@ -96,7 +111,10 @@ public class PrintJobs {
    * did get an earlier attempt whose receipt was lost, so that attempt's end is awaited instead.
    */
   private PrintOutcome afterFirstReply(PrinterMessage first, Replies replies, int attempt) {
-    Instant deadline = clock.instant().plus(settings.ackTimeout());
+    // A printer that confirmed receipt may still be printing a long ticket after one
+    // acknowledgement timeout (KAN-286): give it four before recording RECEIVED_NOT_PRINTED,
+    // so a slow print is not misrecorded as a failed one.
+    Instant deadline = clock.instant().plus(settings.ackTimeout().multipliedBy(4));
     PrinterMessage reply = first;
     while (reply.type() == PrinterMessage.Type.RECEIVED
         || (reply.type() == PrinterMessage.Type.DISCARDED && attempt > 1)) {

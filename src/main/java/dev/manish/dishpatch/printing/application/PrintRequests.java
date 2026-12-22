@@ -135,7 +135,7 @@ public class PrintRequests {
     Instant now = clock.instant();
     schedule(
         "reprint:%s:%s:%d".formatted(orderId, document, now.toEpochMilli()),
-        PrintTask.reprint(locationId, orderId, document, requestedBy),
+        PrintTask.reprint(locationId, orderId, document, requestedBy, now),
         now);
     events.publishEvent(
         new AuditEvent(
@@ -162,7 +162,7 @@ public class PrintRequests {
     Instant now = clock.instant();
     schedule(
         "test:%s:%d".formatted(printerId, now.toEpochMilli()),
-        PrintTask.test(locationId, printerId, requestedBy),
+        PrintTask.test(locationId, printerId, requestedBy, now),
         now);
     events.publishEvent(
         new AuditEvent(
@@ -183,8 +183,8 @@ public class PrintRequests {
   private void printAutomatically(UUID locationId, UUID orderId, AutoPrint when) {
     if (settings.current(locationId).autoPrint() == when) {
       // One task per order: a repeated event finds the task already there and adds nothing.
-      schedule(
-          "auto:%s".formatted(orderId), PrintTask.automatic(locationId, orderId), clock.instant());
+      Instant now = clock.instant();
+      schedule("auto:%s".formatted(orderId), PrintTask.automatic(locationId, orderId, now), now);
     }
   }
 

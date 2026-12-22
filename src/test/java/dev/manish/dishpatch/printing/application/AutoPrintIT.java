@@ -91,7 +91,7 @@ class AutoPrintIT {
         new FakePrinter(
             BROKER, PRINTER, (n, ticket) -> List.of(reply(3, ticket), reply(4, ticket)))) {
 
-      printer.run(PrintTask.automatic(LOCATION, ORDER));
+      printer.run(PrintTask.automatic(LOCATION, ORDER, Instant.now()));
 
       assertThat(device.jobs()).hasSize(1);
       String printed =
@@ -109,7 +109,7 @@ class AutoPrintIT {
   void placedOrder_withThePrinterOffline_isRecordedAsNotReceived() {
     OrderPrinter printer = printerOver(Duration.ofMillis(300), 1);
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(PrintTask.automatic(LOCATION, ORDER, Instant.now()));
 
     assertThat(saved().getOutcome()).isEqualTo(PrintOutcome.NOT_RECEIVED);
   }
@@ -123,7 +123,7 @@ class AutoPrintIT {
         new PrintJobs(connection, broker, new SimpleMeterRegistry(), Clock.systemUTC());
     given(brokers.forLocation(LOCATION)).willReturn(Optional.of(printJobs));
     return new OrderPrinter(
-        orders, locations, settings, printers, jobs, brokers, Clock.systemUTC());
+        orders, locations, settings, printers, jobs, brokers, broker, Clock.systemUTC());
   }
 
   private PrintJob saved() {

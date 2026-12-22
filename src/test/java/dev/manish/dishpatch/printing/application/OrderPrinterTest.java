@@ -24,11 +24,13 @@ import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -57,7 +59,25 @@ class OrderPrinterTest {
   private final PrintJobs broker = mock(PrintJobs.class);
   private final OrderPrinter printer =
       new OrderPrinter(
-          orders, locations, settings, printers, jobs, brokers, Clock.fixed(NOW, ZoneOffset.UTC));
+          orders,
+          locations,
+          settings,
+          printers,
+          jobs,
+          brokers,
+          new PrintingSettings(
+              true,
+              "localhost",
+              8883,
+              true,
+              "worker",
+              dev.manish.dishpatch.support.TestData.password(),
+              "PrintSuccess",
+              "heartbeat",
+              Duration.ofSeconds(15),
+              3,
+              Duration.ofSeconds(90)),
+          Clock.fixed(NOW, ZoneOffset.UTC));
   private final Printer kitchen =
       new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN);
   private final Printer counter =
@@ -79,7 +99,7 @@ class OrderPrinterTest {
     given(brokers.forLocation(LOCATION)).willReturn(Optional.empty());
     given(locations.find(LOCATION)).willReturn(Optional.of(location("Suite 2")));
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(jobs, never()).save(any());
   }
@@ -89,7 +109,7 @@ class OrderPrinterTest {
     given(brokers.forLocation(LOCATION)).willReturn(Optional.of(broker));
     given(locations.find(LOCATION)).willReturn(Optional.empty());
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, never()).print(anyString(), any());
   }
@@ -98,7 +118,7 @@ class OrderPrinterTest {
   void run_automatic_printsEachDocumentOnItsOwnPrintersWithTheSettingsCopies() {
     ready(options(2, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, times(3)).print(anyString(), any());
     List<PrintJob> saved = savedJobs(3);
@@ -121,7 +141,7 @@ class OrderPrinterTest {
     ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
     given(jobs.existsByOrderIdAndReason(ORDER, PrintReason.AUTOMATIC)).willReturn(true);
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, never()).print(anyString(), any());
   }
@@ -131,7 +151,7 @@ class OrderPrinterTest {
     ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
     given(orders.find(ORDER)).willReturn(Optional.empty());
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, never()).print(anyString(), any());
   }
@@ -140,7 +160,7 @@ class OrderPrinterTest {
   void run_automatic_withEveryDocumentTurnedOff_printsNothing() {
     ready(options(0, 0), List.of(counter), PrintOutcome.PRINTED);
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, never()).print(anyString(), any());
   }
@@ -149,7 +169,7 @@ class OrderPrinterTest {
   void run_reprint_printsOneCopyAndUsesAnyPrinterWhenNoneHasTheRole() {
     ready(options(0, 3), List.of(kitchen), PrintOutcome.TIMED_OUT);
 
-    printer.run(PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF));
+    printer.run(PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
 
     PrintJob job = savedJobs(1).getFirst();
     assertThat(job.getPrinterName()).isEqualTo("Kitchen");
@@ -164,7 +184,7 @@ class OrderPrinterTest {
     ready(options(0, 1), List.of(counter), PrintOutcome.PRINTED);
     given(locations.find(LOCATION)).willReturn(Optional.of(location("")));
 
-    printer.run(PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF));
+    printer.run(PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
 
     String printed = printedText();
     assertThat(printed)
@@ -178,7 +198,7 @@ class OrderPrinterTest {
     UUID printerId = UUID.randomUUID();
     given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
 
-    printer.run(PrintTask.test(LOCATION, printerId, STAFF));
+    printer.run(PrintTask.test(LOCATION, printerId, STAFF, NOW));
 
     PrintJob job = savedJobs(1).getFirst();
     assertThat(job.getDocument()).isEqualTo(PrintDocument.TEST_PAGE);
@@ -193,9 +213,68 @@ class OrderPrinterTest {
     UUID printerId = UUID.randomUUID();
     given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.empty());
 
-    printer.run(PrintTask.test(LOCATION, printerId, STAFF));
+    printer.run(PrintTask.test(LOCATION, printerId, STAFF, NOW));
 
     verify(broker, never()).print(anyString(), any());
+  }
+
+  @Test
+  void run_automatic_whenTheTaskIsStale_printsNothing() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW.minus(Duration.ofMinutes(31))));
+
+    verify(broker, never()).print(anyString(), any());
+    verify(jobs, never()).save(any());
+  }
+
+  @Test
+  void run_testPage_whenTheTaskIsStale_printsNothing() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+    UUID printerId = UUID.randomUUID();
+    given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
+
+    printer.run(PrintTask.test(LOCATION, printerId, STAFF, NOW.minus(Duration.ofMinutes(6))));
+
+    verify(broker, never()).print(anyString(), any());
+  }
+
+  @Test
+  void run_automatic_whenTheOrderWasCancelled_printsNothing() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+    given(orders.find(ORDER)).willReturn(Optional.of(order(OrderStatus.CANCELLED)));
+
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    verify(broker, never()).print(anyString(), any());
+    verify(jobs, never()).save(any());
+  }
+
+  @Test
+  void run_reprint_whenTheOrderWasCancelled_stillPrints() {
+    ready(options(0, 1), List.of(counter), PrintOutcome.PRINTED);
+    given(orders.find(ORDER)).willReturn(Optional.of(order(OrderStatus.CANCELLED)));
+
+    printer.run(PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
+
+    verify(broker, times(1)).print(anyString(), any());
+  }
+
+  @Test
+  void run_whenKnownPrinterIsOffline_recordsNotReceivedWithoutSending() {
+    Printer offline = mock(Printer.class);
+    given(offline.getRole()).willReturn(PrinterRole.RECEIPT);
+    given(offline.getLocationId()).willReturn(LOCATION);
+    given(offline.getId()).willReturn(UUID.randomUUID());
+    given(offline.getName()).willReturn("Counter");
+    given(offline.getLastSeenAt()).willReturn(Optional.of(NOW.minus(Duration.ofHours(1))));
+    given(offline.isOnline(NOW, Duration.ofSeconds(90))).willReturn(false);
+    ready(options(0, 1), List.of(offline), PrintOutcome.PRINTED);
+
+    printer.run(PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    verify(broker, never()).print(anyString(), any());
+    assertThat(savedJobs(1).getFirst().getOutcome()).isEqualTo(PrintOutcome.NOT_RECEIVED);
   }
 
   private void ready(PrintOptions options, List<Printer> available, PrintOutcome outcome) {
@@ -241,11 +320,15 @@ class OrderPrinterTest {
   }
 
   private static OrderView order() {
+    return order(OrderStatus.CONFIRMED);
+  }
+
+  private static OrderView order(OrderStatus status) {
     return new OrderView(
         ORDER,
         LOCATION,
         "DT-1042",
-        OrderStatus.CONFIRMED,
+        status,
         NOW,
         Optional.empty(),
         Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),

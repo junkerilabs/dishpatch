@@ -62,7 +62,7 @@ class RuntimeLoginIT {
   // create them, and on hosted servers like Neon they belong to the provider's admin role, so V24's
   // grants can't reach them. runtimeLogin_readsPostgisReferenceSystems covers what the app needs.
   @Test
-  void runtimeLogin_readsAndWritesEveryTableButTheAuditLogAndFlywayHistory() {
+  void runtimeLogin_readsAndWritesEveryTableButTheProtectedOnes() {
     List<String> missing =
         jdbc.sql(
                 """
@@ -71,7 +71,11 @@ class RuntimeLoginIT {
                   join pg_namespace n on n.oid = c.relnamespace
                  where n.nspname = 'public'
                    and c.relkind in ('r', 'p')
-                   and c.relname not in ('audit_events', 'flyway_schema_history')
+                   and c.relname not in ('audit_events', 'platform_audit_events',
+                                         'flyway_schema_history', 'tenants',
+                                         'platform_operators', 'orders', 'order_items',
+                                         'order_status_history', 'payments', 'refunds',
+                                         'refund_items', 'loyalty_ledger_entries', 'print_jobs')
                    and not exists (select 1 from pg_depend d
                                     where d.classid = 'pg_class'::regclass
                                       and d.objid = c.oid
@@ -116,6 +120,23 @@ class RuntimeLoginIT {
         .hasMessageContaining("permission denied for table audit_events");
     assertThatThrownBy(() -> jdbc.sql("truncate audit_events").update())
         .hasMessageContaining("permission denied for table audit_events");
+  }
+
+  /** KAN-288: financial, history and operator rows cannot be erased by the runtime login. */
+  @Test
+  void runtimeLogin_cannotDeleteProtectedRows() {
+    for (String table :
+        new String[] {
+          "tenants", "platform_operators", "orders", "payments", "refunds", "print_jobs"
+        }) {
+      assertThatThrownBy(() -> jdbc.sql("delete from " + table).update())
+          .as(table)
+          .hasMessageContaining("permission denied for table " + table);
+    }
+    assertThatThrownBy(() -> jdbc.sql("update platform_audit_events set action = 'X'").update())
+        .hasMessageContaining("permission denied for table platform_audit_events");
+    assertThatThrownBy(() -> jdbc.sql("delete from platform_audit_events").update())
+        .hasMessageContaining("permission denied for table platform_audit_events");
   }
 
   @Test
@@ -169,5 +190,47 @@ class RuntimeLoginIT {
 
     assertThat(result.getExitCode()).isEqualTo(1);
     assertThat(result.getStderr()).contains("must differ from POSTGRES_USER");
+  }
+
+  @Test
+  void loginScript_stripsPreExistingRoleAttributes() throws Exception {
+    PostgreSQLContainer postgres = container.getIfAvailable();
+    assumeTrue(postgres != null, "runs the login script inside the test container");
+    String role = "runtime_strip_test";
+    try (Connection owner =
+            DriverManager.getConnection(
+                schemaOwner.getJdbcUrl(), schemaOwner.getUsername(), schemaOwner.getPassword());
+        PreparedStatement create =
+            owner.prepareStatement(
+                "create role " + role + " login createdb createrole replication bypassrls")) {
+      create.executeUpdate();
+    }
+    try {
+      var result =
+          postgres.execInContainer(
+              "sh",
+              "-c",
+              "APP_DB_USERNAME="
+                  + role
+                  + " APP_DB_PASSWORD=strip-test-password"
+                  + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
+      assertThat(result.getExitCode()).isZero();
+
+      Boolean powerful =
+          jdbc.sql(
+                  "select rolsuper or rolcreatedb or rolcreaterole or rolreplication"
+                      + " or rolbypassrls from pg_roles where rolname = ?")
+              .param(role)
+              .query(Boolean.class)
+              .single();
+      assertThat(powerful).isFalse();
+    } finally {
+      try (Connection owner =
+              DriverManager.getConnection(
+                  schemaOwner.getJdbcUrl(), schemaOwner.getUsername(), schemaOwner.getPassword());
+          PreparedStatement drop = owner.prepareStatement("drop role if exists " + role)) {
+        drop.executeUpdate();
+      }
+    }
   }
 }
