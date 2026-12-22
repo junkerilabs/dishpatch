@@ -1,6 +1,11 @@
 package dev.manish.dishpatch.loyalty.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 
 import dev.manish.dishpatch.loyalty.application.LoyaltyNightly.Summary;
 import dev.manish.dishpatch.loyalty.domain.Campaign;
@@ -8,6 +13,7 @@ import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyCampaign;
 import dev.manish.dishpatch.loyalty.domain.ProgramTerms;
+import dev.manish.dishpatch.loyalty.infrastructure.NightlyMembers;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -32,6 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * The nightly loyalty run against the real schema (KAN-132): idle balances expire once per day,
@@ -73,6 +80,7 @@ class LoyaltyNightlyIT {
   @Autowired private LoyaltyLedger ledger;
   @Autowired private TenantRepository tenantRepository;
   @Autowired private DataSource dataSource;
+  @MockitoSpyBean private NightlyMembers nightlyMembers;
 
   private JdbcClient jdbc;
   private Tenant tenant;
@@ -105,6 +113,53 @@ class LoyaltyNightlyIT {
     assertThat(rows(idle, "EXPIRY")).containsExactly(-300);
     assertThat(reason(idle, "EXPIRY"))
         .isEqualTo("Points expired after %d months without activity".formatted(EXPIRY_MONTHS));
+  }
+
+  @Test
+  void membersChangedOnTheSameDay_eachGetTheirOwnRow() {
+    final UUID campaign = birthdayCampaign(25, null);
+    UUID firstIdle = member();
+    give(firstIdle, 120);
+    lastActivity(firstIdle, now().minus(EXPIRY_MONTHS * 31L + 1, ChronoUnit.DAYS));
+    UUID secondIdle = member();
+    give(secondIdle, 80);
+    lastActivity(secondIdle, now().minus(EXPIRY_MONTHS * 31L + 1, ChronoUnit.DAYS));
+    UUID firstTwin = member();
+    birthday(firstTwin, MonthDay.from(DAY), now().minus(2, ChronoUnit.DAYS));
+    UUID secondTwin = member();
+    birthday(secondTwin, MonthDay.from(DAY), now().minus(2, ChronoUnit.DAYS));
+
+    Summary summary = run(DAY);
+
+    assertThat(summary.expired()).isEqualTo(2);
+    assertThat(summary.birthdayBonuses()).isEqualTo(2);
+    assertThat(rows(firstIdle, "EXPIRY")).containsExactly(-120);
+    assertThat(rows(secondIdle, "EXPIRY")).containsExactly(-80);
+    assertThat(rows(firstTwin, "BIRTHDAY_BONUS")).containsExactly(25);
+    assertThat(rows(secondTwin, "BIRTHDAY_BONUS")).containsExactly(25);
+    assertThat(campaignOf(secondTwin)).isEqualTo(campaign);
+  }
+
+  @Test
+  void oneMemberFailing_leavesTheOthersChanged_andFailsTheRunSoItIsRetried() {
+    UUID failing = member();
+    give(failing, 100);
+    lastActivity(failing, now().minus(EXPIRY_MONTHS * 31L + 1, ChronoUnit.DAYS));
+    UUID other = member();
+    give(other, 60);
+    lastActivity(other, now().minus(EXPIRY_MONTHS * 31L + 1, ChronoUnit.DAYS));
+    doThrow(new IllegalStateException("lock lost"))
+        .when(nightlyMembers)
+        .lockExpiring(eq(failing), any(), anyInt());
+
+    assertThatThrownBy(() -> run(today))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("1 loyalty members could not be changed; the run will be retried");
+
+    assertThat(balance(failing)).isEqualTo(100);
+    assertThat(rows(failing, "EXPIRY")).isEmpty();
+    assertThat(balance(other)).isZero();
+    assertThat(rows(other, "EXPIRY")).containsExactly(-60);
   }
 
   @Test

@@ -175,7 +175,8 @@ class LoyaltyMembersIT {
         .andExpect(jsonPath("$.birthDay").value(14));
 
     assertThat(auditActions())
-        .containsExactly("LOYALTY_MEMBER_BIRTHDAY_SET", "LOYALTY_MEMBER_BIRTHDAY_SET");
+        .containsExactly(
+            "LOYALTY_MEMBER_JOINED", "LOYALTY_MEMBER_BIRTHDAY_SET", "LOYALTY_MEMBER_BIRTHDAY_SET");
   }
 
   @Test

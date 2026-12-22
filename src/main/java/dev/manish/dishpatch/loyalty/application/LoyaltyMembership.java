@@ -135,7 +135,11 @@ public class LoyaltyMembership {
    */
   @Transactional
   public MemberView setBirthday(UUID userId, MonthDay birthday) {
+    boolean firstTime = members.findByUserId(userId).isEmpty();
     LoyaltyMember member = ledger.memberFor(userId);
+    if (firstTime) {
+      audit("LOYALTY_MEMBER_JOINED", member);
+    }
     if (member.setBirthday(birthday, clock.instant())) {
       audit("LOYALTY_MEMBER_BIRTHDAY_SET", member);
     }

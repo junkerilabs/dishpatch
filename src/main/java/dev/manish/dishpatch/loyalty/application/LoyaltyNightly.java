@@ -126,7 +126,7 @@ public class LoyaltyNightly {
     if (program.settings().isEnabled()) {
       expired = expire(program.terms(), day, now, failures);
       tierChanges = tiers.refreshAll();
-      overridesEnded = endOverrides(now);
+      overridesEnded = endOverrides(now, failures);
       birthdayBonuses = payBirthdays(day, now, failures);
     }
     List<MemberBalances.Mismatch> mismatches = ledger.balanceMismatches(MISMATCH_LIMIT);
@@ -199,39 +199,38 @@ public class LoyaltyNightly {
    * Clears tier overrides that have ended, after the refresh has set the tier the points reach, and
    * records the change from the override to that tier.
    */
-  private int endOverrides(Instant now) {
-    int ended = 0;
+  private int endOverrides(Instant now, Counter failures) {
+    Counter ended = new Counter();
     UUID after = null;
     while (true) {
       UUID start = after;
-      Batch batch = Objects.requireNonNull(transactions.execute(status -> endBatch(start, now)));
-      ended += batch.changed();
-      if (batch.size() < BATCH) {
-        return ended;
+      List<EndedOverride> rows =
+          Objects.requireNonNull(
+              transactions.execute(status -> nightly.endedOverrides(start, now, BATCH)));
+      rows.forEach(row ->
+          inOwnTransaction(
+              row.memberId(),
+              failures,
+              () -> {
+                if (!nightly.clearEndedOverride(row.memberId(), now)) {
+                  return;
+                }
+                if (!Objects.equals(row.overrideId(), row.tierId())) {
+                  memberTiers.recordChange(
+                      row.memberId(),
+                      row.overrideId(),
+                      row.tierId(),
+                      "OVERRIDE_CLEARED",
+                      OVERRIDE_ENDED,
+                      null);
+                }
+                ended.count++;
+              }));
+      if (rows.size() < BATCH) {
+        return ended.count;
       }
-      after = batch.last();
+      after = rows.getLast().memberId();
     }
-  }
-
-  private Batch endBatch(UUID after, Instant now) {
-    List<EndedOverride> rows = nightly.endedOverrides(after, now, BATCH);
-    int cleared = 0;
-    for (EndedOverride row : rows) {
-      if (!nightly.clearEndedOverride(row.memberId(), now)) {
-        continue;
-      }
-      cleared++;
-      if (!Objects.equals(row.overrideId(), row.tierId())) {
-        memberTiers.recordChange(
-            row.memberId(),
-            row.overrideId(),
-            row.tierId(),
-            "OVERRIDE_CLEARED",
-            OVERRIDE_ENDED,
-            null);
-      }
-    }
-    return new Batch(rows.isEmpty() ? null : rows.getLast().memberId(), rows.size(), cleared);
   }
 
   /** Pays each live birthday campaign's bonus to the members whose birthday is today. */
@@ -318,9 +317,6 @@ public class LoyaltyNightly {
           .log();
     }
   }
-
-  /** One batch's outcome: its last member, its size and how many members it changed. */
-  private record Batch(UUID last, int size, int changed) {}
 
   /** A count a lambda can raise. */
   private static final class Counter {
