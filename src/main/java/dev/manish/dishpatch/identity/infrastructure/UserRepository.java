@@ -120,6 +120,7 @@ public interface UserRepository extends Repository<User, UUID> {
    * @param status only users in this status
    * @param pattern a lower-case {@code LIKE} pattern, with {@code \\} as the escape, that the name
    *     or email must match
+   * @param invited only users whose invitation is pending ({@code true}) or not ({@code false})
    * @param pageable the page and sort
    * @return the page
    */
@@ -132,10 +133,21 @@ public interface UserRepository extends Repository<User, UUID> {
         and (:pattern is null
           or lower(u.name) like :pattern escape '\\'
           or u.email like :pattern escape '\\')
+        and (:invited is null
+          or (:invited = true and u.invitedAt is not null)
+          or (:invited = false and u.invitedAt is null))
       """)
   Page<User> search(
       @Param("role") Role role,
       @Param("status") UserStatus status,
       @Param("pattern") String pattern,
+      @Param("invited") Boolean invited,
       Pageable pageable);
+
+  /**
+   * Deletes a user, such as an invitation that was never taken up.
+   *
+   * @param user the user
+   */
+  void delete(User user);
 }

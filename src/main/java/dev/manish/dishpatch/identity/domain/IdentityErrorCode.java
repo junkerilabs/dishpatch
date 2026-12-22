@@ -15,6 +15,9 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The change would leave the restaurant with no active owner. */
   LAST_OWNER(HttpStatus.CONFLICT, "The restaurant needs an owner"),
 
+  /** The person already chose a password, so there is no invitation to resend or revoke. */
+  INVITATION_NOT_PENDING(HttpStatus.CONFLICT, "No pending invitation"),
+
   /** The caller may not give this role, or act on this user or on themselves. */
   ROLE_CHANGE_NOT_ALLOWED(HttpStatus.FORBIDDEN, "Role change not allowed"),
 
