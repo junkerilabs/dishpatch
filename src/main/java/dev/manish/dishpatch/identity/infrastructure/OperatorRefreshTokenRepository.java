@@ -54,6 +54,14 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<Instant> findSessionStartOfFamily(UUID familyId);
 
   /**
+   * Whether a family has any token yet, which tells a rotation from a new session.
+   *
+   * @param familyId the family
+   * @return true once the family's first token is stored
+   */
+  boolean existsByFamilyId(UUID familyId);
+
+  /**
    * Revokes every live token in a family.
    *
    * @param familyId the family

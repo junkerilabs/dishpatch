@@ -56,9 +56,13 @@ public class OperatorRefreshTokens {
                 // This code starts a session only after both steps, and rotates only a token that
                 // carries the mark (the refresh checks it first), so every token it writes carries
                 // it. Older code writes none, and its tokens are refused (KAN-244).
-                // A new session starts now; a rotation keeps its session's start (KAN-242).
+                // A new session starts now; a rotation keeps its session's start (KAN-242). A
+                // session whose tokens carry no start (written by older code) counts as started
+                // long ago, so a refresh never passes for a freshly entered code.
                 Instant sessionStart =
-                    tokens.findSessionStartOfFamily(familyId).orElseGet(clock::instant);
+                    tokens.existsByFamilyId(familyId)
+                        ? tokens.findSessionStartOfFamily(familyId).orElse(Instant.EPOCH)
+                        : clock.instant();
                 tokens.save(
                     new OperatorRefreshToken(
                         operatorId, familyId, tokenHash, expiresAt, true, sessionStart));

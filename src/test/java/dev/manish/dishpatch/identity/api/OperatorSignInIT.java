@@ -689,6 +689,22 @@ class OperatorSignInIT {
   }
 
   @Test
+  void refresh_ofSessionWithUnknownStart_needsFreshCodeForSensitiveActions() throws Exception {
+    signInFirstTime();
+    // Older code wrote tokens without the session's start.
+    jdbc.sql("update operator_refresh_tokens set session_started_at = null where operator_id = ?")
+        .param(operator.getId())
+        .update();
+
+    String refreshed = accessToken(refresh(lastSession).andExpect(status().isOk()).andReturn());
+
+    assertThat(((Number) claims(refreshed).get("auth_time")).longValue()).isZero();
+    resetSomeone(refreshed)
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("STEP_UP_REQUIRED"));
+  }
+
+  @Test
   void refresh_keepsTheSessionsCodeTimeAndReadsTheRoleAgain() throws Exception {
     signInFirstTime();
     Instant sessionStart = Instant.now().minus(Duration.ofMinutes(10));
