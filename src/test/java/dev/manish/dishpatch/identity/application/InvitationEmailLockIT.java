@@ -77,8 +77,12 @@ class InvitationEmailLockIT {
     final CompletableFuture<Optional<InvitationMail>> email =
         CompletableFuture.supplyAsync(
             () -> inTenant(tenant, () -> emails.issueInvitation(userId, invitations)));
-    await().atMost(WAIT).until(() -> waitingLocks() > 0);
-    commit.countDown();
+    try {
+      await().atMost(WAIT).until(() -> emailsWaitingOnTheUserLock() > 0);
+    } finally {
+      // Released even when the wait fails, so the delete never keeps its locks and connection.
+      commit.countDown();
+    }
 
     assertThat(revoke.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isEqualTo(1);
     assertThat(email.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isEmpty();
@@ -99,9 +103,19 @@ class InvitationEmailLockIT {
             }));
   }
 
-  private int waitingLocks() {
+  /**
+   * Counts sessions blocked on the user row lock the invitation email takes, so the delete is only
+   * released once the email is really waiting behind it.
+   */
+  private int emailsWaitingOnTheUserLock() {
     return JdbcClient.create(dataSource)
-        .sql("select count(*) from pg_locks where not granted")
+        .sql(
+            """
+            select count(*) from pg_stat_activity
+            where wait_event_type = 'Lock' and query like ? and query like ?
+            """)
+        .param("%from users%")
+        .param("%for no key update%")
         .query(Integer.class)
         .single();
   }
