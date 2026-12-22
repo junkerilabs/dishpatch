@@ -67,6 +67,9 @@ public class DemoUserSeed implements DemoSeedStep {
   @Override
   @Transactional
   public DemoSeed seed(DemoSeed demo) {
+    if (demo.locationId() == null) {
+      throw new IllegalStateException("The demo user step ran before the location step");
+    }
     UUID ownerId = null;
     String passwordHash = null;
     for (DemoUser demoUser : USERS) {

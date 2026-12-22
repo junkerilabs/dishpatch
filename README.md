@@ -61,8 +61,9 @@ their data.
 The `seed` profile adds a demo restaurant on startup and keeps the service running: tenant `demo`
 (send `X-Tenant: demo`), location `main` with a two-category menu, and one user per role:
 `owner@demo.example`, `manager@demo.example` and `staff@demo.example` (both at `main`), and
-`customer@demo.example`. They all sign in with `DISHPATCH_SEED_PASSWORD` from `.env`. Data already
-there is kept, so the profile can stay on; it refuses to run with `prod`.
+`customer@demo.example`. Each account gets `DISHPATCH_SEED_PASSWORD` from `.env` when it is first
+made. Data already there is kept, so the profile can stay on, and an account from an earlier run
+keeps the password it was made with. It refuses to run with `prod`.
 
 ```bash
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local,seed

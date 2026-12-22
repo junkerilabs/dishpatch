@@ -56,6 +56,9 @@ public class DemoMenuSeed implements DemoSeedStep {
   @Override
   @Transactional
   public DemoSeed seed(DemoSeed demo) {
+    if (demo.ownerId() == null || demo.locationId() == null) {
+      throw new IllegalStateException("The demo menu step ran before the location and user steps");
+    }
     StaffMember owner = StaffMember.owner(demo.ownerId());
     if (!categories.list(owner, Optional.of(demo.locationId())).isEmpty()) {
       LOG.info("The demo location already has a menu; keeping it");

@@ -14,6 +14,8 @@ import dev.manish.dishpatch.shared.seed.DemoSeed;
 import dev.manish.dishpatch.shared.seed.DemoSeedConfiguration;
 import dev.manish.dishpatch.shared.seed.DemoSeedStep;
 import dev.manish.dishpatch.shared.seed.DemoSeeder;
+import java.time.DayOfWeek;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -69,6 +71,25 @@ class DemoSeedE2eIT extends ApiE2eTest {
                 .query(String.class)
                 .list())
         .containsExactly(DemoLocationSeed.SLUG);
+    assertThat(
+            jdbc()
+                .sql(
+                    """
+                    select h.day_of_week, h.opens_at, h.closes_at from location_hours h
+                    join locations l on l.id = h.location_id
+                    where h.tenant_id = :tenant and l.slug = :slug
+                    """)
+                .param("tenant", tenantId)
+                .param("slug", DemoLocationSeed.SLUG)
+                .query((row, n) ->
+                    "%s %s-%s"
+                        .formatted(
+                            row.getString("day_of_week"),
+                            row.getTime("opens_at").toLocalTime(),
+                            row.getTime("closes_at").toLocalTime()))
+                .list())
+        .containsExactlyInAnyOrderElementsOf(
+            Arrays.stream(DayOfWeek.values()).map(day -> "%s 09:00-22:00".formatted(day)).toList());
     assertThat(
             jdbc()
                 .sql(
