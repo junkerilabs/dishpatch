@@ -23,7 +23,8 @@ class AccessTokenKeysTest {
           Duration.ofMinutes(15),
           List.of(TestData.secret("", 32), TestData.secret("", 32)),
           List.of(TestData.secret("", 32)),
-          List.of(TestData.secret("", 32)));
+          List.of(TestData.secret("", 32)),
+          Duration.ofMinutes(5));
 
   @Test
   void of_eachSecret_becomesKeyWithThumbprintId() {

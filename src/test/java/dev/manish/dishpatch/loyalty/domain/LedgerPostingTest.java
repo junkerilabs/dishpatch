@@ -29,8 +29,10 @@ class LedgerPostingTest {
           REDEEM,          true,  false, false, true,  false
           REDEEM_REVERSAL, false, true,  false, false, false
           EARN_REVERSAL,   true,  false, true,  false, true
+          SIGNUP_BONUS_REVERSAL, true, false, true, false, false
           ADJUSTMENT,      true,  true,  true,  true,  false
           EXPIRY,          true,  false, false, false, false
+          OWED_RECOVERY,   true,  false, true,  false, true
           """)
   void type_statesItsSignAndWhatElseItMoves(
       Type type,

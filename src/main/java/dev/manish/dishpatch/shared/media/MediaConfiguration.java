@@ -33,7 +33,7 @@ class MediaConfiguration {
     }
     Cloudinary cloudinary = new Cloudinary(properties.cloudinaryUrl());
     cloudinary.config.secure = true;
-    return new CloudinaryImageStore(cloudinary, CLOCK);
+    return new CloudinaryImageStore(cloudinary, CLOCK, properties.cloudinaryTimeout());
   }
 
   /**

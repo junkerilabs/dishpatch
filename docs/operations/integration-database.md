@@ -32,8 +32,11 @@ create and checks separately that the application login can read `spatial_ref_sy
 
 ## How a run works
 
-1. A small first job picks the server from the pull request number (or the run number for merges
-   and manual runs), so runs spread evenly; a server whose secret is missing is left out. The
+1. A small first job picks the server with the fewest unfinished runs, waiting or running, so a run
+   doesn't queue behind others while another server is free; ties go by pull request (or run)
+   number. Each run records its server as a one-day artifact, `test-database-<server>`, for later
+   runs to count. If the other runs can't be read, the number alone picks. A server whose secret
+   is missing is left out. The
    secret (`DATABASE_URL`, `NEON_URL` or `SUPABASE_URL`) holds that server's admin connection URI,
    copied from the provider's console. The workflow turns it into the JDBC settings the application
    reads and masks the password and host.
@@ -45,9 +48,15 @@ create and checks separately that the application login can read `spatial_ref_sy
 4. The database and the login are dropped at the end, also when the run fails or is cancelled.
 
 Runs on the same server take turns, because Aiven's free connection limit (20, 3 kept for admins) is
-too small for two runs at once; runs on different servers go at the same time. A running one is
-never cancelled, and waiting runs queue in order, up to 100 per server (`queue: max`), so no pull
-request is left with a cancelled required check because a newer run came in behind it.
+too small for two runs at once; runs on different servers go at the same time, so up to three run
+at once. Another pull request's run never cancels one, and waiting runs queue in order, up to 100
+per server (`queue: max`), so no pull request is left with a cancelled required check because a
+newer run came in behind it. A new commit on the same pull request does cancel that pull request's
+older run, waiting or running, since only the newest commit's result counts.
+
+A pull request that changes only Markdown files outside `src/` takes no server: the test job is
+skipped, which counts as passed for the required check. If the changed files can't be listed, the
+tests run.
 
 To run the check again for a pull request without pushing, start the workflow by hand on its branch:
 Actions tab, **Aiven integration**, **Run workflow**, or

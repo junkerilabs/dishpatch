@@ -133,6 +133,7 @@ dishpatch:
     cloudinary-url: ${CLOUDINARY_URL:}
     max-size: ${MEDIA_MAX_SIZE:5MB}
     max-dimension: ${MEDIA_MAX_DIMENSION:6000}
+    cloudinary-timeout: ${MEDIA_CLOUDINARY_TIMEOUT:10s}
   location:
     maps:
       # Google Maps keys. The server key geocodes addresses and never leaves the server; without
@@ -152,13 +153,19 @@ dishpatch:
     access-tokens:
       # The issuer access tokens name, normally the API's public URL. Each audience adds a suffix.
       issuer: ${ACCESS_TOKEN_ISSUER:http://localhost:8080}
-      # How long an access token is valid (1m to 1h).
+      # How long a tenant user's access token is valid (1m to 1h).
       time-to-live: ${ACCESS_TOKEN_TTL:15m}
+      # How long a platform operator's access token is valid (1m to 15m).
+      operator-time-to-live: ${OPERATOR_ACCESS_TOKEN_TTL:5m}
       # Signing secrets per audience, newest first, comma separated. No defaults: the application
       # does not start without them. Tests set throwaway values in src/test/resources/config.
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
       staff-keys: ${ACCESS_TOKEN_STAFF_KEYS:}
       operator-keys: ${ACCESS_TOKEN_OPERATOR_KEYS:}
+    platform-access:
+      # Networks (CIDR, comma separated) platform operator routes answer from, such as an office
+      # or VPN range. Empty means any address.
+      allowed-networks: ${PLATFORM_ALLOWED_NETWORKS:}
     turnstile:
       # Cloudflare Turnstile bot checks on sign-up, forgot password, and sign-in after refused
       # attempts. The default secret is Cloudflare's test key that passes every token; the prod
@@ -184,6 +191,14 @@ dishpatch:
       # How long a used refresh token is still exchanged, so two tabs refreshing together stay
       # signed in; after that, presenting it again ends the session as a likely stolen copy.
       refresh-token-reuse-grace: ${REFRESH_TOKEN_REUSE_GRACE:10s}
+    operator-sign-in:
+      # Platform operators lock sooner and for longer than tenant users.
+      lockout:
+        threshold: ${OPERATOR_LOCKOUT_THRESHOLD:3}
+        first-lock: ${OPERATOR_LOCKOUT_FIRST:5m}
+        max-lock: ${OPERATOR_LOCKOUT_MAX:24h}
+      # How long an operator session lasts without a refresh (1h to 1d).
+      refresh-token-time-to-live: ${OPERATOR_REFRESH_TOKEN_TTL:8h}
     password-reset:
       # The web app page that takes the new password; the email links to it with ?token=...
       url: ${PASSWORD_RESET_URL:http://localhost:5173/reset-password}
@@ -223,6 +238,12 @@ dishpatch:
         method: POST
         path: /api/v1/auth/login
         capacity: ${RATE_LIMIT_SIGN_IN:10}
+        period: 1m
+      # Operators can do the most, so their sign-in gets fewer tries per address.
+      - name: operator-sign-in
+        method: POST
+        path: /api/v1/platform/auth/login
+        capacity: ${RATE_LIMIT_OPERATOR_SIGN_IN:5}
         period: 1m
       - name: sign-up
         method: POST
@@ -272,6 +293,20 @@ dishpatch:
     keyset: ${SECRETS_KEYSET:}
 
   stripe:
+    # Dishpatch's own Stripe account, which reaches each location's connected account (KAN-213,
+    # ADR 0019). No defaults: the application does not start without them. Tests set throwaway
+    # values in src/test/resources/config. See docs/operations/stripe-connect.md.
+    platform:
+      secret-key: ${STRIPE_SECRET_KEY:}
+      publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      connect-webhook-secret: ${STRIPE_CONNECT_WEBHOOK_SECRET:}
+      connect-client-id: ${STRIPE_CONNECT_CLIENT_ID:}
+    # Admin app pages Stripe's hosted onboarding returns the owner to (KAN-214). The location id is
+    # added as ?location=. Returning never means onboarding is finished; Stripe's status decides.
+    connect:
+      onboarding-return-url: ${STRIPE_ONBOARDING_RETURN_URL:http://localhost:5173/settings/payments}
+      onboarding-refresh-url: ${STRIPE_ONBOARDING_REFRESH_URL:http://localhost:5173/settings/payments/refresh}
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s
@@ -434,6 +469,16 @@ springdoc:
     # Relative to wherever the API is served, so the document is the same in every environment.
     servers:
       - url: /
+
+---
+# The first-operator command (KAN-164): no web server, and the command stops the application once
+# the operator exists. See OperatorSetupConfiguration for how to run it.
+spring:
+  config:
+    activate:
+      on-profile: create-operator
+  main:
+    web-application-type: none
 
 ---
 # Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` reads the same

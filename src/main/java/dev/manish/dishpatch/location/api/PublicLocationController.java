@@ -37,6 +37,12 @@ public class PublicLocationController {
   /** How long browsers and proxies may reuse a response. */
   static final CacheControl CACHE = CacheControl.maxAge(Duration.ofMinutes(1)).cachePublic();
 
+  /**
+   * The header that names the restaurant. Public responses vary by it, so a shared cache never
+   * serves one restaurant's locations to another.
+   */
+  static final String TENANT_HEADER = "X-Tenant";
+
   private static final SortAllowlist SORTABLE = SortAllowlist.of("name");
 
   private final PublicLocations locations;
@@ -77,6 +83,7 @@ public class PublicLocationController {
       @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
     return ResponseEntity.ok()
         .cacheControl(CACHE)
+        .varyBy(TENANT_HEADER)
         .body(
             new PagedModel<>(
                 locations.list(SORTABLE.apply(pageable)).map(LocationSummaryResponse::of)));
@@ -108,6 +115,7 @@ public class PublicLocationController {
   public ResponseEntity<LocationResponse> get(@PathVariable UUID locationId) {
     return ResponseEntity.ok()
         .cacheControl(CACHE)
+        .varyBy(TENANT_HEADER)
         .body(LocationResponse.of(locations.get(locationId)));
   }
 }

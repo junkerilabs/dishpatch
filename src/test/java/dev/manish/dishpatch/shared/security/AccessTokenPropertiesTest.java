@@ -93,7 +93,8 @@ class AccessTokenPropertiesTest {
             Duration.ofMinutes(15),
             List.of(CUSTOMER),
             List.of(STAFF),
-            List.of(OPERATOR));
+            List.of(OPERATOR),
+            Duration.ofMinutes(5));
 
     assertThat(properties.toString())
         .doesNotContain(CUSTOMER)

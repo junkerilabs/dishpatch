@@ -56,6 +56,7 @@ public class ClientConfigController {
   public ResponseEntity<ClientConfigResponse> getClientConfig() {
     return ResponseEntity.ok()
         .cacheControl(CACHE)
+        .varyBy(TenantFilter.HEADER)
         .body(ClientConfigResponse.of(storefronts.clientConfig()));
   }
 }

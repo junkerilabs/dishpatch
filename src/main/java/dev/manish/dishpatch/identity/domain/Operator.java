@@ -1,0 +1,216 @@
+package dev.manish.dishpatch.identity.domain;
+
+import dev.manish.dishpatch.shared.persistence.AuditedEntity;
+import dev.manish.dishpatch.shared.persistence.GlobalEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * A platform operator (KAN-154): someone who runs the platform. Operators are kept apart from every
+ * tenant's users, in their own table, so no tenant query can reach them.
+ *
+ * <p>Not final: Hibernate subclasses it for lazy references.
+ */
+@Entity
+@Table(name = "platform_operators")
+@GlobalEntity("operators belong to the platform, not to a tenant")
+public class Operator extends AuditedEntity {
+
+  /** Caps the doubling well before a long overflows; the longest lock applies long before. */
+  private static final int MAX_DOUBLINGS = 30;
+
+  @Column(nullable = false)
+  private String email;
+
+  @Column(nullable = false)
+  private String passwordHash;
+
+  @Column(nullable = false)
+  private String name;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private OperatorRole role;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private UserStatus status;
+
+  // Changed only by sign-in, which loads the row with a write lock first.
+  @Column(nullable = false)
+  private int failedLoginCount;
+
+  private Instant lockedUntil;
+
+  private Instant lastSignInAt;
+
+  @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
+
+  /** For Hibernate, which creates instances when it loads rows. */
+  protected Operator() {}
+
+  /**
+   * A new active operator.
+   *
+   * @param email the email address, in any case; it is stored normalized
+   * @param passwordHash the encoded password, with its scheme prefix
+   * @param name the name people read
+   */
+  public Operator(String email, String passwordHash, String name) {
+    this.email = User.normalizeEmail(Objects.requireNonNull(email, "email"));
+    this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
+    this.name = Objects.requireNonNull(name, "name").strip();
+    this.role = OperatorRole.OPERATOR;
+    this.status = UserStatus.ACTIVE;
+  }
+
+  /**
+   * The email the operator signs in with.
+   *
+   * @return the normalized email
+   */
+  public String getEmail() {
+    return email;
+  }
+
+  /**
+   * The encoded password.
+   *
+   * @return the hash with its scheme prefix
+   */
+  public String getPasswordHash() {
+    return passwordHash;
+  }
+
+  /**
+   * The name people read.
+   *
+   * @return the name
+   */
+  public String getName() {
+    return name;
+  }
+
+  /**
+   * What the operator may do.
+   *
+   * @return the role
+   */
+  public OperatorRole getRole() {
+    return role;
+  }
+
+  /**
+   * Whether the operator may sign in.
+   *
+   * @return the status
+   */
+  public UserStatus getStatus() {
+    return status;
+  }
+
+  /**
+   * Wrong passwords in a row, as they were when the operator was loaded.
+   *
+   * @return the count
+   */
+  public int getFailedLoginCount() {
+    return failedLoginCount;
+  }
+
+  /**
+   * Until when sign-in is refused after too many wrong passwords.
+   *
+   * @return the time, or empty when not locked
+   */
+  public Optional<Instant> getLockedUntil() {
+    return Optional.ofNullable(lockedUntil);
+  }
+
+  /**
+   * Counts one more wrong password, and locks sign-in once the count reaches the threshold: the
+   * first lock, doubling with each further wrong password, up to the longest. Below the threshold
+   * any earlier lock stays as it was.
+   *
+   * @param now the time of the attempt
+   * @param threshold the count at which the first lock starts
+   * @param firstLock how long the first lock lasts
+   * @param maxLock the longest lock
+   * @return the count of wrong passwords after this one
+   */
+  public int recordWrongPassword(Instant now, int threshold, Duration firstLock, Duration maxLock) {
+    failedLoginCount++;
+    if (failedLoginCount >= threshold) {
+      int doublings = Math.min(failedLoginCount - threshold, MAX_DOUBLINGS);
+      Duration lock = firstLock.multipliedBy(1L << doublings);
+      lockedUntil = now.plus(lock.compareTo(maxLock) > 0 ? maxLock : lock);
+    }
+    return failedLoginCount;
+  }
+
+  /**
+   * Clears the wrong-password count and any lock after a successful sign-in.
+   *
+   * @return {@code true} when there was something to clear
+   */
+  public boolean clearWrongPasswords() {
+    boolean changed = failedLoginCount > 0 || lockedUntil != null;
+    failedLoginCount = 0;
+    lockedUntil = null;
+    return changed;
+  }
+
+  /**
+   * The last successful sign-in.
+   *
+   * @return the time, or empty before the first
+   */
+  public Optional<Instant> getLastSignInAt() {
+    return Optional.ofNullable(lastSignInAt);
+  }
+
+  /**
+   * The version, for optimistic locking.
+   *
+   * @return the version
+   */
+  public long getVersion() {
+    return version;
+  }
+
+  /**
+   * Replaces the password.
+   *
+   * @param newHash the encoded new password
+   */
+  public void changePassword(String newHash) {
+    passwordHash = Objects.requireNonNull(newHash, "newHash");
+  }
+
+  /**
+   * Records a successful sign-in.
+   *
+   * @param when the time of the sign-in
+   */
+  public void signedIn(Instant when) {
+    lastSignInAt = Objects.requireNonNull(when, "when");
+  }
+
+  /** Stops the operator from signing in. */
+  public void disable() {
+    status = UserStatus.DISABLED;
+  }
+
+  /** Lets a disabled operator sign in again. */
+  public void enable() {
+    status = UserStatus.ACTIVE;
+  }
+}
