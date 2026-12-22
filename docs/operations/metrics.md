@@ -20,6 +20,12 @@ Spring Boot and the libraries record these without any code of ours:
 Every meter carries `application=dishpatch` and `environment` (from `DEPLOY_ENVIRONMENT`, `local`
 by default).
 
+Business meters so far:
+
+| Meter | What it shows |
+|---|---|
+| `dishpatch.loyalty.adjustment.alerts` | Manual point adjustments worth a look (KAN-261), tagged `kind`: `OWNER_APPROVAL` when a manager's adjustment waits for an owner, `VOLUME` at every tenth adjustment one member of staff makes in 24 hours. The audit log names the staff member |
+
 Features add business meters only where an alert or dashboard needs them. CONTRIBUTING sets the
 naming (`dishpatch.<area>.<thing>`) and the rule that tags never hold tenant, user, order or
 location ids. The planned ones are orders placed, payments and refunds by outcome, open live
