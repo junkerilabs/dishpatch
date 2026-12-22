@@ -1,18 +1,21 @@
 name: Aiven integration
 
-# Runs the Flyway migrations and the database and API integration tests against a shared hosted
-# PostgreSQL 18 server (Aiven or one of two Neon projects), the same major version the pull request build's throwaway
-# container runs (PostgresContainerConfiguration.POSTGRES_MAJOR). Every run gets its own empty
-# database and its own application login on that server, created here and dropped at the end, so
-# runs never see each other's data and the migrations always start from empty. Spring Boot validates the applied
-# migrations on every start, and DishpatchApplicationIT checks the server's major version and that no
-# migration is left pending.
+# Runs the Flyway migrations and the database and API integration tests against one PostgreSQL 18
+# database shared by the whole run, the way a deployment runs: Flyway migrates it as the owner and
+# the application connects as its own login (KAN-209). Spring Boot validates the applied migrations
+# on every start, and DishpatchApplicationIT checks the server's major version and that no migration
+# is left pending.
 #
-# It runs on pull requests, so it can be made a required check, and after every merge to main.
-# Each server's admin connection URI, copied from the provider's console, is in a secret:
-# DATABASE_URL (Aiven), NEON_URL (Neon) and SUPABASE_URL (a second Neon project; the secret kept its
-# first name). A server whose secret is missing is left out, which is how Dependabot pull requests, which read Dependabot secrets only,
-# fall back to whichever servers are stored there (docs/operations/branch-protection.md).
+# Where the database comes from depends on whose code runs (KAN-268):
+# - Pull requests, Dependabot's included, and runs started by hand on any branch but main run code
+#   nobody has merged yet, so they get a throwaway PostgreSQL container on the runner and never see
+#   a hosted server's admin login.
+# - After a merge to main, and when started by hand on main, the run uses a shared hosted server
+#   (Aiven or one of two Neon projects): it creates its own empty database and application login,
+#   and drops both at the end. Each server's admin connection URI is in a secret: DATABASE_URL
+#   (Aiven), NEON_URL (Neon) and SUPABASE_URL (a second Neon project; the secret kept its first
+#   name). A server whose secret is missing is left out.
+# Both use the image or major version in PostgresContainerConfiguration.POSTGRES_MAJOR.
 on:
   push:
     branches: [main]
@@ -32,33 +35,25 @@ concurrency:
     || format('run-{0}', github.run_id) }}
   cancel-in-progress: true
 
-# Each run takes one server, the one with the fewest unfinished runs (see the pick step below).
-# Runs on the same server take turns, because each free plan has too few connections for two runs
-# at once; runs on different servers go at the same time. Within a server's queue, another pull
-# request's run never cancels a run, and waiting runs queue in order (up to 100) instead of the
-# newest replacing the one before it, because this check is required and a replaced run would leave
-# its pull request blocked. Only the same pull request's newer commit cancels a run (the
-# concurrency setting above). Aiven's queue keeps the name it had before, so no run overlaps one
-# still on the old setting.
+# A hosted run takes the server with the fewest unfinished runs (see the pick step below). Runs on
+# the same server take turns, because each free plan has too few connections for two runs at once;
+# runs on different servers go at the same time, and waiting runs queue in order (up to 100) instead
+# of the newest replacing the one before it. A container run takes no server and doesn't queue.
 #
-# To run it again for a pull request without pushing, start it by hand on the pull request's branch
-# (Actions tab, Aiven integration, Run workflow; or gh workflow run integration-db.yml --ref BRANCH).
-# That run tests the branch as it is, not merged with main, and its result counts as the check on
-# the branch's latest commit.
+# To run the check again for a pull request without pushing, start it by hand on the pull request's
+# branch (Actions tab, Aiven integration, Run workflow; or gh workflow run integration-db.yml --ref
+# BRANCH). That run uses a container, tests the branch as it is, not merged with main, and its
+# result counts as the check on the branch's latest commit.
 jobs:
   pick:
     name: Pick a test database
-    # Fork pull requests get no secrets, so they skip both jobs.
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
       pull-requests: read # lists the pull request's changed files
       actions: read # counts the runs waiting on each server
     outputs:
-      database: ${{ steps.pick.outputs.database }}
+      database: ${{ steps.container.outputs.database || steps.pick.outputs.database }}
     steps:
       # A pull request that changes only Markdown files outside src/ can't change what the
       # integration tests check, so it takes no server: the test job is skipped, which counts as
@@ -84,6 +79,17 @@ jobs:
             echo "Only Markdown files changed, so no test database is needed." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Only code already on main gets a hosted server and its admin login. Everything else, a pull
+      # request or a run started by hand on another branch, gets a throwaway container.
+      - id: container
+        if: >-
+          steps.changes.outputs.markdown-only != 'true'
+          && !(github.event_name == 'push'
+          || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+        run: |
+          echo "database=container" >> "$GITHUB_OUTPUT"
+          echo "Test database: a throwaway PostgreSQL container on the runner" >> "$GITHUB_STEP_SUMMARY"
+
       # Each run takes the server with the fewest unfinished runs, so a run doesn't wait behind
       # others while another server is free. Each run records its server as a small artifact
       # (test-database-<server>) for later runs to count. A run without one started before this
@@ -91,7 +97,7 @@ jobs:
       # by number, so runs still spread evenly. Two runs picking at the same moment can choose the
       # same server; each server's queue below still keeps them from running together.
       - id: pick
-        if: steps.changes.outputs.markdown-only != 'true'
+        if: steps.changes.outputs.markdown-only != 'true' && steps.container.outputs.database == ''
         env:
           HAS_AIVEN: ${{ secrets.DATABASE_URL != '' }}
           HAS_NEON: ${{ secrets.NEON_URL != '' }}
@@ -172,7 +178,9 @@ jobs:
     if: needs.pick.outputs.database != ''
     concurrency:
       group: >-
-        ${{ needs.pick.outputs.database == 'aiven'
+        ${{ needs.pick.outputs.database == 'container'
+        && format('integration-db-container-{0}', github.run_id)
+        || needs.pick.outputs.database == 'aiven'
         && format('aiven-integration-pull-requests-{0}', github.repository)
         || format('integration-db-{0}', needs.pick.outputs.database) }}
       queue: max
@@ -182,6 +190,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read # checks which runs left databases behind (hosted runs only)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,9 +202,58 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # The same image the tests' own containers run, with the same script creating the application's
+      # login (KAN-209). The superuser's password is new for each run and never leaves the runner.
+      - name: Start a throwaway database
+        if: needs.pick.outputs.database == 'container'
+        env:
+          POSTGIS_IMAGE: postgis/postgis:18-3.7
+        run: |
+          admin_password="$(openssl rand -hex 24)"
+          app_password="$(openssl rand -hex 24)"
+          echo "::add-mask::${admin_password}"
+          echo "::add-mask::${app_password}"
+          docker run -d --name test-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD="$admin_password" -e POSTGRES_DB=dishpatch \
+            -e APP_DB_USERNAME=dishpatch_app -e APP_DB_PASSWORD="$app_password" \
+            -v "$PWD/deploy/postgres/create-runtime-login.sh:/docker-entrypoint-initdb.d/10-create-runtime-login.sh:ro" \
+            "$POSTGIS_IMAGE" > /dev/null
+          # The image runs its init scripts on a socket-only server first, then restarts on TCP.
+          ready=false
+          for _ in $(seq 1 60); do
+            if PGPASSWORD="$admin_password" psql -h 127.0.0.1 -U postgres -d dishpatch -tAc "select 1" \
+              > /dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs test-db
+            echo "::error::The test database didn't start within two minutes."
+            exit 1
+          fi
+          jdbc_url="jdbc:postgresql://127.0.0.1:5432/dishpatch"
+          {
+            echo "PGHOST=127.0.0.1"
+            echo "PGPORT=5432"
+            echo "PGUSER=postgres"
+            echo "PGPASSWORD=${admin_password}"
+            echo "PGDATABASE=dishpatch"
+            echo "DATABASE_URL=${jdbc_url}"
+            echo "SPRING_FLYWAY_URL=${jdbc_url}"
+            echo "DATABASE_USERNAME=dishpatch_app"
+            echo "DATABASE_PASSWORD=${app_password}"
+            echo "DATABASE_MIGRATION_USERNAME=postgres"
+            echo "DATABASE_MIGRATION_PASSWORD=${admin_password}"
+          } >> "$GITHUB_ENV"
+          echo "run_database=dishpatch" >> "$GITHUB_ENV"
+
       # Turns the connection string into libpq variables for psql and the JDBC settings the application
-      # reads. The password is masked before it is written anywhere.
+      # reads. The password and both host names are masked before anything is written, and a value
+      # holding a line break is refused, since each line written to GITHUB_ENV sets a variable.
       - name: Read the database secret
+        if: needs.pick.outputs.database != 'container'
         env:
           TEST_DATABASE_URL: >-
             ${{ needs.pick.outputs.database == 'neon' && secrets.NEON_URL
@@ -220,14 +278,45 @@ jobs:
           print(f"::add-mask::{url.hostname}")
           print(f"::add-mask::{host}")
           sslmode = urllib.parse.parse_qs(url.query).get("sslmode", ["require"])[0]
+          database = url.path.lstrip('/') or 'defaultdb'
+          values = (url.hostname, host, user, password, sslmode, database)
+          if any(ch in value for value in values for ch in "\r\n\0"):
+              print("::error::The database secret holds a line break or a null character.")
+              raise SystemExit(1)
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"PGHOST={host}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
               env.write(f"PGPASSWORD={password}\nPGSSLMODE={sslmode}\n")
-              env.write(f"PGDATABASE={url.path.lstrip('/') or 'defaultdb'}\n")
+              env.write(f"PGDATABASE={database}\n")
+              # Both names, so the reports can be cleaned of either.
+              env.write(f"SCRUB_HOSTS={url.hostname} {host}\n")
           PY
+
+      # A run killed before its last step (a lost runner, for example) leaves its database and
+      # login behind. Each run first drops those of runs that have finished.
+      - name: Drop databases left by finished runs
+        if: needs.pick.outputs.database != 'container'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          psql -v ON_ERROR_STOP=1 --no-psqlrc -tA -c \
+            "select datname from pg_database where datname ~ '^ci_[0-9]+_[0-9]+$'
+             union select left(rolname, -4) from pg_roles where rolname ~ '^ci_[0-9]+_[0-9]+_app$'" |
+          while read -r leftover; do
+            run_id="$(printf '%s' "$leftover" | cut -d_ -f2)"
+            [ "$run_id" != "$GITHUB_RUN_ID" ] || continue
+            status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq .status 2>/dev/null || echo unknown)"
+            # A run whose status can't be read is left alone.
+            if [ "$status" = completed ]; then
+              psql -v ON_ERROR_STOP=1 --no-psqlrc -c "DROP DATABASE IF EXISTS ${leftover} WITH (FORCE)"
+              psql -v ON_ERROR_STOP=1 --no-psqlrc -c "DROP ROLE IF EXISTS ${leftover}_app"
+              echo "Dropped ${leftover}, left by finished run ${run_id}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - name: Create this run's database and login
         id: db
+        if: needs.pick.outputs.database != 'container'
         run: |
           name="ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           app_login="${name}_app"
@@ -252,17 +341,17 @@ jobs:
             echo "DATABASE_MIGRATION_USERNAME=${PGUSER}"
             echo "DATABASE_MIGRATION_PASSWORD=${PGPASSWORD}"
           } >> "$GITHUB_ENV"
+          echo "run_database=${name}" >> "$GITHUB_ENV"
 
       - name: Record the server
         env:
-          RUN_DATABASE: ${{ steps.db.outputs.name }}
           TEST_SERVER: ${{ needs.pick.outputs.database }}
         run: |
           {
             echo "## Test database: ${TEST_SERVER}"
             echo
             echo '```'
-            psql -v ON_ERROR_STOP=1 --no-psqlrc --dbname "$RUN_DATABASE" -A -t -F ': ' -c "
+            psql -v ON_ERROR_STOP=1 --no-psqlrc --dbname "$run_database" -A -t -F ': ' -c "
               select 'PostgreSQL', current_setting('server_version')
               union all select 'PostGIS available',
                 (select default_version from pg_available_extensions where name = 'postgis')
@@ -280,8 +369,8 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The whole build, with the tests pointed at this run's database instead of a container.
-      # Each test context gets its own container on pull requests, but here they share one database,
+      # The whole build, with the tests pointed at this run's one database instead of a container per
+      # test context, as in the build workflow. Here the contexts share one database,
       # so only one context is kept open at a time: otherwise a cached context's background-task
       # scheduler picks up tasks another context queued and sends their mail to its own mail server.
       # One small pool at a time also keeps the run within the free plan's connection limit.
@@ -303,10 +392,12 @@ jobs:
 
       # Masking covers logs, not artifact files: take the host out of the reports before upload.
       - name: Remove the database host from the test reports
-        if: ${{ !cancelled() && env.PGHOST != '' }}
+        if: ${{ !cancelled() && env.SCRUB_HOSTS != '' }}
         run: |
-          grep -rlF -- "$PGHOST" target/surefire-reports target/failsafe-reports 2>/dev/null \
-            | xargs -r sed -i "s|$PGHOST|database-host|g"
+          for scrub_host in $SCRUB_HOSTS; do
+            grep -rlF -- "$scrub_host" target/surefire-reports target/failsafe-reports 2>/dev/null \
+              | xargs -r sed -i "s|$scrub_host|database-host|g"
+          done
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
