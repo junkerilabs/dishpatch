@@ -98,7 +98,53 @@ seconds; set `WAIT_SECONDS` to change it) and prints one row per printer:
 To report the result, send each printer's status line, whether paper came out and the final table.
 Never include passwords or tokens.
 
-## 5. Afterwards
+## 5. Check TLS on each printer
+
+Production brokers accept printers only over TLS on port 8883 (KAN-205). HSPOS's "Cloud Printer
+MQTT Communication Protocol" (V1.0, Oct 7, 2026), which covers the HS-830 series, says the printer
+supports TLS and turns it on in the same setup tool as the broker address. It doesn't say which
+TLS versions and ciphers the printer uses, or whether it checks the broker's certificate. This
+check answers those for each printer model, on the local stack, with throwaway certificates.
+
+1. **Certificates.** Find this computer's address as in section 3, then make a test CA and four broker
+   certificates for it: `scripts/printer-tls-certs.sh make 192.168.1.20` (your address). They go
+   under `target/printer-tls`, which Git ignores, and stay on this computer.
+2. **Broker with TLS.** In `.env`, set `MQTT_BIND_ADDRESS=127.0.0.1`, so plain 1883 stays on this
+   computer for the application. Then start the broker with its TLS listener, published on the
+   network: `docker compose -f docker-compose.yml -f docker-compose.printer-tls.yaml up -d --wait`.
+3. **The printer.** In the setup tool, turn TLS on, set the port to 8883 and keep the address from
+   section 3. If the tool has a place for a CA certificate, load the test CA,
+   `target/printer-tls/ca/ca.pem`, so the printer trusts the `good` certificate. Note any place to
+   load a client certificate or key, and take a screenshot of its TLS settings. If the tool has no
+   CA field and the printer refuses `good` in step 4, note that: it means the printer checks
+   certificates against its own list of public CAs, which this local test can't satisfy.
+4. **Signs in over TLS?** `docker compose logs -f mosquitto` shows `New connection from ... on port
+   8883` and then the CPU id as a new client. Then run section 4 (`scripts/printer-test.sh`): a
+   `PRINTED` test page, the status line (`"online":true`, paper and cover problems) and a clean cut
+   mean printing, status and the cutter all work over TLS.
+5. **Does it check the certificate?** For each of `unknown-ca`, `wrong-name` and `expired`, run
+   `scripts/printer-tls-certs.sh use unknown-ca` (and so on), `docker compose restart mosquitto`,
+   restart the printer and watch the log for a minute. A printer that checks certificates is
+   refused or gives up; one that signs in anyway would also sign in to an impostor broker.
+   Finish with `use good` and a restart.
+6. **TLS version and cipher.** Stop the broker (`docker compose stop mosquitto`) and listen with
+   OpenSSL instead:
+   `openssl s_server -accept 8883 -cert target/printer-tls/active/fullchain.pem -key target/printer-tls/active/privkey.pem`.
+   Restart the printer. When it connects, OpenSSL prints `Shared ciphers:` (what the printer
+   offers) and the protocol and cipher it agreed. Run it again with `-tls1_3`, then with `-tls1_2`,
+   to see which versions the printer can use. Press Ctrl-C and `docker compose start mosquitto`
+   afterwards.
+7. **Firmware.** Note the firmware version from the printer's self-test page.
+
+Report one row per printer model and firmware, without passwords or keys:
+
+| Model | Firmware | Signs in over TLS | TLS versions and agreed cipher | Refuses unknown CA / wrong name / expired | CA, client certificate or key fields in the tool | Status, printing and cutter over TLS |
+| --- | --- | --- | --- | --- | --- | --- |
+
+Afterwards, start the broker without the TLS file (`docker compose up -d`) and delete the test
+certificates with `rm -r target/printer-tls`.
+
+## 6. Afterwards
 
 Take the broker back off the network: set `MQTT_BIND_ADDRESS=127.0.0.1` and
 `TURNSTILE_ENABLED=true` in `.env`, then run `docker compose up -d`. `docker compose down` stops
