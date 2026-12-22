@@ -22,13 +22,19 @@ STARTED_BY="${3:-$(id -un)}"
 cd "$(dirname "$0")"
 
 # Only an image pinned by digest is deployed, so what runs is exactly what was scanned and tested.
-case "$IMAGE" in
-  *@sha256:*) ;;
-  *) echo "The image must be pinned by digest (NAME@sha256:...): $IMAGE" >&2; exit 2 ;;
-esac
-digest="${IMAGE##*@sha256:}"
-if [ "${#digest}" -ne 64 ] || [ -n "$(printf '%s' "$digest" | tr -d '0-9a-f')" ]; then
-  echo "Not a sha256 digest: $IMAGE" >&2
+# The whole reference is kept to the characters an image name can have, with one "@", because it is
+# written into .env: anything else could break that line or add lines of its own.
+pinned_image() {
+  case "$1" in
+    *@*@* | *[!0-9a-z./_:@-]*) return 1 ;;
+    *@sha256:*) ;;
+    *) return 1 ;;
+  esac
+  digest="${1##*@sha256:}"
+  [ "${#digest}" -eq 64 ] && [ -z "$(printf '%s' "$digest" | tr -d '0-9a-f')" ]
+}
+if ! pinned_image "$IMAGE"; then
+  echo "The image must be NAME@sha256:<64 hex digits>, in lower case: $IMAGE" >&2
   exit 2
 fi
 # The commit and the name go into deploys.log, so they are kept to plain characters.
@@ -41,6 +47,8 @@ compose() { docker compose -f compose.yaml "$@"; }
 app_port="$(sed -n 's/^APP_PORT=//p' .env | tail -n 1)"
 app_port="${app_port:-8080}"
 previous="$(sed -n 's/^APP_IMAGE=//p' .env | tail -n 1)"
+# A hand-edited .env may hold anything; only a pinned image is ever rolled back to.
+pinned_image "$previous" || previous=""
 
 record() {
   printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$COMMIT" "$STARTED_BY" \
@@ -72,18 +80,34 @@ smoke_test() {
   done
 }
 
+# The deploy pipeline copies the new commit's deploy files over the old ones before this script
+# runs, and keeps the old ones in PREVIOUS_FILES. A rollback puts them back too, so the previous
+# image starts with the Compose file it was deployed with. .env, deploys.log and this script stay.
+restore_previous_files() {
+  [ -n "${PREVIOUS_FILES:-}" ] && [ -d "$PREVIOUS_FILES/deploy" ] || return 0
+  find "$PREVIOUS_FILES/deploy" -mindepth 1 -maxdepth 1 ! -name deploy.sh ! -name .env \
+    ! -name deploys.log -exec cp -R {} . \;
+  if [ -d "$PREVIOUS_FILES/docker/mosquitto" ]; then
+    cp -R "$PREVIOUS_FILES/docker/mosquitto/." ../docker/mosquitto/
+  fi
+  echo "Restored the deploy files from before this deploy" >&2
+}
+
 start() {
   set_image "$1"
   compose up -d --wait --wait-timeout 300 app && smoke_test
 }
 
-# Pulls with a registry token when one is given on standard input, and signs out again at once.
+# Pulls with a registry token when one is given on standard input, and signs out again at once,
+# also when the pull fails or the job is stopped part way.
 if [ ! -t 0 ] && token="$(cat)" && [ -n "$token" ]; then
   registry="${IMAGE%%/*}"
+  trap 'docker logout "$registry" > /dev/null 2>&1 || true' EXIT INT TERM HUP
   printf '%s' "$token" | docker login "$registry" -u deploy --password-stdin > /dev/null
   pulled=0
   APP_IMAGE="$IMAGE" compose pull --quiet app && pulled=1
   docker logout "$registry" > /dev/null
+  trap - EXIT INT TERM HUP
   [ "$pulled" = 1 ] || { echo "Could not pull $IMAGE" >&2; exit 1; }
 fi
 
@@ -96,6 +120,7 @@ fi
 echo "The new image failed its health check or smoke test." >&2
 if [ -n "$previous" ] && [ "$previous" != "$IMAGE" ]; then
   echo "Rolling back to $previous" >&2
+  restore_previous_files
   if start "$previous"; then
     record rolled-back "$IMAGE"
     echo "Rolled back to $previous; the failed image was $IMAGE" >&2

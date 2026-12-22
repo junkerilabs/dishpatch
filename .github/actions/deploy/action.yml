@@ -3,6 +3,7 @@ description: >-
   Copies the commit's deploy files to the host's deploy directory and runs deploy/deploy.sh there
   with the image digest (KAN-197). Runs on the host's own self-hosted runner. The host's
   deploy/.env, certificates and deploys.log are not in the repository, so they are left as they are.
+  The replaced files are kept so that a rollback can put them back.
 
 inputs:
   image:
@@ -33,6 +34,14 @@ runs:
           exit 1
         }
         mkdir -p "$DEPLOY_DIR/docker/mosquitto"
+        # Keeps the files that are about to be replaced, without .env and deploys.log, so a
+        # rollback can start the previous image with the Compose file it was deployed with.
+        previous="$DEPLOY_DIR/.previous-deploy-files"
+        rm -rf "$previous"
+        mkdir -p "$previous/docker"
+        cp -R "$DEPLOY_DIR/deploy" "$previous/deploy"
+        rm -f "$previous/deploy/.env" "$previous/deploy/deploys.log"
+        cp -R "$DEPLOY_DIR/docker/mosquitto" "$previous/docker/mosquitto"
         cp -R deploy/. "$DEPLOY_DIR/deploy/"
         cp -R docker/mosquitto/. "$DEPLOY_DIR/docker/mosquitto/"
 
@@ -44,6 +53,7 @@ runs:
         COMMIT: ${{ inputs.commit }}
         TOKEN: ${{ inputs.token }}
         STARTED_BY: ${{ github.triggering_actor }}
+        PREVIOUS_FILES: ${{ inputs.deploy-dir || '/opt/dishpatch' }}/.previous-deploy-files
       run: |
         set -eu
         # deploys.log holds only plain characters, so a bot's name such as "name[bot]" is tidied.
