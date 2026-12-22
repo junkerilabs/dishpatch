@@ -16999,7 +16999,7 @@
         "properties" : {
           "code" : {
             "type" : "string",
-            "maxLength" : 200,
+            "maxLength" : 20,
             "minLength" : 1
           },
           "currentPassword" : {
@@ -18481,18 +18481,6 @@
           }
         }
       },
-      "RecoveryCodesResponse" : {
-        "type" : "object",
-        "properties" : {
-          "recoveryCodes" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          }
-        },
-        "required" : [ "recoveryCodes" ]
-      },
       "RecoveredResponse" : {
         "type" : "object",
         "properties" : {
@@ -18522,6 +18510,17 @@
           }
         },
         "required" : [ "code" ]
+      },
+      "RecoveryCodesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "recoveryCodes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
       },
       "Redemption" : {
         "type" : "object",
