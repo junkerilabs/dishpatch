@@ -12,7 +12,7 @@ paste a value into chat, an issue or a commit: put it in the environment or in G
 | `STRIPE_PUBLISHABLE_KEY` | Platform publishable key (`pk_test_...`), handed to Stripe.js | Developers > API keys > Publishable key | The running app; already a GitHub Actions secret |
 | `STRIPE_WEBHOOK_SECRET` | Signs events about the platform's own account (`whsec_...`) | Developers > Webhooks > the endpoint listening to "Your account" > Signing secret | The running app |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | Signs events about connected accounts (`whsec_...`) | Developers > Webhooks > the endpoint listening to "Connected accounts" > Signing secret | The running app |
-| `STRIPE_CONNECT_CLIENT_ID` | Connect client id (`ca_...`) | Settings > Connect > Onboarding options > OAuth | Only if OAuth onboarding is ever used (KAN-220); leave empty |
+| `STRIPE_CONNECT_CLIENT_ID` | Connect client id (`ca_...`) | Settings > Connect > Onboarding options > OAuth | The running app, to let restaurants connect an existing Stripe account (KAN-220); empty turns that off |
 
 The application refuses to start without the first four, with a malformed value, or with a live
 key beside a test key. Tests use placeholders from `src/test/resources/config/application.yml` and
@@ -35,6 +35,20 @@ location from the connected account the event names; an event for an account no 
 kept aside, not processed ([runbook](runbooks.md#stripe-webhook-failures-and-replays)). For local work, the
 Stripe CLI can forward events: `stripe listen --forward-connect-to localhost:8080/webhooks/stripe/connect`
 prints a signing secret for that session.
+
+## Restaurants with an existing Stripe account
+
+New restaurants use hosted onboarding. A restaurant that already has its own Stripe account can
+connect it instead and keep its bank details and payout history (KAN-220):
+
+1. In Settings > Connect > Onboarding options > OAuth, turn on OAuth for standard accounts and copy
+   the client id into `STRIPE_CONNECT_CLIENT_ID`.
+2. Under Redirects, add the admin app page in `STRIPE_OAUTH_REDIRECT_URL`. Stripe sends the owner
+   back there with `code` and `state`, or with `error` when they decline, and the page posts them
+   to `POST /api/v1/admin/locations/{locationId}/payments/connect-existing/complete`.
+
+Each link's state works once, for the owner who asked, for 15 minutes. Only the connected account's
+id is kept from Stripe's answer.
 
 ## Going live
 

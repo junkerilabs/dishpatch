@@ -28,6 +28,7 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -67,7 +68,11 @@ class PaymentOnboardingTest {
           accounts,
           stripe,
           domains,
-          new StripeConnectProperties(RETURN_PAGE, REFRESH_PAGE),
+          new StripeConnectProperties(
+              RETURN_PAGE,
+              REFRESH_PAGE,
+              URI.create("https://admin.example/connected"),
+              Duration.ofMinutes(15)),
           new TransactionTemplate(mock(PlatformTransactionManager.class)),
           events,
           Clock.fixed(NOW, ZoneOffset.UTC));

@@ -62,7 +62,7 @@ spring:
   cache:
     # In-process Caffeine caches (ADR 0006). Every cache is named here and has a size limit and an
     # expiry, which is how long a change can take to show if an eviction is missed.
-    cache-names: public-locations,public-location-pages,client-config,public-menus,loyalty-programs
+    cache-names: public-locations,public-location-pages,client-config,public-menus,loyalty-programs,location-categories
     caffeine:
       spec: maximumSize=10000,expireAfterWrite=5m
   flyway:
@@ -328,6 +328,11 @@ dishpatch:
     connect:
       onboarding-return-url: ${STRIPE_ONBOARDING_RETURN_URL:http://localhost:5173/settings/payments}
       onboarding-refresh-url: ${STRIPE_ONBOARDING_REFRESH_URL:http://localhost:5173/settings/payments/refresh}
+      # Where Stripe returns an owner who connected an existing account (KAN-220); register it in
+      # Stripe's Connect settings > Redirects.
+      oauth-redirect-url: ${STRIPE_OAUTH_REDIRECT_URL:http://localhost:5173/settings/payments/connected}
+      # How long the owner has to finish on Stripe's page; the state is refused after it.
+      oauth-state-lifetime: ${STRIPE_OAUTH_STATE_LIFETIME:PT15M}
     # Every call to Stripe goes through the platform's client (KAN-215). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s

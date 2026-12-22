@@ -20,20 +20,53 @@ public interface TenantDomainRepository extends Repository<TenantDomain, UUID> {
   TenantDomain save(TenantDomain tenantDomain);
 
   /**
-   * Finds the tenant a host serves, fetching the tenant in the same query.
+   * Saves a host name and writes it at once, so a taken name fails here.
+   *
+   * @param tenantDomain the host name and its tenant
+   * @return the saved row
+   */
+  TenantDomain saveAndFlush(TenantDomain tenantDomain);
+
+  /**
+   * Finds the tenant a verified host serves, fetching the tenant in the same query. Unverified
+   * hosts route nothing.
    *
    * @param domain the host name, already passed through {@link TenantDomain#normalize}
-   * @return the host's row with its tenant, or empty when the host is not registered
+   * @return the host's row with its tenant, or empty when the host is not registered or verified
    */
   @EntityGraph(attributePaths = "tenant")
-  Optional<TenantDomain> findByDomain(String domain);
+  Optional<TenantDomain> findByDomainAndVerifiedAtIsNotNull(String domain);
 
   /**
    * A tenant's host names.
    *
    * @param tenantId the tenant
-   * @return its rows, by host name
+   * @return its host names, in alphabetical order
    */
-  @BoundedResult("a restaurant serves its storefront on a handful of host names")
+  @BoundedResult("a tenant has at most TenantDomain.MAX_PER_TENANT domains")
   List<TenantDomain> findByTenantIdOrderByDomain(UUID tenantId);
+
+  /**
+   * How many host names a tenant has.
+   *
+   * @param tenantId the tenant
+   * @return the count
+   */
+  long countByTenantId(UUID tenantId);
+
+  /**
+   * One of a tenant's host names.
+   *
+   * @param id the host name's id
+   * @param tenantId the tenant
+   * @return the row, or empty when the tenant has no such host name
+   */
+  Optional<TenantDomain> findByIdAndTenantId(UUID id, UUID tenantId);
+
+  /**
+   * Removes a host name.
+   *
+   * @param tenantDomain the row
+   */
+  void delete(TenantDomain tenantDomain);
 }
