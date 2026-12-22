@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
+import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
@@ -21,6 +22,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,9 +39,10 @@ class StripeEventProcessorTest {
   private final StripeEvents stripeEvents = mock(StripeEvents.class);
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final RefundSettlement refunds = mock(RefundSettlement.class);
+  private final PaymentAccountSync accounts = mock(PaymentAccountSync.class);
   private final StripeEventProcessor processor =
       new StripeEventProcessor(
-          events, stripeEvents, settlement, refunds, Clock.fixed(NOW, ZoneOffset.UTC));
+          events, stripeEvents, settlement, refunds, accounts, Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID id = UUID.randomUUID();
 
   @Test
@@ -134,6 +137,28 @@ class StripeEventProcessorTest {
 
     verify(events).findById(id);
     verifyNoMoreInteractions(events);
+  }
+
+  @Test
+  void accountEvents_goThroughTheSync_andAreIgnoredForAnotherAccount() {
+    final IntegrationEvent update = stored("account.updated");
+    AccountStatus status = new AccountStatus(false, true, true, List.of("external_account"));
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.AccountUpdate("acct_1", status, NOW));
+    when(accounts.report(update.getLocationId(), "acct_1", status, NOW)).thenReturn(true);
+
+    processor.process(id);
+
+    assertThat(update.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+
+    final IntegrationEvent disconnect = stored("account.application.deauthorized");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.AccountDisconnected("acct_other", NOW));
+
+    processor.process(id);
+
+    verify(accounts).disconnect(disconnect.getLocationId(), "acct_other", NOW);
+    assertThat(disconnect.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
   }
 
   private IntegrationEvent stored(String type) {
