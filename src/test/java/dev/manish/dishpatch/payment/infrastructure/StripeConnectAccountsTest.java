@@ -61,12 +61,7 @@ class StripeConnectAccountsTest {
             TestData.secret("whsec_", 24),
             null);
     StripeProperties properties =
-        new StripeProperties(
-            Duration.ofSeconds(5),
-            Duration.ofSeconds(5),
-            0,
-            Duration.ofMinutes(5),
-            STRIPE.baseUrl());
+        new StripeProperties(Duration.ofSeconds(5), Duration.ofSeconds(5), 0, STRIPE.baseUrl());
     accounts = new StripeConnectAccounts(new StripePlatform(platform, properties));
   }
 
