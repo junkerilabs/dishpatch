@@ -216,7 +216,7 @@ public class LedgerEntry extends TenantOwnedEntity {
   public enum Source {
     /** An order: earning on it, redeeming on it, or reversing either when it is cancelled. */
     ORDER,
-    /** A refund of an order, which reverses part of what the order earned. */
+    /** A refund of an order, which takes back what the order earned (BR-015). */
     REFUND,
     /** A manual adjustment by staff; the id is made for the adjustment. */
     ADJUSTMENT,
@@ -230,11 +230,11 @@ public class LedgerEntry extends TenantOwnedEntity {
    * The kinds of change, with the sign their points must have and what else they move.
    *
    * <p>Lifetime points are the points earned all time; earns, bonuses and adjustments raise them, a
-   * reversed earn and a negative adjustment lower them, and they never go below zero. Activity
-   * restarts the expiry clock: legacy counted only earns and redemptions, so a birthday bonus or an
-   * adjustment given to an idle member expired the next night; here every bonus and adjustment
-   * counts too. Qualifying points, which decide the tier, are earns, campaign and birthday bonuses
-   * and reversed earns.
+   * reversed earn or signup bonus, points owed paid back and a negative adjustment lower them, and
+   * they never go below zero. Activity restarts the expiry clock: legacy counted only earns and
+   * redemptions, so a birthday bonus or an adjustment given to an idle member expired the next
+   * night; here every bonus and adjustment counts too. Qualifying points, which decide the tier,
+   * are earns, campaign and birthday bonuses, reversed earns and points owed paid back.
    */
   public enum Type {
     /** Points an order earned. */
@@ -251,10 +251,20 @@ public class LedgerEntry extends TenantOwnedEntity {
     REDEEM_REVERSAL(1, false, false, false),
     /** Earned points taken back when the order is cancelled or refunded. */
     EARN_REVERSAL(-1, true, false, true),
+    /**
+     * A signup bonus taken back with the order that paid it; unlike a reversed earn it leaves the
+     * qualifying points alone, as the bonus never counted toward a tier.
+     */
+    SIGNUP_BONUS_REVERSAL(-1, true, false, false),
     /** A manual change by staff, either way. */
     ADJUSTMENT(0, true, true, false),
     /** The whole balance expiring after the inactivity period. */
-    EXPIRY(-1, false, false, false);
+    EXPIRY(-1, false, false, false),
+    /**
+     * Points owed paid back from an order's earnings: the part of an earlier take-back that the
+     * balance could not cover (BR-015), so it counts like the reversed earn it completes.
+     */
+    OWED_RECOVERY(-1, true, false, true);
 
     private final int sign;
     private final boolean movesLifetime;

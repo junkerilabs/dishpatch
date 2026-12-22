@@ -110,7 +110,9 @@ class LoyaltyMemberE2eIT extends ApiE2eTest {
         .jsonPath("$.status")
         .isEqualTo("LEFT")
         .jsonPath("$.balance")
-        .isEqualTo(150);
+        .isEqualTo(150)
+        .jsonPath("$.pointsOwed")
+        .isEqualTo(0);
     owner.get(LOYALTY + "/me").expectStatus().isForbidden();
   }
 

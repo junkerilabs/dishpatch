@@ -2,8 +2,10 @@ package dev.manish.dishpatch.loyalty.infrastructure;
 
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
@@ -16,7 +18,7 @@ import org.springframework.data.repository.query.Param;
 
 /**
  * Adds rows to the current tenant's points ledger, finds them by their unique key, and reads a
- * member's history and qualifying points.
+ * member's history and qualifying points and an order's rows still to reverse.
  */
 public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
 
@@ -103,4 +105,23 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
       @Param("memberId") UUID memberId,
       @Param("types") Collection<LedgerEntry.Type> types,
       @Param("since") Instant since);
+
+  /**
+   * An order's rows of some types that no row reverses yet, oldest first: what a cancel or refund
+   * still has to reverse.
+   *
+   * @param orderId the order
+   * @param types the types to include
+   * @return the rows
+   */
+  @BoundedResult("one order's rows: its redemption, earn, bonuses and signup bonus")
+  @Query(
+      """
+      select e from LedgerEntry e
+       where e.orderId = :orderId and e.entryType in :types
+         and not exists (select x.id from LedgerEntry x where x.reversesEntryId = e.id)
+       order by e.createdAt, e.id
+      """)
+  List<LedgerEntry> findUnreversed(
+      @Param("orderId") UUID orderId, @Param("types") Collection<LedgerEntry.Type> types);
 }
