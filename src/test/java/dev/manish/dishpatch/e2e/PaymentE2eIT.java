@@ -385,9 +385,10 @@ class PaymentE2eIT extends ApiE2eTest {
     return event(
         "charge.dispute.created",
         """
-        {"id":"dp_%s","object":"dispute","payment_intent":"%s","reason":"fraudulent"}\
+        {"id":"dp_%s","object":"dispute","payment_intent":"%s","charge":"ch_%s",\
+        "amount":250,"currency":"usd","reason":"fraudulent","status":"needs_response"}\
         """
-            .formatted(TestData.hex(24), intentId));
+            .formatted(TestData.hex(24), intentId, TestData.hex(24)));
   }
 
   private static String event(String type, String object) {
