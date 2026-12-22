@@ -34,6 +34,7 @@ class GeocoderTest {
 
   private final GeocodedAddressRepository stored = mock(GeocodedAddressRepository.class);
   private final GoogleGeocoding google = mock(GoogleGeocoding.class);
+  private final GeocodeBudget budget = mock(GeocodeBudget.class);
   private final Geocoder geocoder = geocoder(TestData.secret("AIza", 35));
 
   @Test
@@ -67,6 +68,7 @@ class GeocoderTest {
 
     assertThat(geocoder.locate("1 Main St, New York")).contains(AT);
     verify(google, never()).lookUp(any());
+    verify(budget, never()).reserve(any());
   }
 
   @Test
@@ -115,6 +117,22 @@ class GeocoderTest {
   }
 
   @Test
+  void locate_budgetExhausted_neverCallsGoogleOrStoresTheAddress() {
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
+    willThrow(
+            new DomainException(LocationErrorCode.MAPS_BUDGET_EXHAUSTED, "Today's budget is spent"))
+        .given(budget)
+        .reserve(any());
+
+    assertThatThrownBy(() -> geocoder.locate(KEY))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(LocationErrorCode.MAPS_BUDGET_EXHAUSTED));
+    verify(google, never()).lookUp(any());
+    verify(stored, never()).saveAndFlush(any());
+  }
+
+  @Test
   void locate_googleFailing_isMapsUnavailable() {
     given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
     given(google.lookUp(KEY))
@@ -131,7 +149,8 @@ class GeocoderTest {
     return new Geocoder(
         stored,
         google,
-        new MapsProperties(serverKey, null, Duration.ofDays(30)),
+        budget,
+        new MapsProperties(serverKey, null, Duration.ofDays(30), 1000, 10000),
         Clock.fixed(NOW, ZoneOffset.UTC));
   }
 }

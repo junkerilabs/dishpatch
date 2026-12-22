@@ -52,6 +52,20 @@ public class DeliveryCheckController {
       summary = "Check whether a location delivers to a place, and what it costs")
   @ApiResponse(responseCode = "200", description = "OK")
   @ApiResponse(
+      responseCode = "404",
+      description = "No such location; checked before any address lookup",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "429",
+      description = "Today's address-lookup budget is spent; send a point instead",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
       responseCode = "422",
       description = "Google found no place for the address",
       content =

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.infrastructure;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.time.Duration;
 import org.hibernate.validator.constraints.time.DurationMax;
 import org.hibernate.validator.constraints.time.DurationMin;
@@ -17,6 +18,9 @@ import org.springframework.validation.annotation.Validated;
  *     Google Cloud console
  * @param storedAnswerLifetime how long a stored lookup is reused; Google's terms allow at most 30
  *     days
+ * @param dailyTenantBudget the most Google lookups one restaurant may spend in a day (KAN-266);
+ *     stored answers are free and do not count
+ * @param dailyGlobalBudget the most Google lookups every restaurant together may spend in a day
  */
 @Validated
 @ConfigurationProperties("dishpatch.location.maps")
@@ -24,7 +28,9 @@ public record MapsProperties(
     String serverKey,
     String browserKey,
     @NotNull @DurationMin(minutes = 1) @DurationMax(days = 30) @DefaultValue("30d")
-        Duration storedAnswerLifetime) {
+        Duration storedAnswerLifetime,
+    @Positive @DefaultValue("1000") int dailyTenantBudget,
+    @Positive @DefaultValue("10000") int dailyGlobalBudget) {
 
   /**
    * Whether addresses can be looked up.

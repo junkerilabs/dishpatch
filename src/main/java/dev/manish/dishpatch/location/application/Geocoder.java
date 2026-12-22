@@ -10,6 +10,8 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -30,6 +32,7 @@ public class Geocoder {
 
   private final GeocodedAddressRepository stored;
   private final GoogleGeocoding google;
+  private final GeocodeBudget budget;
   private final MapsProperties properties;
   private final Clock clock;
 
@@ -38,16 +41,19 @@ public class Geocoder {
    *
    * @param stored the stored answers
    * @param google looks addresses up
+   * @param budget the daily lookup budgets a Google call spends from
    * @param properties whether lookups are set up, and how long answers are kept
    * @param clock the source of the current time
    */
   public Geocoder(
       GeocodedAddressRepository stored,
       GoogleGeocoding google,
+      GeocodeBudget budget,
       MapsProperties properties,
       Clock clock) {
     this.stored = stored;
     this.google = google;
+    this.budget = budget;
     this.properties = properties;
     this.clock = clock;
   }
@@ -57,8 +63,9 @@ public class Geocoder {
    *
    * @param address the address on one line
    * @return the coordinates, or empty when Google found no place for it
-   * @throws DomainException with {@code MAPS_NOT_CONFIGURED} when no server key is set, or {@code
-   *     MAPS_UNAVAILABLE} when Google could not answer
+   * @throws DomainException with {@code MAPS_NOT_CONFIGURED} when no server key is set, {@code
+   *     MAPS_BUDGET_EXHAUSTED} when today's lookup budget is spent, or {@code MAPS_UNAVAILABLE}
+   *     when Google could not answer
    */
   public Optional<Coordinates> locate(String address) {
     if (!properties.canGeocode()) {
@@ -71,6 +78,8 @@ public class Geocoder {
     if (row.isPresent() && row.get().isFresh(now, properties.storedAnswerLifetime())) {
       return row.get().getCoordinates();
     }
+    // Only a real Google call spends budget; a fresh stored answer above is free (KAN-266).
+    reserveBudget(now);
     Optional<Coordinates> found;
     try {
       found = google.lookUp(key);
@@ -79,6 +88,19 @@ public class Geocoder {
     }
     store(row, key, found, now);
     return found;
+  }
+
+  /**
+   * Spends one lookup from today's budgets. Two first lookups of a day can race to create the day's
+   * row; the loser retries once against the row the winner made.
+   */
+  private void reserveBudget(Instant now) {
+    LocalDate day = LocalDate.ofInstant(now, ZoneOffset.UTC);
+    try {
+      budget.reserve(day);
+    } catch (DataIntegrityViolationException firstOfTheDay) {
+      budget.reserve(day);
+    }
   }
 
   private void store(

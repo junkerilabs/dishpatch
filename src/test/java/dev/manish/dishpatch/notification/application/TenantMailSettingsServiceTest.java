@@ -1,9 +1,12 @@
 package dev.manish.dishpatch.notification.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.notification.NotificationErrorCode;
 import dev.manish.dishpatch.notification.domain.SmtpAccount;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Credentials;
@@ -11,7 +14,9 @@ import dev.manish.dishpatch.notification.domain.TenantMailSettings.Sender;
 import dev.manish.dishpatch.notification.domain.TenantMailSettings.Server;
 import dev.manish.dishpatch.notification.domain.TlsMode;
 import dev.manish.dishpatch.notification.infrastructure.TenantMailSettingsRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.ThrowawayKeysets;
@@ -21,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 
 class TenantMailSettingsServiceTest {
 
@@ -31,8 +37,9 @@ class TenantMailSettingsServiceTest {
 
   private final TenantMailSettingsRepository repository = mock();
   private final SecretCipher cipher = ThrowawayKeysets.cipher(KEYSET);
+  private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final TenantMailSettingsService service =
-      new TenantMailSettingsService(repository, cipher);
+      new TenantMailSettingsService(repository, cipher, events);
   private TenantContext.Scope tenant;
 
   @BeforeEach
@@ -64,7 +71,8 @@ class TenantMailSettingsServiceTest {
     TenantMailSettings settings = withPassword(cipher, SECRET);
     String before = settings.getCredentials().passwordEncrypted();
     SecretCipher rotated = ThrowawayKeysets.cipher(ThrowawayKeysets.rotate(KEYSET));
-    TenantMailSettingsService afterRotation = new TenantMailSettingsService(repository, rotated);
+    TenantMailSettingsService afterRotation =
+        new TenantMailSettingsService(repository, rotated, events);
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
 
     assertThat(afterRotation.moveToPrimaryKey()).isTrue();
@@ -98,6 +106,92 @@ class TenantMailSettingsServiceTest {
             new Sender(SENDER, "Pasta Place"));
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(noSignIn));
     assertThat(service.moveToPrimaryKey()).isFalse();
+  }
+
+  @Test
+  void save_hostChangedWithoutNewPassword_isRefusedAndKeepsStoredSettings() {
+    TenantMailSettings settings = withPassword(cipher, SECRET);
+    when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
+
+    assertThatThrownBy(() ->
+            service.save(
+                new SaveMailSettings(
+                    "smtp.other.test",
+                    587,
+                    TlsMode.STARTTLS,
+                    "shop-user",
+                    "",
+                    SENDER,
+                    "Pasta Place")))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error ->
+                assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
+    assertThat(settings.getServer().host()).isEqualTo("smtp.pasta.test");
+    assertThat(service.currentAccount()).get().extracting(SmtpAccount::password).isEqualTo(SECRET);
+  }
+
+  @Test
+  void save_usernameChangedWithoutNewPassword_isRefused() {
+    TenantMailSettings settings = withPassword(cipher, SECRET);
+    when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
+
+    assertThatThrownBy(() -> service.save(command("other-user", "")))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error ->
+                assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
+  }
+
+  @Test
+  void save_sameHostAndUsernameWithoutPassword_keepsStoredPasswordAndAudits() {
+    TenantMailSettings settings = withPassword(cipher, SECRET);
+    when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
+
+    service.save(
+        new SaveMailSettings(
+            "SMTP.PASTA.TEST", 465, TlsMode.IMPLICIT_TLS, "shop-user", "", SENDER, "Pasta Place"));
+
+    assertThat(service.currentAccount()).get().extracting(SmtpAccount::password).isEqualTo(SECRET);
+    ArgumentCaptor<AuditEvent> event = ArgumentCaptor.captor();
+    verify(events).publishEvent(event.capture());
+    assertThat(event.getValue().action()).isEqualTo("MAIL_SETTINGS_SAVED");
+    assertThat(event.getValue().toString()).doesNotContain(SECRET).doesNotContain("shop-user");
+  }
+
+  @Test
+  void save_hostChangedWithNewPassword_storesTheNewPassword() {
+    TenantMailSettings settings = withPassword(cipher, SECRET);
+    when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
+    String replacement = TestData.secret("", 16);
+
+    service.save(
+        new SaveMailSettings(
+            "smtp.other.test",
+            587,
+            TlsMode.STARTTLS,
+            "shop-user",
+            replacement,
+            SENDER,
+            "Pasta Place"));
+
+    assertThat(service.currentAccount())
+        .get()
+        .extracting(SmtpAccount::host, SmtpAccount::password)
+        .containsExactly("smtp.other.test", replacement);
+  }
+
+  @Test
+  void remove_auditsTheRemoval() {
+    TenantMailSettings settings = withPassword(cipher, SECRET);
+    when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
+
+    service.remove();
+
+    verify(repository).delete(settings);
+    ArgumentCaptor<AuditEvent> event = ArgumentCaptor.captor();
+    verify(events).publishEvent(event.capture());
+    assertThat(event.getValue().action()).isEqualTo("MAIL_SETTINGS_REMOVED");
   }
 
   @Test

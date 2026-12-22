@@ -39,6 +39,9 @@ public enum LocationErrorCode implements ErrorCode {
   /** No Google Maps server key is configured, so addresses cannot be looked up. */
   MAPS_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "Maps not set up"),
 
+  /** Today's geocoding budget, for this restaurant or the whole platform, is spent. */
+  MAPS_BUDGET_EXHAUSTED(HttpStatus.TOO_MANY_REQUESTS, "Address lookups are used up for today"),
+
   /** Google Maps could not be reached or refused the request. */
   MAPS_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Maps service unavailable"),
 

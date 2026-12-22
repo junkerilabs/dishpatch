@@ -167,6 +167,13 @@ public class DeliveryZones {
    *     the geocoder's codes
    */
   public DeliveryQuote quote(UUID locationId, PostalAddress address) {
+    // Validate the location before geocoding (KAN-266): an unknown location, or one that does
+    // not deliver, must not spend Google quota or store the caller's address.
+    Boolean delivers =
+        readOnly.execute(status -> location(locationId).getOrderingRules().acceptsDelivery());
+    if (!Boolean.TRUE.equals(delivers)) {
+      return DeliveryQuote.refused(DeliveryQuote.Reason.DELIVERY_NOT_OFFERED);
+    }
     Coordinates point =
         geocoder
             .locate(address.singleLine())

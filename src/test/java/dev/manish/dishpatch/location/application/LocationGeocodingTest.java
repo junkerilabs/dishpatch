@@ -58,7 +58,9 @@ class LocationGeocodingTest {
 
   private LocationGeocoding geocoding(String browserKey) {
     return new LocationGeocoding(
-        locations, mock(Geocoder.class), new MapsProperties(null, browserKey, Duration.ofDays(30)));
+        locations,
+        mock(Geocoder.class),
+        new MapsProperties(null, browserKey, Duration.ofDays(30), 1000, 10000));
   }
 
   private UUID givenLocation() {

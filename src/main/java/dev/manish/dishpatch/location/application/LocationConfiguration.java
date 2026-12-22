@@ -109,8 +109,11 @@ class LocationConfiguration {
    */
   @Bean
   Geocoder geocoder(
-      GeocodedAddressRepository stored, GoogleGeocoding google, MapsProperties properties) {
-    return new Geocoder(stored, google, properties, CLOCK);
+      GeocodedAddressRepository stored,
+      GoogleGeocoding google,
+      GeocodeBudget budget,
+      MapsProperties properties) {
+    return new Geocoder(stored, google, budget, properties, CLOCK);
   }
 
   /**
