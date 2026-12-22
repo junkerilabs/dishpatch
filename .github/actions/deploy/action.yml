@@ -17,13 +17,35 @@ inputs:
     required: false
     default: /opt/dishpatch
   token:
-    description: A token that can read the image from GHCR, used for this pull only.
+    description: >-
+      A token that can read the image from GHCR, used for this pull only, and read main's head.
+      Never stored on the host.
     required: true
 
 runs:
   using: composite
   steps:
+    # Checked again here, just before the deploy: a newer commit can reach main and deploy while
+    # this one waited, and deploying this one after it would move the host back to older code.
+    - name: Check the commit is still main's head
+      id: head
+      shell: sh
+      env:
+        COMMIT: ${{ inputs.commit }}
+        TOKEN: ${{ inputs.token }}
+      run: |
+        set -eu
+        head="$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.sha" \
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/main")"
+        if [ "$head" = "$COMMIT" ]; then
+          echo "current=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "current=false" >> "$GITHUB_OUTPUT"
+          echo "Skipped $COMMIT: main is now at $head, which deploys on its own." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
     - name: Update the deploy files
+      if: steps.head.outputs.current == 'true'
       shell: sh
       env:
         DEPLOY_DIR: ${{ inputs.deploy-dir || '/opt/dishpatch' }}
@@ -49,15 +71,32 @@ runs:
         rm -rf "$previous"
         mkdir -p "$previous/docker"
         cp -R "$DEPLOY_DIR/deploy" "$previous/deploy"
-        rm -f "$previous/deploy/.env" "$previous/deploy/deploys.log"
+        # The host's certificates and keys are never copied: they stay only where the host keeps them.
+        rm -rf "$previous/deploy/.env" "$previous/deploy/deploys.log" "$previous/deploy/mosquitto/certs"
         cp -R "$DEPLOY_DIR/docker/mosquitto" "$previous/docker/mosquitto"
+        rm -rf "$previous/docker/mosquitto/certs"
         find deploy docker/mosquitto -type f | while IFS= read -r file; do
           [ -e "$DEPLOY_DIR/$file" ] || printf '%s\n' "$file"
         done > "$previous/added-files"
-        cp -R deploy/. "$DEPLOY_DIR/deploy/"
-        cp -R docker/mosquitto/. "$DEPLOY_DIR/docker/mosquitto/"
+        # A copy that fails or is cancelled part-way puts the previous files back, so the running
+        # containers are never left beside a mix of old and new files.
+        restore_files() {
+          while IFS= read -r added; do
+            rm -f -- "$DEPLOY_DIR/$added"
+          done < "$previous/added-files"
+          cp -R "$previous/deploy/." "$DEPLOY_DIR/deploy/"
+          cp -R "$previous/docker/mosquitto/." "$DEPLOY_DIR/docker/mosquitto/"
+        }
+        trap 'restore_files; exit 130' INT TERM HUP
+        if ! { cp -R deploy/. "$DEPLOY_DIR/deploy/" && cp -R docker/mosquitto/. "$DEPLOY_DIR/docker/mosquitto/"; }; then
+          restore_files
+          echo "::error::Copying the deploy files failed; the previous files are back in place."
+          exit 1
+        fi
+        trap - INT TERM HUP
 
     - name: Deploy and smoke test
+      if: steps.head.outputs.current == 'true'
       shell: sh
       env:
         DEPLOY_DIR: ${{ inputs.deploy-dir || '/opt/dishpatch' }}
