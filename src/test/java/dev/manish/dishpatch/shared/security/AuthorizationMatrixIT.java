@@ -789,7 +789,16 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, FEES + "/processing-rates", OPERATORS, PROCESSING_RATE),
           new Endpoint(HttpMethod.PUT, FEES + "/processing-rates/{id}", OPERATORS, PROCESSING_RATE),
           new Endpoint(HttpMethod.POST, LOCATION_RATES, OPERATORS, PROCESSING_RATE),
-          new Endpoint(HttpMethod.PUT, LOCATION_RATES + "/{id}", OPERATORS, PROCESSING_RATE));
+          new Endpoint(HttpMethod.PUT, LOCATION_RATES + "/{id}", OPERATORS, PROCESSING_RATE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/coupons/{couponId}/stats", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}/uses", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/coupons/{couponId}/uses/export", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/analytics",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

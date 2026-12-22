@@ -1,4 +1,4 @@
-package dev.manish.dishpatch.loyalty.api;
+package dev.manish.dishpatch.shared.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

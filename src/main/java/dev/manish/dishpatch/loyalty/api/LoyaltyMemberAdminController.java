@@ -16,6 +16,7 @@ import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
+import dev.manish.dishpatch.shared.web.CsvExport;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
@@ -179,8 +180,8 @@ public class LoyaltyMemberAdminController {
     MemberFilter filter = query.filter();
     admin.beginExport(filter);
     return CsvExport.response(
-        "members",
-        LocalDate.now(clock.withZone(ZoneOffset.UTC)),
+        "loyalty-members-%s.csv".formatted(LocalDate.now(clock.withZone(ZoneOffset.UTC))),
+        LoyaltyLedgerReports.EXPORT_ROWS,
         MEMBER_COLUMNS,
         table ->
             admin.eachMember(
