@@ -19,6 +19,14 @@ public interface LoyaltyAdjusterRepository extends Repository<LoyaltyAdjuster, U
   LoyaltyAdjuster saveAndFlush(LoyaltyAdjuster adjuster);
 
   /**
+   * Finds a member of staff's row without locking it.
+   *
+   * @param staffId the member of staff
+   * @return the row, or empty before their first adjustment
+   */
+  Optional<LoyaltyAdjuster> findByStaffId(UUID staffId);
+
+  /**
    * Finds a member of staff's row and locks it until the transaction ends.
    *
    * @param staffId the member of staff

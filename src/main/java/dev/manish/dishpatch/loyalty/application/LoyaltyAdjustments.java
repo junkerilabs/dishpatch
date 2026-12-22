@@ -27,7 +27,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -63,7 +62,7 @@ public class LoyaltyAdjustments {
   private final PendingAdjustmentRepository pending;
   private final ApplicationEventPublisher events;
   private final MeterRegistry meters;
-  private final TransactionTemplate ownTransaction;
+  private final TransactionTemplate transaction;
   private final Clock clock;
 
   /**
@@ -76,7 +75,7 @@ public class LoyaltyAdjustments {
    * @param pending keeps adjustments that wait for an owner
    * @param events records adjustments, requests, decisions and alerts in the audit log
    * @param meters counts alerts
-   * @param transactionManager saves a member of staff's first lock row on its own
+   * @param transactionManager runs each step of an adjustment or approval
    * @param clock the time
    */
   public LoyaltyAdjustments(
@@ -96,8 +95,7 @@ public class LoyaltyAdjustments {
     this.pending = pending;
     this.events = events;
     this.meters = meters;
-    this.ownTransaction = new TransactionTemplate(transactionManager);
-    this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    this.transaction = new TransactionTemplate(transactionManager);
     this.clock = clock;
   }
 
@@ -115,7 +113,6 @@ public class LoyaltyAdjustments {
    *     LOYALTY_INSUFFICIENT_POINTS} when they would take the balance below zero, or {@code
    *     LOYALTY_MEMBER_NOT_FOUND} when the tenant has no such user
    */
-  @Transactional
   public Outcome adjust(UUID userId, Adjustment adjustment, UUID staffId, AdjustmentLimit limit) {
     if (userId.equals(staffId)) {
       throw self();
@@ -128,6 +125,13 @@ public class LoyaltyAdjustments {
           "You can add or remove up to %d points at once."
               .formatted(AdjustmentLimit.OWNER.points()));
     }
+    saveAdjusterIfMissing(staffId, () -> checkBalance(ledger.memberFor(userId), points));
+    return transaction.execute(status -> adjustLocked(userId, adjustment, staffId, limit));
+  }
+
+  private Outcome adjustLocked(
+      UUID userId, Adjustment adjustment, UUID staffId, AdjustmentLimit limit) {
+    int points = adjustment.points();
     LoyaltyMember member = ledger.memberFor(userId);
     checkBalance(member, points);
     lockStaff(staffId);
@@ -167,8 +171,12 @@ public class LoyaltyAdjustments {
    *     LOYALTY_PENDING_ADJUSTMENT_DECIDED}, {@code LOYALTY_ADJUSTMENT_SELF} for the owner's own
    *     points, or {@code LOYALTY_INSUFFICIENT_POINTS} when the balance can no longer cover it
    */
-  @Transactional
   public Pending approve(UUID id, UUID ownerId) {
+    saveAdjusterIfMissing(ownerId, () -> lockWaiting(id));
+    return transaction.execute(status -> approveLocked(id, ownerId));
+  }
+
+  private Pending approveLocked(UUID id, UUID ownerId) {
     PendingAdjustment request = lockWaiting(id);
     LoyaltyMember member = members.findById(request.getMemberId()).orElseThrow();
     if (member.getUserId().equals(ownerId)) {
@@ -247,22 +255,35 @@ public class LoyaltyAdjustments {
   }
 
   /**
-   * Locks a member of staff's row until the transaction ends, so their adjustments are checked
-   * against the day total and counted for the alert one at a time. Their first adjustment saves the
-   * row in a transaction of its own; when two first adjustments race, the loser finds the winner's.
+   * Saves a member of staff's lock row before their first adjustment or approval, in a short
+   * transaction of its own that ends before the main one starts, so a request never holds two
+   * database connections at once. When two first adjustments race, the loser's insert fails on the
+   * unique key and it goes on with the winner's row.
+   *
+   * @param staffId the member of staff
+   * @param firstChecks run before the row is saved, so a request for an unknown member or
+   *     adjustment fails with its own error and saves nothing
    */
-  private void lockStaff(UUID staffId) {
-    if (adjusters.findLockedByStaffId(staffId).isPresent()) {
-      return;
-    }
+  private void saveAdjusterIfMissing(UUID staffId, Runnable firstChecks) {
     try {
-      ownTransaction.executeWithoutResult(
-          status -> adjusters.saveAndFlush(LoyaltyAdjuster.of(staffId)));
+      transaction.executeWithoutResult(status -> {
+        if (adjusters.findByStaffId(staffId).isEmpty()) {
+          firstChecks.run();
+          adjusters.saveAndFlush(LoyaltyAdjuster.of(staffId));
+        }
+      });
     } catch (DataIntegrityViolationException e) {
       if (!String.valueOf(e.getMessage()).contains(ADJUSTER_UNIQUE)) {
         throw e;
       }
     }
+  }
+
+  /**
+   * Locks a member of staff's row until the transaction ends, so their adjustments are checked
+   * against the day total and counted for the alert one at a time.
+   */
+  private void lockStaff(UUID staffId) {
     if (adjusters.findLockedByStaffId(staffId).isEmpty()) {
       throw new IllegalStateException("The staff member's lock row was not saved");
     }
