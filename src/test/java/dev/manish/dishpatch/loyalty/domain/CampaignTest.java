@@ -76,7 +76,7 @@ class CampaignTest {
           ITEM_BONUS,  2027-03-17T16:00:00Z, ,                 true,  500, 100, true,  false
           ITEM_BONUS,  2027-03-17T16:00:00Z, ,                 true,  500, ,    true,  false
           ITEM_BONUS,  2027-03-17T16:00:00Z, ,                 true,  500, ,    false, true
-          ITEM_BONUS,  2027-03-17T16:00:00Z, ,                 true,  -1,  ,    true,  true
+          ITEM_BONUS,  2027-03-17T16:00:00Z, ,                 true,  -1,  ,    true,  false
           FIRST_ORDER, 2027-03-17T16:00:00Z, ,                 true,  ,    ,    true,  true
           BIRTHDAY,    2027-03-17T16:00:00Z, ,                 true,  ,    ,    true,  false
           """)
