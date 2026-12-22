@@ -2,15 +2,18 @@ package dev.manish.dishpatch.payment.infrastructure;
 
 import com.google.gson.JsonParseException;
 import com.stripe.exception.EventDataObjectDeserializationException;
+import com.stripe.model.Account;
 import com.stripe.model.Dispute;
 import com.stripe.model.Event;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import com.stripe.net.ApiResource;
+import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,6 +45,12 @@ public class StripeEvents {
   /** The events that report a refund's new state (KAN-118). */
   static final Set<String> REFUND_EVENTS =
       Set.of("refund.created", "refund.updated", "refund.failed", "charge.refund.updated");
+
+  /** Stripe changed what a connected account can do (KAN-219). */
+  static final String ACCOUNT_UPDATED = "account.updated";
+
+  /** The restaurant disconnected its account from Dishpatch (KAN-219). */
+  static final String ACCOUNT_DEAUTHORIZED = "account.application.deauthorized";
 
   private final JsonMapper json;
 
@@ -77,6 +86,18 @@ public class StripeEvents {
     if (REFUND_EVENTS.contains(eventType)) {
       return new Data.RefundUpdate(reported(object(payload, Refund.class)));
     }
+    if (ACCOUNT_UPDATED.equals(eventType)) {
+      Event event = event(payload);
+      Account account = dataObject(event, Account.class);
+      return new Data.AccountUpdate(
+          required(account.getId(), "account id"),
+          StripeConnectAccounts.status(account),
+          created(event));
+    }
+    if (ACCOUNT_DEAUTHORIZED.equals(eventType)) {
+      Event event = event(payload);
+      return new Data.AccountDisconnected(required(event.getAccount(), "account"), created(event));
+    }
     return new Data.Other();
   }
 
@@ -111,11 +132,23 @@ public class StripeEvents {
   }
 
   private <T extends StripeObject> T object(Map<String, Object> payload, Class<T> type) {
+    return dataObject(event(payload), type);
+  }
+
+  private Event event(Map<String, Object> payload) {
     try {
       Event event = ApiResource.GSON.fromJson(json.writeValueAsString(payload), Event.class);
       if (event == null || event.getData() == null) {
         throw new IllegalArgumentException("The stored Stripe event has no data");
       }
+      return event;
+    } catch (JsonParseException e) {
+      throw new IllegalArgumentException("The stored Stripe event cannot be read", e);
+    }
+  }
+
+  private static <T extends StripeObject> T dataObject(Event event, Class<T> type) {
+    try {
       StripeObject object = event.getDataObjectDeserializer().deserializeUnsafe();
       if (!type.isInstance(object)) {
         throw new IllegalArgumentException(
@@ -126,6 +159,17 @@ public class StripeEvents {
     } catch (EventDataObjectDeserializationException | JsonParseException e) {
       throw new IllegalArgumentException("The stored Stripe event cannot be read", e);
     }
+  }
+
+  private static Instant created(Event event) {
+    return Instant.ofEpochSecond(required(event.getCreated(), "created"));
+  }
+
+  private static <T> T required(T value, String field) {
+    if (value == null) {
+      throw new IllegalArgumentException("The stored Stripe event has no %s".formatted(field));
+    }
+    return value;
   }
 
   /** What a stored event reports. */
@@ -153,6 +197,23 @@ public class StripeEvents {
      * @param refund the report
      */
     record RefundUpdate(ReportedRefund refund) implements Data {}
+
+    /**
+     * What a connected account can do now (KAN-219).
+     *
+     * @param accountId Stripe's id for the account
+     * @param status what Stripe reports
+     * @param asOf when Stripe created the event, so an older report never undoes a newer one
+     */
+    record AccountUpdate(String accountId, AccountStatus status, Instant asOf) implements Data {}
+
+    /**
+     * The restaurant disconnected its account from Dishpatch (KAN-219).
+     *
+     * @param accountId Stripe's id for the account
+     * @param at when Stripe created the event
+     */
+    record AccountDisconnected(String accountId, Instant at) implements Data {}
 
     /** An event type with no handler. */
     record Other() implements Data {}

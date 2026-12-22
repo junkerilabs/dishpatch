@@ -153,9 +153,7 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         () ->
             transactions.execute(
                 status -> statuses.cancelByCustomer(order, customer, version(0), "")));
-    StripeStub.deliver(browser(tenant), location, success, StripeStub.signed(success))
-        .expectStatus()
-        .isOk();
+    StripeStub.deliverFrom(browser(tenant), location, success).expectStatus().isOk();
 
     await()
         .atMost(WAIT)
