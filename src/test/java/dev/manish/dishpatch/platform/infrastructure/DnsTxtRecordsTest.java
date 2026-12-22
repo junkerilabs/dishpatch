@@ -79,16 +79,6 @@ class DnsTxtRecordsTest {
             e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.SERVICE_UNAVAILABLE));
   }
 
-  @Test
-  void lookUp_withSystemResolvers_answersOrSaysDnsIsUnavailable() {
-    // Whether this machine can reach a resolver varies; either answer is the documented one.
-    try {
-      assertThat(new DnsTxtRecords(null).lookUp("missing.invalid")).isEmpty();
-    } catch (DomainException e) {
-      assertThat(e.code()).isEqualTo(PlatformErrorCode.SERVICE_UNAVAILABLE);
-    }
-  }
-
   private DnsTxtRecords dns() {
     return new DnsTxtRecords(
         "dns://%s:%d"

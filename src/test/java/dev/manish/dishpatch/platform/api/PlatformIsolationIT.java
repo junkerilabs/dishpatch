@@ -84,6 +84,12 @@ class PlatformIsolationIT {
                 TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of("OWNER"))
             .value();
 
+    // The same token works on its own routes, so the 401 below comes from the route boundary.
+    mvc.perform(
+            get("/api/v1/admin/locations")
+                .header("X-Tenant", tenant.getSlug())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(owner)))
+        .andExpect(status().isOk());
     mvc.perform(
             get("/api/v1/platform/tenants")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(owner)))
@@ -94,6 +100,10 @@ class PlatformIsolationIT {
   void operatorToken_isRefusedOnTenantRoutes() throws Exception {
     String operator = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
 
+    mvc.perform(
+            get("/api/v1/platform/tenants")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(operator)))
+        .andExpect(status().isOk());
     mvc.perform(
             get("/api/v1/admin/locations")
                 .header("X-Tenant", tenant.getSlug())
