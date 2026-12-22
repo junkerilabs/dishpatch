@@ -71,12 +71,13 @@ runs:
         # was deployed with.
         previous="$DEPLOY_DIR/.previous-deploy-files"
         rm -rf "$previous"
-        mkdir -p "$previous/docker"
-        cp -R "$DEPLOY_DIR/deploy" "$previous/deploy"
-        # The host's certificates and keys are never copied: they stay only where the host keeps them.
-        rm -rf "$previous/deploy/.env" "$previous/deploy/deploys.log" "$previous/deploy/mosquitto/certs"
-        cp -R "$DEPLOY_DIR/docker/mosquitto" "$previous/docker/mosquitto"
-        rm -rf "$previous/docker/mosquitto/certs"
+        mkdir -p "$previous"
+        # The host's .env, certificates and keys are never copied, not even part-way: tar leaves
+        # them out as it reads, so a copy that fails half-way holds none of them.
+        tar -C "$DEPLOY_DIR" -cf - \
+          --exclude=deploy/.env --exclude=deploy/deploys.log \
+          --exclude=deploy/mosquitto/certs --exclude=docker/mosquitto/certs \
+          deploy docker/mosquitto | tar -C "$previous" -xf -
         find deploy docker/mosquitto -type f | while IFS= read -r file; do
           [ -e "$DEPLOY_DIR/$file" ] || printf '%s\n' "$file"
         done > "$previous/added-files"
