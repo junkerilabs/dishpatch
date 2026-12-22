@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -23,6 +24,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 class PasswordResetsTest {
@@ -64,6 +66,8 @@ class PasswordResetsTest {
     PasswordResetToken token =
         new PasswordResetToken(
             UUID.randomUUID(), OpaqueTokens.hash(code), Instant.parse("2027-01-02T00:00:00Z"));
+    given(tokens.findByTokenHash(OpaqueTokens.hash(code))).willReturn(Optional.of(token));
+    given(users.lockById(token.getUserId())).willReturn(Optional.of(token.getUserId()));
     given(tokens.findLockedByTokenHash(OpaqueTokens.hash(code))).willReturn(Optional.of(token));
     given(users.findByIdAndStatus(token.getUserId(), UserStatus.ACTIVE))
         .willReturn(Optional.of(user));
@@ -73,5 +77,8 @@ class PasswordResetsTest {
     resets.reset(code, newPassword);
 
     assertThat(user.getEmailVerifiedAt()).contains(verifiedAt);
+    InOrder locks = inOrder(users, tokens);
+    locks.verify(users).lockById(token.getUserId());
+    locks.verify(tokens).findLockedByTokenHash(OpaqueTokens.hash(code));
   }
 }

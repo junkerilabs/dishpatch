@@ -71,6 +71,21 @@ public interface UserRepository extends Repository<User, UUID> {
   Optional<User> findWithRolesById(UUID id);
 
   /**
+   * Locks a user's row until the transaction ends. Deleting a user locks its row and then its
+   * tokens, so code that changes a user's tokens takes this lock first and the two wait on each
+   * other in the same order instead of deadlocking.
+   *
+   * <p>It returns the id, not the user, so the caller can load the user after changes that bypass
+   * the entity, such as clearing a sign-in lock.
+   *
+   * @param id the user id
+   * @return the id, or empty when the current tenant has no such user
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select u.id from User u where u.id = :id")
+  Optional<UUID> lockById(@Param("id") UUID id);
+
+  /**
    * Finds the account a sign-in names, fetching its roles in the same query.
    *
    * @param email the email, already passed through {@link User#normalizeEmail}
