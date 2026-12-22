@@ -72,6 +72,7 @@ class MemberSortTest {
         true,
         JOINED,
         120,
+        0,
         900,
         lastActivity,
         null,
