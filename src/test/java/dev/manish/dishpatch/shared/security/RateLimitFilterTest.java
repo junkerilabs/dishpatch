@@ -77,6 +77,33 @@ class RateLimitFilterTest {
     assertThat(send("POST", LOGIN, thirdClient).getStatus()).isEqualTo(429);
   }
 
+  @Test
+  void globalLimit_coversEveryApiPathPerAddress() throws Exception {
+    RateLimitFilter global =
+        new RateLimitFilter(
+            new RateLimitProperties(
+                List.of(),
+                new RateLimitProperties.Limit(2, Duration.ofMinutes(1)),
+                new RateLimitProperties.Limit(100, Duration.ofMinutes(1))),
+            new SecurityProblems(JsonMapper.builder().build()));
+
+    assertThat(send(global, "GET", "/api/v1/me", client).getStatus()).isEqualTo(200);
+    assertThat(send(global, "GET", "/api/v1/locations", client).getStatus()).isEqualTo(200);
+    assertThat(send(global, "GET", "/api/v1/me", client).getStatus()).isEqualTo(429);
+    assertThat(send(global, "GET", "/api/v1/me", otherClient).getStatus()).isEqualTo(200);
+    // Webhooks are not API paths and are not counted.
+    assertThat(send(global, "POST", "/webhooks/stripe", client).getStatus()).isEqualTo(200);
+  }
+
+  private MockHttpServletResponse send(
+      RateLimitFilter filter, String method, String path, String address) throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+    request.setRemoteAddr(address);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(request, response, new MockFilterChain());
+    return response;
+  }
+
   private MockHttpServletResponse send(String method, String path, String address)
       throws Exception {
     MockHttpServletRequest request = new MockHttpServletRequest(method, path);

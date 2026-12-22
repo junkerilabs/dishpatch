@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,7 +28,9 @@ import org.springframework.test.web.servlet.ResultActions;
       "dishpatch.rate-limit.policies[0].method=POST",
       "dishpatch.rate-limit.policies[0].path=/api/v1/auth/login",
       "dishpatch.rate-limit.policies[0].capacity=2",
-      "dishpatch.rate-limit.policies[0].period=1m"
+      "dishpatch.rate-limit.policies[0].period=1m",
+      "dishpatch.rate-limit.global.capacity=4",
+      "dishpatch.rate-limit.global.period=1m"
     })
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
@@ -55,6 +58,19 @@ class RateLimitIT {
         .andExpect(header().exists("Retry-After"))
         .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
         .andExpect(jsonPath("$.status").value(429));
+  }
+
+  @Test
+  void globalLimit_coversPathsWithoutTheirOwnPolicy() throws Exception {
+    // Four requests from this address pass the shared global bucket; the fifth is refused
+    // before it reaches the endpoint (KAN-252).
+    for (int i = 0; i < 4; i++) {
+      mvc.perform(get("/api/v1/me").remoteAddress("203.0.113.7"))
+          .andExpect(status().isUnauthorized());
+    }
+    mvc.perform(get("/api/v1/me").remoteAddress("203.0.113.7"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
   }
 
   private ResultActions login(String slug) throws Exception {

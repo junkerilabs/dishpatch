@@ -11,6 +11,7 @@ import dev.manish.dishpatch.identity.domain.PasswordResetToken;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetEmailRequestRepository;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -37,6 +38,7 @@ class PasswordResetsTest {
       new PasswordResets(
           users,
           tokens,
+          mock(PasswordResetEmailRequestRepository.class),
           emails,
           mock(PasswordPolicy.class),
           encoder,

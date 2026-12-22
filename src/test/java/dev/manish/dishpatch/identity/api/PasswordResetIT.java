@@ -29,6 +29,8 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -195,15 +197,8 @@ class PasswordResetIT {
     User user = saveUser();
     for (int i = 0; i < 3; i++) {
       jdbc.sql(
-              "insert into password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at,"
-                  + " used_at) values (?, ?, ?, ?, ?, ?)")
-          .params(
-              UUID.randomUUID(),
-              tenantId,
-              user.getId(),
-              sha256(TestData.secret("", 43)),
-              OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(30),
-              OffsetDateTime.now(ZoneOffset.UTC))
+              "insert into password_reset_email_requests (id, tenant_id, user_id) values (?, ?, ?)")
+          .params(UUID.randomUUID(), tenantId, user.getId())
           .update();
     }
 
@@ -218,6 +213,54 @@ class PasswordResetIT {
                 .query(Long.class)
                 .single())
         .isZero();
+  }
+
+  @Test
+  void forgot_concurrentRequests_respectTheHourlyCap() throws Exception {
+    User user = saveUser();
+    var pool = Executors.newFixedThreadPool(10);
+    try {
+      var calls =
+          java.util.stream.IntStream.range(0, 10)
+              .mapToObj(i ->
+                  (Callable<Integer>) () -> forgot(email).andReturn().getResponse().getStatus())
+              .toList();
+      for (var future : pool.invokeAll(calls)) {
+        assertThat(future.get()).isEqualTo(202);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+
+    assertThat(
+            jdbc.sql("select count(*) from password_reset_email_requests where user_id = ?")
+                .param(user.getId())
+                .query(Long.class)
+                .single())
+        .isEqualTo(3);
+  }
+
+  @Test
+  void forgot_doesNotInvalidatePendingInvitation() throws Exception {
+    User user = saveUser();
+    String invitation = TestData.secret("", 43);
+    jdbc.sql(
+            "insert into password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at,"
+                + " purpose) values (?, ?, ?, ?, ?, 'INVITATION')")
+        .params(
+            UUID.randomUUID(),
+            tenantId,
+            user.getId(),
+            sha256(invitation),
+            OffsetDateTime.now(ZoneOffset.UTC).plusDays(7))
+        .update();
+
+    forgot(email).andExpect(status().isAccepted());
+    awaitMail("Reset your password");
+
+    // The invitation link still works after the reset email was issued (KAN-251).
+    reset(invitation, newPassword).andExpect(status().isNoContent());
+    login(newPassword).andExpect(status().isOk());
   }
 
   @Test

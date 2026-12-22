@@ -13,10 +13,13 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
+import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +38,8 @@ class StaffManagementTest {
   private final StaffManagement staff =
       new StaffManagement(
           users,
+          mock(PasswordResetTokenRepository.class),
+          new InvitationProperties(URI.create("https://shop.test/invite"), Duration.ofDays(7)),
           mock(AccountEmails.class),
           encoder,
           mock(ApplicationEventPublisher.class),

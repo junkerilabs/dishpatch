@@ -35,3 +35,13 @@ longer than the policy's period. The client IP is Tomcat's, set from trusted pro
   manager (`bucket4j_jdk17-postgresql`); the policies and the filter stay as they are.
 - New limited endpoints need only a policy in configuration.
 - ADR 0008 is superseded.
+
+## Update (KAN-252)
+
+Above the per-endpoint policies, two aggregate limits now cover the whole API: per client address
+and per signed-in user. Their token buckets live in PostgreSQL (`rate_limit_buckets`), refilled and
+spent by one atomic statement, so the aggregate limits hold across instances and bound the total
+request rate whatever the instance count. The per-endpoint policy buckets stay in memory as decided
+above; with a second instance each policy's effective limit multiplies by the instance count,
+bounded by the shared aggregate cap. Moving the policies to shared buckets is the follow-up when a
+second instance is actually planned.

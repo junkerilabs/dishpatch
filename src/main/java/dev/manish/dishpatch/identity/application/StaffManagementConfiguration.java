@@ -4,6 +4,7 @@ import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.identity.AccountMail;
 import dev.manish.dishpatch.identity.application.AccountEmails.UserEmail;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import java.time.Clock;
@@ -24,6 +25,8 @@ class StaffManagementConfiguration {
    * The staff management use cases.
    *
    * @param users the user table
+   * @param tokens invitation tokens, counted for the email caps
+   * @param invitations the invitation email caps
    * @param emails schedules the invitation email
    * @param passwordEncoder hashes an invited account's random starting password
    * @param events publishes audit events
@@ -32,10 +35,12 @@ class StaffManagementConfiguration {
   @Bean
   StaffManagement staffManagement(
       UserRepository users,
+      PasswordResetTokenRepository tokens,
+      InvitationProperties invitations,
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events) {
-    return new StaffManagement(users, emails, passwordEncoder, events, CLOCK);
+    return new StaffManagement(users, tokens, invitations, emails, passwordEncoder, events, CLOCK);
   }
 
   /**

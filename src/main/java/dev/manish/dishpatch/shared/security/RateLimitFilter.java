@@ -10,7 +10,9 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -33,9 +35,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * The client address is the one Tomcat's remote IP valve settled on, so forwarded headers count
  * only from trusted proxies.
  *
- * <p>Known shortcut: the buckets live in this instance's memory, which is right for the single
- * instance at go-live. With a second instance, move them to Bucket4j's PostgreSQL proxy manager so
- * all instances share one count.
+ * <p>Above the per-endpoint policies, every API request also takes from the global per-address
+ * bucket and, when signed in, the authenticated per-user bucket (KAN-252). Those buckets are shared
+ * in PostgreSQL ({@link SharedRateLimitBuckets}), so the aggregate limits hold across instances.
+ * The per-endpoint policy buckets stay in this instance's memory: with a second instance each
+ * policy's effective limit multiplies by the instance count, bounded by the shared global cap.
  */
 final class RateLimitFilter extends OncePerRequestFilter {
 
@@ -44,17 +48,56 @@ final class RateLimitFilter extends OncePerRequestFilter {
 
   private final List<Rule> rules;
   private final Cache<String, Bucket> buckets;
+  private final BucketStore sharedBuckets;
+  private final RateLimitProperties.Limit global;
+  private final RateLimitProperties.Limit authenticated;
+  private final Clock clock;
   private final SecurityProblems problems;
   private final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
 
+  /** Where the shared aggregate buckets live. */
+  interface BucketStore {
+
+    /**
+     * Takes one token from a bucket.
+     *
+     * @param key the bucket
+     * @param capacity requests allowed per period
+     * @param period how long the bucket takes to refill completely
+     * @param now the time of the request
+     * @return 0 when a token was taken, otherwise seconds to wait for one
+     */
+    long tryConsume(String key, int capacity, Duration period, Instant now);
+  }
+
   /**
-   * Creates the filter.
+   * Creates the filter with in-memory aggregate buckets, for tests.
    *
    * @param properties the policies
    * @param problems writes the 429 problem document
    */
   RateLimitFilter(RateLimitProperties properties, SecurityProblems problems) {
+    this(properties, problems, new InMemoryBuckets(), Clock.systemUTC());
+  }
+
+  /**
+   * Creates the filter.
+   *
+   * @param properties the policies and aggregate limits
+   * @param problems writes the 429 problem document
+   * @param sharedBuckets the shared aggregate buckets
+   * @param clock the time requests are counted at
+   */
+  RateLimitFilter(
+      RateLimitProperties properties,
+      SecurityProblems problems,
+      BucketStore sharedBuckets,
+      Clock clock) {
     this.problems = problems;
+    this.sharedBuckets = sharedBuckets;
+    this.global = properties.global();
+    this.authenticated = properties.authenticated();
+    this.clock = clock;
     this.rules = properties.policies().stream().map(Rule::new).toList();
     // An idle bucket refills completely within its period, so dropping it after the longest
     // period loses nothing.
@@ -70,6 +113,12 @@ final class RateLimitFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
+    long globalWait = consumeGlobal(request);
+    if (globalWait > 0) {
+      response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(globalWait));
+      problems.tooManyRequests(request, response);
+      return;
+    }
     for (Rule rule : rules) {
       if (rule.matcher.matches(request)) {
         long waitNanos = consume(rule, keys(request));
@@ -82,6 +131,64 @@ final class RateLimitFilter extends OncePerRequestFilter {
       }
     }
     chain.doFilter(request, response);
+  }
+
+  /**
+   * Takes from the aggregate buckets: per client address for every API request, and per user when
+   * signed in (KAN-252). Webhooks and health checks are not API paths and are not counted here.
+   *
+   * @param request the request
+   * @return 0 when both buckets had a token, otherwise seconds to wait
+   */
+  private long consumeGlobal(HttpServletRequest request) {
+    if (!request.getRequestURI().startsWith("/api/")) {
+      return 0;
+    }
+    Instant now = clock.instant();
+    long wait =
+        sharedBuckets.tryConsume(
+            "global|ip:" + request.getRemoteAddr(), global.capacity(), global.period(), now);
+    if (wait > 0) {
+      return wait;
+    }
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    if (trustResolver.isAuthenticated(caller)) {
+      return sharedBuckets.tryConsume(
+          "authenticated|user:" + caller.getName(),
+          authenticated.capacity(),
+          authenticated.period(),
+          now);
+    }
+    return 0;
+  }
+
+  /** Aggregate buckets in this instance's memory, for tests. */
+  private static final class InMemoryBuckets implements BucketStore {
+
+    private final Cache<String, Bucket> buckets =
+        Caffeine.newBuilder()
+            .maximumSize(MAX_BUCKETS)
+            .expireAfterAccess(Duration.ofHours(1))
+            .build();
+
+    @Override
+    public long tryConsume(String key, int capacity, Duration period, Instant now) {
+      Bucket bucket =
+          buckets.get(
+              key,
+              ignored ->
+                  Bucket.builder()
+                      .addLimit(
+                          Bandwidth.builder()
+                              .capacity(capacity)
+                              .refillGreedy(capacity, period)
+                              .build())
+                      .build());
+      ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
+      return probe.isConsumed()
+          ? 0
+          : Math.max(1, TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill() - 1) + 1);
+    }
   }
 
   /**

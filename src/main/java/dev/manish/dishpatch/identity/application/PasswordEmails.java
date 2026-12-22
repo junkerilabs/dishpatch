@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.InvitationMail;
 import dev.manish.dishpatch.identity.PasswordChangedMail;
 import dev.manish.dishpatch.identity.PasswordResetMail;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
@@ -19,8 +20,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Builds the account emails when their tasks run, in the task's tenant. A reset email gets a fresh
- * token each time it is built, and every older unused token of the user is spent, so a retried task
- * or a second request leaves only the newest link working.
+ * token each time it is built, and every older unused token of the same purpose is spent, so a
+ * retried task or a second request leaves only the newest link of that purpose working, while a
+ * pending invitation survives a reset request and the other way round (KAN-251).
  */
 public class PasswordEmails {
 
@@ -59,10 +61,12 @@ public class PasswordEmails {
     Instant now = clock.instant();
     return lockedActiveUser(userId)
         .map(user -> {
-          tokens.spendUnusedForUser(userId, now);
+          tokens.spendUnusedForUser(userId, PasswordResetTokenPurpose.RESET, now);
           String value = OpaqueTokens.generate();
           Instant expiresAt = now.plus(properties.tokenTimeToLive());
-          tokens.save(new PasswordResetToken(userId, OpaqueTokens.hash(value), expiresAt));
+          tokens.save(
+              new PasswordResetToken(
+                  userId, OpaqueTokens.hash(value), expiresAt, PasswordResetTokenPurpose.RESET));
           String link =
               UriComponentsBuilder.fromUri(properties.url())
                   .queryParam("token", value)
@@ -88,10 +92,15 @@ public class PasswordEmails {
 
   private InvitationMail invitation(
       User user, Role role, InvitationProperties invitations, Instant now) {
-    tokens.spendUnusedForUser(user.getId(), now);
+    tokens.spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.INVITATION, now);
     String value = OpaqueTokens.generate();
     Instant expiresAt = now.plus(invitations.tokenTimeToLive());
-    tokens.save(new PasswordResetToken(user.getId(), OpaqueTokens.hash(value), expiresAt));
+    tokens.save(
+        new PasswordResetToken(
+            user.getId(),
+            OpaqueTokens.hash(value),
+            expiresAt,
+            PasswordResetTokenPurpose.INVITATION));
     String link =
         UriComponentsBuilder.fromUri(invitations.url())
             .queryParam("token", value)

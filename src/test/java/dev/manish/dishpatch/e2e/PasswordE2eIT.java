@@ -100,6 +100,21 @@ class PasswordE2eIT extends ApiE2eTest {
         .isEqualTo("CURRENT_PASSWORD_INCORRECT");
   }
 
+  @Test
+  void forgot_repeatedRequests_stayAcceptedPastTheCap() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    signedUp(tenant, email);
+    ApiSession browser = browser(tenant);
+
+    // Past the hourly cap the answer stays the same and no more email is scheduled (KAN-251).
+    for (int i = 0; i < 5; i++) {
+      forgot(browser, email);
+    }
+    mailbox().await("Reset your password", email);
+    browser.signIn(email, PASSWORD);
+  }
+
   /** Signs up a customer through the API and returns their signed-in browser. */
   private ApiSession signedUp(Tenant tenant, String email) {
     ApiSession browser = browser(tenant);

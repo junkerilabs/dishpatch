@@ -1,15 +1,18 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -35,6 +38,8 @@ public class StaffManagement {
   private static final String EMAIL_CONSTRAINT = "uq_users_tenant_id_email";
 
   private final UserRepository users;
+  private final PasswordResetTokenRepository tokens;
+  private final InvitationProperties invitations;
   private final AccountEmails emails;
   private final PasswordEncoder passwordEncoder;
   private final ApplicationEventPublisher events;
@@ -44,6 +49,8 @@ public class StaffManagement {
    * Creates the use cases.
    *
    * @param users the user table
+   * @param tokens invitation tokens, counted for the email caps
+   * @param invitations the invitation email caps
    * @param emails schedules the invitation email
    * @param passwordEncoder hashes the random password an invited account starts with
    * @param events publishes audit events
@@ -51,11 +58,15 @@ public class StaffManagement {
    */
   public StaffManagement(
       UserRepository users,
+      PasswordResetTokenRepository tokens,
+      InvitationProperties invitations,
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
       Clock clock) {
     this.users = users;
+    this.tokens = tokens;
+    this.invitations = invitations;
     this.emails = emails;
     this.passwordEncoder = passwordEncoder;
     this.events = events;
@@ -158,6 +169,14 @@ public class StaffManagement {
   @Transactional
   public User resendInvitation(UUID id) {
     User user = pendingInvitation(id);
+    long recent =
+        tokens.countByUserIdAndPurposeAndCreatedAtAfter(
+            id, PasswordResetTokenPurpose.INVITATION, clock.instant().minus(Duration.ofHours(1)));
+    if (recent >= invitations.maxResendsPerHour()) {
+      throw new DomainException(
+          IdentityErrorCode.INVITATION_RATE_LIMITED,
+          "This invitation was resent too often. Try again later.");
+    }
     emails.scheduleInvitation(user.getId(), clock.instant());
     events.publishEvent(AuditEvent.onUser("USER_INVITATION_RESENT", user.getId()));
     return user;
@@ -177,6 +196,14 @@ public class StaffManagement {
   }
 
   private User createInvitation(String email, String name, Role role) {
+    long recent =
+        tokens.countByPurposeAndCreatedAtAfter(
+            PasswordResetTokenPurpose.INVITATION, clock.instant().minus(Duration.ofDays(1)));
+    if (recent >= invitations.maxPerDay()) {
+      throw new DomainException(
+          IdentityErrorCode.INVITATION_RATE_LIMITED,
+          "Too many invitations were sent today. Try again later.");
+    }
     String normalized = User.normalizeEmail(email);
     if (users.findByEmail(normalized).isPresent()) {
       throw alreadyExists();

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -8,6 +9,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.authorization.AllRequiredFactorsAuthorizationManager;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
@@ -213,6 +215,7 @@ public class SecurityConfiguration {
    * @param accessTokens picks the access-token verifier for a request
    * @param jsonMapper the application's JSON mapper, for the 401, 403 and 429 problem documents
    * @param rateLimits the request rate limits
+   * @param jdbc the database client behind the shared aggregate rate-limit buckets
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
@@ -223,7 +226,8 @@ public class SecurityConfiguration {
       AuthenticationManagerResolver<HttpServletRequest> accessTokens,
       JsonMapper jsonMapper,
       RateLimitProperties rateLimits,
-      PlatformAccessProperties platformAccess)
+      PlatformAccessProperties platformAccess,
+      JdbcClient jdbc)
       throws Exception {
     AuthorizationManager<RequestAuthorizationContext> platformNetwork =
         fromNetworks(platformAccess.matchers());
@@ -308,7 +312,9 @@ public class SecurityConfiguration {
                 .denyAll())
         // After the access token is read, so a signed-in caller is also limited per user.
         .addFilterAfter(
-            new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
+            new RateLimitFilter(
+                rateLimits, problems, new SharedRateLimitBuckets(jdbc), Clock.systemUTC()),
+            BearerTokenAuthenticationFilter.class)
         .build();
   }
 
