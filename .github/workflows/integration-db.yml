@@ -273,16 +273,18 @@ jobs:
           host = host.replace("-pooler.", ".", 1)
           user = urllib.parse.unquote(url.username)
           password = urllib.parse.unquote(url.password)
-          print(f"::add-mask::{password}")
-          # The repository is public, so its logs are too: the host stays out of them as well.
-          print(f"::add-mask::{url.hostname}")
-          print(f"::add-mask::{host}")
           sslmode = urllib.parse.parse_qs(url.query).get("sslmode", ["require"])[0]
           database = url.path.lstrip('/') or 'defaultdb'
+          # Checked before anything is printed: a line break would split the mask command below and
+          # print the rest of the value unmasked.
           values = (url.hostname, host, user, password, sslmode, database)
           if any(ch in value for value in values for ch in "\r\n\0"):
               print("::error::The database secret holds a line break or a null character.")
               raise SystemExit(1)
+          print(f"::add-mask::{password}")
+          # The repository is public, so its logs are too: the host stays out of them as well.
+          print(f"::add-mask::{url.hostname}")
+          print(f"::add-mask::{host}")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"PGHOST={host}\nPGPORT={url.port or 5432}\nPGUSER={user}\n")
               env.write(f"PGPASSWORD={password}\nPGSSLMODE={sslmode}\n")
