@@ -91,7 +91,10 @@ class StaffManagementTest {
     String email = TestData.email();
     given(users.findByEmail(email)).willReturn(Optional.empty());
     given(encoder.encode(any())).willReturn("{noop}x");
-    given(users.saveAndFlush(any())).willThrow(new DataIntegrityViolationException("duplicate"));
+    given(users.saveAndFlush(any()))
+        .willThrow(
+            new DataIntegrityViolationException(
+                "duplicate key value violates unique constraint \"uq_users_tenant_id_email\""));
 
     assertThatThrownBy(() -> staff.invite(caller.getId(), email, "New", Role.STAFF))
         .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));

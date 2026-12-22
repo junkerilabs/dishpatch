@@ -53,6 +53,8 @@ public class User extends TenantOwnedEntity {
 
   private Instant emailVerifiedAt;
 
+  private Instant invitedAt;
+
   // Changed only by the single-statement updates in SignInLockouts, never through the entity, so
   // saving a user loaded earlier cannot undo a count made since. Hibernate reads both columns.
   @Column(insertable = false, updatable = false)
@@ -237,12 +239,31 @@ public class User extends TenantOwnedEntity {
    */
   public void changePassword(String newPasswordHash) {
     passwordHash = Objects.requireNonNull(newPasswordHash, "newPasswordHash");
+    invitedAt = null;
     accessChanged();
     UUID id = getId();
     if (id != null) {
       domainEvents.add(new PasswordChanged(id));
       domainEvents.add(AuditEvent.onUser("PASSWORD_CHANGED", id));
     }
+  }
+
+  /**
+   * Records that the person was invited and has not chosen a password yet.
+   *
+   * @param when the time of the invitation
+   */
+  public void markInvited(Instant when) {
+    invitedAt = Objects.requireNonNull(when, "when");
+  }
+
+  /**
+   * When the person was invited, while they have not yet chosen a password.
+   *
+   * @return the time, or empty when no invitation is pending
+   */
+  public Optional<Instant> getInvitedAt() {
+    return Optional.ofNullable(invitedAt);
   }
 
   /**

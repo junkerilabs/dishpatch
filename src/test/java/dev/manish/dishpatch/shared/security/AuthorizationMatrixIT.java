@@ -279,6 +279,25 @@ class AuthorizationMatrixIT {
       {"point": {"latitude": 40.758, "longitude": -73.9855}}
       """;
 
+  /** A fee tier that passes validation, starting long after any test runs. */
+  private static final String FEE_TIER =
+      """
+      {"currency": "CAD", "foodSubtotalFrom": "25.00", "dishpatchFee": "1.00",
+       "effectiveFrom": "2090-01-01T00:00:00Z"}
+      """;
+
+  /** A processing rate that passes validation, starting long after any test runs. */
+  private static final String PROCESSING_RATE =
+      """
+      {"currency": "CAD", "paymentMethod": "card", "rate": "0.029", "fixedFee": "0.30",
+       "effectiveFrom": "2090-01-01T00:00:00Z"}
+      """;
+
+  private static final String FEES = "/api/v1/platform/fees";
+
+  private static final String LOCATION_RATES =
+      "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/processing-rates";
+
   /**
    * The endpoints, who each one lets through and, for those that take a body, a sample that passes
    * validation. Everyone else gets 401 or 403.
@@ -345,6 +364,47 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/refresh", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/logout", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants",
+              OPERATORS,
+              json("slug", "matrix-%d".formatted(System.nanoTime()), "name", "Matrix Bistro")),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}", OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}",
+              OPERATORS,
+              json("name", "Matrix Bistro")),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/suspend", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/reactivate", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/archive", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/members/invitations",
+              OPERATORS,
+              json("email", TestData.email(), "name", TestData.fullName(), "role", "OWNER")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/role",
+              OPERATORS,
+              json("role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/branding",
+              OPERATORS,
+              json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/plans",
@@ -665,6 +725,14 @@ class AuthorizationMatrixIT {
               EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/payments/onboarding",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/account",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
               PUBLIC,
               json("id", "evt_test", "type", "payment_intent.succeeded")),
@@ -679,7 +747,15 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST, "/api/v1/coupons/{couponId}/archive", EnumSet.of(Caller.OWNER)),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/coupons/{couponId}/restore", EnumSet.of(Caller.OWNER)));
+              HttpMethod.POST, "/api/v1/coupons/{couponId}/restore", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, FEES + "/tiers", OPERATORS),
+          new Endpoint(HttpMethod.POST, FEES + "/tiers", OPERATORS, FEE_TIER),
+          new Endpoint(HttpMethod.PUT, FEES + "/tiers/{id}", OPERATORS, FEE_TIER),
+          new Endpoint(HttpMethod.GET, FEES + "/processing-rates", OPERATORS),
+          new Endpoint(HttpMethod.POST, FEES + "/processing-rates", OPERATORS, PROCESSING_RATE),
+          new Endpoint(HttpMethod.PUT, FEES + "/processing-rates/{id}", OPERATORS, PROCESSING_RATE),
+          new Endpoint(HttpMethod.POST, LOCATION_RATES, OPERATORS, PROCESSING_RATE),
+          new Endpoint(HttpMethod.PUT, LOCATION_RATES + "/{id}", OPERATORS, PROCESSING_RATE));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

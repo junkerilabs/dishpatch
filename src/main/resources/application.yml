@@ -133,6 +133,7 @@ dishpatch:
     cloudinary-url: ${CLOUDINARY_URL:}
     max-size: ${MEDIA_MAX_SIZE:5MB}
     max-dimension: ${MEDIA_MAX_DIMENSION:6000}
+    cloudinary-timeout: ${MEDIA_CLOUDINARY_TIMEOUT:10s}
   location:
     maps:
       # Google Maps keys. The server key geocodes addresses and never leaves the server; without
@@ -292,6 +293,20 @@ dishpatch:
     keyset: ${SECRETS_KEYSET:}
 
   stripe:
+    # Dishpatch's own Stripe account, which reaches each location's connected account (KAN-213,
+    # ADR 0019). No defaults: the application does not start without them. Tests set throwaway
+    # values in src/test/resources/config. See docs/operations/stripe-connect.md.
+    platform:
+      secret-key: ${STRIPE_SECRET_KEY:}
+      publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      connect-webhook-secret: ${STRIPE_CONNECT_WEBHOOK_SECRET:}
+      connect-client-id: ${STRIPE_CONNECT_CLIENT_ID:}
+    # Admin app pages Stripe's hosted onboarding returns the owner to (KAN-214). The location id is
+    # added as ?location=. Returning never means onboarding is finished; Stripe's status decides.
+    connect:
+      onboarding-return-url: ${STRIPE_ONBOARDING_RETURN_URL:http://localhost:5173/settings/payments}
+      onboarding-refresh-url: ${STRIPE_ONBOARDING_REFRESH_URL:http://localhost:5173/settings/payments/refresh}
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s
@@ -454,6 +469,16 @@ springdoc:
     # Relative to wherever the API is served, so the document is the same in every environment.
     servers:
       - url: /
+
+---
+# The first-operator command (KAN-164): no web server, and the command stops the application once
+# the operator exists. See OperatorSetupConfiguration for how to run it.
+spring:
+  config:
+    activate:
+      on-profile: create-operator
+  main:
+    web-application-type: none
 
 ---
 # Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` reads the same

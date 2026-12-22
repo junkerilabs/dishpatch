@@ -4,6 +4,7 @@ import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyReward;
 import dev.manish.dishpatch.loyalty.domain.Reward;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
@@ -37,6 +39,16 @@ public interface LoyaltyRewardRepository extends Repository<LoyaltyReward, UUID>
    * @return the reward, or empty when the current tenant has none with that id
    */
   Optional<LoyaltyReward> findById(UUID id);
+
+  /**
+   * Finds a reward and locks it until the transaction ends, so redemptions of one reward run one at
+   * a time and each counts the ones committed before it against the reward's caps.
+   *
+   * @param id the reward's id
+   * @return the reward, or empty when the current tenant has none with that id
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<LoyaltyReward> findLockedById(UUID id);
 
   /**
    * A page of rewards that match the filters. The status is worked out in the query, in the same

@@ -7,12 +7,12 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  * written to the audit log.
  */
 public class StaffManagement {
+
+  private static final String EMAIL_CONSTRAINT = "uq_users_tenant_id_email";
 
   private final UserRepository users;
   private final AccountEmails emails;
@@ -73,7 +75,24 @@ public class StaffManagement {
   @Transactional(readOnly = true)
   public Page<User> list(UUID callerId, UserSearch search, Pageable pageable) {
     callerRole(callerId);
-    Page<User> page = users.search(search.role(), search.status(), search.pattern(), pageable);
+    return search(search, pageable);
+  }
+
+  /**
+   * A page of the bound tenant's users, for a platform operator, who is not one of its staff.
+   *
+   * @param search the filters
+   * @param pageable the page, already checked against the sort allow-list
+   * @return the users
+   */
+  @Transactional(readOnly = true)
+  public Page<User> listForPlatform(UserSearch search, Pageable pageable) {
+    return search(search, pageable);
+  }
+
+  private Page<User> search(UserSearch search, Pageable pageable) {
+    Page<User> page =
+        users.search(search.role(), search.status(), search.pattern(), search.invited(), pageable);
     // Loads the roles inside the transaction, in one batch, for the response.
     page.forEach(User::getRoles);
     return page;
@@ -108,22 +127,78 @@ public class StaffManagement {
    */
   @Transactional
   public User invite(UUID callerId, String email, String name, Role role) {
-    Role callerRole = callerRole(callerId);
-    requireStaffRoleWithin(role, callerRole);
+    requireStaffRoleWithin(role, callerRole(callerId));
+    return createInvitation(email, name, role);
+  }
+
+  /**
+   * Invites a person on behalf of a platform operator, who may give any staff role, owner included,
+   * such as a new restaurant's first owner (KAN-157).
+   *
+   * @param email the person's email
+   * @param name the name people read
+   * @param role staff, manager or owner
+   * @return the invited user
+   * @throws DomainException with {@code ACCESS_DENIED} for a role that is not a staff role, or
+   *     {@code USER_ALREADY_EXISTS} for an email with an account
+   */
+  @Transactional
+  public User inviteForPlatform(String email, String name, Role role) {
+    requireStaffRoleWithin(role, Role.OWNER);
+    return createInvitation(email, name, role);
+  }
+
+  /**
+   * Sends a pending invitation again, with a new link; the old link stops working.
+   *
+   * @param id the invited user
+   * @return the user
+   * @throws DomainException with {@code INVITATION_NOT_PENDING} once they chose a password
+   */
+  @Transactional
+  public User resendInvitation(UUID id) {
+    User user = pendingInvitation(id);
+    emails.scheduleInvitation(user.getId(), clock.instant());
+    events.publishEvent(AuditEvent.onUser("USER_INVITATION_RESENT", user.getId()));
+    return user;
+  }
+
+  /**
+   * Withdraws a pending invitation; the account, never used, is removed with its link.
+   *
+   * @param id the invited user
+   * @throws DomainException with {@code INVITATION_NOT_PENDING} once they chose a password
+   */
+  @Transactional
+  public void revokeInvitation(UUID id) {
+    User user = pendingInvitation(id);
+    users.delete(user);
+    events.publishEvent(AuditEvent.onUser("USER_INVITATION_REVOKED", id));
+  }
+
+  private User createInvitation(String email, String name, Role role) {
     String normalized = User.normalizeEmail(email);
     if (users.findByEmail(normalized).isPresent()) {
       throw alreadyExists();
     }
     String unusable = passwordEncoder.encode(OpaqueTokens.generate());
-    User saved;
-    try {
-      saved = users.saveAndFlush(new User(normalized, unusable, name.strip(), role));
-    } catch (DataIntegrityViolationException e) {
-      throw alreadyExists();
-    }
+    User invited = new User(normalized, unusable, name.strip(), role);
+    invited.markInvited(clock.instant());
+    User saved =
+        UniqueConstraints.save(
+            () -> users.saveAndFlush(invited), EMAIL_CONSTRAINT, StaffManagement::alreadyExists);
     emails.scheduleInvitation(saved.getId(), clock.instant());
     events.publishEvent(AuditEvent.onUser("USER_INVITED", saved.getId()));
     return saved;
+  }
+
+  private User pendingInvitation(UUID id) {
+    User user = load(id);
+    if (user.getInvitedAt().isEmpty()) {
+      throw new DomainException(
+          IdentityErrorCode.INVITATION_NOT_PENDING, "The person already chose a password");
+    }
+    return user;
   }
 
   /**
@@ -139,9 +214,26 @@ public class StaffManagement {
   public User changeRole(UUID callerId, UUID id, Role role) {
     Role callerRole = callerRole(callerId);
     requireNotSelf(callerId, id);
-    requireStaffRoleWithin(role, callerRole);
+    return applyRole(callerRole, id, role);
+  }
+
+  /**
+   * Changes a user's staff role on behalf of a platform operator, with the same rules as for an
+   * owner: staff roles only, and the restaurant keeps an active owner (KAN-157).
+   *
+   * @param id the user
+   * @param role staff, manager or owner
+   * @return the user
+   */
+  @Transactional
+  public User changeRoleForPlatform(UUID id, Role role) {
+    return applyRole(Role.OWNER, id, role);
+  }
+
+  private User applyRole(Role authority, UUID id, Role role) {
+    requireStaffRoleWithin(role, authority);
     User user = load(id);
-    requireWithin(user, callerRole);
+    requireWithin(user, authority);
     if (user.getStaffRole().filter(Role.OWNER::equals).isPresent() && role != Role.OWNER) {
       requireAnotherOwner(user);
     }

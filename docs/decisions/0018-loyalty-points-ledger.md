@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131; public program
   and quotes KAN-122; member self-service KAN-125; members, adjustments and ledger lists KAN-127,
-  KAN-128
+  KAN-128; points on orders KAN-123, KAN-124 (BR-015)
 
 ## Context
 
@@ -37,7 +37,8 @@ earns. The rules:
    `DELETE` and `TRUNCATE` for every user; a mistake is put right with a new row. Everything a row
    points at, and the member it belongs to, is `ON DELETE RESTRICT` (ADR 0011).
 2. **Each type has a sign.** Earns, bonuses and restored redemptions are positive; redemptions,
-   reversed earns and expiry are negative; adjustments go either way. Zero is never stored. A
+   reversed earns and signup bonuses, points owed paid back (`OWED_RECOVERY`) and expiry are
+   negative; adjustments go either way. Zero is never stored. A
    `CHECK` holds this in the database and `LedgerEntry.Type` in code.
 3. **One posting per cause.** A row's cause is `(source_type, source_id)`: the order, the refund,
    the adjustment, the job run or the member. `source_key` tells apart rows of one type from one
@@ -56,13 +57,18 @@ earns. The rules:
    activity read-only, so saving a member loaded earlier can never undo a posting. A check
    (`LoyaltyLedger.balanceMismatches`) lists members whose balance differs from the sum of their
    rows; the nightly job (KAN-132) runs it and reports any.
-6. **What else a row moves.** Lifetime points: earns, bonuses and adjustments raise them, reversed
-   earns and negative adjustments lower them, never below zero. Activity, which restarts the expiry
-   clock: earns, bonuses, adjustments and redemptions. Qualifying points, which decide the tier:
-   earns, campaign and birthday bonuses and reversed earns, within the tier window.
+6. **What else a row moves.** Lifetime points: earns, bonuses and adjustments raise them; reversed
+   earns and signup bonuses, points owed paid back and negative adjustments lower them, never below
+   zero. Activity, which restarts the expiry clock: earns, bonuses, adjustments and redemptions.
+   Qualifying points, which decide the tier: earns, campaign and birthday bonuses, reversed earns
+   and points owed paid back, within the tier window. A reversed signup bonus
+   (`SIGNUP_BONUS_REVERSAL`) leaves them alone, as the bonus never counted.
 7. **Catalog rows are archived, not deleted.** Tiers, rewards and campaigns have an `archived_at`
    and a `version`, so the ledger, members and orders keep pointing at them. Types and states are
    `text` with a `CHECK`.
+8. **A row is reversed at most once.** A reversal row names the row it reverses in
+   `reverses_entry_id`, and a partial unique index on that column (V442.1) refuses a second one,
+   whichever cancel or refund tries.
 
 ### Rules engine
 
@@ -233,6 +239,64 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   passed back as `cursor` with a `size` of 1 to 100 (20 by default). Staff notes and who made a
   change are never shown.
 
+### Points on orders (KAN-123, KAN-124, BR-015)
+
+The order and payment modules call `LoyaltyOrders`, the module's public API; loyalty never listens
+to their events (ADR 0002). Every method is safe to repeat. Loyalty keeps its own record of each
+member order in `loyalty_orders` (V442.1): the order, member and location, what was spent and taken
+off, the earn breakdown as worked out at placement (`jsonb`, the rules engine's `EarnBreakdown`),
+whether it was the member's first order, and a status, `PLACED`, `EARNED` or `REVERSED`. The
+order table needs no loyalty columns.
+
+- **`place`, at checkout, in the order's transaction** (`Propagation.MANDATORY`, after the order
+  row is written). Guests, members who left and locations where the program does not run record
+  nothing and spend nothing; for them a choice of points or a reward is an error. For a member it
+  makes the member if needed, locks the member's row, locks the chosen reward's row, decides
+  whether this is the first order (no `loyalty_orders` row that is not `REVERSED`) under the member
+  lock, and then asks `LoyaltyQuotes.quote` with the same request, so the order spends and promises
+  exactly what the quote showed. Unlike the quote, a choice that cannot be used is refused with a
+  `LoyaltyErrorCode` (422): the pay-with-points codes, `LOYALTY_INSUFFICIENT_POINTS`,
+  `LOYALTY_REWARD_AND_POINTS`, `LOYALTY_REWARD_UNAVAILABLE` (the detail says why), and
+  `LOYALTY_PROGRAM_OFF`, `LOYALTY_SIGN_IN_REQUIRED` or `LOYALTY_MEMBERSHIP_LEFT`. It posts one
+  `REDEEM` row (key: the order) and returns the discount as `Money`, rounded down, for the order
+  module to apply through the shared pricing, with the points spent and the promised breakdown.
+  Two orders at once from one member take turns on the member lock, so only one can be the first
+  order and the second sees the balance the first left; two members at once take turns on the
+  reward lock, so the reward's caps count every redemption committed before them.
+- **`earn`, when the order earns.** Kept from legacy: an online order earns when it is paid, a cash
+  order when it is delivered or picked up; the order module decides which and calls this once.
+  Under the order record's lock it posts the promised rows (`EARN`, one `CAMPAIGN_BONUS` per
+  campaign), pays the signup bonus with the member's first earning order, pays back points owed,
+  refreshes the member's tier (`TierRefresh.refreshMember`) and marks the order `EARNED`, all in
+  one transaction. Promised points are kept even if the program changes or is switched off before
+  the order earns; the signup bonus is paid only while the program still offers one at the
+  order's location. A member who left by then earns nothing and the order stays `PLACED`. An order
+  already `EARNED` or `REVERSED` earns nothing more.
+- **`cancel` (cancel or abandonment) and `refund(orderId, refundId, fullRefund)`.** BR-015,
+  approved 2026-12-21: any refund, partial or full, and a cancel or abandonment take back
+  everything the order earned: its earn, campaign bonuses and the signup bonus if it paid it.
+  Spent points (a reward or pay with points) are given back on a cancel, an abandonment or a full
+  refund, never on a partial refund. Spent points go back first, so the take-back can use them.
+  Each reversal row points at the row it reverses; a cancel's rows name the order as their cause,
+  a refund's name the refund. A refund before the order earned means it never earns. A second
+  refund takes nothing more; a full refund after a partial one still gives the spent points back,
+  once.
+- **Points owed.** A take-back never takes the balance below zero: each reversal row records what
+  was actually taken, and the rest is added to `loyalty_members.points_owed` (and recorded on the
+  order's `points_owed`). The signup bonus is taken back first, so what cannot be covered is
+  earned points where possible; any part of the bonus still uncovered is kept apart in
+  `loyalty_members.bonus_points_owed`. The next orders that earn post their rows in full and then
+  pay back what is owed: earned points first, as `OWED_RECOVERY`, which counts toward the tier
+  like the reversed earn it completes, then the bonus part, as a `SIGNUP_BONUS_REVERSAL` with no
+  row to point at, which leaves the qualifying points alone as the bonus never counted. The member
+  list, a member's page and `/me` show `pointsOwed`. Known shortcut: while points are owed,
+  qualifying points still include the earned points that could not be taken back, until earnings
+  pay them back.
+- **Placing an order twice.** A second `place` for the same order returns what the first recorded
+  and spends nothing more; the member lock makes a repeat wait for the first call.
+- **Signup bonus.** Paid once per member, with their first order that earns points (key: the
+  member), and taken back with that order. A bonus taken back is not paid again.
+
 ### Legacy mistakes fixed
 
 | Legacy behaviour | Here | Where |
@@ -246,18 +310,23 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 | Stats counted UTC days and dropped the `to` day | Local days in the caller's time zone, `to` inclusive | `LoyaltyStats` (KAN-126) |
 | Active members counted members who only lost points | Only earning, bonuses, adjustments and spending count | `LoyaltyStatsQueries` (KAN-126) |
 | A balance could be changed by a stale save of the user row | Balance columns are read-only to JPA; one conditional statement moves them | `LoyaltyMember`, `MemberBalances`, this change |
-| Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; counted in `ProgramReads` (KAN-122); placement KAN-123 |
+| Reward caps counted reversed redemptions, and two checkouts at once could both buy the last one | `Reward.Check` takes only redemptions that were not reversed; placement locks the reward before counting | `ProgramReads` (KAN-122), `LoyaltyOrderService` (KAN-124) |
 | Without a location, the member catalog hid every reward limited to some locations | Listed and marked as limited to some locations; hidden only at a location it is not offered at | `Reward.refusal`, `LoyaltyMembership` (KAN-125) |
 | The quote and the member catalog counted redemptions with one query per reward | One query per catalog | `ProgramReads` (KAN-122) |
-| First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock | Lock here; the order hook comes with KAN-123 |
-| The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | KAN-124 |
+| First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock at placement | `LoyaltyOrderService` (KAN-123) |
+| The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | `LoyaltyOrderService` (KAN-124) |
+| A partial refund took back a share of points by the order total, tip and fees included | Any refund takes back everything the order earned (BR-015) | `LoyaltyOrderService` (KAN-124) |
+| The nightly reconcile reversed a partial refund before crediting, so an order refunded before it earned still earned | A refund before the order earned means it never earns | `LoyaltyOrderService` (KAN-124) |
+| A take-back stopped at the balance and the rest was lost | The rest is owed and paid back from later earnings | `LoyaltyOrderService`, V442.1 (KAN-124) |
 | Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |
 | A reward that had been used was archived but one never used was deleted | Always archived; restore brings it back paused | `LoyaltyRewards`, `LoyaltyCampaigns` |
 
 ## Consequences
 
 - A retried order or payment hook cannot award or spend points twice, and two redemptions against
-  one balance cannot overspend it; `LoyaltyLedgerIT` races both on two threads.
+  one balance cannot overspend it; `LoyaltyLedgerIT` races both on two threads. `LoyaltyOrdersIT`
+  races two placements against one balance, two first orders and two members for a reward's last
+  redemption, and covers earning, BR-015 take-backs and points owed.
 - The table-driven tests per rule and for the rules together (`EarnRulesTest`, `CampaignTest`,
   `RewardTest`, `ProgramTermsTest`, `TierTest`) pin the rounding; JaCoCo holds `loyalty.domain`
   to 90% line coverage.

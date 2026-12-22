@@ -53,7 +53,7 @@ on hold until loyalty returns.
 | BR-012 | Fix | Approved |
 | BR-013 | Fix | Answered |
 | BR-014 | Keep | Answered |
-| BR-015 | Defer | Deferred |
+| BR-015 | Defer | Approved |
 | BR-016 | Keep | Answered |
 | BR-017 | Fix | Answered |
 | BR-018 | Keep | Answered |
@@ -263,10 +263,22 @@ on hold until loyalty returns.
 
 - **Kind:** question
 - **Status:** deferred (2026-12-19): on hold until loyalty (KAN-12) is reintroduced.
+- **Status:** approved (2026-12-21): any refund, partial or full, takes back all the points the
+  order earned; spent points that cannot be taken back become points owed.
 - **Question:** how does a partial refund take back loyalty points? Moved here from the legacy
   review.
 - **Story:** KAN-124 (deferred with the loyalty epic KAN-12); answered when loyalty is picked up
 - **Recommendation (2026-12-18):** Defer: no recommendation until the loyalty epic (KAN-12) is picked up. Legacy takes points back for partial refunds in `services/loyalty.service.ts:873-888`, which is the starting point then.
+- **Decision (2026-12-21):** the product owner chose to take back everything, to stop partial
+  refunds being used to keep points after getting money back. Any refund of an order, partial or
+  full, and a cancel or abandonment, takes back all the points the order earned: its base points,
+  campaign bonuses and the signup bonus if that order paid it. Points spent on the order (a reward
+  or pay with points) are given back on a cancel, an abandonment or a full refund, never on a
+  partial refund. When the take-back is bigger than the balance because the member already spent
+  the points, the balance goes to zero, the reversal row records what was taken, and the rest is
+  recorded as points owed; the member's next earnings pay the points owed back first, and the
+  balance never goes below zero. A refund before the order earned means it never earns. Built in
+  KAN-124 (`LoyaltyOrders.refund`, ADR 0018); tests in `LoyaltyOrdersIT`.
 
 ### BR-016: Sign-in when the bot check provider is down
 
