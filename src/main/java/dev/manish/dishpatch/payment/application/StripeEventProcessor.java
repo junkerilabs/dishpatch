@@ -30,6 +30,7 @@ public class StripeEventProcessor {
   private final PaymentSettlement settlement;
   private final RefundSettlement refunds;
   private final Disputes disputes;
+  private final PaymentCharges charges;
   private final PaymentAccountSync accounts;
   private final Clock clock;
 
@@ -41,6 +42,7 @@ public class StripeEventProcessor {
    * @param settlement applies payment reports
    * @param refunds applies refund reports
    * @param disputes applies dispute reports
+   * @param charges applies charge and application fee reports
    * @param accounts applies connected account reports
    * @param clock when an event finished
    */
@@ -50,6 +52,7 @@ public class StripeEventProcessor {
       PaymentSettlement settlement,
       RefundSettlement refunds,
       Disputes disputes,
+      PaymentCharges charges,
       PaymentAccountSync accounts,
       Clock clock) {
     this.events = events;
@@ -57,6 +60,7 @@ public class StripeEventProcessor {
     this.settlement = settlement;
     this.refunds = refunds;
     this.disputes = disputes;
+    this.charges = charges;
     this.accounts = accounts;
     this.clock = clock;
   }
@@ -88,11 +92,9 @@ public class StripeEventProcessor {
           case StripeEvents.Data.PaymentUpdate update ->
               settlement.settle(update.payment()) != Settlement.UNKNOWN;
           case StripeEvents.Data.DisputeUpdate update -> disputes.report(update.dispute());
-          case StripeEvents.Data.ChargeUpdate charge ->
-              charge
-                  .applicationFeeId()
-                  .map(feeId -> settlement.applicationFee(charge.paymentIntentId(), feeId))
-                  .orElse(false);
+          case StripeEvents.Data.ChargeUpdate charge -> charges.report(charge);
+          case StripeEvents.Data.ApplicationFeeCreated fee ->
+              charges.applicationFee(fee.chargeId(), fee.applicationFeeId());
           case StripeEvents.Data.RefundUpdate update ->
               refunds.settle(update.refund()) != RefundSettlement.Outcome.UNKNOWN;
           case StripeEvents.Data.AccountUpdate update ->

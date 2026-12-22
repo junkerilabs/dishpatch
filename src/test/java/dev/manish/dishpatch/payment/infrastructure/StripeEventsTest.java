@@ -215,22 +215,46 @@ class StripeEventsTest {
   }
 
   @Test
-  void chargeEvents_readThePaymentAndItsApplicationFee() {
+  void chargeEvents_readThePaymentItsApplicationFeeAndBalanceTransaction() {
     assertThat(
             events.read(
                 "charge.succeeded",
                 payload(
                     """
                     {"id":"ch_1","object":"charge","payment_intent":"pi_1",\
-                    "application_fee":"fee_1"}\
+                    "application_fee":"fee_1","balance_transaction":"txn_1"}\
                     """)))
-        .isEqualTo(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.of("fee_1")));
+        .isEqualTo(
+            new StripeEvents.Data.ChargeUpdate(
+                "pi_1", "ch_1", Optional.of("fee_1"), Optional.of("txn_1")));
     assertThat(
             events.read(
                 "charge.updated",
-                payload("{\"id\":\"ch_1\",\"object\":\"charge\",\"payment_intent\":\"pi_1\"}")))
-        .isEqualTo(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.empty()));
-    assertThat(events.read("charge.succeeded", payload("{\"id\":\"ch_1\",\"object\":\"charge\"}")))
+                payload(
+                    """
+                    {"id":"ch_1","object":"charge","payment_intent":"pi_1"}\
+                    """)))
+        .isEqualTo(
+            new StripeEvents.Data.ChargeUpdate("pi_1", "ch_1", Optional.empty(), Optional.empty()));
+    assertThat(
+            events.read(
+                "charge.succeeded",
+                payload(
+                    """
+                    {"id":"ch_1","object":"charge"}\
+                    """)))
         .isEqualTo(new StripeEvents.Data.Other());
+  }
+
+  @Test
+  void applicationFeeEvents_nameTheChargeAndTheFee() {
+    assertThat(
+            events.read(
+                "application_fee.created",
+                payload(
+                    """
+                    {"id":"fee_1","object":"application_fee","charge":"ch_1","amount":100}\
+                    """)))
+        .isEqualTo(new StripeEvents.Data.ApplicationFeeCreated("ch_1", "fee_1"));
   }
 }

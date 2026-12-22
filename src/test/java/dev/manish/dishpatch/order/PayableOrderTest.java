@@ -57,6 +57,15 @@ class PayableOrderTest {
   private static PayableOrder payable(Money total, Money fee) {
     UUID id = UUID.randomUUID();
     return new PayableOrder(
-        id, id, "MS-1", Optional.empty(), OrderStatus.PENDING, true, true, total, fee);
+        id,
+        id,
+        "MS-1",
+        Optional.empty(),
+        OrderStatus.PENDING,
+        true,
+        true,
+        total,
+        fee,
+        Money.zero(total.currency()));
   }
 }

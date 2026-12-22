@@ -178,7 +178,8 @@ public class PaymentIntents {
                   intent.id(),
                   intent.status(),
                   order.total(),
-                  order.dishpatchFee())));
+                  order.dishpatchFee(),
+                  order.estimatedProcessingFee())));
     } catch (DataIntegrityViolationException alreadySaved) {
       return payments
           .findFirstByOrderIdOrderByAttemptDesc(order.id())
