@@ -177,7 +177,9 @@ jobs:
         || format('integration-db-{0}', needs.pick.outputs.database) }}
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # A run usually takes 15 to 25 minutes, but at busy times a free server answers slowly and the
+    # same tests have taken over 40 minutes while passing. The limit only stops a run that hangs.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
