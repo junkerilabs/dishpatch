@@ -459,7 +459,7 @@ public class OperatorSignInService {
   }
 
   private DomainException refused(String action, String email) {
-    audit(action, Outcome.FAILURE, "email", email.isEmpty() ? "-" : email, null);
+    audit(action, Outcome.FAILURE, "email", email, null);
     return new DomainException(
         IdentityErrorCode.INVALID_CREDENTIALS, "The email or password is incorrect.");
   }

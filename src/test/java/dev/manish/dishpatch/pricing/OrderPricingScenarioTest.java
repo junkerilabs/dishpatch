@@ -26,8 +26,11 @@ class OrderPricingScenarioTest {
   private static final String LINE_ITEMS = "/scenarios/pricing/line-items.csv";
   private static final String ORDER_TOTALS = "/scenarios/pricing/order-totals.csv";
   private static final String ORDER_QUOTES = "/scenarios/pricing/order-quotes.csv";
+  private static final String ORDER_QUOTES_CORRECTED =
+      "/scenarios/pricing/order-quotes-corrected.csv";
   private static final String TAX = "/scenarios/tax/tax.csv";
   private static final String TIPS = "/scenarios/tips/tips.csv";
+  private static final String TIPS_CORRECTED = "/scenarios/tips/tips-corrected.csv";
   private static final String DELIVERY_FEES = "/scenarios/delivery-fees/delivery-fees.csv";
 
   private final OrderPricing pricing = new OrderPricing();
@@ -77,10 +80,10 @@ class OrderPricingScenarioTest {
 
   @Tag("corrected-expectation")
   @ParameterizedTest(name = "{0}")
-  @CsvFileSource(resources = ORDER_QUOTES, numLinesToSkip = 1)
+  @CsvFileSource(resources = ORDER_QUOTES_CORRECTED, numLinesToSkip = 1)
   void orderQuotesCorrectedByDecisionLog(ArgumentsAccessor row) {
-    ScenarioColumns columns = ScenarioColumns.of(ORDER_QUOTES);
-    assumeTrue(!"keep".equals(columns.get(row, "verdict")));
+    ScenarioColumns columns = ScenarioColumns.of(ORDER_QUOTES_CORRECTED);
+    assertThat(columns.get(row, "verdict")).isEqualTo("fix");
     assertQuote(columns, row);
   }
 
@@ -106,10 +109,10 @@ class OrderPricingScenarioTest {
 
   @Tag("corrected-expectation")
   @ParameterizedTest(name = "{0}")
-  @CsvFileSource(resources = TIPS, numLinesToSkip = 1)
+  @CsvFileSource(resources = TIPS_CORRECTED, numLinesToSkip = 1)
   void tipsCorrectedByDecisionLog(ArgumentsAccessor row) {
-    ScenarioColumns columns = ScenarioColumns.of(TIPS);
-    assumeTrue(!"keep".equals(columns.get(row, "verdict")));
+    ScenarioColumns columns = ScenarioColumns.of(TIPS_CORRECTED);
+    assertThat(columns.get(row, "verdict")).isEqualTo("fix");
     assertTip(columns, row);
   }
 

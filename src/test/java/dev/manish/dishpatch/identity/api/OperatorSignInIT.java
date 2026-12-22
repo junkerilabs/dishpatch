@@ -512,6 +512,10 @@ class OperatorSignInIT {
     mvc.perform(post("%s/logout".formatted(AUTH)).with(csrf())).andExpect(status().isNoContent());
     mvc.perform(post("%s/refresh".formatted(AUTH)).with(csrf()))
         .andExpect(status().isUnauthorized());
+    Cookie blank = new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, " ");
+    refresh(blank).andExpect(status().isUnauthorized());
+    mvc.perform(post("%s/logout".formatted(AUTH)).cookie(blank).with(csrf()))
+        .andExpect(status().isNoContent());
     mvc.perform(get("%s/csrf".formatted(AUTH))).andExpect(status().isNoContent());
   }
 
