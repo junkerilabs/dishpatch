@@ -328,8 +328,8 @@ Only a platform operator can, signed in with the second step and from an allowed
 3. The audit log records `LOCATION_FEE_PAYER_CHANGED` with the old and new values and the operator.
    The owner sees the setting, read-only, on their fees page.
 
-The setting is stored for new orders. Order pricing starts reading it with the order fee snapshot
-(KAN-230); until then it changes only the preview.
+The setting is stored on the location. Order pricing starts reading it with the order fee snapshot
+(KAN-230), so until then changing it affects only the preview, not what customers pay.
 
 ## Background task backlog
 
