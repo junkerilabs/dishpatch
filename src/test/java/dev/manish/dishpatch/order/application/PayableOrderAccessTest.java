@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.order.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -10,11 +12,18 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Limit;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class PayableOrderAccessTest {
@@ -85,5 +94,98 @@ class PayableOrderAccessTest {
     reader.markPaid(orderId);
 
     verify(statuses).recordPaymentReceived(orderId);
+  }
+
+  @Test
+  void refundable_carriesTheStoredAmountsAndEachLine() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    UUID lineId = UUID.randomUUID();
+    ReflectionTestUtils.setField(order.getLines().get(0), "id", lineId);
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    RefundableOrder refundable = reader.refundable(orderId).orElseThrow();
+
+    assertThat(refundable.total()).isEqualTo(Money.of("2.50", "USD"));
+    assertThat(refundable.refunded()).isEqualTo(Money.of("0", "USD"));
+    assertThat(refundable.lines())
+        .singleElement()
+        .satisfies(line -> {
+          assertThat(line.lineId()).isEqualTo(lineId);
+          assertThat(line.unitPrice()).isEqualTo(Money.of("2.50", "USD"));
+          assertThat(line.quantity()).isOne();
+          assertThat(line.refundedUnits()).isZero();
+        });
+    assertThat(reader.refundable(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void recordRefund_savesTheRefundedOrder() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    order.recordPaymentReceived();
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    reader.recordRefund(orderId, Money.of("1.00", "USD"), Map.of(), false);
+
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
+    verify(orders).saveAndFlush(order);
+    UUID missing = UUID.randomUUID();
+    Money one = Money.of("1.00", "USD");
+    assertThatThrownBy(() -> reader.recordRefund(missing, one, Map.of(), false))
+        .isInstanceOf(DomainException.class);
+  }
+
+  @Test
+  void awaitingPayment_readsTheOldestUnpaidOnlineOrders() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    Instant cutoff = Instant.parse("2027-03-15T04:00:00Z");
+    when(orders.findAwaitingPaymentPlacedBefore(cutoff, Limit.of(10))).thenReturn(List.of(order));
+
+    assertThat(reader.awaitingPaymentSince(cutoff, 10))
+        .extracting(PayableOrder::id)
+        .containsExactly(orderId);
+  }
+
+  @Test
+  void cancelUnpaid_cancelsOnlyOrdersStillWaitingForTheirPayment() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    assertThat(reader.cancelUnpaid(orderId, "never paid")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.CANCELLED, "never paid");
+
+    order.recordPaymentReceived();
+    assertThat(reader.cancelUnpaid(orderId, "never paid")).isFalse();
+    UUID missing = UUID.randomUUID();
+    assertThatThrownBy(() -> reader.cancelUnpaid(missing, "never paid"))
+        .isInstanceOf(DomainException.class);
+  }
+
+  @Test
+  void startPreparingPaid_movesOnlyPendingPaidOrders_once() {
+    Order order =
+        saved(
+            OrderFixtures.customerPickupPaidOnline(location, customer, UUID.randomUUID(), "MS-9"));
+    when(orders.findById(orderId)).thenReturn(Optional.of(order));
+
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isFalse();
+
+    order.recordPaymentReceived();
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.PREPARING, "recovered");
+
+    order.moveTo(OrderStatus.PREPARING);
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isFalse();
+    verify(statuses, times(1)).changeBySystem(orderId, OrderStatus.PREPARING, "recovered");
+    UUID missing = UUID.randomUUID();
+    assertThatThrownBy(() -> reader.startPreparingPaid(missing, "recovered"))
+        .isInstanceOf(DomainException.class);
   }
 }

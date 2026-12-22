@@ -35,7 +35,8 @@ import org.testcontainers.utility.MountableFile;
 /**
  * The staging and production broker configuration (KAN-205) with a throwaway certificate: clients
  * connect only over TLS, each printer reads only its own command topic, and the worker role sends
- * jobs and reads replies without the "#" it has in local development.
+ * jobs and reads replies without the "#" it has in local development. The optional plain listener
+ * for printers without TLS stays closed unless turned on, and then admits printers only.
  */
 class DeployBrokerIT {
 
@@ -50,6 +51,7 @@ class DeployBrokerIT {
   @TempDir static Path certificates;
 
   private static GenericContainer<?> broker;
+  private static GenericContainer<?> plainBroker;
   private static KeyStore keyStore;
 
   @BeforeAll
@@ -62,18 +64,34 @@ class DeployBrokerIT {
     Key key = keyStore.getKey("broker", STORE_PASSWORD);
     Files.writeString(privkey, pem("PRIVATE KEY", key.getEncoded()));
 
-    broker =
+    broker = brokerContainer(fullchain, privkey, false);
+    broker.start();
+    plainBroker = brokerContainer(fullchain, privkey, true);
+    plainBroker.start();
+  }
+
+  /**
+   * The broker as deploy/compose.yaml runs it, and with {@code plainPrinters} as
+   * deploy/compose.plain-printers.yaml adds the plain 1883 listener for printers.
+   */
+  private static GenericContainer<?> brokerContainer(
+      Path fullchain, Path privkey, boolean plainPrinters) {
+    GenericContainer<?> container =
         new GenericContainer<>(MosquittoContainer.IMAGE)
             .withEnv("MQTT_WORKER_USERNAME", WORKER)
             .withEnv("MQTT_WORKER_PASSWORD", WORKER_PASSWORD)
             .withEnv(
                 "MQTT_PRINTER_ACCOUNTS",
                 "%s:%s %s:%s".formatted(PRINTER, PRINTER_PASSWORD, OTHER_PRINTER, PRINTER_PASSWORD))
+            .withEnv("MQTT_PLAIN_PRINTER_LISTENER", String.valueOf(plainPrinters))
             .withCopyFileToContainer(
                 MountableFile.forHostPath("deploy/mosquitto/mosquitto.conf"),
                 "/mosquitto/config/mosquitto.conf")
             .withCopyFileToContainer(
                 MountableFile.forHostPath("deploy/mosquitto/acl"), "/mosquitto/config/acl")
+            .withCopyFileToContainer(
+                MountableFile.forHostPath("deploy/mosquitto/printer-plain.conf"),
+                "/mosquitto/config/printer-plain.conf")
             .withCopyFileToContainer(
                 MountableFile.forHostPath("docker/mosquitto/start.sh"),
                 "/mosquitto/config/start.sh")
@@ -84,16 +102,21 @@ class DeployBrokerIT {
                 MountableFile.forHostPath(privkey, 0644), "/mosquitto/certs/privkey.pem")
             .withCreateContainerCmdModifier(
                 cmd -> cmd.withEntrypoint("/bin/sh", "/mosquitto/config/start.sh"))
-            .withExposedPorts(8883)
-            .waitingFor(Wait.forListeningPort())
+            // 1883 is mapped either way, so a test can show it is closed when not turned on.
+            .withExposedPorts(8883, 1883)
             .withStartupTimeout(Duration.ofSeconds(60));
-    broker.start();
+    return plainPrinters
+        ? container.waitingFor(Wait.forListeningPorts(8883, 1883))
+        : container.waitingFor(Wait.forListeningPorts(8883));
   }
 
   @AfterAll
   static void stop() {
     if (broker != null) {
       broker.stop();
+    }
+    if (plainBroker != null) {
+      plainBroker.stop();
     }
   }
 
@@ -160,7 +183,75 @@ class DeployBrokerIT {
         .isInstanceOf(RuntimeException.class);
   }
 
+  @Test
+  void plainPort_isClosed_unlessTurnedOn() {
+    Mqtt3BlockingClient plain = plainClient(broker, PRINTER);
+
+    assertThatThrownBy(() -> signIn(plain, PRINTER, PRINTER_PASSWORD))
+        .isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void plainPort_whenTurnedOn_carriesEachPrintersOwnJobs() throws Exception {
+    Mqtt3BlockingClient worker = connect(plainBroker, WORKER, WORKER_PASSWORD);
+    Mqtt3BlockingClient printer = plainClient(plainBroker, PRINTER);
+    Mqtt3BlockingClient other = plainClient(plainBroker, OTHER_PRINTER);
+    signIn(printer, PRINTER, PRINTER_PASSWORD);
+    signIn(other, OTHER_PRINTER, PRINTER_PASSWORD);
+    try (Mqtt3Publishes workerInbox = worker.publishes(MqttGlobalPublishFilter.ALL);
+        Mqtt3Publishes printerInbox = printer.publishes(MqttGlobalPublishFilter.ALL);
+        Mqtt3Publishes otherInbox = other.publishes(MqttGlobalPublishFilter.ALL)) {
+      worker.subscribeWith().topicFilter("heartbeat").qos(MqttQos.AT_LEAST_ONCE).send();
+      printer.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
+      // Refused by the same access rules as on 8883: another printer's command topic.
+      other.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
+
+      send(worker, "Prn" + PRINTER, "job");
+      assertThat(text(printerInbox.receive(5, TimeUnit.SECONDS))).contains("job");
+      assertThat(otherInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
+
+      send(printer, "heartbeat", PRINTER);
+      assertThat(text(workerInbox.receive(5, TimeUnit.SECONDS))).contains(PRINTER);
+    } finally {
+      worker.disconnect();
+      printer.disconnect();
+      other.disconnect();
+    }
+  }
+
+  @Test
+  void plainPort_whenTurnedOn_refusesTheWorker() {
+    Mqtt3BlockingClient plain = plainClient(plainBroker, WORKER);
+
+    assertThatThrownBy(() -> signIn(plain, WORKER, WORKER_PASSWORD))
+        .isInstanceOf(RuntimeException.class);
+  }
+
+  private static Mqtt3BlockingClient plainClient(GenericContainer<?> container, String user) {
+    return MqttClient.builder()
+        .useMqttVersion3()
+        .identifier(user + "-" + UUID.randomUUID())
+        .serverHost(container.getHost())
+        .serverPort(container.getMappedPort(1883))
+        .buildBlocking();
+  }
+
+  private static void signIn(Mqtt3BlockingClient client, String user, String password) {
+    client
+        .connectWith()
+        .simpleAuth()
+        .username(user)
+        .password(password.getBytes(StandardCharsets.UTF_8))
+        .applySimpleAuth()
+        .send();
+  }
+
   private static Mqtt3BlockingClient connect(String user, String password) throws Exception {
+    return connect(broker, user, password);
+  }
+
+  private static Mqtt3BlockingClient connect(
+      GenericContainer<?> container, String user, String password) throws Exception {
     TrustManagerFactory trust =
         TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
     KeyStore trusted = KeyStore.getInstance(KeyStore.getDefaultType());
@@ -172,8 +263,8 @@ class DeployBrokerIT {
         MqttClient.builder()
             .useMqttVersion3()
             .identifier(user + "-" + UUID.randomUUID())
-            .serverHost(broker.getHost())
-            .serverPort(broker.getMappedPort(8883))
+            .serverHost(container.getHost())
+            .serverPort(container.getMappedPort(8883))
             .sslConfig()
             .trustManagerFactory(trust)
             .applySslConfig()
