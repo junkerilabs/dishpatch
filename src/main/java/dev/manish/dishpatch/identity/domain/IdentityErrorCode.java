@@ -62,7 +62,10 @@ public enum IdentityErrorCode implements ErrorCode {
   SECOND_FACTOR_NOT_SET_UP(HttpStatus.CONFLICT, "Authenticator not set up"),
 
   /** An operator tried to reset their own authenticator; another operator has to. */
-  OWN_SECOND_FACTOR_RESET(HttpStatus.FORBIDDEN, "Another operator must reset it");
+  OWN_SECOND_FACTOR_RESET(HttpStatus.FORBIDDEN, "Another operator must reset it"),
+
+  /** An operator restarted authenticator enrolment too often (KAN-246). */
+  ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts");
 
   private final HttpStatus status;
   private final String title;

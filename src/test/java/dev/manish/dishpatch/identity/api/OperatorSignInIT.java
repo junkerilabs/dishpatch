@@ -74,6 +74,7 @@ class OperatorSignInIT {
   private JdbcClient jdbc;
   private Operator operator;
   private Cookie lastSession;
+  private String enrolmentToken;
 
   @BeforeEach
   void createOperator() {
@@ -114,7 +115,7 @@ class OperatorSignInIT {
     AuthenticatorApp app = enrol(passwordStep);
 
     MvcResult result =
-        secondStep("/enrolment/confirm", passwordStep, app.nextCode())
+        secondStep("/enrolment/confirm", enrolmentToken, app.nextCode())
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.recoveryCodes.length()").value(10))
             .andExpect(
@@ -149,21 +150,22 @@ class OperatorSignInIT {
   @Test
   void enrolment_keepsTheSecretEncryptedAndTheRecoveryCodesHashed() throws Exception {
     String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
-    String secret =
-        (String)
-            json.readValue(
-                    secondStep("/enrolment", passwordStep, null)
-                        .andExpect(jsonPath("$.otpauthUri").value(startsWith("otpauth://totp/")))
-                        .andExpect(jsonPath("$.qrCode").value(startsWith("data:image/png;base64,")))
-                        .andReturn()
-                        .getResponse()
-                        .getContentAsString(),
-                    Map.class)
-                .get("secret");
+    Map<?, ?> enrolment =
+        json.readValue(
+            secondStep("/enrolment", passwordStep, null)
+                .andExpect(jsonPath("$.otpauthUri").value(startsWith("otpauth://totp/")))
+                .andExpect(jsonPath("$.qrCode").value(startsWith("data:image/png;base64,")))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(),
+            Map.class);
+    String secret = (String) enrolment.get("secret");
     List<String> codes =
         recoveryCodes(
             secondStep(
-                "/enrolment/confirm", passwordStep, new AuthenticatorApp(secret).nextCode()));
+                "/enrolment/confirm",
+                (String) enrolment.get("accessToken"),
+                new AuthenticatorApp(secret).nextCode()));
 
     String stored =
         jdbc.sql("select secret_ciphertext from operator_totp_enrolments where operator_id = ?")
@@ -186,7 +188,7 @@ class OperatorSignInIT {
   }
 
   @Test
-  void enrolment_startedTwiceAtOnce_keepsOneAuthenticator() throws Exception {
+  void enrolment_startedTwiceAtOnce_keepsOneAuthenticatorAndSpendsTheTokenOnce() throws Exception {
     String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
     CountDownLatch go = new CountDownLatch(1);
     List<Future<Integer>> answers = new ArrayList<>();
@@ -202,9 +204,13 @@ class OperatorSignInIT {
             }));
       }
       go.countDown();
+      List<Integer> statuses = new ArrayList<>();
       for (Future<Integer> answer : answers) {
-        assertThat(answer.get()).isEqualTo(HttpStatus.OK.value());
+        statuses.add(answer.get());
       }
+      // One start spends the token; the other finds it spent (KAN-245).
+      assertThat(statuses)
+          .containsExactlyInAnyOrder(HttpStatus.OK.value(), HttpStatus.UNAUTHORIZED.value());
     }
 
     assertThat(
@@ -259,14 +265,14 @@ class OperatorSignInIT {
     String code = app.nextCode();
     secondStep("/verify", passwordStep, code).andExpect(status().isOk());
 
+    // The successful verify spent the password-step token (KAN-245): every reuse is refused
+    // before the code is even checked.
     secondStep("/verify", passwordStep, code)
-        .andExpect(status().isUnprocessableContent())
-        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
-    secondStep("/enrolment", passwordStep, null)
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("SECOND_FACTOR_ALREADY_SET_UP"));
-    assertThat(actions()).contains("OPERATOR_SECOND_FACTOR_ALREADY_SET_UP");
-    secondStep("/enrolment/confirm", passwordStep, app.nextCode()).andExpect(status().isConflict());
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    secondStep("/enrolment", passwordStep, null).andExpect(status().isUnauthorized());
+    secondStep("/enrolment/confirm", passwordStep, app.nextCode())
+        .andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -330,7 +336,7 @@ class OperatorSignInIT {
     String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
     AuthenticatorApp app = enrol(passwordStep);
     List<String> codes =
-        recoveryCodes(secondStep("/enrolment/confirm", passwordStep, app.nextCode()));
+        recoveryCodes(secondStep("/enrolment/confirm", enrolmentToken, app.nextCode()));
 
     String next = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
     String typed = codes.get(3).toLowerCase().replace("-", "");
@@ -340,17 +346,17 @@ class OperatorSignInIT {
         .andExpect(jsonPath("$.accessToken").isString());
 
     secondStep("/recovery", next, codes.get(3))
-        .andExpect(status().isUnprocessableContent())
-        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
-    assertThat(actions()).contains("OPERATOR_RECOVERY_CODE_USED", "OPERATOR_RECOVERY_CODE_FAILED");
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    assertThat(actions()).contains("OPERATOR_RECOVERY_CODE_USED");
   }
 
   @Test
   void reset_byAnotherOperator_endsSessionsAndRequiresSetUpAgain() throws Exception {
     String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp app = enrol(passwordStep);
     Cookie session =
-        refreshCookie(
-            secondStep("/enrolment/confirm", passwordStep, enrol(passwordStep).nextCode()));
+        refreshCookie(secondStep("/enrolment/confirm", enrolmentToken, app.nextCode()));
     UUID colleague = UUID.randomUUID();
     String colleagueToken = tokens.issueForOperator(colleague, List.of("OPERATOR")).value();
 
@@ -526,6 +532,101 @@ class OperatorSignInIT {
     refresh(cookie).andExpect(status().isUnauthorized());
   }
 
+  @Test
+  void passwordStepToken_newSignInSpendsTheEarlierOne() throws Exception {
+    signInFirstTime();
+    String first = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    String second = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+
+    // The first attempt belongs to a sign-in that was superseded (KAN-245).
+    secondStep("/verify", first, "123456").andExpect(status().isUnauthorized());
+    secondStep("/enrolment", first, null).andExpect(status().isUnauthorized());
+    assertThat(claims(second).get("jti")).isNotEqualTo(claims(first).get("jti"));
+    // The password-step token lives two minutes, not the full operator lifetime.
+    assertThat(
+            ((Number) claims(second).get("exp")).longValue()
+                - ((Number) claims(second).get("iat")).longValue())
+        .isEqualTo(120);
+  }
+
+  @Test
+  void passwordStepToken_expiredAttemptIsRefused() throws Exception {
+    signInFirstTime();
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    jdbc.sql(
+            "update operator_password_steps set expires_at = now() - interval '1 second'"
+                + " where operator_id = ? and used_at is null")
+        .param(operator.getId())
+        .update();
+
+    secondStep("/verify", passwordStep, "123456")
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+  }
+
+  @Test
+  void fullOperatorToken_isRefusedOnSecondStepEndpoints() throws Exception {
+    signInFirstTime();
+    String full = tokens.issueForOperator(operator.getId(), List.of("OPERATOR")).value();
+
+    secondStep("/enrolment", full, null).andExpect(status().isForbidden());
+    secondStep("/verify", full, "123456").andExpect(status().isForbidden());
+    secondStep("/recovery", full, "ABCDE-FGHJK").andExpect(status().isForbidden());
+  }
+
+  @Test
+  void enrolment_startsAndRestartsAreAuditedAndPendingSecretExpires() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp first = enrol(passwordStep);
+    String rotated = enrolmentToken;
+    AuthenticatorApp second = enrol(rotated);
+
+    assertThat(actions())
+        .contains("OPERATOR_TOTP_ENROLMENT_STARTED", "OPERATOR_TOTP_ENROLMENT_RESTARTED");
+    // The replaced secret no longer confirms, and neither does the current one after it expires.
+    jdbc.sql(
+            "update operator_totp_enrolments set pending_expires_at = now() - interval '1 second'"
+                + " where operator_id = ?")
+        .param(operator.getId())
+        .update();
+    secondStep("/enrolment/confirm", enrolmentToken, second.nextCode())
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("SECOND_FACTOR_NOT_SET_UP"));
+    assertThat(first).isNotNull();
+  }
+
+  @Test
+  void enrolment_restartLimitRefusesAndIsAudited() throws Exception {
+    String token = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    for (int start = 0; start < 5; start++) {
+      enrol(token);
+      token = enrolmentToken;
+    }
+
+    secondStep("/enrolment", token, null)
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("ENROLMENT_RESTART_LIMITED"));
+    assertThat(actions()).contains("OPERATOR_TOTP_ENROLMENT_RESTART_LIMITED");
+  }
+
+  @Test
+  void enrolment_replacedSecretConfirmsInTheSameStep() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    enrol(passwordStep);
+    // An earlier attempt used the current step; replacing the secret must clear it (KAN-246), or
+    // the new secret's first code reads as reused.
+    jdbc.sql(
+            "update operator_totp_enrolments"
+                + " set last_used_step = floor(extract(epoch from now()) / 30)"
+                + " where operator_id = ?")
+        .param(operator.getId())
+        .update();
+    AuthenticatorApp app = enrol(enrolmentToken);
+
+    secondStep("/enrolment/confirm", enrolmentToken, app.codeAt(java.time.Instant.now()))
+        .andExpect(status().isOk());
+  }
+
   private ResultActions login(String email, String password) throws Exception {
     return mvc.perform(
         post("%s/login".formatted(AUTH))
@@ -540,7 +641,7 @@ class OperatorSignInIT {
     AuthenticatorApp app = enrol(passwordStep);
     lastSession =
         refreshCookie(
-            secondStep("/enrolment/confirm", passwordStep, app.nextCode())
+            secondStep("/enrolment/confirm", enrolmentToken, app.nextCode())
                 .andExpect(status().isOk()));
     return app;
   }
@@ -552,7 +653,10 @@ class OperatorSignInIT {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    return new AuthenticatorApp((String) json.readValue(body, Map.class).get("secret"));
+    Map<?, ?> enrolment = json.readValue(body, Map.class);
+    // Starting enrolment spends the presented token and answers a fresh one (KAN-245).
+    enrolmentToken = (String) enrolment.get("accessToken");
+    return new AuthenticatorApp((String) enrolment.get("secret"));
   }
 
   private ResultActions secondStep(String path, String token, String code) throws Exception {

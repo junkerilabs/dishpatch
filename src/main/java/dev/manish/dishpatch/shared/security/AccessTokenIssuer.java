@@ -85,7 +85,7 @@ public final class AccessTokenIssuer {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of());
+    return issue(audience, userId, tenantId, roles, List.of(), null, null);
   }
 
   /**
@@ -97,7 +97,7 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperator(UUID operatorId, Collection<String> roles) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS);
+    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS, null, null);
   }
 
   /**
@@ -106,10 +106,20 @@ public final class AccessTokenIssuer {
    * step's own endpoints.
    *
    * @param operatorId the operator whose password was right
+   * @param stepId the one sign-in attempt this token belongs to, named in its {@code jti} claim so
+   *     the attempt can be spent exactly once (KAN-245)
    * @return the signed token
    */
-  public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD));
+  public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId, UUID stepId) {
+    Objects.requireNonNull(stepId, "stepId");
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        List.of(),
+        List.of(AMR_PWD),
+        stepId,
+        properties.operatorPasswordStepTimeToLive());
   }
 
   /**
@@ -120,6 +130,8 @@ public final class AccessTokenIssuer {
    * @param tenantId the tenant, or {@code null} for an operator
    * @param roles the roles
    * @param factors how the caller proved who they are, or none for a tenant token
+   * @param stepId the sign-in attempt a password-step token belongs to, or {@code null}
+   * @param timeToLive how long this token lasts, or {@code null} for the audience's lifetime
    * @return the signed token
    */
   private IssuedAccessToken issue(
@@ -127,10 +139,13 @@ public final class AccessTokenIssuer {
       UUID subject,
       UUID tenantId,
       Collection<String> roles,
-      List<String> factors) {
+      List<String> factors,
+      UUID stepId,
+      java.time.Duration timeToLive) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
-    Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
+    Instant expiresAt =
+        issuedAt.plus(timeToLive == null ? properties.timeToLive(audience) : timeToLive);
     JwtClaimsSet.Builder claims =
         JwtClaimsSet.builder()
             .issuer(audience.issuer(properties.issuer()))
@@ -144,6 +159,9 @@ public final class AccessTokenIssuer {
     }
     if (!factors.isEmpty()) {
       claims.claim(FACTORS_CLAIM, factors);
+    }
+    if (stepId != null) {
+      claims.id(stepId.toString());
     }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =

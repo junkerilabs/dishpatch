@@ -54,16 +54,18 @@ public class ExpiredTokenCleanup {
           int reset = rows.deleteResetTokensExpiredBefore(cutoff);
           int emailChanges = rows.deleteEmailChangesExpiredBefore(cutoff);
           int operatorRefresh = rows.deleteOperatorRefreshTokensExpiredBefore(cutoff);
+          int passwordSteps = rows.deleteOperatorPasswordStepsExpiredBefore(cutoff);
           LOG.info(
               """
-              Removed {} expired refresh tokens, {} reset tokens, {} email changes and {} operator \
-              refresh tokens\
+              Removed {} expired refresh tokens, {} reset tokens, {} email changes, {} operator \
+              refresh tokens and {} operator password steps\
               """,
               refresh,
               reset,
               emailChanges,
-              operatorRefresh);
-          return refresh + reset + emailChanges + operatorRefresh;
+              operatorRefresh,
+              passwordSteps);
+          return refresh + reset + emailChanges + operatorRefresh + passwordSteps;
         });
   }
 

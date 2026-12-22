@@ -34,6 +34,9 @@ import org.springframework.validation.annotation.Validated;
  * @param operatorKeys signing secrets for platform operator tokens, newest first
  * @param operatorTimeToLive how long a platform operator's access token is valid, 5 minutes by
  *     default: operators can do the most, so a stolen token is useful for the least time
+ * @param operatorPasswordStepTimeToLive how long the token between an operator's password and
+ *     second step is valid, 2 minutes by default (KAN-245): it proves only the password, so it
+ *     lives just long enough to enter a code
  */
 @Validated
 @ConfigurationProperties("dishpatch.security.access-tokens")
@@ -45,7 +48,9 @@ public record AccessTokenProperties(
     @NotEmpty List<@NotBlank @Size(min = 32) String> staffKeys,
     @NotEmpty List<@NotBlank @Size(min = 32) String> operatorKeys,
     @NotNull @DurationMin(minutes = 1) @DurationMax(minutes = 15) @DefaultValue("5m")
-        Duration operatorTimeToLive) {
+        Duration operatorTimeToLive,
+    @NotNull @DurationMin(seconds = 30) @DurationMax(minutes = 5) @DefaultValue("2m")
+        Duration operatorPasswordStepTimeToLive) {
 
   /** Keeps the lists immutable and refuses a secret that two audiences share. */
   public AccessTokenProperties {
@@ -62,6 +67,33 @@ public record AccessTokenProperties(
         }
       }
     }
+  }
+
+  /**
+   * Properties with the default password-step lifetime, for callers that do not set it.
+   *
+   * @param issuer the issuer the tokens name
+   * @param timeToLive how long a tenant user's access token is valid
+   * @param customerKeys signing secrets for customer tokens, newest first
+   * @param staffKeys signing secrets for staff tokens, newest first
+   * @param operatorKeys signing secrets for platform operator tokens, newest first
+   * @param operatorTimeToLive how long a platform operator's access token is valid
+   */
+  public AccessTokenProperties(
+      String issuer,
+      Duration timeToLive,
+      List<String> customerKeys,
+      List<String> staffKeys,
+      List<String> operatorKeys,
+      Duration operatorTimeToLive) {
+    this(
+        issuer,
+        timeToLive,
+        customerKeys,
+        staffKeys,
+        operatorKeys,
+        operatorTimeToLive,
+        Duration.ofMinutes(2));
   }
 
   /**

@@ -30,6 +30,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | A new email address is confirmed by a link, and the old address is told | `EmailChangeIT` | Met |
 | Disabled accounts can't sign in or use a token they still hold | `SignInIT.login_disabledUser_isRefused`, `ProfileIT.disabledAccount_cannotReadItsProfile` | Met |
 | Platform operators sign in with a second factor | `OperatorSignInIT`, `OperatorSignInE2eIT`, `AuthorizationMatrixIT` (KAN-199) | Met |
+| An operator password-step token belongs to one sign-in attempt, is spent once, expires in 2 minutes, and a full operator token cannot use the second-step endpoints; enrolment starts/restarts are audited, pending secrets expire and restarts are limited | `OperatorSignInIT.passwordStepToken_*`, `OperatorSignInIT.fullOperatorToken_*`, `OperatorSignInIT.enrolment_*`, `OperatorSignInE2eIT` (KAN-245, KAN-246) | Met |
 | Restaurant owners and staff can turn on a second factor | KAN-182 | After launch |
 
 ## Sessions and tokens

@@ -127,11 +127,11 @@ class AuthorizationMatrixIT {
       EnumSet.of(Caller.ANONYMOUS, Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
 
   /**
-   * The operators' second sign-in step: open to an operator whose password was right, and to a
-   * fully signed-in one. Every other platform route needs both factors.
+   * The operators' second sign-in step: open only to an operator whose password was right
+   * (KAN-245). A fully signed-in operator is refused there, and every other platform route needs
+   * both factors.
    */
-  private static final Set<Caller> OPERATOR_SECOND_STEP =
-      EnumSet.of(Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
+  private static final Set<Caller> OPERATOR_SECOND_STEP = EnumSet.of(Caller.OPERATOR_PASSWORD_STEP);
 
   /** A coupon that passes validation. */
   private static final String SAMPLE_COUPON =
@@ -1008,7 +1008,8 @@ class AuthorizationMatrixIT {
       case PLATFORM_OPERATOR ->
           bearer(request, tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")));
       case OPERATOR_PASSWORD_STEP ->
-          bearer(request, tokens.issueForOperatorPasswordStep(UUID.randomUUID()));
+          bearer(
+              request, tokens.issueForOperatorPasswordStep(UUID.randomUUID(), UUID.randomUUID()));
       case CUSTOMER ->
           bearer(
               request,

@@ -53,6 +53,21 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void passwordStepToken_worksOnceAndFullTokenCannotRestartEnrolment() {
+    String email = TestData.email();
+    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    ApiSession operator = browser(newTenant());
+
+    operator.signInAsOperator(email, PASSWORD);
+    // A full operator token is refused on the second-step endpoints (KAN-245).
+    operator.post("/api/v1/platform/auth/totp/enrolment", null).expectStatus().isForbidden();
+    operator
+        .post("/api/v1/platform/auth/totp/verify", Map.of("code", "123456"))
+        .expectStatus()
+        .isForbidden();
+  }
+
+  @Test
   void passwordAlone_opensNoPlatformRoute() {
     String email = TestData.email();
     operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));

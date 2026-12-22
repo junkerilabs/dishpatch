@@ -1,12 +1,16 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.OperatorRecoveryCode;
 import dev.manish.dishpatch.identity.domain.OperatorTotpEnrolment;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRecoveryCodeRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +33,15 @@ public class OperatorAuthenticators {
   private static final char[] RECOVERY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".toCharArray();
 
   private static final int RECOVERY_HALF_LENGTH = 5;
+
+  /** How long an unconfirmed secret can be confirmed for (KAN-246). */
+  static final Duration PENDING_TIME_TO_LIVE = Duration.ofMinutes(10);
+
+  /** The most enrolment starts one operator gets in {@link #START_WINDOW} (KAN-246). */
+  static final int MAX_STARTS_PER_WINDOW = 5;
+
+  /** The enrolment restart-limit window (KAN-246). */
+  static final Duration START_WINDOW = Duration.ofHours(1);
 
   private final OperatorTotpEnrolmentRepository enrolments;
   private final OperatorRecoveryCodeRepository recoveryCodes;
@@ -79,7 +92,11 @@ public class OperatorAuthenticators {
    */
   @Transactional(readOnly = true)
   public boolean isEnrolmentStarted(UUID operatorId) {
-    return enrolments.existsByOperatorIdAndConfirmedAtIsNull(operatorId);
+    Instant now = clock.instant();
+    return enrolments
+        .findByOperatorId(operatorId)
+        .filter(enrolment -> !enrolment.isConfirmed() && !enrolment.isPendingExpired(now))
+        .isPresent();
   }
 
   /**
@@ -87,20 +104,37 @@ public class OperatorAuthenticators {
    *
    * @param operatorId the operator
    * @param email the operator's email, the account name the app shows
-   * @return what the operator adds to the app
-   * @throws IllegalStateException when the operator already has a confirmed authenticator
+   * @return what the operator adds to the app, and whether it replaced a pending secret
+   * @throws DomainException with {@code ENROLMENT_RESTART_LIMITED} when the operator started
+   *     enrolment too often in the window (KAN-246); the pending secret is left as it was
    */
   @Transactional
-  public Enrolment start(UUID operatorId, String email) {
+  public StartedEnrolment start(UUID operatorId, String email) {
+    Instant now = clock.instant();
+    Instant pendingExpiresAt = now.plus(PENDING_TIME_TO_LIVE);
     byte[] secret = totp.newSecret();
     String ciphertext = cipher.encrypt(totp.encode(secret), context(operatorId));
-    enrolments
-        .findByOperatorId(operatorId)
-        .ifPresentOrElse(
-            enrolment -> enrolment.replaceSecret(ciphertext),
-            () -> enrolments.save(new OperatorTotpEnrolment(operatorId, ciphertext)));
+    boolean restarted =
+        enrolments
+            .findByOperatorId(operatorId)
+            .map(enrolment -> {
+              if (!enrolment.recordStart(now, START_WINDOW, MAX_STARTS_PER_WINDOW)) {
+                throw new DomainException(
+                    IdentityErrorCode.ENROLMENT_RESTART_LIMITED,
+                    "Authenticator set-up was restarted too often. Try again later.");
+              }
+              boolean replacing = !enrolment.isConfirmed();
+              enrolment.replaceSecret(ciphertext, pendingExpiresAt);
+              return replacing;
+            })
+            .orElseGet(() -> {
+              enrolments.save(
+                  new OperatorTotpEnrolment(operatorId, ciphertext, pendingExpiresAt, now));
+              return false;
+            });
     String uri = totp.otpauthUri(email, secret);
-    return new Enrolment(totp.encode(secret), uri, TotpCodes.qrCode(uri));
+    return new StartedEnrolment(
+        new Enrolment(totp.encode(secret), uri, TotpCodes.qrCode(uri)), restarted);
   }
 
   /**
@@ -113,8 +147,11 @@ public class OperatorAuthenticators {
    */
   @Transactional
   public Optional<List<String>> confirm(UUID operatorId, String code) {
+    Instant now = clock.instant();
     Optional<OperatorTotpEnrolment> pending =
-        enrolments.findByOperatorId(operatorId).filter(enrolment -> !enrolment.isConfirmed());
+        enrolments
+            .findByOperatorId(operatorId)
+            .filter(enrolment -> !enrolment.isConfirmed() && !enrolment.isPendingExpired(now));
     if (pending.isEmpty() || !accept(pending.get(), code)) {
       return Optional.empty();
     }
@@ -250,6 +287,14 @@ public class OperatorAuthenticators {
   private static String context(UUID operatorId) {
     return "operator_totp_enrolments.secret_ciphertext:%s".formatted(operatorId);
   }
+
+  /**
+   * A started enrolment.
+   *
+   * @param enrolment what the operator adds to the app
+   * @param restarted true when it replaced a pending secret, for the audit log (KAN-246)
+   */
+  public record StartedEnrolment(Enrolment enrolment, boolean restarted) {}
 
   /**
    * What an operator adds to an authenticator app.

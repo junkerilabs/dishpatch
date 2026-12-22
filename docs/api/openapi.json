@@ -15475,6 +15475,13 @@
       "EnrolmentResponse" : {
         "type" : "object",
         "properties" : {
+          "accessToken" : {
+            "type" : "string"
+          },
+          "accessTokenExpiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
           "otpauthUri" : {
             "type" : "string"
           },
