@@ -35,8 +35,10 @@ runs:
         TOKEN: ${{ inputs.token }}
       run: |
         set -eu
-        head="$(curl -fsS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.sha" \
-          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/main")"
+        # The token goes to curl on standard input, so it never shows in the host's process list.
+        head="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+          curl -fsS -K - -H "Accept: application/vnd.github.sha" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/main")"
         if [ "$head" = "$COMMIT" ]; then
           echo "current=true" >> "$GITHUB_OUTPUT"
         else
