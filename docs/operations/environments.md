@@ -13,14 +13,16 @@ set up only when the launch is approved. The frontend is hosted separately on Ve
 
 ## Shape
 
-`deploy/compose.yaml` runs two containers, and a third where printing is on (see "Printer
-broker"):
+`deploy/compose.yaml` runs two containers, plus the printer broker where printing is on (see
+"Printer broker") and Mailpit on staging (see "Deploy runner"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
   running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
 - **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
   all: only the app container can reach it. Data lives in a named Docker volume.
+- **mailpit (staging only):** catches every email the app sends; its web page is on the host's
+  loopback interface, port `MAIL_UI_PORT` (8025).
 
 Logs rotate at 10 MB, five files per container, so they can't fill the disk. Both containers
 restart automatically unless stopped by hand. Production starts with the same shape; its sizes
@@ -46,14 +48,59 @@ Needs Docker Engine with the Compose plugin, and a TLS reverse proxy already ser
 
 ## Deploying a new version
 
-1. Set `APP_IMAGE` in `.env` to the new image digest.
-2. `docker compose -f compose.yaml up -d`. Compose replaces the app container and leaves the
-   database running.
-3. Check `docker compose -f compose.yaml ps` and `docker compose -f compose.yaml logs app`.
+The deploy pipeline (`.github/workflows/deploy.yml`, KAN-197) does this for every commit on main
+that passes CI:
 
-The deploy pipeline (KAN-197) automates these steps for staging. Going back to the previous
-digest is only safe while no forward-only migration has changed the schema in a way the older
-version can't read (see ADR 0009).
+1. **Publish:** on a GitHub-hosted runner, builds the image the same reproducible way as CI's image
+   job, runs the same Trivy gate (high or critical vulnerabilities with a fix stop the deploy),
+   pushes it to `ghcr.io/manishshres/dishpatch:sha-<commit>` and checks the registry holds exactly
+   the scanned manifest. From here on the image is named only by its digest.
+2. **Staging:** on the staging host's own runner (see "Deploy runner"), copies the commit's
+   `deploy/` and `docker/mosquitto/` files into the deploy directory and runs `deploy/deploy.sh`
+   with the digest. The host's `.env`, certificates and `deploys.log` are not in the repository and
+   are left as they are.
+3. **Production:** the same digest, only after the owner approves the `production` environment on
+   the run, and only once the repository variable `PRODUCTION_DEPLOYS` is `true` and a production
+   host has a runner labelled `dishpatch-production`.
+
+`deploy/deploy.sh` writes the digest into `APP_IMAGE` and restarts the app container. Compose waits
+for its health check (`/readyz`), so Flyway's migrations have run before it takes traffic. It then
+checks `/livez` and `/readyz` answer 200 on the loopback port. If either step fails it puts the
+previous digest back, starts that again and the run fails. Every deploy, rollback and failure is a
+line in `deploys.log` beside the script: time, outcome, image, commit and who started it. GitHub
+keeps each environment's deployments, with who approved production.
+
+Going back to the previous digest is safe because migrations are expand-then-contract (ADR 0009):
+the older version still works on the migrated schema. To deploy a digest by hand, for example an
+older one, run on the host: `sh deploy.sh ghcr.io/manishshres/dishpatch@sha256:<digest>`.
+
+## Deploy runner
+
+GitHub-hosted runners can't reach a host behind a home router, so each deploy host runs its own
+GitHub Actions runner, which only makes outbound HTTPS connections to GitHub: no inbound port,
+SSH key or deploy secret is needed. The job pulls the image with the run's own short-lived token.
+
+Setting up the staging host, once:
+
+1. Install Docker Engine with the Compose plugin (v2.24 or later), `git` and `curl`.
+2. Create a user for the runner, for example `dishpatch`, and add it to the `docker` group. Docker
+   access is root access on that machine, so use a machine or VM that holds nothing else
+   important.
+3. Make the deploy directory, `/opt/dishpatch/deploy/`, owned by that user. Copy
+   `deploy/.env.example` there as `.env`, fill it in and `chmod 600 .env`. On staging set
+   `COMPOSE_PROFILES=printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
+   orders never email anyone real, and give test restaurants no SMTP account of their own.
+4. In the repository, Settings, Actions, Runners, New self-hosted runner, pick Linux x64 and follow
+   GitHub's commands as that user. When asked for labels, add `dishpatch-staging`. Install it as
+   a service with `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start`.
+5. In Settings, Environments, create `staging` and `production`. On `production`, add yourself as
+   a required reviewer and allow only the `main` branch.
+6. In Settings, Actions, General, keep "Require approval for all external contributors" for
+   workflows from forks, so nobody else's pull request can run on this runner.
+7. If the deploy directory isn't `/opt/dishpatch`, set the repository variable `DEPLOY_DIR`.
+
+No repository secrets are needed for deploys. The application's own secrets stay in the host's
+`.env`.
 
 ## Proxy trust and CORS
 

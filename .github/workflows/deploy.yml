@@ -1,0 +1,153 @@
+name: Deploy
+
+# KAN-197: every commit on main that passes CI is built into an image, scanned, published to GHCR by
+# digest and deployed to staging. Production gets the same digest, only after the owner approves
+# the production environment, and only once PRODUCTION_DEPLOYS is set to true in the repository's
+# variables. Setup and operation: docs/operations/environments.md, "Deploy pipeline".
+#
+# workflow_run always runs this file as it is on main, never a pull request's copy, so nothing
+# from a pull request reaches the deploy host's runner.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Least privilege: no permission at workflow level; each job grants only what it uses.
+permissions: {}
+
+jobs:
+  publish:
+    name: Publish image
+    # Only a push to main whose CI passed, never a pull request's run that happened to finish.
+    if: >-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      commit: ${{ github.event.workflow_run.head_sha }}
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      # A BuildKit container builder can both write the OCI layout that is scanned and push to the
+      # registry; its cache makes the second build of the same commit reuse the first.
+      - name: Set up the image builder
+        run: docker buildx create --name deploy --driver docker-container --use
+
+      # Built the same way as CI's image job, so the image is byte-for-byte reproducible from the
+      # commit. Attestations are left out because they would carry the build's time.
+      - name: Build image
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          docker buildx build --provenance=false --sbom=false \
+            --output type=oci,dest=image-oci,tar=false,name=dishpatch:deploy,rewrite-timestamp=true .
+
+      # The same gate as CI: high or critical vulnerabilities with a fix available stop the deploy.
+      # A fix published since the pull request merged is caught here, before anything is pushed.
+      - name: Scan image for vulnerabilities
+        env:
+          TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: >-
+          docker run --rm -v "$PWD:/work" -w /work "$TRIVY_IMAGE" image --input image-oci
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+
+      # Pushes the same build, tagged with the commit, and checks that the registry holds exactly
+      # the manifest that was scanned. Deploys then name the image by that digest.
+      - name: Push image
+        id: push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          docker buildx build --provenance=false --sbom=false --metadata-file pushed.json \
+            --output "type=image,name=$repository:sha-$COMMIT,push=true,rewrite-timestamp=true" .
+          docker logout ghcr.io
+          scanned="$(jq -r '.manifests[0].digest' image-oci/index.json)"
+          pushed="$(jq -r '."containerimage.digest"' pushed.json)"
+          if [ "$scanned" != "$pushed" ]; then
+            echo "::error::The pushed image ($pushed) is not the scanned one ($scanned)"
+            exit 1
+          fi
+          echo "image=$repository@$pushed" >> "$GITHUB_OUTPUT"
+          echo "Published $repository@$pushed for $COMMIT" >> "$GITHUB_STEP_SUMMARY"
+
+  staging:
+    name: Deploy to staging
+    needs: publish
+    # The runner on the staging host, which only this job uses (see the setup list in the docs).
+    runs-on: [self-hosted, linux, dishpatch-staging]
+    environment: staging
+    timeout-minutes: 20
+    # Deploys run one at a time; a newer commit waits for the one being deployed.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.publish.outputs.commit }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/deploy
+            deploy
+            docker/mosquitto
+
+      - name: Deploy
+        uses: ./.github/actions/deploy
+        with:
+          image: ${{ needs.publish.outputs.image }}
+          commit: ${{ needs.publish.outputs.commit }}
+          deploy-dir: ${{ vars.DEPLOY_DIR }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  production:
+    name: Deploy to production
+    needs: [publish, staging]
+    # Off until the launch is approved and a production host has its own runner.
+    if: vars.PRODUCTION_DEPLOYS == 'true'
+    runs-on: [self-hosted, linux, dishpatch-production]
+    # The production environment requires the owner's approval, so this job waits for it. The
+    # approver is recorded on the run, and the deploy log names who started the deploy.
+    environment: production
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.publish.outputs.commit }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/deploy
+            deploy
+            docker/mosquitto
+
+      - name: Deploy
+        uses: ./.github/actions/deploy
+        with:
+          image: ${{ needs.publish.outputs.image }}
+          commit: ${{ needs.publish.outputs.commit }}
+          deploy-dir: ${{ vars.DEPLOY_DIR }}
+          token: ${{ secrets.GITHUB_TOKEN }}

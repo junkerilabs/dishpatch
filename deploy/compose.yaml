@@ -195,6 +195,21 @@ services:
       retries: 3
     logging: *logging
 
+  mailpit:
+    # Catches every email the application sends, so test orders on staging never reach a real
+    # inbox (owner's decision, Dec 22). It runs only where COMPOSE_PROFILES includes "mailpit" in
+    # deploy/.env, set on staging and never in production. The application sends to mailpit:1025
+    # inside this project's network; the web page is published on the host's loopback only.
+    profiles: [mailpit]
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+    mem_limit: 64m
+    memswap_limit: 64m
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
 # A fixed subnet keeps the gateway address, which TRUSTED_PROXIES names, the same across restarts.
 networks:
   default:

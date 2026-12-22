@@ -1,0 +1,52 @@
+name: Deploy to this host
+description: >-
+  Copies the commit's deploy files to the host's deploy directory and runs deploy/deploy.sh there
+  with the image digest (KAN-197). Runs on the host's own self-hosted runner. The host's
+  deploy/.env, certificates and deploys.log are not in the repository, so they are left as they are.
+
+inputs:
+  image:
+    description: The image to deploy, pinned by digest (NAME@sha256:...).
+    required: true
+  commit:
+    description: The commit the image was built from, recorded in deploys.log.
+    required: true
+  deploy-dir:
+    description: The host's deploy directory, holding deploy/ and docker/mosquitto/.
+    required: false
+    default: /opt/dishpatch
+  token:
+    description: A token that can read the image from GHCR, used for this pull only.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Update the deploy files
+      shell: sh
+      env:
+        DEPLOY_DIR: ${{ inputs.deploy-dir || '/opt/dishpatch' }}
+      run: |
+        set -eu
+        [ -f "$DEPLOY_DIR/deploy/.env" ] || {
+          echo "::error::No $DEPLOY_DIR/deploy/.env on this host; see docs/operations/environments.md"
+          exit 1
+        }
+        mkdir -p "$DEPLOY_DIR/docker/mosquitto"
+        cp -R deploy/. "$DEPLOY_DIR/deploy/"
+        cp -R docker/mosquitto/. "$DEPLOY_DIR/docker/mosquitto/"
+
+    - name: Deploy and smoke test
+      shell: sh
+      env:
+        DEPLOY_DIR: ${{ inputs.deploy-dir || '/opt/dishpatch' }}
+        IMAGE: ${{ inputs.image }}
+        COMMIT: ${{ inputs.commit }}
+        TOKEN: ${{ inputs.token }}
+        STARTED_BY: ${{ github.triggering_actor }}
+      run: |
+        set -eu
+        # deploys.log holds only plain characters, so a bot's name such as "name[bot]" is tidied.
+        started_by="$(printf '%s' "$STARTED_BY" | tr -c 'A-Za-z0-9._-' '_')"
+        printf '%s' "$TOKEN" | sh "$DEPLOY_DIR/deploy/deploy.sh" "$IMAGE" "$COMMIT" "$started_by"
+        echo "Deployed $IMAGE ($COMMIT) to $(hostname)" >> "$GITHUB_STEP_SUMMARY"
