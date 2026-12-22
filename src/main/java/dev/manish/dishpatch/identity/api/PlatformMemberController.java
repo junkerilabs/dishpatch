@@ -6,9 +6,6 @@ import dev.manish.dishpatch.identity.application.StaffManagement;
 import dev.manish.dishpatch.identity.application.UserSearch;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.UserStatus;
-import dev.manish.dishpatch.shared.error.DomainException;
-import dev.manish.dishpatch.shared.error.PlatformErrorCode;
-import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.tenancy.TenantDirectory;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
@@ -20,7 +17,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -84,7 +80,7 @@ public class PlatformMemberController {
           @RequestParam(required = false)
           Boolean invited,
       @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
-    return inTenant(
+    return tenants.within(
         tenantId,
         () ->
             new PagedModel<>(
@@ -118,7 +114,7 @@ public class PlatformMemberController {
   public ResponseEntity<AdminUserResponse> inviteTenantMember(
       @PathVariable UUID tenantId, @Valid @RequestBody InviteRequest request) {
     AdminUserResponse invited =
-        inTenant(
+        tenants.within(
             tenantId,
             () ->
                 AdminUserResponse.of(
@@ -146,7 +142,7 @@ public class PlatformMemberController {
   @InvitationNotPendingResponse
   public AdminUserResponse resendTenantInvitation(
       @PathVariable UUID tenantId, @PathVariable UUID userId) {
-    return inTenant(tenantId, () -> AdminUserResponse.of(staff.resendInvitation(userId)));
+    return tenants.within(tenantId, () -> AdminUserResponse.of(staff.resendInvitation(userId)));
   }
 
   /**
@@ -163,7 +159,7 @@ public class PlatformMemberController {
   @InvitationNotPendingResponse
   public ResponseEntity<Void> revokeTenantInvitation(
       @PathVariable UUID tenantId, @PathVariable UUID userId) {
-    inTenant(
+    tenants.within(
         tenantId,
         () -> {
           staff.revokeInvitation(userId);
@@ -198,18 +194,8 @@ public class PlatformMemberController {
       @PathVariable UUID tenantId,
       @PathVariable UUID userId,
       @Valid @RequestBody RoleRequest request) {
-    return inTenant(
+    return tenants.within(
         tenantId, () -> AdminUserResponse.of(staff.changeRoleForPlatform(userId, request.role())));
-  }
-
-  @SuppressWarnings("try")
-  private <T> T inTenant(UUID tenantId, Supplier<T> work) {
-    if (!tenants.exists(tenantId)) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant %s".formatted(tenantId));
-    }
-    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      return work.get();
-    }
   }
 
   /** Documents the 409 for an invitation that is no longer pending. */
