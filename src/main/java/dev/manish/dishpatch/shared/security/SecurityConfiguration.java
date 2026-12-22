@@ -202,7 +202,9 @@ public class SecurityConfiguration {
           "/api/v1/platform/plans/*",
           "/api/v1/platform/fees/**",
           PLATFORM_TENANT + "/locations/*/billing",
-          PLATFORM_TENANT + "/locations/*/processing-rates/**");
+          PLATFORM_TENANT + "/locations/*/processing-rates/**",
+          PLATFORM_TENANT + "/locations/*/fee-tiers",
+          PLATFORM_TENANT + "/locations/*/fees");
 
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
