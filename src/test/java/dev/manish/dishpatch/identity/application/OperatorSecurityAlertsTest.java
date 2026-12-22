@@ -59,7 +59,8 @@ class OperatorSecurityAlertsTest {
     "OPERATOR_TOTP_RESET_BREAK_GLASS, SUCCESS",
     "OPERATOR_RECOVERY_CODE_USED, SUCCESS",
     "OPERATOR_CREATED, SUCCESS",
-    "OPERATOR_REFRESH_WITHOUT_SECOND_STEP, DENIED"
+    "OPERATOR_REFRESH_WITHOUT_SECOND_STEP, DENIED",
+    "OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR, DENIED"
   })
   void alertedAction_logsTheMarkerAndEmailsEveryActiveOperator(
       String action, Outcome outcome, CapturedOutput output) {

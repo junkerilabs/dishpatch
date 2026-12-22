@@ -61,7 +61,11 @@ public class OperatorSecurityAlerts {
           "OPERATOR_REFRESH_WITHOUT_SECOND_STEP",
           new Alert(
               Outcome.DENIED,
-              "had a session refused because it never passed the authenticator app step"));
+              "had a session refused because it never passed the authenticator app step"),
+          "OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR",
+          new Alert(
+              Outcome.DENIED,
+              "had a session refused because they have no confirmed authenticator app"));
 
   private final SchedulerClient scheduler;
   private final OperatorRepository operators;
