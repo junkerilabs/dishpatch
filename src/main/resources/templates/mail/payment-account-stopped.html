@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Card payments are paused</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:if="${disconnected}" th:text="|Your Stripe account was disconnected, so ${location} can no longer take card payments online.|">Your Stripe account was disconnected.</p>
+    <p th:unless="${disconnected}" th:text="|Stripe has paused card payments for ${location}, usually because it needs more information about your business.|">Stripe has paused card payments.</p>
+    <p>Online card checkout is turned off until card payments work again. Cash orders still go through.</p>
+    <p th:if="${disconnected}">To take card payments again, connect a Stripe account in your payment settings.</p>
+    <p th:unless="${disconnected}">Sign in to your Stripe Dashboard to see what Stripe needs. Card checkout turns back on by itself once Stripe allows payments again.</p>
+  </main>
+</body>
+</html>

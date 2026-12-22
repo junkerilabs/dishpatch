@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static dev.manish.dishpatch.support.Mailbox.text;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -16,6 +17,9 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import jakarta.mail.Message;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -40,6 +44,8 @@ class PaymentE2eIT extends ApiE2eTest {
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private StripeStub.Orders stripeOrders;
   @Autowired private DataSource dataSource;
+
+  private static final String PAUSED = "Card payments are paused at Main Street";
 
   @AfterEach
   void resetStripe() {
@@ -149,9 +155,14 @@ class PaymentE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void stripeTurningChargesOff_blocksCardCheckout_untilTurnedBackOn_andDisconnectingBlocksIt() {
+  void stripeTurningChargesOff_blocksCardCheckout_untilTurnedBackOn_andDisconnectingBlocksIt()
+      throws MessagingException {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
+    final String owner = newEmail();
+    saveUser(tenant, owner, Role.OWNER);
+    final String manager = newEmail();
+    saveUser(tenant, manager, Role.MANAGER);
     String email = newEmail();
     UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
     final UUID order =
@@ -169,6 +180,10 @@ class PaymentE2eIT extends ApiE2eTest {
         .isOk();
     await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
     notConfigured(ana.post(path(order), Map.of()));
+    // The owner is told; the email says why and that cash orders still work.
+    assertThat(text(mailbox().await(PAUSED, owner)))
+        .contains("Stripe has paused card payments for Main Street")
+        .contains("Cash orders still go through.");
 
     // An older report delivered late changes nothing; a newer one turns charges back on.
     StripeStub.deliverFrom(ana, location, accountUpdated(location, true, now + 5))
@@ -195,6 +210,8 @@ class PaymentE2eIT extends ApiE2eTest {
             tenant,
             cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
     notConfigured(ana.post(path(secondOrder), Map.of()));
+    await().atMost(Duration.ofSeconds(20)).until(() -> stopEmails(owner) == 2);
+    assertThat(stopEmails(manager)).isZero();
     assertThat(
             jdbc.sql(
                     "select disconnected_at is not null from payment_accounts where location_id ="
@@ -350,6 +367,17 @@ class PaymentE2eIT extends ApiE2eTest {
         "status":"requires_payment_method","metadata":{}}\
         """
             .formatted(intentId));
+  }
+
+  private long stopEmails(String recipient) throws MessagingException {
+    long count = 0;
+    for (MimeMessage message : smtp.getReceivedMessages()) {
+      if (PAUSED.equals(message.getSubject())
+          && recipient.equals(message.getRecipients(Message.RecipientType.TO)[0].toString())) {
+        count++;
+      }
+    }
+    return count;
   }
 
   private static long waitingEvents(JdbcClient jdbc, Tenant tenant) {
