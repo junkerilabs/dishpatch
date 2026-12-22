@@ -72,6 +72,11 @@ public class User extends TenantOwnedEntity {
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
+  // Rises on every access change, so access tokens issued before it are refused at once
+  // (KAN-249) instead of living out their lifetime with the old roles.
+  @Column(nullable = false)
+  private long tokenVersion;
+
   // Published by Spring Data when the user is saved through UserRepository, then cleared.
   @Transient private final List<Object> domainEvents = new ArrayList<>();
 
@@ -190,6 +195,15 @@ public class User extends TenantOwnedEntity {
    */
   public long getVersion() {
     return version;
+  }
+
+  /**
+   * The token version access tokens name; it rises whenever access changes (KAN-249).
+   *
+   * @return the current token version
+   */
+  public long getTokenVersion() {
+    return tokenVersion;
   }
 
   /**
@@ -320,6 +334,7 @@ public class User extends TenantOwnedEntity {
   public void enable() {
     if (status != UserStatus.ACTIVE) {
       status = UserStatus.ACTIVE;
+      tokenVersion++;
       UUID id = getId();
       if (id != null) {
         domainEvents.add(AuditEvent.onUser("USER_ENABLED", id));
@@ -384,6 +399,7 @@ public class User extends TenantOwnedEntity {
   // A user not yet saved has no sessions to end, so a change made before the first save records
   // nothing. One pending event is enough however many changes are made before the save.
   private void accessChanged() {
+    tokenVersion++;
     UUID id = getId();
     if (id != null && !domainEvents.contains(new UserAccessChanged(id))) {
       domainEvents.add(new UserAccessChanged(id));

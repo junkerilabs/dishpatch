@@ -48,6 +48,16 @@ class OperatorRefreshTokensTest {
   }
 
   @Test
+  void startSession_familyCapsAtTwelveHours() {
+    sessions.startSession(UUID.randomUUID());
+
+    ArgumentCaptor<OperatorRefreshToken> saved = ArgumentCaptor.captor();
+    verify(tokens).save(saved.capture());
+    assertThat(saved.getValue().getFamilyExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(12)));
+    assertThat(saved.getValue().getExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(8)));
+  }
+
+  @Test
   void reusedToken_endsTheSessionAndIsAuditedForTheOperator() {
     UUID operatorId = UUID.randomUUID();
     UUID familyId = UUID.randomUUID();

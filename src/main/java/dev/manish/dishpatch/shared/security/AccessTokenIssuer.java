@@ -37,6 +37,13 @@ public final class AccessTokenIssuer {
   public static final String ROLES_CLAIM = "roles";
 
   /**
+   * The claim that holds the account's token version (KAN-249): it rises on every role, status or
+   * password change, and a token naming an older version is refused at once instead of living out
+   * its lifetime.
+   */
+  public static final String TOKEN_VERSION_CLAIM = "tv";
+
+  /**
    * The claim that lists how an operator proved who they are (RFC 8176 method names): the password
    * alone, or the password and an authenticator app code (KAN-199).
    */
@@ -85,7 +92,31 @@ public final class AccessTokenIssuer {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of());
+    return issue(audience, userId, tenantId, roles, List.of(), null);
+  }
+
+  /**
+   * Issues a token for a customer or a member of staff, naming the account's token version so a
+   * later role, status or password change refuses it immediately (KAN-249).
+   *
+   * @param audience {@link TokenAudience#CUSTOMER} or {@link TokenAudience#STAFF}
+   * @param userId the signed-in user
+   * @param tenantId the tenant the user signed in to
+   * @param roles the user's roles in that tenant
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForTenant(
+      TokenAudience audience,
+      UUID userId,
+      UUID tenantId,
+      Collection<String> roles,
+      long tokenVersion) {
+    if (!audience.isTenantScoped()) {
+      throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
+    }
+    Objects.requireNonNull(tenantId, "tenantId");
+    return issue(audience, userId, tenantId, roles, List.of(), tokenVersion);
   }
 
   /**
@@ -97,7 +128,20 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperator(UUID operatorId, Collection<String> roles) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS);
+    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS, null);
+  }
+
+  /**
+   * Issues a token for a platform operator, naming the account's token version (KAN-249).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, long tokenVersion) {
+    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS, tokenVersion);
   }
 
   /**
@@ -109,7 +153,7 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD));
+    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD), null);
   }
 
   /**
@@ -120,6 +164,8 @@ public final class AccessTokenIssuer {
    * @param tenantId the tenant, or {@code null} for an operator
    * @param roles the roles
    * @param factors how the caller proved who they are, or none for a tenant token
+   * @param tokenVersion the account's token version, or {@code null} for a token that is not
+   *     rechecked against the account (the password step, and tokens tests issue directly)
    * @return the signed token
    */
   private IssuedAccessToken issue(
@@ -127,7 +173,8 @@ public final class AccessTokenIssuer {
       UUID subject,
       UUID tenantId,
       Collection<String> roles,
-      List<String> factors) {
+      List<String> factors,
+      Long tokenVersion) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
     Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
@@ -144,6 +191,9 @@ public final class AccessTokenIssuer {
     }
     if (!factors.isEmpty()) {
       claims.claim(FACTORS_CLAIM, factors);
+    }
+    if (tokenVersion != null) {
+      claims.claim(TOKEN_VERSION_CLAIM, tokenVersion);
     }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =

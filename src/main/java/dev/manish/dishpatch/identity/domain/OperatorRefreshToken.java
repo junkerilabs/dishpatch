@@ -31,6 +31,9 @@ public class OperatorRefreshToken extends AuditedEntity implements RotatingToken
   @Column(nullable = false, updatable = false)
   private Instant expiresAt;
 
+  @Column(nullable = false, updatable = false)
+  private Instant familyExpiresAt;
+
   private Instant usedAt;
 
   private Instant revokedAt;
@@ -46,11 +49,29 @@ public class OperatorRefreshToken extends AuditedEntity implements RotatingToken
    * @param tokenHash the SHA-256 hash of the token, in hex
    * @param expiresAt when it stops working
    */
-  public OperatorRefreshToken(UUID operatorId, UUID familyId, String tokenHash, Instant expiresAt) {
+  public OperatorRefreshToken(
+      UUID operatorId,
+      UUID familyId,
+      String tokenHash,
+      Instant expiresAt,
+      Instant familyExpiresAt) {
     this.operatorId = Objects.requireNonNull(operatorId, "operatorId");
     this.familyId = Objects.requireNonNull(familyId, "familyId");
     this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash");
     this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+    this.familyExpiresAt = Objects.requireNonNull(familyExpiresAt, "familyExpiresAt");
+  }
+
+  /**
+   * A new token whose family ends when it does.
+   *
+   * @param operatorId who it signs in
+   * @param familyId the session
+   * @param tokenHash the SHA-256 hash of the token value
+   * @param expiresAt when the token and its family stop being accepted
+   */
+  public OperatorRefreshToken(UUID operatorId, UUID familyId, String tokenHash, Instant expiresAt) {
+    this(operatorId, familyId, tokenHash, expiresAt, expiresAt);
   }
 
   /**
@@ -85,6 +106,11 @@ public class OperatorRefreshToken extends AuditedEntity implements RotatingToken
   @Override
   public Instant getExpiresAt() {
     return expiresAt;
+  }
+
+  @Override
+  public Instant getFamilyExpiresAt() {
+    return familyExpiresAt;
   }
 
   /**

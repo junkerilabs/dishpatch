@@ -22,6 +22,7 @@ public class OperatorRefreshTokens {
 
   private final TokenFamilies families;
   private final OperatorRefreshTokenRepository tokens;
+  private final OperatorSignInProperties properties;
   private final Clock clock;
 
   /**
@@ -40,6 +41,7 @@ public class OperatorRefreshTokens {
       SignInProperties signIn,
       Clock clock) {
     this.tokens = tokens;
+    this.properties = properties;
     this.clock = clock;
     this.families =
         new TokenFamilies(
@@ -51,8 +53,14 @@ public class OperatorRefreshTokens {
 
               @Override
               public void save(
-                  UUID operatorId, UUID familyId, String tokenHash, Instant expiresAt) {
-                tokens.save(new OperatorRefreshToken(operatorId, familyId, tokenHash, expiresAt));
+                  UUID operatorId,
+                  UUID familyId,
+                  String tokenHash,
+                  Instant expiresAt,
+                  Instant familyExpiresAt) {
+                tokens.save(
+                    new OperatorRefreshToken(
+                        operatorId, familyId, tokenHash, expiresAt, familyExpiresAt));
               }
 
               @Override
@@ -88,7 +96,7 @@ public class OperatorRefreshTokens {
    */
   @Transactional
   public IssuedRefreshToken startSession(UUID operatorId) {
-    return families.start(operatorId);
+    return families.start(operatorId, properties.absoluteSessionTimeToLive());
   }
 
   /**

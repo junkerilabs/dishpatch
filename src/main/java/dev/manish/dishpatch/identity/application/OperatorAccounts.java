@@ -61,7 +61,7 @@ public class OperatorAccounts implements UserDetailsService, UserDetailsPassword
   public UserDetails updatePassword(UserDetails user, String newPassword) {
     return transactions.execute(status -> {
       Operator operator = operators.findById(UUID.fromString(user.getUsername())).orElseThrow();
-      operator.changePassword(newPassword);
+      operator.rehashPassword(newPassword);
       return toDetails(operators.saveAndFlush(operator));
     });
   }

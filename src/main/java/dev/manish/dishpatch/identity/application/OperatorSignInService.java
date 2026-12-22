@@ -287,7 +287,10 @@ public class OperatorSignInService {
       sessions.endSession(rotation.familyId());
       throw invalidRefreshToken();
     }
-    return new SignIn(accessTokens.issueForOperator(rotation.subjectId(), ROLES), rotation.next());
+    long tokenVersion =
+        operators.findById(rotation.subjectId()).map(Operator::getTokenVersion).orElse(0L);
+    return new SignIn(
+        accessTokens.issueForOperator(rotation.subjectId(), ROLES, tokenVersion), rotation.next());
   }
 
   /**
@@ -362,7 +365,10 @@ public class OperatorSignInService {
           operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
           return Optional.of(
               new SignIn(
-                  accessTokens.issueForOperator(operatorId, ROLES),
+                  accessTokens.issueForOperator(
+                      operatorId,
+                      ROLES,
+                      operators.findById(operatorId).map(Operator::getTokenVersion).orElse(0L)),
                   sessions.startSession(operatorId)));
         });
     SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));

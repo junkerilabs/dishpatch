@@ -71,6 +71,18 @@ public class SignInConfiguration {
   }
 
   /**
+   * Rechecks access tokens against their accounts (KAN-249).
+   *
+   * @param users the user table
+   * @param operators the operator table
+   * @return the recheck
+   */
+  @Bean
+  TokenVersions tokenVersions(UserRepository users, OperatorRepository operators) {
+    return new TokenVersions(users, operators);
+  }
+
+  /**
    * Counts wrong passwords and locks accounts.
    *
    * @param lockouts writes the counts and locks

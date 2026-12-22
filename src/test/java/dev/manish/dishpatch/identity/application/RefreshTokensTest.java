@@ -4,14 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import dev.manish.dishpatch.identity.domain.RefreshToken;
+import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
 class RefreshTokensTest {
@@ -36,6 +40,24 @@ class RefreshTokensTest {
     refreshTokens.endSession(familyId);
 
     verify(tokens).revokeFamily(familyId, NOW);
+  }
+
+  @Test
+  void startSession_staffFamilyCapsAtSevenDaysAndCustomerAtThirty() {
+    refreshTokens.startSession(user(Role.MANAGER));
+    refreshTokens.startSession(user(Role.CUSTOMER));
+
+    ArgumentCaptor<RefreshToken> saved = ArgumentCaptor.captor();
+    verify(tokens, org.mockito.Mockito.times(2)).save(saved.capture());
+    assertThat(saved.getAllValues().get(0).getFamilyExpiresAt())
+        .isEqualTo(NOW.plus(Duration.ofDays(7)));
+    assertThat(saved.getAllValues().get(1).getFamilyExpiresAt())
+        .isEqualTo(NOW.plus(Duration.ofDays(30)));
+  }
+
+  private static SignInUser user(Role role) {
+    return new SignInUser(
+        UUID.randomUUID(), UUID.randomUUID(), TestData.email(), "hash", true, false, Set.of(role));
   }
 
   @Test

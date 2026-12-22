@@ -54,6 +54,11 @@ public class Operator extends AuditedEntity {
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
+  // Rises on every password or status change, so earlier access tokens are refused at once
+  // (KAN-249).
+  @Column(nullable = false)
+  private long tokenVersion;
+
   /** For Hibernate, which creates instances when it loads rows. */
   protected Operator() {}
 
@@ -187,11 +192,31 @@ public class Operator extends AuditedEntity {
   }
 
   /**
+   * The token version access tokens name; it rises whenever access changes (KAN-249).
+   *
+   * @return the current token version
+   */
+  public long getTokenVersion() {
+    return tokenVersion;
+  }
+
+  /**
    * Replaces the password.
    *
    * @param newHash the encoded new password
    */
   public void changePassword(String newHash) {
+    passwordHash = Objects.requireNonNull(newHash, "newHash");
+    tokenVersion++;
+  }
+
+  /**
+   * Replaces the encoded form of the same password, after a sign-in found it hashed at a weaker
+   * setting. The password itself did not change, so sessions and tokens stay valid.
+   *
+   * @param newHash the same password encoded at the current setting
+   */
+  public void rehashPassword(String newHash) {
     passwordHash = Objects.requireNonNull(newHash, "newHash");
   }
 
@@ -204,13 +229,19 @@ public class Operator extends AuditedEntity {
     lastSignInAt = Objects.requireNonNull(when, "when");
   }
 
-  /** Stops the operator from signing in. */
+  /** Stops the operator from signing in, and refuses access tokens issued before now. */
   public void disable() {
-    status = UserStatus.DISABLED;
+    if (status != UserStatus.DISABLED) {
+      status = UserStatus.DISABLED;
+      tokenVersion++;
+    }
   }
 
-  /** Lets a disabled operator sign in again. */
+  /** Lets a disabled operator sign in again; tokens from before the disable stay refused. */
   public void enable() {
-    status = UserStatus.ACTIVE;
+    if (status != UserStatus.ACTIVE) {
+      status = UserStatus.ACTIVE;
+      tokenVersion++;
+    }
   }
 }

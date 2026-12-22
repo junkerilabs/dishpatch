@@ -196,7 +196,7 @@ public class SignInService {
   private IssuedAccessToken issueAccessToken(SignInUser user) {
     TokenAudience audience = user.isStaff() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
     return accessTokens.issueForTenant(
-        audience, user.getId(), user.getTenantId(), user.roleNames());
+        audience, user.getId(), user.getTenantId(), user.roleNames(), user.getTokenVersion());
   }
 
   /**
