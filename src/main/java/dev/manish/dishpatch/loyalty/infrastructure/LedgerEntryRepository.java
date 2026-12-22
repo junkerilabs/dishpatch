@@ -2,13 +2,22 @@ package dev.manish.dishpatch.loyalty.infrastructure;
 
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
+import java.time.Instant;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.ScrollPosition;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Window;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
-/** Adds rows to the current tenant's points ledger and finds them by their unique key. */
+/**
+ * Adds rows to the current tenant's points ledger, finds them by their unique key, and reads a
+ * member's history and qualifying points.
+ */
 public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
 
   /**
@@ -57,4 +66,41 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
       @Param("sourceId") UUID sourceId,
       @Param("type") LedgerEntry.Type type,
       @Param("sourceKey") String sourceKey);
+
+  /**
+   * One window of a member's history, scrolled by keyset so a long history pages in constant time
+   * (ADR 0012). The member's index serves the order newest first.
+   *
+   * @param memberId the member
+   * @param types the types to include
+   * @param position where the previous window ended, or the start
+   * @param sort the order, ending with the id so windows are stable
+   * @param limit the most rows in the window
+   * @return the rows, and whether more follow
+   */
+  Window<LedgerEntry> findByMemberIdAndEntryTypeIn(
+      UUID memberId,
+      Collection<LedgerEntry.Type> types,
+      ScrollPosition position,
+      Sort sort,
+      Limit limit);
+
+  /**
+   * The sum of a member's rows of some types since a time: their qualifying points when the types
+   * are those that count toward a tier.
+   *
+   * @param memberId the member
+   * @param types the types to add up
+   * @param since the start of the window
+   * @return the sum, possibly below zero; zero when there are no rows
+   */
+  @Query(
+      """
+      select coalesce(sum(e.points), 0) from LedgerEntry e
+       where e.memberId = :memberId and e.entryType in :types and e.createdAt >= :since
+      """)
+  long sumSince(
+      @Param("memberId") UUID memberId,
+      @Param("types") Collection<LedgerEntry.Type> types,
+      @Param("since") Instant since);
 }

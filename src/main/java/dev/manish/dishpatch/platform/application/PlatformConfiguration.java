@@ -35,12 +35,11 @@ class PlatformConfiguration {
    * The platform's plans, also read by other modules as the {@code PlanCatalog}.
    *
    * @param plans the plan table
-   * @param events where audit events are published
    * @return the use cases
    */
   @Bean
-  Plans plans(PlanRepository plans, ApplicationEventPublisher events) {
-    return new Plans(plans, events);
+  Plans plans(PlanRepository plans) {
+    return new Plans(plans);
   }
 
   /**

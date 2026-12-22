@@ -18,7 +18,8 @@ class LoyaltyTierTest {
   void create_isActiveAndStripsTheName() {
     String name = TestData.title();
 
-    LoyaltyTier tier = LoyaltyTier.create("  " + name + " ", 100, new BigDecimal("1.50"), null);
+    LoyaltyTier tier =
+        LoyaltyTier.create("  %s ".formatted(name), 100, new BigDecimal("1.50"), null);
 
     assertThat(tier.getName()).isEqualTo(name);
     assertThat(tier.getMinPoints()).isEqualTo(100);

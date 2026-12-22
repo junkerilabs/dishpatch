@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -30,8 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  * stay in the database, so past redemptions keep pointing at them; a restored reward comes back
  * paused. Every change is audited.
  *
- * <p>The public program, which members read, is not cached yet (it comes with KAN-122), so there is
- * no cache to evict here.
+ * <p>Every change evicts the cached public program ({@link LoyaltyProgram}), so it shows the change
+ * at once.
  */
 @Service
 public class LoyaltyRewards {
@@ -145,6 +146,7 @@ public class LoyaltyRewards {
    *     {@code LOYALTY_MENU_ITEM_UNKNOWN}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public RewardView create(LoyaltyReward.Details details) {
     check(details);
     return changed("LOYALTY_REWARD_CREATED", save(LoyaltyReward.create(details)));
@@ -161,6 +163,7 @@ public class LoyaltyRewards {
    *     LOYALTY_ARCHIVED}, or one of the reference errors of {@link #create}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public RewardView update(UUID id, IfMatch precondition, LoyaltyReward.Details details) {
     LoyaltyReward reward = load(id);
     precondition.check(reward.getVersion());
@@ -181,6 +184,7 @@ public class LoyaltyRewards {
    * @throws DomainException {@code NOT_FOUND} or {@code PRECONDITION_FAILED}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public void archive(UUID id, IfMatch precondition) {
     LoyaltyReward reward = load(id);
     precondition.check(reward.getVersion());
@@ -199,6 +203,7 @@ public class LoyaltyRewards {
    * @throws DomainException {@code NOT_FOUND} or {@code PRECONDITION_FAILED}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public RewardView restore(UUID id, IfMatch precondition) {
     LoyaltyReward reward = load(id);
     precondition.check(reward.getVersion());

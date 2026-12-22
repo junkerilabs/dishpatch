@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -21,6 +22,9 @@ import org.springframework.context.ConfigurableApplicationContext;
 public class OperatorSetupCommand implements ApplicationRunner {
 
   private static final Logger LOG = LoggerFactory.getLogger(OperatorSetupCommand.class);
+
+  /** The one line break, if any, that ends a password file. */
+  private static final Pattern FINAL_LINE_BREAK = Pattern.compile("\\R\\z");
 
   private final OperatorSetup setup;
   private final OperatorSetupProperties properties;
@@ -65,7 +69,10 @@ public class OperatorSetupCommand implements ApplicationRunner {
   String password() {
     if (properties.passwordFile() != null) {
       try {
-        return Files.readString(properties.passwordFile(), StandardCharsets.UTF_8).strip();
+        // Only the line break that ends the file is dropped; spaces are part of the password.
+        return FINAL_LINE_BREAK
+            .matcher(Files.readString(properties.passwordFile(), StandardCharsets.UTF_8))
+            .replaceFirst("");
       } catch (IOException e) {
         throw new UncheckedIOException("Cannot read the operator password file", e);
       }

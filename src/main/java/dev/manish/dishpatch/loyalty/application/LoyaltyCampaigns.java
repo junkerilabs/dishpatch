@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -29,7 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Campaigns for owners (KAN-131): create, change, archive and restore. Campaigns may overlap; the
  * rules engine decides what an order gets when several apply (ADR 0018), so nothing here refuses an
  * overlap. Archived campaigns stay in the database, so the bonuses they paid keep pointing at them;
- * a restored campaign comes back paused. Every change is audited.
+ * a restored campaign comes back paused. Every change is audited. Every change evicts the cached
+ * public program ({@link LoyaltyProgram}).
  *
  * <p>Start and end are instants: the UI turns the restaurant's local dates into them. Days of the
  * week are matched in the time zone of the location an order is placed at.
@@ -149,6 +151,7 @@ public class LoyaltyCampaigns {
    *     {@code LOYALTY_MENU_ITEM_UNKNOWN}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public CampaignView create(LoyaltyCampaign.Details details, UUID createdBy) {
     check(details);
     return changed("LOYALTY_CAMPAIGN_CREATED", save(LoyaltyCampaign.create(details, createdBy)));
@@ -165,6 +168,7 @@ public class LoyaltyCampaigns {
    *     LOYALTY_ARCHIVED}, or one of the reference errors of {@link #create}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public CampaignView update(UUID id, IfMatch precondition, LoyaltyCampaign.Details details) {
     LoyaltyCampaign campaign = load(id);
     precondition.check(campaign.getVersion());
@@ -185,6 +189,7 @@ public class LoyaltyCampaigns {
    * @throws DomainException {@code NOT_FOUND} or {@code PRECONDITION_FAILED}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public void archive(UUID id, IfMatch precondition) {
     LoyaltyCampaign campaign = load(id);
     precondition.check(campaign.getVersion());
@@ -203,6 +208,7 @@ public class LoyaltyCampaigns {
    * @throws DomainException {@code NOT_FOUND} or {@code PRECONDITION_FAILED}
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public CampaignView restore(UUID id, IfMatch precondition) {
     LoyaltyCampaign campaign = load(id);
     precondition.check(campaign.getVersion());

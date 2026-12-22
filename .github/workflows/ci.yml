@@ -45,6 +45,18 @@ jobs:
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
+      # Flyway refuses a migration numbered below one a database has already applied, so a new
+      # migration must be numbered above every migration on the branch it merges into, and no two
+      # migrations may share a number. Fails fast, before the build.
+      - name: Check migrations are numbered above the base branch's latest
+        env:
+          BASE_SHA: >-
+            ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha
+            || github.event.before }}
+        run: |
+          scripts/check-migration-order-test.sh
+          scripts/check-migration-order.sh "$BASE_SHA"
+
       - name: Format, style, bug checks, tests and coverage
         run: ./mvnw -B -ntp verify
 

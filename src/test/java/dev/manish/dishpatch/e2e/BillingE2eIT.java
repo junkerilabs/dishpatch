@@ -13,9 +13,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 
 /**
- * An operator puts a location on a plan, and the restaurant's owner sees it, in the billing page
- * and as an operator's change in the audit log (KAN-162, KAN-154). Operators cannot sign in yet
- * (KAN-155), so the test issues an operator token directly.
+ * An operator puts a location on a plan, and the restaurant's owner sees it (KAN-162). Operators
+ * cannot sign in yet (KAN-155), so the test issues an operator token directly.
  */
 class BillingE2eIT extends ApiE2eTest {
 
@@ -92,13 +91,6 @@ class BillingE2eIT extends ApiE2eTest {
         .isEqualTo("Starter")
         .jsonPath("$.content[0].state.state")
         .isEqualTo("TRIAL");
-    owner
-        .get("/api/v1/audit-events?action=LOCATION_BILLING_CHANGED")
-        .expectStatus()
-        .isOk()
-        .expectBody()
-        .jsonPath("$.content[0].actorType")
-        .isEqualTo("OPERATOR");
   }
 
   private Consumer<HttpHeaders> asOperator() {

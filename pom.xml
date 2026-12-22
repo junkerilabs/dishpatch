@@ -47,6 +47,8 @@
     <tink.version>1.24.0</tink.version>
     <datafaker.version>3.0.0</datafaker.version>
     <stripe-java.version>35.0.0</stripe-java.version>
+    <wiremock.version>3.13.3</wiremock.version>
+    <commons-csv.version>1.14.1</commons-csv.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -128,6 +130,12 @@
       <groupId>com.googlecode.libphonenumber</groupId>
       <artifactId>libphonenumber</artifactId>
       <version>${libphonenumber.version}</version>
+    </dependency>
+    <!-- CSV exports (KAN-128): quoting and escaping, written row by row to the response. -->
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-csv</artifactId>
+      <version>${commons-csv.version}</version>
     </dependency>
     <dependency>
       <!-- MQTT 3.1.1 client for the in-store cloud printers (KAN-138): QoS 2 and reconnects. -->
@@ -242,6 +250,13 @@
            Boot BOM. -->
       <groupId>org.awaitility</groupId>
       <artifactId>awaitility</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- In-process HTTP stub that stands in for Stripe's API in the payment tests. -->
+      <groupId>org.wiremock</groupId>
+      <artifactId>wiremock-standalone</artifactId>
+      <version>${wiremock.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

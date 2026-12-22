@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -23,7 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The loyalty program's settings for owners (KAN-126): whether it is on, its terms and the
  * locations it runs at. Every change is written to the audit log in the same transaction, and a
- * change to the tier settings schedules a tier refresh.
+ * change to the tier settings schedules a tier refresh. Every change evicts the cached public
+ * program ({@link LoyaltyProgram}).
  *
  * <p>Until an owner first saves them, the program runs on the defaults, read at version 0 without
  * writing a row. A saved row reads at its version plus one, so a client that read the defaults
@@ -112,6 +114,7 @@ public class LoyaltyProgramSettings {
    *     read them, and {@code LOYALTY_LOCATION_UNKNOWN} for a location the tenant does not have
    */
   @Transactional
+  @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public ProgramSettings replace(
       IfMatch precondition,
       boolean enabled,

@@ -127,8 +127,11 @@ public class SignInConfiguration {
     DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts);
     provider.setPasswordEncoder(passwordEncoder);
     provider.setUserDetailsPasswordService(accounts);
-    provider.setPreAuthenticationChecks(user -> {});
-    provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
+    // Locked and disabled accounts are refused before the password is checked, so a wrong
+    // password sent during a lock is not counted and cannot stretch the lock. The caller gets the
+    // same "email or password is incorrect" answer either way.
+    provider.setPreAuthenticationChecks(new AccountStatusUserDetailsChecker());
+    provider.setPostAuthenticationChecks(user -> {});
     return new OperatorSignInService(
         new ProviderManager(provider),
         accounts,
