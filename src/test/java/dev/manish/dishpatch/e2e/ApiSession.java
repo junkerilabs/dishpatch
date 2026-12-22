@@ -2,9 +2,11 @@ package dev.manish.dishpatch.e2e;
 
 import static dev.manish.dishpatch.support.OpenApiContract.conformsToContract;
 
+import dev.manish.dishpatch.identity.api.OperatorSecondStepController;
 import dev.manish.dishpatch.identity.api.OperatorSignInController;
 import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.api.TenantFilter;
+import dev.manish.dishpatch.support.AuthenticatorApp;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -44,6 +46,7 @@ final class ApiSession {
   private String accessToken;
   private String refreshToken;
   private String operatorRefreshToken;
+  private AuthenticatorApp authenticator;
 
   ApiSession(RestTestClient client, String tenant) {
     this.client = client;
@@ -116,18 +119,48 @@ final class ApiSession {
   }
 
   /**
-   * Signs a platform operator in and keeps the access token and the operator refresh cookie.
+   * Signs a platform operator in with the password and the authenticator code, setting up the
+   * authenticator on the first sign-in, and keeps the access token and the operator refresh cookie.
    *
    * @param email the operator's email
    * @param password their password
    * @return the access token
    */
   String signInAsOperator(String email, String password) {
-    post(
-            "%s/login".formatted(OperatorSignInController.AUTH_PATH),
-            Map.of("email", email, "password", password))
-        .expectStatus()
-        .isOk();
+    String nextStep =
+        post(
+                "%s/login".formatted(OperatorSignInController.AUTH_PATH),
+                Map.of("email", email, "password", password))
+            .expectStatus()
+            .isOk()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody()
+            .get("nextStep")
+            .toString();
+    String step = OperatorSecondStepController.SECOND_STEP_PATH;
+    if ("SET_UP_AUTHENTICATOR".equals(nextStep)) {
+      Map<?, ?> enrolment =
+          post("%s/enrolment".formatted(step), null)
+              .expectStatus()
+              .isOk()
+              .expectBody(Map.class)
+              .returnResult()
+              .getResponseBody();
+      authenticator = new AuthenticatorApp(enrolment.get("secret").toString());
+      post("%s/enrolment/confirm".formatted(step), Map.of("code", authenticator.nextCode()))
+          .expectStatus()
+          .isOk();
+    } else {
+      if (authenticator == null) {
+        throw new IllegalStateException(
+            "%s set up the authenticator in another session; sign in with that one"
+                .formatted(email));
+      }
+      post("%s/verify".formatted(step), Map.of("code", authenticator.nextCode()))
+          .expectStatus()
+          .isOk();
+    }
     return accessToken();
   }
 
