@@ -10,6 +10,8 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import dev.manish.dishpatch.loyalty.application.LoyaltyTiers.TierDraft;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyTier;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyCampaignRepository;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyTierRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberTiers;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -40,6 +42,8 @@ class LoyaltyTiersTest {
   private final LoyaltyTiers tiers =
       new LoyaltyTiers(
           repository,
+          mock(LoyaltyRewardRepository.class),
+          mock(LoyaltyCampaignRepository.class),
           mock(MemberTiers.class),
           scheduler,
           mock(ApplicationEventPublisher.class),

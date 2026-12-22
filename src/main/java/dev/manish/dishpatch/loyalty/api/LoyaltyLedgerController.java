@@ -37,7 +37,8 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 /**
  * The points ledger and the redemptions in it, for staff (KAN-128): every member's rows, newest
  * first and paged by cursor, and the same lists as CSV files of at most {@value CsvExport#MAX_ROWS}
- * rows. Owners and managers read them; each export is audited.
+ * rows. Owners and managers read them; only owners export them (KAN-262), and each export is
+ * audited.
  *
  * <p>A redemption is a {@code REDEEM} ledger row, on a reward or as pay with points, with whether
  * it was given back. Loyalty may not read orders (ADR 0002), so order numbers, totals and discounts
@@ -133,7 +134,7 @@ public class LoyaltyLedgerController {
    * @return the file
    */
   @GetMapping("/transactions/export")
-  @PreAuthorize(LoyaltySettingsController.READERS)
+  @PreAuthorize(LoyaltySettingsController.WRITERS)
   @Operation(
       operationId = "exportLoyaltyTransactions",
       summary = "Export every member's points history as CSV, newest first")
@@ -224,7 +225,7 @@ public class LoyaltyLedgerController {
    * @return the file
    */
   @GetMapping("/redemptions/export")
-  @PreAuthorize(LoyaltySettingsController.READERS)
+  @PreAuthorize(LoyaltySettingsController.WRITERS)
   @Operation(
       operationId = "exportLoyaltyRedemptions",
       summary = "Export the points members spent as CSV, newest first")

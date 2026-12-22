@@ -183,7 +183,7 @@ class LoyaltyLedgerListsIT {
     give(bo, Type.EARN, 75);
 
     MvcResult started =
-        staff(get(LOYALTY + "/transactions/export"))
+        owner(get(LOYALTY + "/transactions/export"))
             .andExpect(request().asyncStarted())
             .andReturn();
     MvcResult done =
@@ -250,13 +250,13 @@ class LoyaltyLedgerListsIT {
     assertThat(redemptions).hasSize(2);
     assertThat(redemptions.get(1)).contains(",Pay with points,100,");
 
-    staff(
+    owner(
             get(LOYALTY + "/members/export")
                 .param("tierId", UUID.randomUUID().toString())
                 .param("withoutTier", "true"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("LOYALTY_INVALID_FILTER"));
-    staff(
+    owner(
             get(LOYALTY + "/redemptions/export")
                 .param("from", "2026-12-02")
                 .param("to", "2026-12-01"))
@@ -275,7 +275,7 @@ class LoyaltyLedgerListsIT {
   }
 
   @Test
-  void listsAndExports_areForOwnersAndManagersOnly() throws Exception {
+  void exports_areOwnerOnly_andManagerListMasksEmails() throws Exception {
     mvc.perform(get(LOYALTY + "/transactions/export").header("X-Tenant", tenant.getSlug()))
         .andExpect(status().isUnauthorized());
     staffIn(tenant, manager, "STAFF", get(LOYALTY + "/transactions/export"))
@@ -284,11 +284,26 @@ class LoyaltyLedgerListsIT {
         .andExpect(status().isForbidden());
     staffIn(tenant, manager, "STAFF", get(LOYALTY + "/members/export"))
         .andExpect(status().isForbidden());
+    // A manager may read the lists, but may not export member PII (KAN-262).
+    staff(get(LOYALTY + "/members/export")).andExpect(status().isForbidden());
+    staff(get(LOYALTY + "/transactions/export")).andExpect(status().isForbidden());
+    staff(get(LOYALTY + "/redemptions/export")).andExpect(status().isForbidden());
+    UUID ana = user(tenant, "Ana %s".formatted(token));
+    give(ana, Type.EARN, 10);
+    staff(get(LOYALTY + "/members"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.members[0].email").value(org.hamcrest.Matchers.containsString("***@")));
+    owner(get(LOYALTY + "/members"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.members[0].email")
+                .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("***"))));
     assertThat(auditActions()).isEmpty();
   }
 
   private MvcResult export(MockHttpServletRequestBuilder request) throws Exception {
-    MvcResult started = staff(request).andExpect(request().asyncStarted()).andReturn();
+    MvcResult started = owner(request).andExpect(request().asyncStarted()).andReturn();
     return mvc.perform(asyncDispatch(started))
         .andExpect(status().isOk())
         .andExpect(matchesContract())

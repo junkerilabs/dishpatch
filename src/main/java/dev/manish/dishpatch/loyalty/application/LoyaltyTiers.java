@@ -3,6 +3,8 @@ package dev.manish.dishpatch.loyalty.application;
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyTier;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyCampaignRepository;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyRewardRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyTierRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberTiers;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -42,6 +44,8 @@ public class LoyaltyTiers {
   private static final String THRESHOLD_INDEX = "uq_loyalty_tiers_tenant_id_min_points";
 
   private final LoyaltyTierRepository tiers;
+  private final LoyaltyRewardRepository rewards;
+  private final LoyaltyCampaignRepository campaigns;
   private final MemberTiers members;
   private final SchedulerClient scheduler;
   private final ApplicationEventPublisher events;
@@ -51,6 +55,8 @@ public class LoyaltyTiers {
    * Creates the service.
    *
    * @param tiers reads and saves tiers
+   * @param rewards checks whether a reward still names a tier as its minimum
+   * @param campaigns checks whether a campaign still names a tier as its minimum
    * @param members counts the members each tier's points reach
    * @param scheduler schedules tier refreshes
    * @param events records each change in the audit log
@@ -58,11 +64,15 @@ public class LoyaltyTiers {
    */
   public LoyaltyTiers(
       LoyaltyTierRepository tiers,
+      LoyaltyRewardRepository rewards,
+      LoyaltyCampaignRepository campaigns,
       MemberTiers members,
       SchedulerClient scheduler,
       ApplicationEventPublisher events,
       Clock clock) {
     this.tiers = tiers;
+    this.rewards = rewards;
+    this.campaigns = campaigns;
     this.members = members;
     this.scheduler = scheduler;
     this.events = events;
@@ -181,6 +191,9 @@ public class LoyaltyTiers {
     }
     // Only a threshold or an on/off change moves members between tiers; a new name, benefits or
     // multiplier does not, and a refresh locks every member row in batches.
+    if (tier.isActive() && !draft.active()) {
+      requireNotReferenced(tier.getId());
+    }
     boolean movesMembers =
         tier.getMinPoints() != draft.minPoints() || tier.isActive() != draft.active();
     tier.update(
@@ -205,9 +218,24 @@ public class LoyaltyTiers {
     if (tier.isArchived()) {
       return;
     }
+    requireNotReferenced(tier.getId());
     boolean wasActive = tier.isActive();
     tier.archive(clock.instant());
     changed("LOYALTY_TIER_ARCHIVED", save(tier), wasActive);
+  }
+
+  /**
+   * Refuses to archive or switch off a tier a live reward or campaign names as its minimum, so
+   * staff reassign the gate first instead of unlocking it for everyone (KAN-263).
+   */
+  private void requireNotReferenced(UUID tierId) {
+    if (rewards.existsByMinTierIdAndArchivedAtIsNull(tierId)
+        || campaigns.existsByMinTierIdAndArchivedAtIsNull(tierId)) {
+      throw new DomainException(
+          LoyaltyErrorCode.LOYALTY_TIER_IN_USE,
+          "A reward or campaign still names this tier as its minimum; "
+              + "point it at another tier or archive it first.");
+    }
   }
 
   private TierView changed(String action, LoyaltyTier tier, boolean movesMembers) {

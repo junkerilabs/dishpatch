@@ -75,6 +75,9 @@ public enum LoyaltyErrorCode implements ErrorCode {
   /** A location a change names does not exist, or is archived. */
   LOYALTY_LOCATION_UNKNOWN(HttpStatus.UNPROCESSABLE_CONTENT, "That location doesn't exist"),
 
+  /** A reward or campaign still names the tier as its minimum, so it cannot go away yet. */
+  LOYALTY_TIER_IN_USE(HttpStatus.CONFLICT, "A reward or campaign still needs this tier"),
+
   /** The tier, reward or campaign is archived, so it must be restored before it is changed. */
   LOYALTY_ARCHIVED(HttpStatus.CONFLICT, "Restore it before changing it"),
 

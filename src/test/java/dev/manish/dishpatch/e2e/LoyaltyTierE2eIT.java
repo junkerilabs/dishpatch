@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An owner adds tiers, moves a threshold and archives a tier while a manager reads them, over real
- * HTTP (KAN-130).
+ * HTTP (KAN-130). A tier a reward names as its minimum cannot be archived (KAN-263).
  */
 class LoyaltyTierE2eIT extends ApiE2eTest {
 
@@ -66,6 +66,36 @@ class LoyaltyTierE2eIT extends ApiE2eTest {
         .send(HttpMethod.DELETE, TIERS + "/" + silver, null, headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
         .isForbidden();
+    // A reward gated by Gold keeps Gold from being archived under it (KAN-263).
+    owner
+        .post(
+            "/api/v1/loyalty/rewards",
+            Map.of(
+                "name",
+                TestData.title(),
+                "type",
+                "AMOUNT_OFF",
+                "pointsCost",
+                100,
+                "amountOff",
+                "5.00",
+                "locationIds",
+                java.util.List.of(),
+                "active",
+                true,
+                "displayOrder",
+                0,
+                "minTierId",
+                gold))
+        .expectStatus()
+        .isCreated();
+    owner
+        .send(HttpMethod.DELETE, TIERS + "/" + gold, null, headers -> headers.setIfMatch("\"1\""))
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_TIER_IN_USE");
     owner
         .send(HttpMethod.DELETE, TIERS + "/" + silver, null, headers -> headers.setIfMatch("\"0\""))
         .expectStatus()

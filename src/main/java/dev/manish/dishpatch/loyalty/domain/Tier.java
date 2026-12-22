@@ -79,8 +79,9 @@ public record Tier(UUID id, String name, int minPoints, BigDecimal earnMultiplie
   }
 
   /**
-   * Whether a member meets a minimum tier. A minimum that does not apply, because tiers are off,
-   * there is none, or the tier is no longer active, is met by everyone; otherwise the member's tier
+   * Whether a member meets a minimum tier. With tiers off, or no minimum, everyone meets it. A
+   * minimum tier that is no longer active is met by no one (KAN-263): archiving or switching off
+   * the tier a reward or campaign names must never silently unlock it. Otherwise the member's tier
    * must reach the minimum's threshold.
    *
    * @param minimum the minimum tier, or {@code null} for none
@@ -89,8 +90,11 @@ public record Tier(UUID id, String name, int minPoints, BigDecimal earnMultiplie
    * @return true when the member qualifies
    */
   public static boolean meets(Tier minimum, Optional<Tier> memberTier, boolean tiersEnabled) {
-    if (!tiersEnabled || minimum == null || !minimum.active) {
+    if (!tiersEnabled || minimum == null) {
       return true;
+    }
+    if (!minimum.active) {
+      return false;
     }
     return memberTier.filter(tier -> tier.minPoints >= minimum.minPoints).isPresent();
   }

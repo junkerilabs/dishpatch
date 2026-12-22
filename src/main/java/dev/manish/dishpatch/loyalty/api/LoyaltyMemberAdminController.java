@@ -63,8 +63,10 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
  * Loyalty members for staff (KAN-127, KAN-128): the member list and its CSV export, one member's
  * page and points history, manual adjustments, and the tier staff set for a member. Members are
  * named by their user id. Owners and managers read every member and adjust points, managers within
- * a smaller limit; only owners set or clear a tier. A tier change needs the {@code ETag} from the
- * member's page in {@code If-Match}.
+ * a smaller limit; only owners set or clear a tier, export members, or see full email addresses in
+ * the member list (KAN-262): members belong to the whole restaurant, not one location, so a
+ * manager's list masks emails instead of scoping by location. A tier change needs the {@code ETag}
+ * from the member's page in {@code If-Match}.
  */
 @RestController
 @RequestMapping(LoyaltyMemberAdminController.PATH)
@@ -120,6 +122,7 @@ public class LoyaltyMemberAdminController {
    * @param query the filters and sort
    * @param cursor the previous page's {@code nextCursor}
    * @param size the most members on the page
+   * @param authentication the caller; only an owner sees full email addresses
    * @return one page
    */
   @GetMapping
@@ -140,7 +143,11 @@ public class LoyaltyMemberAdminController {
           @Size(max = 400) String cursor,
       @Parameter(description = "The most members on the page")
           @RequestParam(defaultValue = "" + DEFAULT_SIZE)
-          @Min(1) @Max(MAX_SIZE) int size) {
+          @Min(1) @Max(MAX_SIZE) int size,
+      Authentication authentication) {
+    boolean owner =
+        AuthorityUtils.authorityListToSet(authentication.getAuthorities())
+            .contains(OWNER_AUTHORITY);
     MemberOrder order = MemberOrder.parse(query.sort());
     MemberPage page =
         admin.members(
@@ -150,7 +157,7 @@ public class LoyaltyMemberAdminController {
             cursor == null ? null : order.read(cursor),
             size);
     return new MemberPageResponse(
-        page.members().stream().map(MemberResponse::from).toList(),
+        page.members().stream().map(summary -> MemberResponse.from(summary, owner)).toList(),
         page.next() == null ? null : order.write(page.next()));
   }
 
@@ -161,7 +168,7 @@ public class LoyaltyMemberAdminController {
    * @return the file
    */
   @GetMapping("/export")
-  @PreAuthorize(LoyaltySettingsController.READERS)
+  @PreAuthorize(LoyaltySettingsController.WRITERS)
   @Operation(operationId = "exportLoyaltyMembers", summary = "Export the loyalty members as CSV")
   @ApiResponse(
       responseCode = "200",
@@ -557,12 +564,12 @@ public class LoyaltyMemberAdminController {
       String tierName,
       boolean tierOverridden) {
 
-    static MemberResponse from(MemberSummary summary) {
+    static MemberResponse from(MemberSummary summary, boolean showEmail) {
       MemberListing member = summary.member();
       return new MemberResponse(
           member.userId(),
           member.name(),
-          member.email(),
+          showEmail ? member.email() : maskEmail(member.email()),
           member.accountActive(),
           member.joinedAt(),
           member.leftAt(),
@@ -574,6 +581,12 @@ public class LoyaltyMemberAdminController {
           member.tierId(),
           member.tierName(),
           member.tierOverridden());
+    }
+
+    /** An email with its local part hidden, for callers who do not need the full address. */
+    static String maskEmail(String email) {
+      int at = email.indexOf('@');
+      return at <= 0 ? "***" : email.charAt(0) + "***" + email.substring(at);
     }
   }
 
