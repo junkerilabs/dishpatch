@@ -85,7 +85,8 @@ class PaymentIntentsTest {
     ArgumentCaptor<NewIntent> created = ArgumentCaptor.forClass(NewIntent.class);
     verify(stripe).create(created.capture(), eq("order-%s-payment-1".formatted(orderId)));
     assertThat(created.getValue())
-        .isEqualTo(new NewIntent(tenantId, orderId, locationId, "MS-1", TOTAL));
+        .isEqualTo(
+            new NewIntent(tenantId, orderId, locationId, "MS-1", TOTAL, Money.of("0.00", "USD")));
     assertThat(start.clientSecret()).isEqualTo("pi_1_secret");
     assertThat(start.publishableKey()).isEqualTo(PUBLISHABLE_KEY);
     assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
@@ -95,6 +96,36 @@ class PaymentIntentsTest {
     verify(payments).saveAndFlush(saved.capture());
     assertThat(saved.getValue().getAttempt()).isOne();
     assertThat(saved.getValue().getExternalId()).isEqualTo("pi_1");
+  }
+
+  @Test
+  void theOrdersSnapshotDishpatchFee_isTheApplicationFee_andThePaymentKeepsIt() {
+    when(orders.find(orderId))
+        .thenReturn(
+            Optional.of(
+                new PayableOrder(
+                    orderId,
+                    locationId,
+                    "MS-1",
+                    Optional.of(customerId),
+                    OrderStatus.PENDING,
+                    true,
+                    true,
+                    TOTAL,
+                    Money.of("1.00", "USD"))));
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, customer);
+
+    ArgumentCaptor<NewIntent> created = ArgumentCaptor.forClass(NewIntent.class);
+    verify(stripe).create(created.capture(), anyString());
+    assertThat(created.getValue().amount()).isEqualTo(TOTAL);
+    assertThat(created.getValue().applicationFee()).isEqualTo(Money.of("1.00", "USD"));
+    ArgumentCaptor<Payment> saved = ArgumentCaptor.forClass(Payment.class);
+    verify(payments).saveAndFlush(saved.capture());
+    assertThat(saved.getValue().getApplicationFee()).isEqualTo(Money.of("1.00", "USD"));
+    assertThat(saved.getValue().getApplicationFeeId()).isEmpty();
   }
 
   @Test

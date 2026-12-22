@@ -162,6 +162,7 @@ class PayableOrderAccess implements PayableOrders {
         order.getStatus(),
         order.getPaymentMethod() == PaymentMethod.ONLINE,
         payment == PaymentStatus.PENDING || payment == PaymentStatus.FAILED,
-        order.getTotal());
+        order.getTotal(),
+        order.getFees().dishpatchFee());
   }
 }
