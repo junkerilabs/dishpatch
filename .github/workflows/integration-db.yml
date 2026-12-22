@@ -84,8 +84,8 @@ jobs:
       - id: container
         if: >-
           steps.changes.outputs.markdown-only != 'true'
-          && !(github.event_name == 'push'
-          || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+          && !(github.ref == 'refs/heads/main'
+          && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
         run: |
           echo "database=container" >> "$GITHUB_OUTPUT"
           echo "Test database: a throwaway PostgreSQL container on the runner" >> "$GITHUB_STEP_SUMMARY"

@@ -41,10 +41,11 @@ class IntegrationWorkflowTest {
   void containerStep_coversEverythingButMain() {
     String condition = String.valueOf(step(pickSteps, "id", "container").get("if"));
 
-    assertThat(condition.replaceAll("\\s+", " "))
-        .contains(
-            "!(github.event_name == 'push' || (github.event_name == 'workflow_dispatch'"
-                + " && github.ref == 'refs/heads/main'))");
+    // The whole expression, so an added clause that lets a pull request reach a server fails here.
+    assertThat(condition.replaceAll("\\s+", " ").strip())
+        .isEqualTo(
+            "steps.changes.outputs.markdown-only != 'true' && !(github.ref == 'refs/heads/main'"
+                + " && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))");
   }
 
   @Test
