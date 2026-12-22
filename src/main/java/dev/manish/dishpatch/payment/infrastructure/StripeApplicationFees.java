@@ -9,22 +9,29 @@ import com.stripe.param.ApplicationFeeRefundCreateParams;
 import com.stripe.param.ApplicationFeeRefundListParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Optional;
+import java.util.function.ToLongFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Returns Dishpatch's application fee to a restaurant (KAN-223). Application fees live on the
- * platform's own account, so these calls send no {@code Stripe-Account} header and still work after
- * a restaurant disconnected its account. A return is found again by the dispute id in its metadata,
- * so a retry after a lost answer never returns the fee twice.
+ * Returns Dishpatch's application fee to a restaurant after a lost dispute (KAN-223) or a refund
+ * made in its Stripe Dashboard (KAN-224). Application fees live on the platform's own account, so
+ * these calls send no {@code Stripe-Account} header and still work after a restaurant disconnected
+ * its account. A return is found again by the dispute's or refund's id in its metadata, so a retry
+ * after a lost answer never returns the fee twice.
  */
 @Component
 public class StripeApplicationFees {
 
   /** The dispute's id in the fee refund's metadata. */
   static final String DISPUTE_ID_KEY = "disputeId";
+
+  /** Stripe's id for a Dashboard refund in the fee refund's metadata (KAN-224). */
+  static final String STRIPE_REFUND_ID_KEY = "stripeRefundId";
 
   private static final long MAX_FEE_REFUNDS = 100;
   private static final Logger LOG = LoggerFactory.getLogger(StripeApplicationFees.class);
@@ -51,6 +58,46 @@ public class StripeApplicationFees {
    *     not answer, so the caller tries again later
    */
   public FeeReturn returnRemaining(String chargeId, String disputeId) {
+    return returnFee(
+        chargeId,
+        DISPUTE_ID_KEY,
+        disputeId,
+        "dispute-fee-%s".formatted(disputeId),
+        fee -> remaining(fee.getAmount(), fee.getAmountRefunded()));
+  }
+
+  /**
+   * Returns the fee's share of a refund someone made in the restaurant's Stripe Dashboard
+   * (KAN-224), where Stripe does not return the application fee: the fee times the refunded part of
+   * the charge, rounded to the nearest unit and capped at what is not returned yet.
+   *
+   * @param chargeId the refunded charge
+   * @param refundId Stripe's id for the refund, which names the return
+   * @param refundedMinor what the refund gave back, in the smallest currency unit
+   * @param chargedMinor what the charge took, in the smallest currency unit
+   * @return what went back
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENT_PROVIDER_FAILED} when Stripe does
+   *     not answer, so the caller tries again later
+   */
+  public FeeReturn returnShare(
+      String chargeId, String refundId, long refundedMinor, long chargedMinor) {
+    return returnFee(
+        chargeId,
+        STRIPE_REFUND_ID_KEY,
+        refundId,
+        "refund-fee-%s".formatted(refundId),
+        fee ->
+            Math.min(
+                share(fee.getAmount(), refundedMinor, chargedMinor),
+                remaining(fee.getAmount(), fee.getAmountRefunded())));
+  }
+
+  private FeeReturn returnFee(
+      String chargeId,
+      String metadataKey,
+      String metadataValue,
+      String idempotencyKey,
+      ToLongFunction<ApplicationFee> toReturn) {
     try {
       Optional<ApplicationFee> fee =
           platform
@@ -64,12 +111,12 @@ public class StripeApplicationFees {
       if (fee.isEmpty()) {
         return FeeReturn.NONE;
       }
-      Optional<FeeRefund> earlier = earlierReturn(fee.get().getId(), disputeId);
+      Optional<FeeRefund> earlier = earlierReturn(fee.get().getId(), metadataKey, metadataValue);
       if (earlier.isPresent()) {
         return new FeeReturn(earlier.get().getAmount(), Optional.of(earlier.get().getId()));
       }
-      long left = remaining(fee.get().getAmount(), fee.get().getAmountRefunded());
-      if (left == 0) {
+      long amount = toReturn.applyAsLong(fee.get());
+      if (amount == 0) {
         return FeeReturn.NONE;
       }
       FeeRefund refund =
@@ -81,15 +128,16 @@ public class StripeApplicationFees {
               .create(
                   fee.get().getId(),
                   ApplicationFeeRefundCreateParams.builder()
-                      .setAmount(left)
-                      .putMetadata(DISPUTE_ID_KEY, disputeId)
+                      .setAmount(amount)
+                      .putMetadata(metadataKey, metadataValue)
                       .build(),
-                  RequestOptions.builder().setIdempotencyKey(idempotencyKey(disputeId)).build());
+                  RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
       return new FeeReturn(refund.getAmount(), Optional.of(refund.getId()));
     } catch (StripeException e) {
       LOG.warn(
-          "Stripe could not return the fee for dispute {} (request {}, code {})",
-          disputeId,
+          "Stripe could not return the fee for {} {} (request {}, code {})",
+          metadataKey,
+          metadataValue,
           e.getRequestId(),
           e.getCode(),
           e);
@@ -99,7 +147,8 @@ public class StripeApplicationFees {
     }
   }
 
-  private Optional<FeeRefund> earlierReturn(String feeId, String disputeId) throws StripeException {
+  private Optional<FeeRefund> earlierReturn(String feeId, String key, String value)
+      throws StripeException {
     return platform
         .client()
         .v1()
@@ -108,9 +157,8 @@ public class StripeApplicationFees {
         .list(feeId, ApplicationFeeRefundListParams.builder().setLimit(MAX_FEE_REFUNDS).build())
         .getData()
         .stream()
-        .filter(refund ->
-            refund.getMetadata() != null
-                && disputeId.equals(refund.getMetadata().get(DISPUTE_ID_KEY)))
+        .filter(
+            refund -> refund.getMetadata() != null && value.equals(refund.getMetadata().get(key)))
         .findFirst();
   }
 
@@ -128,13 +176,21 @@ public class StripeApplicationFees {
   }
 
   /**
-   * The idempotency key of one dispute's fee return.
+   * The fee's share of a refund, rounded to the nearest unit, half up.
    *
-   * @param disputeId the dispute
-   * @return the key
+   * @param fee the fee, in the smallest currency unit
+   * @param refunded what the refund gave back
+   * @param charged what the charge took
+   * @return the share; zero when nothing was charged
    */
-  static String idempotencyKey(String disputeId) {
-    return "dispute-fee-%s".formatted(disputeId);
+  static long share(Long fee, long refunded, long charged) {
+    if (fee == null || charged <= 0 || refunded <= 0) {
+      return 0;
+    }
+    return BigDecimal.valueOf(fee)
+        .multiply(BigDecimal.valueOf(Math.min(refunded, charged)))
+        .divide(BigDecimal.valueOf(charged), 0, RoundingMode.HALF_UP)
+        .longValueExact();
   }
 
   /**

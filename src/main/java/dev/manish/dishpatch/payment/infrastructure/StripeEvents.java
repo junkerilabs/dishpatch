@@ -15,6 +15,8 @@ import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Locale;
@@ -121,7 +123,8 @@ public class StripeEvents {
         refundId,
         refund.getId(),
         RefundStatus.fromStripe(refund.getStatus()),
-        Optional.ofNullable(refund.getFailureReason()));
+        Optional.ofNullable(refund.getFailureReason()),
+        charged(refund));
   }
 
   /**
@@ -143,6 +146,23 @@ public class StripeEvents {
         Optional.ofNullable(dispute.getEvidenceDetails())
             .map(Dispute.EvidenceDetails::getDueBy)
             .map(Instant::ofEpochSecond));
+  }
+
+  private static Optional<ReportedRefund.Charged> charged(Refund refund) {
+    if (refund.getPaymentIntent() == null
+        || refund.getCharge() == null
+        || refund.getAmount() == null
+        || refund.getCurrency() == null) {
+      return Optional.empty();
+    }
+    Currency currency = Currency.getInstance(refund.getCurrency().toUpperCase(Locale.ROOT));
+    return Optional.of(
+        new ReportedRefund.Charged(
+            refund.getPaymentIntent(),
+            refund.getCharge(),
+            new Money(
+                BigDecimal.valueOf(refund.getAmount(), currency.getDefaultFractionDigits()),
+                currency)));
   }
 
   private static Optional<UUID> uuid(String text) {
