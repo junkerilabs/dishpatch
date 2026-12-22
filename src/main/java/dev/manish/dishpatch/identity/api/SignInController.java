@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.EmailChanges;
+import dev.manish.dishpatch.identity.application.EmailVerifications;
 import dev.manish.dishpatch.identity.application.PasswordResets;
 import dev.manish.dishpatch.identity.application.SignInService;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
@@ -53,6 +54,7 @@ public class SignInController {
   private final SignInService signIns;
   private final PasswordResets passwordResets;
   private final EmailChanges emailChanges;
+  private final EmailVerifications emailVerifications;
 
   /**
    * The auth endpoints.
@@ -60,12 +62,17 @@ public class SignInController {
    * @param signIns sign-up, sign-in, sessions and password change
    * @param passwordResets forgot and reset password
    * @param emailChanges confirms a new email address
+   * @param emailVerifications confirms a new account's email address
    */
   SignInController(
-      SignInService signIns, PasswordResets passwordResets, EmailChanges emailChanges) {
+      SignInService signIns,
+      PasswordResets passwordResets,
+      EmailChanges emailChanges,
+      EmailVerifications emailVerifications) {
     this.signIns = signIns;
     this.passwordResets = passwordResets;
     this.emailChanges = emailChanges;
+    this.emailVerifications = emailVerifications;
   }
 
   /**
@@ -235,6 +242,31 @@ public class SignInController {
   }
 
   /**
+   * Confirms a new account's email address with the token from the verification link (KAN-241).
+   * Ordering, saved addresses and loyalty need it. It needs no access token, because the link may
+   * be opened on another device; the next refresh or sign-in carries the confirmed address.
+   *
+   * @param request the token
+   * @return an empty 204
+   */
+  @PostMapping("/email/verify")
+  @PermitAll
+  @Operation(summary = "Confirm a new account's email with the link from the email")
+  @ApiResponse(responseCode = "204", description = "No Content")
+  @ApiResponse(
+      responseCode = "422",
+      description = "The link expired or was used",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @RateLimitedResponse
+  public ResponseEntity<Void> verifyEmail(@Valid @RequestBody ConfirmEmailRequest request) {
+    emailVerifications.verify(request.token());
+    return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+  }
+
+  /**
    * Changes the signed-in user's password. Every other session of the user ends; this browser gets
    * a new access token and refresh cookie.
    *
@@ -341,7 +373,7 @@ public class SignInController {
   }
 
   /**
-   * The token from an email change confirmation link.
+   * The token from an email confirmation link: an email change, or a new account's verification.
    *
    * @param token the token
    */

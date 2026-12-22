@@ -30,6 +30,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -198,6 +199,53 @@ class UserManagementIT {
     assertThat(auditActions("%s:MANAGER".formatted(staff.getId()))).containsExactly("ROLE_GRANTED");
     assertThat(auditActions("%s:STAFF".formatted(staff.getId()))).containsExactly("ROLE_REVOKED");
     assertThat(liveSessions(staff.getId())).isZero();
+  }
+
+  @Test
+  void changeRole_ofAccountThatNeverConfirmedItsEmail_isRefused() throws Exception {
+    User squatted = saveUnverifiedCustomer(TestData.email());
+
+    as(owner, put(rolePath(squatted.getId())).content("{\"role\": \"MANAGER\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+    assertThat(asTenant(() -> users.findWithRolesById(squatted.getId())).orElseThrow().getRoles())
+        .containsExactly(Role.CUSTOMER);
+  }
+
+  @Test
+  void invite_addressOfUnconfirmedCustomer_takesTheAccountOverForTheInvitedPerson()
+      throws Exception {
+    String email = TestData.email();
+    User squatted = saveUnverifiedCustomer(email);
+    login(email, ACCOUNT_PASSWORD).andExpect(status().isOk());
+    assertThat(liveSessions(squatted.getId())).isOne();
+    String chosenPassword = TestData.password();
+
+    as(owner, post(INVITATIONS).content(invite(email, "Nina", "MANAGER")))
+        .andExpect(status().isCreated())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.id").value(squatted.getId().toString()))
+        .andExpect(jsonPath("$.name").value("Nina"))
+        .andExpect(jsonPath("$.emailVerified").value(false));
+
+    assertThat(liveSessions(squatted.getId())).isZero();
+    login(email, ACCOUNT_PASSWORD).andExpect(status().isUnauthorized());
+    String mail = text(new Mailbox(SMTP).await("You're invited to join the team", email));
+    reset(Mailbox.find(TOKEN_PARAM, mail), chosenPassword).andExpect(status().isNoContent());
+    login(email, chosenPassword).andExpect(status().isOk());
+    assertThat(asTenant(() -> users.findWithRolesById(squatted.getId())).orElseThrow().getRoles())
+        .containsExactlyInAnyOrder(Role.CUSTOMER, Role.MANAGER);
+    assertThat(auditActions(squatted.getId().toString()))
+        .contains("UNVERIFIED_ACCOUNT_CLAIMED", "USER_INVITED");
+  }
+
+  @Test
+  void invite_addressOfConfirmedCustomer_isRefused() throws Exception {
+    as(owner, post(INVITATIONS).content(invite(customerEmail, "Cara", "STAFF")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("USER_ALREADY_EXISTS"));
+    login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isOk());
   }
 
   @Test
@@ -392,7 +440,7 @@ class UserManagementIT {
     List<String> roles = caller.getRoles().stream().map(Role::name).toList();
     TokenAudience audience =
         caller.getStaffRole().isPresent() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
-    return tokens.issueForTenant(audience, caller.getId(), tenant.getId(), roles).value();
+    return tokens.issueForTenant(audience, caller.getId(), tenant.getId(), roles, true).value();
   }
 
   private ResultActions login(String email, String password) throws Exception {
@@ -419,9 +467,20 @@ class UserManagementIT {
         .asString();
   }
 
+  /** Saves an account in use, whose owner confirmed the email. */
   private User save(String email, String name, Role role) {
+    return asTenant(() -> {
+      User user = new User(email, passwordEncoder.encode(ACCOUNT_PASSWORD), name, role);
+      user.markEmailVerified(Instant.now());
+      return users.saveAndFlush(user);
+    });
+  }
+
+  /** Saves a customer account whose owner never confirmed the email, as anyone can sign up. */
+  private User saveUnverifiedCustomer(String email) {
     return asTenant(() ->
-        users.saveAndFlush(new User(email, passwordEncoder.encode(ACCOUNT_PASSWORD), name, role)));
+        users.saveAndFlush(
+            new User(email, passwordEncoder.encode(ACCOUNT_PASSWORD), "Squatter", Role.CUSTOMER)));
   }
 
   @SuppressWarnings("try")

@@ -406,7 +406,8 @@ class LocationManagementIT {
   private ResultActions perform(String role, UUID userId, MockHttpServletRequestBuilder request)
       throws Exception {
     TokenAudience audience = "CUSTOMER".equals(role) ? TokenAudience.CUSTOMER : TokenAudience.STAFF;
-    String token = tokens.issueForTenant(audience, userId, tenant.getId(), List.of(role)).value();
+    String token =
+        tokens.issueForTenant(audience, userId, tenant.getId(), List.of(role), true).value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

@@ -2,12 +2,16 @@ package dev.manish.dishpatch.identity.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
@@ -19,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -26,15 +31,49 @@ class SignInServiceTest {
 
   private final SignInAccounts accounts = mock();
   private final RefreshTokens refreshTokens = mock();
+  private final UserRepository users = mock();
+  private final PasswordEncoder passwordEncoder = mock();
+  private final EmailVerifications verifications = mock();
   private final SignInService service =
       new SignInService(
-          mock(UserRepository.class),
+          users,
           accounts,
           mock(PasswordPolicy.class),
-          mock(PasswordEncoder.class),
+          passwordEncoder,
           mock(AuthenticationManager.class),
           mock(AccessTokenIssuer.class),
-          refreshTokens);
+          refreshTokens,
+          verifications);
+
+  @Test
+  void register_newEmail_savesCustomerAndSendsTheVerificationLink() {
+    String email = TestData.email();
+    when(passwordEncoder.encode(any())).thenReturn("{noop}x");
+    when(users.findByEmail(email)).thenReturn(Optional.empty());
+    when(users.save(any())).thenAnswer(call -> call.getArgument(0));
+
+    service.register(email, TestData.password(), TestData.fullName());
+
+    ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+    verify(users).save(saved.capture());
+    assertThat(saved.getValue().getRoles()).containsExactly(Role.CUSTOMER);
+    assertThat(saved.getValue().getEmailVerifiedAt()).isEmpty();
+    verify(verifications).signedUp(saved.getValue());
+  }
+
+  @Test
+  void register_takenEmail_savesNothingAndTellsTheOwner() {
+    String email = TestData.email();
+    User owner = new User(email, "{noop}x", TestData.fullName(), Role.CUSTOMER);
+    when(passwordEncoder.encode(any())).thenReturn("{noop}x");
+    when(users.findByEmail(email)).thenReturn(Optional.of(owner));
+
+    service.register(email, TestData.password(), TestData.fullName());
+
+    verify(users, never()).save(any());
+    verify(verifications).signUpAttempted(owner);
+    verify(verifications, never()).signedUp(any());
+  }
 
   @Test
   void refresh_accountGoneOrDisabled_endsTheSessionAndAsksToSignInAgain() {

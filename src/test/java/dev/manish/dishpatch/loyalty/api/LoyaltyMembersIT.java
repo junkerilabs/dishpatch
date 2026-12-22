@@ -268,7 +268,11 @@ class LoyaltyMembersIT {
     String token =
         tokens
             .issueForTenant(
-                TokenAudience.CUSTOMER, customer, tenants.other().getId(), List.of("CUSTOMER"))
+                TokenAudience.CUSTOMER,
+                customer,
+                tenants.other().getId(),
+                List.of("CUSTOMER"),
+                true)
             .value();
     mvc.perform(
             get(ME + "/transactions")
@@ -344,7 +348,7 @@ class LoyaltyMembersIT {
   private ResultActions as(UUID user, MockHttpServletRequestBuilder request) throws Exception {
     String token =
         tokens
-            .issueForTenant(TokenAudience.CUSTOMER, user, tenant.getId(), List.of("CUSTOMER"))
+            .issueForTenant(TokenAudience.CUSTOMER, user, tenant.getId(), List.of("CUSTOMER"), true)
             .value();
     return mvc.perform(
         request
@@ -366,7 +370,8 @@ class LoyaltyMembersIT {
       throws Exception {
     String token =
         tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role))
+            .issueForTenant(
+                TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role), true)
             .value();
     return mvc.perform(
         request

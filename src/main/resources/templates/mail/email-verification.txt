@@ -1,0 +1,11 @@
+Hi [(${name})],
+
+Thanks for signing up. Open this link to confirm your email address, so you can place orders, save addresses and collect loyalty points:
+
+[(${link})]
+
+The link works once and expires in [(${hours})] hours. After confirming, sign in again to start ordering.
+
+If you did not sign up, you can ignore this email. The account is removed if nobody confirms it.
+
+[(${brandName})]

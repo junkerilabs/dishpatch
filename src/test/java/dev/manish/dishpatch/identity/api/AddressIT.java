@@ -235,7 +235,7 @@ class AddressIT {
 
   private String token(Tenant owner, UUID user, String role) {
     TokenAudience audience = "CUSTOMER".equals(role) ? TokenAudience.CUSTOMER : TokenAudience.STAFF;
-    return tokens.issueForTenant(audience, user, owner.getId(), List.of(role)).value();
+    return tokens.issueForTenant(audience, user, owner.getId(), List.of(role), true).value();
   }
 
   private UUID customer(Tenant owner, String name) {

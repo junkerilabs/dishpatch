@@ -36,6 +36,16 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The password reset token is unknown, expired or already used. */
   INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
 
+  /** The email verification link is unknown, expired or already used (KAN-241). */
+  INVALID_VERIFICATION_TOKEN(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Verification link expired or already used"),
+
+  /**
+   * A staff role was refused because the account's owner never confirmed the email address, so it
+   * may belong to someone else (KAN-241). Invite the address instead.
+   */
+  EMAIL_NOT_VERIFIED(HttpStatus.CONFLICT, "Email address not confirmed"),
+
   /** A password change named the wrong current password. */
   CURRENT_PASSWORD_INCORRECT(HttpStatus.UNPROCESSABLE_CONTENT, "Current password is incorrect"),
 
