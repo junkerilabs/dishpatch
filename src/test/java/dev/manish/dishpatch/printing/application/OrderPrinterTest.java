@@ -45,9 +45,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class OrderPrinterTest {
+
+  private static final PasswordEncoder CODES = new BCryptPasswordEncoder(4);
 
   private static final Instant NOW = Instant.parse("2026-12-20T01:00:00Z");
   private static final UUID LOCATION = UUID.randomUUID();
@@ -70,7 +74,8 @@ class OrderPrinterTest {
           jobs,
           brokers,
           Clock.fixed(NOW, ZoneOffset.UTC),
-          mock(PlatformTransactionManager.class));
+          mock(PlatformTransactionManager.class),
+          CODES);
   private final Printer kitchen =
       TestPrinters.claimed(new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN));
   private final Printer counter =
@@ -239,7 +244,11 @@ class OrderPrinterTest {
     assertThat(printed).doesNotContainIgnoringCase("Thai Garden");
     Matcher code = Pattern.compile("\\b[0-9]{8}\\b").matcher(printed);
     assertThat(code.find()).isTrue();
-    assertThat(unclaimed.claim(code.group(), NOW.plus(Duration.ofMinutes(14)))).isTrue();
+    String printedCode = code.group();
+    assertThat(
+            unclaimed.claim(
+                hash -> CODES.matches(printedCode, hash), NOW.plus(Duration.ofMinutes(14))))
+        .isTrue();
   }
 
   @Test

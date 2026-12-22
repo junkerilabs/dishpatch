@@ -17,6 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -39,6 +40,7 @@ public class Printers {
   private final ApplicationEventPublisher events;
   private final TransactionTemplate separately;
   private final Clock clock;
+  private final PasswordEncoder passwordEncoder;
 
   /** Creates the service with the system clock. */
   @Autowired
@@ -48,8 +50,17 @@ public class Printers {
       PrintingSettings settings,
       PrintRequests requests,
       ApplicationEventPublisher events,
-      PlatformTransactionManager transactions) {
-    this(printers, locations, settings, requests, events, transactions, Clock.systemUTC());
+      PlatformTransactionManager transactions,
+      PasswordEncoder passwordEncoder) {
+    this(
+        printers,
+        locations,
+        settings,
+        requests,
+        events,
+        transactions,
+        passwordEncoder,
+        Clock.systemUTC());
   }
 
   /** Creates the service with a clock that tests control. */
@@ -60,6 +71,7 @@ public class Printers {
       PrintRequests requests,
       ApplicationEventPublisher events,
       PlatformTransactionManager transactions,
+      PasswordEncoder passwordEncoder,
       Clock clock) {
     this.printers = printers;
     this.locations = locations;
@@ -69,6 +81,7 @@ public class Printers {
     this.separately = new TransactionTemplate(transactions);
     this.separately.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.clock = clock;
+    this.passwordEncoder = passwordEncoder;
   }
 
   /**
@@ -190,7 +203,8 @@ public class Printers {
       throw new DomainException(
           PrintingErrorCode.PRINTER_ALREADY_CLAIMED, "This printer has already been claimed.");
     }
-    boolean claimed = printer.claim(code, clock.instant());
+    boolean claimed =
+        printer.claim(hash -> code != null && passwordEncoder.matches(code, hash), clock.instant());
     if (claimed) {
       try {
         printers.saveAndFlush(printer);

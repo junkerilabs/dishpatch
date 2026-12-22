@@ -34,6 +34,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -52,6 +53,7 @@ class PrinterControllerIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private PrinterSightings sightings;
   @Autowired private DataSource dataSource;
+  @Autowired private PasswordEncoder passwordEncoder;
 
   private JdbcClient jdbc;
   private Tenant owner;
@@ -398,12 +400,12 @@ class PrinterControllerIT {
     jdbc.sql(
             """
             update printers
-               set claim_code_hash = encode(sha256(convert_to(:code, 'UTF8')), 'hex'),
+               set claim_code_hash = :hash,
                    claim_code_expires_at = now() + interval '15 minutes',
                    claim_attempts = 0
              where id = :id
             """)
-        .param("code", code)
+        .param("hash", passwordEncoder.encode(code))
         .param("id", UUID.fromString(printerId))
         .update();
   }

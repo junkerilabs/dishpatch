@@ -8,15 +8,12 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -194,15 +191,16 @@ public class Printer extends TenantOwnedEntity {
    * Starts a new claim code, replacing any earlier one and its wrong tries. Only the code's hash is
    * kept; the code itself goes to the printer and nowhere else.
    *
-   * @param code the code the printer is about to print
+   * @param codeHash the code the printer is about to print, hashed with the application's password
+   *     encoder, a slow salted hash, so a copy of the table can't be searched for an 8-digit code
    * @param expiresAt when the code stops working
    * @throws IllegalStateException when the printer is already claimed
    */
-  public void startClaim(String code, Instant expiresAt) {
+  public void startClaim(String codeHash, Instant expiresAt) {
     if (isClaimed()) {
       throw new IllegalStateException("Printer is already claimed");
     }
-    this.claimCodeHash = hash(Objects.requireNonNull(code, "code"));
+    this.claimCodeHash = Objects.requireNonNull(codeHash, "codeHash");
     this.claimCodeExpiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
     this.claimAttempts = 0;
   }
@@ -212,21 +210,17 @@ public class Printer extends TenantOwnedEntity {
    * counts against the code; after {@link #MAX_CLAIM_ATTEMPTS} wrong codes it stops working and a
    * new one has to be printed.
    *
-   * @param code the code typed in
+   * @param codeMatches whether the code typed in matches a stored hash, as the password encoder
+   *     checks it
    * @param now the current time
    * @return whether the printer is now claimed
    */
-  public boolean claim(String code, Instant now) {
+  public boolean claim(Predicate<String> codeMatches, Instant now) {
     if (isClaimed() || claimCodeHash == null) {
       return false;
     }
     boolean current = !now.isAfter(claimCodeExpiresAt);
-    boolean matches =
-        code != null
-            && MessageDigest.isEqual(
-                claimCodeHash.getBytes(StandardCharsets.US_ASCII),
-                hash(code).getBytes(StandardCharsets.US_ASCII));
-    if (current && matches) {
+    if (current && codeMatches.test(claimCodeHash)) {
       claimedAt = now;
       clearClaimCode();
       return true;
@@ -242,15 +236,6 @@ public class Printer extends TenantOwnedEntity {
     claimCodeHash = null;
     claimCodeExpiresAt = null;
     claimAttempts = 0;
-  }
-
-  private static String hash(String code) {
-    try {
-      MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
-      return HexFormat.of().formatHex(sha256.digest(code.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException("Every Java runtime has SHA-256", e);
-    }
   }
 
   /**

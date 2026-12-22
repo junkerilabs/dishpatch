@@ -17,8 +17,8 @@ public final class TestPrinters {
    */
   public static Printer claimed(Printer printer) {
     Instant now = Instant.now();
-    printer.startClaim("12345678", now.plus(Duration.ofMinutes(15)));
-    printer.claim("12345678", now);
+    printer.startClaim("test-code-hash", now.plus(Duration.ofMinutes(15)));
+    printer.claim(hash -> true, now);
     return printer;
   }
 }
