@@ -45,8 +45,8 @@ public class LocationCategory extends AuditedEntity {
    * @param position where it sorts, lowest first
    */
   public LocationCategory(String name, int position) {
-    rename(name);
-    moveTo(position);
+    applyName(name);
+    applyPosition(position);
   }
 
   /**
@@ -54,8 +54,8 @@ public class LocationCategory extends AuditedEntity {
    *
    * @param name the new name
    */
-  public final void rename(String name) {
-    this.name = Objects.requireNonNull(name, "name").strip();
+  public void rename(String name) {
+    applyName(name);
   }
 
   /**
@@ -63,7 +63,17 @@ public class LocationCategory extends AuditedEntity {
    *
    * @param position where it sorts, lowest first
    */
-  public final void moveTo(int position) {
+  public void moveTo(int position) {
+    applyPosition(position);
+  }
+
+  // The constructor sets fields through these private methods: Hibernate proxies override the
+  // public ones, so a constructor must not call them.
+  private void applyName(String name) {
+    this.name = Objects.requireNonNull(name, "name").strip();
+  }
+
+  private void applyPosition(int position) {
     if (position < 0) {
       throw new IllegalArgumentException("position must not be negative");
     }
