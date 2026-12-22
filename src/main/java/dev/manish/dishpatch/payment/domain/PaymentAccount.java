@@ -94,6 +94,22 @@ public class PaymentAccount extends TenantOwnedEntity {
   }
 
   /**
+   * Records that the restaurant disconnected the account from Dishpatch in Stripe. The first report
+   * counts; a repeated one changes nothing, and a later status report never reconnects it.
+   *
+   * @param at when Stripe reported it
+   * @return whether the account was connected until now
+   */
+  public boolean disconnect(Instant at) {
+    Objects.requireNonNull(at, "at");
+    if (disconnectedAt != null) {
+      return false;
+    }
+    disconnectedAt = at;
+    return true;
+  }
+
+  /**
    * The status Stripe last reported.
    *
    * @return the status
