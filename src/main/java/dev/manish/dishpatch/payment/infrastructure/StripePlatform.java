@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import com.stripe.StripeClient;
+import com.stripe.net.RequestOptions;
 import org.springframework.stereotype.Component;
 
 /**
@@ -13,6 +14,8 @@ public class StripePlatform {
 
   private final StripeClient client;
   private final String publishableKey;
+  private final String connectClientId;
+  private final RequestOptions oauthOptions;
 
   /**
    * Builds the client.
@@ -32,6 +35,18 @@ public class StripePlatform {
     }
     this.client = builder.build();
     this.publishableKey = platform.publishableKey();
+    this.connectClientId = platform.connectClientId() == null ? "" : platform.connectClientId();
+    RequestOptions.RequestOptionsBuilder oauth =
+        RequestOptions.builder()
+            .setApiKey(platform.secretKey())
+            .setConnectTimeout(Math.toIntExact(properties.connectTimeout().toMillis()))
+            .setReadTimeout(Math.toIntExact(properties.readTimeout().toMillis()))
+            .setMaxNetworkRetries(properties.maxNetworkRetries());
+    if (properties.apiBase() != null && !properties.apiBase().isBlank()) {
+      // Tests answer OAuth from the same stub as the API.
+      oauth.setBaseUrl(properties.apiBase());
+    }
+    this.oauthOptions = oauth.build();
   }
 
   /**
@@ -41,6 +56,25 @@ public class StripePlatform {
    */
   public StripeClient client() {
     return client;
+  }
+
+  /**
+   * The platform's Connect client id, which names Dishpatch on Stripe's OAuth page.
+   *
+   * @return such as {@code ca_123}, or empty when connecting existing accounts is not set up
+   */
+  public String connectClientId() {
+    return connectClientId;
+  }
+
+  /**
+   * Options for Stripe's OAuth calls, which go to Stripe's Connect host with the platform's key and
+   * the same timeouts and retries as every other call.
+   *
+   * @return the options
+   */
+  public RequestOptions oauthOptions() {
+    return oauthOptions;
   }
 
   /**

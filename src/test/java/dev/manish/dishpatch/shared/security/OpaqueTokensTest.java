@@ -1,4 +1,4 @@
-package dev.manish.dishpatch.identity.application;
+package dev.manish.dishpatch.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;

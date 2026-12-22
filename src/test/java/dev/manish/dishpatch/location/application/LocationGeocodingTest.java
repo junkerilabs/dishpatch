@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.ArchivedLocations;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.location.infrastructure.SpecialHoursRepository;
@@ -33,6 +34,7 @@ class LocationGeocodingTest {
       new LocationManagement(
           repository,
           mock(SpecialHoursRepository.class),
+          mock(ArchivedLocations.class),
           mock(ApplicationEventPublisher.class),
           Clock.systemUTC());
 
