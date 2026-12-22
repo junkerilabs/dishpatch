@@ -1,11 +1,14 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
+import dev.manish.dishpatch.identity.infrastructure.OperatorRecoveryCodeRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRefreshTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
+import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -108,6 +111,7 @@ public class SignInConfiguration {
    * @param passwordEncoder checks and upgrades password hashes
    * @param accessTokens signs operator access tokens
    * @param sessions operator refresh tokens
+   * @param authenticators operators' authenticator apps and recovery codes
    * @param events where audit events are published
    * @param transactions runs the writes after a sign-in
    * @return the use cases
@@ -121,6 +125,7 @@ public class SignInConfiguration {
       PasswordEncoder passwordEncoder,
       AccessTokenIssuer accessTokens,
       OperatorRefreshTokens sessions,
+      OperatorAuthenticators authenticators,
       ApplicationEventPublisher events,
       TransactionTemplate transactions) {
     OperatorAccounts accounts = new OperatorAccounts(operators, CLOCK, transactions);
@@ -140,9 +145,28 @@ public class SignInConfiguration {
         properties,
         accessTokens,
         sessions,
+        authenticators,
         events,
         transactions,
         CLOCK);
+  }
+
+  /**
+   * Operators' authenticator apps and recovery codes (KAN-199).
+   *
+   * @param enrolments the authenticator table
+   * @param recoveryCodes the recovery code table
+   * @param cipher encrypts the shared secrets
+   * @param passwordEncoder hashes the recovery codes
+   * @return the store
+   */
+  @Bean
+  OperatorAuthenticators operatorAuthenticators(
+      OperatorTotpEnrolmentRepository enrolments,
+      OperatorRecoveryCodeRepository recoveryCodes,
+      SecretCipher cipher,
+      PasswordEncoder passwordEncoder) {
+    return new OperatorAuthenticators(enrolments, recoveryCodes, cipher, passwordEncoder, CLOCK);
   }
 
   /**
