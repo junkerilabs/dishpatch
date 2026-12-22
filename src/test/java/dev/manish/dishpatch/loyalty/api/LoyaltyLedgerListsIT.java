@@ -26,8 +26,8 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -68,6 +68,7 @@ class LoyaltyLedgerListsIT {
   @Autowired private LoyaltyLedger ledger;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private Clock clock;
 
   private JdbcClient jdbc;
   private TwoTenants tenants;
@@ -335,7 +336,7 @@ class LoyaltyLedgerListsIT {
    */
   private void earnOnePointEach(UUID user, int rows) {
     UUID member = TwoTenants.as(tenant, () -> ledger.memberFor(user).getId());
-    OffsetDateTime first = OffsetDateTime.now(ZoneOffset.UTC).minusDays(1);
+    OffsetDateTime first = OffsetDateTime.now(clock).minusDays(1);
     MapSqlParameterSource[] batch = new MapSqlParameterSource[rows];
     for (int i = 0; i < rows; i++) {
       batch[i] =
@@ -357,9 +358,12 @@ class LoyaltyLedgerListsIT {
         """,
         batch);
     jdbc.sql(
-            "update loyalty_members set balance = :balance, lifetime_points = :balance where id ="
-                + " :id")
+            """
+            update loyalty_members set balance = :balance, lifetime_points = :balance
+             where tenant_id = :tenant and id = :id
+            """)
         .param("balance", rows)
+        .param("tenant", tenant.getId())
         .param("id", member)
         .update();
   }
