@@ -343,6 +343,13 @@ class AuthorizationMatrixIT {
        "effectiveFrom": "2090-01-01T00:00:00Z"}
       """;
 
+  /** A location's fee table that passes validation, starting long after any test runs. */
+  private static final String LOCATION_FEE_TIERS =
+      """
+      {"currency": "CAD", "effectiveFrom": "2090-01-01T00:00:00Z",
+       "tiers": [{"foodSubtotalFrom": "0.00", "dishpatchFee": "0.50"}]}
+      """;
+
   /** A processing rate that passes validation, starting long after any test runs. */
   private static final String PROCESSING_RATE =
       """
@@ -354,6 +361,9 @@ class AuthorizationMatrixIT {
 
   private static final String LOCATION_RATES =
       "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/processing-rates";
+
+  private static final String LOCATION_TIERS =
+      "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fee-tiers";
 
   /**
    * The endpoints, who each one lets through and, for those that take a body, a sample that passes
@@ -951,7 +961,20 @@ class AuthorizationMatrixIT {
               HttpMethod.PUT, FEES + "/processing-rates/{id}", BILLING_OPERATORS, PROCESSING_RATE),
           new Endpoint(HttpMethod.POST, LOCATION_RATES, BILLING_OPERATORS, PROCESSING_RATE),
           new Endpoint(
-              HttpMethod.PUT, LOCATION_RATES + "/{id}", BILLING_OPERATORS, PROCESSING_RATE));
+              HttpMethod.PUT, LOCATION_RATES + "/{id}", BILLING_OPERATORS, PROCESSING_RATE),
+          new Endpoint(HttpMethod.GET, LOCATION_TIERS, OPERATORS),
+          new Endpoint(HttpMethod.PUT, LOCATION_TIERS, BILLING_OPERATORS, LOCATION_FEE_TIERS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees",
+              BILLING_OPERATORS,
+              json("feePayer", "RESTAURANT")),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
