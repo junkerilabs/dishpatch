@@ -36,4 +36,13 @@ class ConnectStateTest {
     assertThat(state.use(location, owner, NOON.plusSeconds(900))).isFalse();
     assertThat(state.getExpiresAt()).isEqualTo(NOON.plusSeconds(900));
   }
+
+  @Test
+  void release_letsItBeUsedOnceMore_untilItExpires() {
+    assertThat(state.use(location, owner, NOON)).isTrue();
+    state.release();
+    assertThat(state.use(location, owner, NOON)).isTrue();
+    state.release();
+    assertThat(state.use(location, owner, NOON.plusSeconds(900))).isFalse();
+  }
 }

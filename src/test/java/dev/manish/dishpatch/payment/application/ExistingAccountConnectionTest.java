@@ -166,6 +166,30 @@ class ExistingAccountConnectionTest {
   }
 
   @Test
+  void complete_whenStripeCannotBeReached_letsTheOwnerTryTheSameAnswerAgain() {
+    connection.start(locationId, ownerId);
+    when(authorization.exchange("ac_code"))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "down"))
+        .thenReturn("acct_1Existing");
+    when(stripe.status("acct_1Existing")).thenReturn(ACTIVE);
+    Answer answer = new Answer(issued.get(), "ac_code", null);
+
+    assertRefused(
+        () -> connection.complete(locationId, ownerId, answer),
+        PaymentErrorCode.PAYMENT_PROVIDER_FAILED);
+    assertThat(connection.complete(locationId, ownerId, answer).getExternalId())
+        .isEqualTo("acct_1Existing");
+  }
+
+  @Test
+  void complete_withNoState_isRefused() {
+    assertRefused(
+        () -> connection.complete(locationId, ownerId, new Answer(null, "ac_code", null)),
+        PaymentErrorCode.PAYMENT_CONNECT_REFUSED);
+    verify(states, never()).findByTokenHash(anyString());
+  }
+
+  @Test
   void complete_thatLosesTheRaceForTheState_isRefusedAndAudited() {
     // The commit of the other callback's use of the state wins; this one's fails the same way.
     when(states.findByTokenHash(OpaqueTokens.hash("raced")))

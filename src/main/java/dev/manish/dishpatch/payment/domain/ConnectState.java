@@ -75,6 +75,14 @@ public class ConnectState extends TenantOwnedEntity {
   }
 
   /**
+   * Gives a used state back, when Stripe could not be reached to exchange its code, so the owner
+   * can try the same answer again before the state expires.
+   */
+  public void release() {
+    usedAt = null;
+  }
+
+  /**
    * When it stops working.
    *
    * @return the time

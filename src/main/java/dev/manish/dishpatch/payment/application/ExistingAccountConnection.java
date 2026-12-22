@@ -139,8 +139,20 @@ public class ExistingAccountConnection {
               ? "The Stripe account was not connected because access was declined."
               : "This connection link has expired or was already used. Please start again.");
     }
+    String accountId;
     try {
-      return connect(locationId, ownerId, answer.code());
+      requireNoAccount(locationId);
+      accountId = authorization.exchange(answer.code());
+    } catch (DomainException failure) {
+      if (failure.code() == PaymentErrorCode.PAYMENT_PROVIDER_FAILED) {
+        // Stripe was not reached, so its code is still good: the owner may try again.
+        release(answer.state());
+      }
+      auditFailure(ownerId, locationId);
+      throw failure;
+    }
+    try {
+      return connect(locationId, ownerId, accountId);
     } catch (RuntimeException failure) {
       auditFailure(ownerId, locationId);
       throw failure;
@@ -152,6 +164,9 @@ public class ExistingAccountConnection {
    * version is refused like a used state.
    */
   private boolean claim(String state, UUID locationId, UUID ownerId) {
+    if (state == null || state.isBlank()) {
+      return false;
+    }
     Instant now = clock.instant();
     try {
       return Boolean.TRUE.equals(
@@ -165,9 +180,12 @@ public class ExistingAccountConnection {
     }
   }
 
-  private PaymentAccount connect(UUID locationId, UUID ownerId, String code) {
-    requireNoAccount(locationId);
-    String accountId = authorization.exchange(code);
+  private void release(String state) {
+    transactions.executeWithoutResult(status ->
+        states.findByTokenHash(OpaqueTokens.hash(state)).ifPresent(ConnectState::release));
+  }
+
+  private PaymentAccount connect(UUID locationId, UUID ownerId, String accountId) {
     PaymentAccount.AccountStatus accountStatus = stripe.status(accountId);
     Instant asOf = clock.instant();
     try {
