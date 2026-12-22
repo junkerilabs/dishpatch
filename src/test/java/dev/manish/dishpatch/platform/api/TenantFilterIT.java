@@ -19,6 +19,7 @@ import dev.manish.dishpatch.shared.logging.LogFields;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import jakarta.persistence.EntityManager;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
@@ -78,7 +79,9 @@ class TenantFilterIT {
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(tenantFilter.getFilter()).build();
     pasta = tenants.save(new Tenant("pasta-place", "Pasta Place"));
     tacos = tenants.save(new Tenant("taco-town", "Taco Town"));
-    domains.save(new TenantDomain(pasta, "order.pastaplace.com"));
+    TenantDomain domain = new TenantDomain(pasta, "order.pastaplace.com");
+    domain.markVerified(Instant.now());
+    domains.save(domain);
     entityManager.flush();
   }
 

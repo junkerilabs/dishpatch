@@ -14,7 +14,7 @@ skips SonarCloud and the coverage upload on Dependabot pull requests, and the re
 
 | Item | Value |
 | --- | --- |
-| Token type | Personal access token of the SonarCloud account that owns organization `mshrestha60` |
+| Token type | Personal access token of a SonarCloud account that administers organization `junkerilabs` |
 | Token name | `dishpatch-ci` |
 | Where it is stored | GitHub > dishpatch > Settings > Secrets and variables > **Actions** and **Dependabot** > `SONAR_TOKEN` (same value in both) |
 | Expiry | No fixed date. SonarCloud keeps a token with no expiry valid for 60 days after its last use, so it stays valid while CI runs at least once every 60 days. |
