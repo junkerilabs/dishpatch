@@ -1,8 +1,11 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.Repository;
 
 /** Payments in the current tenant. */
@@ -39,4 +42,26 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
    * @return the attempt with the highest number, or empty when the order has none
    */
   Optional<Payment> findFirstByOrderIdOrderByAttemptDesc(UUID orderId);
+
+  /**
+   * An order's newest succeeded payment, without a lock, for a refund preview.
+   *
+   * @param orderId the order
+   * @param status {@link PaymentStatus#SUCCEEDED}
+   * @return the payment, or empty when the order has no payment in that status
+   */
+  Optional<Payment> readFirstByOrderIdAndStatusOrderByAttemptDesc(
+      UUID orderId, PaymentStatus status);
+
+  /**
+   * An order's succeeded payment, locked until the transaction ends, so two refunds of one order
+   * are checked one after the other against what is left.
+   *
+   * @param orderId the order
+   * @param status {@link PaymentStatus#SUCCEEDED}
+   * @return the payment, or empty when the order has no payment in that status
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Payment> findFirstByOrderIdAndStatusOrderByAttemptDesc(
+      UUID orderId, PaymentStatus status);
 }

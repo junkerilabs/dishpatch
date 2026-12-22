@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
  * PaymentSettlement}, which re-reads the stored payment and order and verifies a success before the
  * order counts as paid, so late, repeated or out-of-order events are harmless. A new dispute flags
  * the payment for staff. Other types, and payments this application did not create, are marked
- * ignored. Refund events are settled with the refund records (KAN-118).
+ * ignored. Refund events go through {@link RefundSettlement} (KAN-118).
  */
 @Service
 public class StripeEventProcessor {
@@ -27,6 +27,7 @@ public class StripeEventProcessor {
   private final IntegrationEventRepository events;
   private final StripeEvents stripeEvents;
   private final PaymentSettlement settlement;
+  private final RefundSettlement refunds;
   private final Clock clock;
 
   /**
@@ -35,16 +36,19 @@ public class StripeEventProcessor {
    * @param events reads and updates stored events
    * @param stripeEvents reads what a stored event reports
    * @param settlement applies payment reports and disputes
+   * @param refunds applies refund reports
    * @param clock when an event finished
    */
   public StripeEventProcessor(
       IntegrationEventRepository events,
       StripeEvents stripeEvents,
       PaymentSettlement settlement,
+      RefundSettlement refunds,
       Clock clock) {
     this.events = events;
     this.stripeEvents = stripeEvents;
     this.settlement = settlement;
+    this.refunds = refunds;
     this.clock = clock;
   }
 
@@ -70,14 +74,17 @@ public class StripeEventProcessor {
       event.markFailed("The event's payload cannot be read", clock.instant());
       return;
     }
-    Settlement outcome =
+    boolean known =
         switch (data) {
-          case StripeEvents.Data.PaymentUpdate update -> settlement.settle(update.payment());
+          case StripeEvents.Data.PaymentUpdate update ->
+              settlement.settle(update.payment()) != Settlement.UNKNOWN;
           case StripeEvents.Data.DisputeOpened dispute ->
-              settlement.dispute(dispute.paymentIntentId(), dispute.reason());
-          case StripeEvents.Data.Other other -> Settlement.UNKNOWN;
+              settlement.dispute(dispute.paymentIntentId(), dispute.reason()) != Settlement.UNKNOWN;
+          case StripeEvents.Data.RefundUpdate update ->
+              refunds.settle(update.refund()) != RefundSettlement.Outcome.UNKNOWN;
+          case StripeEvents.Data.Other other -> false;
         };
-    if (outcome == Settlement.UNKNOWN) {
+    if (!known) {
       LOG.info(
           "Stripe event {} of type {} needs nothing; ignored", event.getId(), event.getEventType());
       event.markIgnored(clock.instant());
