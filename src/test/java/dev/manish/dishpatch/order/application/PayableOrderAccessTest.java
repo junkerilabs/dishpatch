@@ -12,8 +12,10 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -33,7 +35,8 @@ class PayableOrderAccessTest {
   private final UUID customer = UUID.randomUUID();
   private final OrderRepository orders = mock(OrderRepository.class);
   private final OrderStatuses statuses = mock(OrderStatuses.class);
-  private final PayableOrderAccess reader = new PayableOrderAccess(orders, statuses);
+  private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
+  private final PayableOrderAccess reader = new PayableOrderAccess(orders, statuses, history);
 
   @Test
   void signedInCardOrder_isPayableOnlineByItsCustomer() {
@@ -187,5 +190,50 @@ class PayableOrderAccessTest {
     UUID missing = UUID.randomUUID();
     assertThatThrownBy(() -> reader.startPreparingPaid(missing, "recovered"))
         .isInstanceOf(DomainException.class);
+  }
+
+  @Test
+  void cancelledBy_isWhoeverMadeTheCancellation() {
+    UUID staff = UUID.randomUUID();
+    when(history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)))
+        .thenReturn(
+            List.of(
+                OrderStatusChange.byUser(
+                    orderId,
+                    OrderStatus.CONFIRMED,
+                    OrderStatus.CANCELLED,
+                    staff,
+                    "Out of stock",
+                    Instant.parse("2026-12-22T10:00:00Z"))));
+
+    assertThat(reader.cancelledBy(orderId)).contains(staff);
+  }
+
+  @Test
+  void cancelledBy_isEmptyForTheSystemOrAnOrderNotCancelled() {
+    when(history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)))
+        .thenReturn(
+            List.of(
+                OrderStatusChange.bySystem(
+                    orderId,
+                    OrderStatus.PENDING,
+                    OrderStatus.CANCELLED,
+                    "The online payment never arrived.",
+                    Instant.parse("2026-12-22T10:00:00Z"))));
+    UUID other = UUID.randomUUID();
+    when(history.findByOrderIdOrderByChangedAtDescIdDesc(other, Limit.of(1)))
+        .thenReturn(
+            List.of(
+                OrderStatusChange.byUser(
+                    other,
+                    OrderStatus.PENDING,
+                    OrderStatus.CONFIRMED,
+                    UUID.randomUUID(),
+                    "",
+                    Instant.parse("2026-12-22T10:00:00Z"))));
+
+    assertThat(reader.cancelledBy(orderId)).isEmpty();
+    assertThat(reader.cancelledBy(other)).isEmpty();
+    assertThat(reader.cancelledBy(UUID.randomUUID())).isEmpty();
   }
 }

@@ -29,6 +29,8 @@ import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -280,6 +282,49 @@ class PaymentIntentsTest {
     order(OrderStatus.CONFIRMED, true, false);
     assertRefused(customer, PaymentErrorCode.ORDER_ALREADY_PAID);
     verify(stripe, never()).create(any(), anyString());
+  }
+
+  @Test
+  void orderCancelledWhileTheIntentWasCreated_hasItsIntentCancelled_andTakesNoPayment() {
+    PayableOrder pending = payable(OrderStatus.PENDING);
+    PayableOrder cancelled = payable(OrderStatus.CANCELLED);
+    when(orders.find(orderId)).thenReturn(Optional.of(pending)).thenReturn(Optional.of(cancelled));
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+    when(stripe.cancel(locationId, "pi_1")).thenReturn(intent("pi_1", PaymentStatus.CANCELED));
+    List<Payment> saved = new ArrayList<>();
+    when(payments.saveAndFlush(any()))
+        .thenAnswer(call -> {
+          Payment payment = call.getArgument(0);
+          if (payment.getId() == null) {
+            ReflectionTestUtils.setField(payment, "id", UUID.randomUUID());
+          }
+          saved.add(payment);
+          return payment;
+        });
+    when(payments.findById(any())).thenAnswer(call -> Optional.of(saved.getFirst()));
+
+    assertRefused(customer, PaymentErrorCode.PAYMENT_NOT_NEEDED);
+
+    verify(stripe).cancel(locationId, "pi_1");
+    assertThat(saved.getFirst().getStatus()).isEqualTo(PaymentStatus.CANCELED);
+  }
+
+  @Test
+  void orderStillOpenAfterTheIntentWasCreated_keepsItsIntent() {
+    order(OrderStatus.PENDING, true, true);
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, customer);
+
+    verify(orders, times(2)).find(orderId);
+    verify(stripe, never()).cancel(any(), anyString());
+  }
+
+  private PayableOrder payable(OrderStatus status) {
+    return new PayableOrder(
+        orderId, locationId, "MS-1", Optional.of(customerId), status, true, true, TOTAL);
   }
 
   private void order(OrderStatus status, boolean online, boolean awaiting) {
