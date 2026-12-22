@@ -35,4 +35,17 @@ class PaymentTaskConfiguration {
         .onFailure(SideEffectRetries.<RefundSubmitTask>retryThenKeep())
         .execute((instance, context) -> submission.submit(instance.getData().refundId()));
   }
+
+  /**
+   * Ends a cancelled order's card payment, retried with backoff while Stripe does not answer.
+   *
+   * @param payments does the work
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<CancelledOrderTask> cancelledOrderTask(CancelledOrderPayments payments) {
+    return Tasks.oneTime(CancelledOrderTask.TASK)
+        .onFailure(SideEffectRetries.<CancelledOrderTask>retryThenKeep())
+        .execute((instance, context) -> payments.settle(instance.getData().orderId()));
+  }
 }
