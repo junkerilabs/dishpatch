@@ -706,6 +706,14 @@ class AuthorizationMatrixIT {
               EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/payments/onboarding",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/account",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
               "/webhooks/stripe/{locationId}",
               PUBLIC,
               json("id", "evt_test", "type", "payment_intent.succeeded")),
