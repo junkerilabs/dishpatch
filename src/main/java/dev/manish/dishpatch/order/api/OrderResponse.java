@@ -1,0 +1,239 @@
+package dev.manish.dishpatch.order.api;
+
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.application.OrderQueries.Detail;
+import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Function;
+
+/**
+ * One order in full (KAN-97): its lines and amounts as stored when it was placed, never today's
+ * menu, where its payment stands, and its status history.
+ *
+ * @param id the order
+ * @param locationId its location
+ * @param orderNumber the number staff and the customer see
+ * @param status where it stands
+ * @param fulfillment pickup or delivery
+ * @param placedAt when it was placed
+ * @param customerId the signed-in customer; absent for a guest
+ * @param guest the guest's contact details; absent for a signed-in customer
+ * @param deliveryAddress where it goes; absent for pickup
+ * @param lines what was ordered
+ * @param totals the amounts
+ * @param payment where its payment stands
+ * @param specialInstructions the customer's note for the order; empty for none
+ * @param history its status changes, oldest first
+ */
+public record OrderResponse(
+    UUID id,
+    UUID locationId,
+    String orderNumber,
+    OrderStatus status,
+    Fulfillment fulfillment,
+    Instant placedAt,
+    UUID customerId,
+    OrderGuest guest,
+    OrderAddress deliveryAddress,
+    List<OrderItem> lines,
+    OrderTotals totals,
+    OrderView.Payment payment,
+    String specialInstructions,
+    List<OrderHistoryEntry> history) {
+
+  static OrderResponse of(Detail detail) {
+    return build(detail, OrderHistoryEntry::of);
+  }
+
+  /**
+   * An order as its guest sees it: the same, except the history does not say which staff member
+   * made each change.
+   *
+   * @param detail the order
+   * @return the response
+   */
+  static OrderResponse forGuest(Detail detail) {
+    return build(detail, OrderHistoryEntry::withoutStaff);
+  }
+
+  private static OrderResponse build(
+      Detail detail, Function<StatusChange, OrderHistoryEntry> entry) {
+    OrderView order = detail.order();
+    return new OrderResponse(
+        order.id(),
+        order.locationId(),
+        order.orderNumber(),
+        order.status(),
+        detail.fulfillment(),
+        order.placedAt(),
+        order.customerId().orElse(null),
+        order.guest().map(OrderGuest::of).orElse(null),
+        order.deliveryAddress().map(OrderAddress::of).orElse(null),
+        order.lines().stream().map(OrderItem::of).toList(),
+        OrderTotals.of(order.totals()),
+        order.payment(),
+        order.specialInstructions(),
+        detail.history().stream().map(entry).toList());
+  }
+
+  /**
+   * A guest's contact details.
+   *
+   * @param name the name
+   * @param email the email address
+   * @param phone the phone number
+   */
+  public record OrderGuest(String name, String email, String phone) {
+
+    static OrderGuest of(OrderView.Guest guest) {
+      return new OrderGuest(guest.name(), guest.email(), guest.phone());
+    }
+  }
+
+  /**
+   * Where a delivery goes.
+   *
+   * @param line1 the street address
+   * @param line2 the apartment or suite; empty for none
+   * @param city the city
+   * @param region the state or region
+   * @param postalCode the postal code
+   * @param countryCode the ISO 3166 country code
+   * @param instructions the courier's instructions; empty for none
+   */
+  public record OrderAddress(
+      String line1,
+      String line2,
+      String city,
+      String region,
+      String postalCode,
+      String countryCode,
+      String instructions) {
+
+    static OrderAddress of(OrderView.Address address) {
+      return new OrderAddress(
+          address.line1(),
+          address.line2(),
+          address.city(),
+          address.region(),
+          address.postalCode(),
+          address.countryCode(),
+          address.instructions());
+    }
+  }
+
+  /**
+   * One line, as it was priced when the order was placed.
+   *
+   * @param itemName the item's name then
+   * @param quantity how many
+   * @param unitPrice the price of one, modifiers included
+   * @param lineTotal the line's total
+   * @param modifiers the choices made
+   * @param specialInstructions the customer's note for the line; empty for none
+   */
+  public record OrderItem(
+      String itemName,
+      int quantity,
+      BigDecimal unitPrice,
+      BigDecimal lineTotal,
+      List<OrderItemChoice> modifiers,
+      String specialInstructions) {
+
+    static OrderItem of(OrderView.Line line) {
+      return new OrderItem(
+          line.itemName(),
+          line.quantity(),
+          line.unitPrice(),
+          line.lineTotal(),
+          line.modifiers().stream()
+              .map(choice ->
+                  new OrderItemChoice(choice.groupName(), choice.choiceName(), choice.priceDelta()))
+              .toList(),
+          line.specialInstructions());
+    }
+  }
+
+  /**
+   * One modifier choice on a line.
+   *
+   * @param groupName the modifier group's name then
+   * @param choiceName the choice's name then
+   * @param priceDelta what it added to the unit price
+   */
+  public record OrderItemChoice(String groupName, String choiceName, BigDecimal priceDelta) {}
+
+  /**
+   * The order's amounts, in one currency.
+   *
+   * @param currency the ISO 4217 code
+   * @param subtotal the lines before discounts
+   * @param discount what the coupon took off
+   * @param tax the tax
+   * @param serviceFee the location's service fee
+   * @param deliveryFee the delivery fee
+   * @param tip the tip
+   * @param total what the customer pays
+   * @param refunded what was given back so far
+   */
+  public record OrderTotals(
+      String currency,
+      BigDecimal subtotal,
+      BigDecimal discount,
+      BigDecimal tax,
+      BigDecimal serviceFee,
+      BigDecimal deliveryFee,
+      BigDecimal tip,
+      BigDecimal total,
+      BigDecimal refunded) {
+
+    static OrderTotals of(OrderView.Totals totals) {
+      return new OrderTotals(
+          totals.total().currency().getCurrencyCode(),
+          totals.subtotal().amount(),
+          totals.discount().amount(),
+          totals.tax().amount(),
+          totals.serviceFee().amount(),
+          totals.deliveryFee().amount(),
+          totals.tip().amount(),
+          totals.total().amount(),
+          totals.refunded().amount());
+    }
+  }
+
+  /**
+   * One status change.
+   *
+   * @param from the status before; absent when the order was placed
+   * @param to the status after
+   * @param changedBy who changed it; absent for the system or the customer placing it
+   * @param reason why; absent when none was given
+   * @param changedAt when
+   */
+  public record OrderHistoryEntry(
+      OrderStatus from, OrderStatus to, UUID changedBy, String reason, Instant changedAt) {
+
+    static OrderHistoryEntry of(StatusChange change) {
+      return new OrderHistoryEntry(
+          change.from().orElse(null),
+          change.to(),
+          change.changedBy().orElse(null),
+          change.reason().orElse(null),
+          change.changedAt());
+    }
+
+    static OrderHistoryEntry withoutStaff(StatusChange change) {
+      return new OrderHistoryEntry(
+          change.from().orElse(null),
+          change.to(),
+          null,
+          change.reason().orElse(null),
+          change.changedAt());
+    }
+  }
+}
