@@ -190,10 +190,13 @@ public class OperatorAuthenticators {
   public int moveAllToPrimaryKey() {
     int moved = 0;
     for (OperatorTotpEnrolment enrolment : enrolments.findAll()) {
-      if (!cipher.isOnPrimaryKey(enrolment.getSecretCiphertext())) {
-        enrolment.reencrypt(
-            cipher.reencrypt(enrolment.getSecretCiphertext(), context(enrolment.getOperatorId())));
-        moved++;
+      String ciphertext = enrolment.getSecretCiphertext();
+      if (!cipher.isOnPrimaryKey(ciphertext)) {
+        moved +=
+            enrolments.reencrypt(
+                enrolment.getId(),
+                ciphertext,
+                cipher.reencrypt(ciphertext, context(enrolment.getOperatorId())));
       }
     }
     return moved;

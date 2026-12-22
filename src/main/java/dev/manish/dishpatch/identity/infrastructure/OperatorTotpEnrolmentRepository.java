@@ -69,6 +69,24 @@ public interface OperatorTotpEnrolmentRepository extends Repository<OperatorTotp
   int useStep(UUID operatorId, long step);
 
   /**
+   * Stores a secret encrypted with another key, only while the row still holds the ciphertext the
+   * key rotation read. Only that column is written, so a rotation never puts back an older secret,
+   * an older confirmation or an older last used step.
+   *
+   * @param id the enrolment
+   * @param oldCiphertext the ciphertext the rotation read
+   * @param newCiphertext the same secret, encrypted with the primary key
+   * @return 1 when stored, 0 when the row changed or is gone and the next rotation moves it
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      """
+      update OperatorTotpEnrolment e set e.secretCiphertext = :newCiphertext
+      where e.id = :id and e.secretCiphertext = :oldCiphertext\
+      """)
+  int reencrypt(UUID id, String oldCiphertext, String newCiphertext);
+
+  /**
    * Removes an operator's authenticator, for a reset.
    *
    * @param operatorId the operator

@@ -104,15 +104,6 @@ public class OperatorTotpEnrolment extends AuditedEntity {
   }
 
   /**
-   * Stores the secret encrypted with another key, after a key rotation.
-   *
-   * @param ciphertext the same secret, encrypted again
-   */
-  public void reencrypt(String ciphertext) {
-    this.secretCiphertext = Objects.requireNonNull(ciphertext, "ciphertext");
-  }
-
-  /**
    * Records that the operator proved the authenticator.
    *
    * @param now the time

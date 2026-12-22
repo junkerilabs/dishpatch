@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
+import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.AuthenticatorApp;
@@ -63,6 +64,7 @@ class OperatorSignInIT {
 
   @Autowired private MockMvc mvc;
   @Autowired private OperatorRepository operators;
+  @Autowired private OperatorTotpEnrolmentRepository enrolments;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private TransactionTemplate transactions;
@@ -210,6 +212,38 @@ class OperatorSignInIT {
                 .query(Integer.class)
                 .single())
         .isEqualTo(1);
+  }
+
+  @Test
+  void keyRotation_writesOnlyTheSecretItRead() throws Exception {
+    signInFirstTime();
+    UUID id =
+        jdbc.sql("select id from operator_totp_enrolments where operator_id = ?")
+            .param(operator.getId())
+            .query(UUID.class)
+            .single();
+    String stored =
+        jdbc.sql("select secret_ciphertext from operator_totp_enrolments where id = ?")
+            .param(id)
+            .query(String.class)
+            .single();
+    String moved = TestData.hex(16);
+
+    // A secret that changed since the rotation read it is left for the next run.
+    Integer staleRead =
+        transactions.execute(status -> enrolments.reencrypt(id, TestData.hex(16), moved));
+    assertThat(staleRead).isZero();
+    Integer freshRead = transactions.execute(status -> enrolments.reencrypt(id, stored, moved));
+    assertThat(freshRead).isOne();
+
+    Map<String, Object> row =
+        jdbc.sql("select * from operator_totp_enrolments where id = ?")
+            .param(id)
+            .query()
+            .singleRow();
+    assertThat(row.get("secret_ciphertext")).isEqualTo(moved);
+    assertThat(row.get("confirmed_at")).isNotNull();
+    assertThat(row.get("last_used_step")).isNotNull();
   }
 
   @Test

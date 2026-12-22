@@ -242,10 +242,12 @@ public class OperatorSignInService {
           IdentityErrorCode.OWN_SECOND_FACTOR_RESET,
           "Another operator has to reset your authenticator.");
     }
-    if (operators.findById(operatorId).isEmpty()) {
-      throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such operator.");
-    }
+    // Under the operator's row lock, like setting up and signing in, so a reset never lands in the
+    // middle of a confirmation or a sign-in that is finishing.
     transactions.executeWithoutResult(status -> {
+      if (operators.findLockedById(operatorId).isEmpty()) {
+        throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such operator.");
+      }
       authenticators.reset(operatorId);
       sessions.endAllSessions(operatorId);
     });
@@ -308,39 +310,55 @@ public class OperatorSignInService {
    * wrong passwords or codes since the password step.
    */
   private Operator signingIn(UUID operatorId) {
-    boolean allowed =
-        accounts
-            .loadById(operatorId)
-            .filter(UserDetails::isEnabled)
-            .filter(UserDetails::isAccountNonLocked)
-            .isPresent();
-    Optional<Operator> operator = allowed ? operators.findById(operatorId) : Optional.empty();
-    if (operator.isEmpty()) {
-      auditOperator("OPERATOR_SECOND_STEP_REFUSED", Outcome.DENIED, operatorId, operatorId);
-      throw new DomainException(
-          IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
-    }
-    return operator.get();
+    Optional<Operator> operator =
+        mayStillSignIn(operatorId) ? operators.findById(operatorId) : Optional.empty();
+    return operator.orElseThrow(() -> signInAgain(operatorId));
+  }
+
+  private boolean mayStillSignIn(UUID operatorId) {
+    return accounts
+        .loadById(operatorId)
+        .filter(UserDetails::isEnabled)
+        .filter(UserDetails::isAccountNonLocked)
+        .isPresent();
+  }
+
+  private DomainException signInAgain(UUID operatorId) {
+    auditOperator("OPERATOR_SECOND_STEP_REFUSED", Outcome.DENIED, operatorId, operatorId);
+    return new DomainException(IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
   }
 
   /**
-   * Locks the operator's row until the transaction ends, so setting up and confirming an
-   * authenticator run one after the other: two set-up requests at once cannot both add an
-   * authenticator, and a confirmation cannot land between a set-up's check and its write.
+   * Locks the operator's row until the transaction ends, so setting up, confirming, resetting and
+   * finishing a sign-in run one after the other: two set-up requests at once cannot both add an
+   * authenticator, and none of them can land between another's check and its write.
    */
   private void lockOperator(UUID operatorId) {
     operators.findLockedById(operatorId);
   }
 
-  /** Finishes signing in: clears the lockout count and starts the session. */
+  /**
+   * Finishes signing in: clears the lockout count and starts the session. The operator is checked
+   * again under the row lock, so a reset or a disable that committed after the code was checked
+   * stops the sign-in, and one that comes later waits for the session and then ends it.
+   */
   private SignIn complete(UUID operatorId) {
-    transactions.executeWithoutResult(status -> {
-      lockouts.clear(operatorId);
-      operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
-    });
+    Optional<SignIn> signIn =
+        transactions.execute(status -> {
+          lockOperator(operatorId);
+          if (!mayStillSignIn(operatorId) || !authenticators.isEnrolled(operatorId)) {
+            return Optional.empty();
+          }
+          lockouts.clear(operatorId);
+          operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
+          return Optional.of(
+              new SignIn(
+                  accessTokens.issueForOperator(operatorId, ROLES),
+                  sessions.startSession(operatorId)));
+        });
+    SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));
     auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
-    return new SignIn(
-        accessTokens.issueForOperator(operatorId, ROLES), sessions.startSession(operatorId));
+    return started;
   }
 
   private DomainException wrongCode(String action, Operator operator) {
