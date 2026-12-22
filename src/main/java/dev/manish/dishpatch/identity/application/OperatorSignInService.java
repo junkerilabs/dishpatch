@@ -158,8 +158,8 @@ public class OperatorSignInService {
    * @param code the code from the app
    * @return the session and the recovery codes, which are shown only now
    * @throws DomainException with {@code INVALID_SECOND_FACTOR_CODE} for a wrong code, {@code
-   *     SECOND_FACTOR_ALREADY_SET_UP} once confirmed, or {@code INVALID_CREDENTIALS} when the
-   *     operator may no longer sign in
+   *     SECOND_FACTOR_ALREADY_SET_UP} once confirmed, {@code SECOND_FACTOR_NOT_SET_UP} before
+   *     set-up was started, or {@code INVALID_CREDENTIALS} when the operator may no longer sign in
    */
   public ConfirmedSignIn confirmEnrolment(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
@@ -168,6 +168,11 @@ public class OperatorSignInService {
           lockOperator(operatorId);
           if (authenticators.isEnrolled(operatorId)) {
             throw alreadySetUp();
+          }
+          // Confirming before set-up is a step out of order, not a wrong code, so it is not
+          // counted towards the lock.
+          if (!authenticators.isEnrolmentStarted(operatorId)) {
+            throw notSetUp();
           }
           return authenticators.confirm(operatorId, code);
         });

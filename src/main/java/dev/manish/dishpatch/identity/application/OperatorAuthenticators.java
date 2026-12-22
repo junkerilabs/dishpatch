@@ -72,6 +72,17 @@ public class OperatorAuthenticators {
   }
 
   /**
+   * Whether an operator started setting up an authenticator and has not yet confirmed it.
+   *
+   * @param operatorId the operator
+   * @return true while an enrolment waits for its first code
+   */
+  @Transactional(readOnly = true)
+  public boolean isEnrolmentStarted(UUID operatorId) {
+    return enrolments.existsByOperatorIdAndConfirmedAtIsNull(operatorId);
+  }
+
+  /**
    * Starts, or starts over, an enrolment with a new secret.
    *
    * @param operatorId the operator

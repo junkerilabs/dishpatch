@@ -174,8 +174,12 @@ class OperatorSignInIT {
             .param(operator.getId())
             .query(String.class)
             .list();
-    assertThat(hashes).hasSize(10).allMatch(hash -> hash.startsWith("{bcrypt}"));
+    assertThat(hashes).hasSize(10);
     assertThat(hashes).noneMatch(hash -> codes.stream().anyMatch(hash::contains));
+    // Each code is hashed with the password encoder, as typed without its dash.
+    assertThat(codes)
+        .allMatch(code ->
+            hashes.stream().anyMatch(hash -> passwordEncoder.matches(code.replace("-", ""), hash)));
   }
 
   @Test
@@ -238,9 +242,16 @@ class OperatorSignInIT {
         .andExpect(jsonPath("$.code").value("SECOND_FACTOR_NOT_SET_UP"));
     secondStep("/recovery", passwordStep, "ABCDE-FGHJK").andExpect(status().isConflict());
     secondStep("/enrolment/confirm", passwordStep, "123456")
-        .andExpect(status().isUnprocessableContent())
-        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("SECOND_FACTOR_NOT_SET_UP"));
     secondStep("/verify", passwordStep, "12345").andExpect(status().isBadRequest());
+    // Steps taken out of order are not wrong codes and do not count towards the lock.
+    assertThat(
+            jdbc.sql("select failed_login_count from platform_operators where id = ?")
+                .param(operator.getId())
+                .query(Integer.class)
+                .single())
+        .isZero();
   }
 
   @Test

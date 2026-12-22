@@ -45,6 +45,14 @@ public interface OperatorTotpEnrolmentRepository extends Repository<OperatorTotp
   boolean existsByOperatorIdAndConfirmedAtIsNotNull(UUID operatorId);
 
   /**
+   * Whether an operator started setting up an authenticator and has not yet confirmed it.
+   *
+   * @param operatorId the operator
+   * @return true while an enrolment waits for its first code
+   */
+  boolean existsByOperatorIdAndConfirmedAtIsNull(UUID operatorId);
+
+  /**
    * Records that a code for a step was accepted, if no code for that step or a later one was.
    *
    * @param operatorId the operator
