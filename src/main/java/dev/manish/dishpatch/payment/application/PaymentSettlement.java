@@ -134,6 +134,26 @@ public class PaymentSettlement {
     return Settlement.FLAGGED;
   }
 
+  /**
+   * Notes Stripe's id for the application fee of a payment's charge (KAN-222).
+   *
+   * @param externalId the payment's provider id
+   * @param feeId Stripe's id for the application fee
+   * @return false when no payment is stored for it
+   */
+  @Transactional
+  public boolean applicationFee(String externalId, String feeId) {
+    Optional<Payment> stored = payments.findByExternalId(externalId);
+    if (stored.isEmpty()) {
+      LOG.warn("An application fee names provider payment {}, which is not stored", externalId);
+      return false;
+    }
+    if (stored.get().recordApplicationFeeId(feeId)) {
+      payments.saveAndFlush(stored.get());
+    }
+    return true;
+  }
+
   private void audit(String action, AuditEvent.Outcome outcome, Payment payment) {
     events.publishEvent(new AuditEvent(action, outcome, null, TARGET, payment.getId().toString()));
   }

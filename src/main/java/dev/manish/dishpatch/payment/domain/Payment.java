@@ -59,6 +59,11 @@ public class Payment extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private String currency;
 
+  @Column(nullable = false, updatable = false)
+  private BigDecimal applicationFee;
+
+  private String applicationFeeId;
+
   private String flagReason;
 
   private Instant flaggedAt;
@@ -74,7 +79,8 @@ public class Payment extends TenantOwnedEntity {
       int attempt,
       String externalId,
       PaymentStatus status,
-      Money amount) {
+      Money amount,
+      Money applicationFee) {
     if (attempt < 1) {
       throw new IllegalArgumentException("Attempts count from 1");
     }
@@ -86,6 +92,10 @@ public class Payment extends TenantOwnedEntity {
     this.status = Objects.requireNonNull(status, "status");
     this.amount = amount.amount();
     this.currency = amount.currency().getCurrencyCode();
+    if (!applicationFee.currency().equals(amount.currency()) || applicationFee.isNegative()) {
+      throw new IllegalArgumentException("The application fee is in the payment's currency");
+    }
+    this.applicationFee = applicationFee.amount();
   }
 
   /**
@@ -106,7 +116,70 @@ public class Payment extends TenantOwnedEntity {
       String intentId,
       PaymentStatus status,
       Money amount) {
-    return new Payment(orderId, locationId, attempt, intentId, status, amount);
+    return stripe(
+        orderId, locationId, attempt, intentId, status, amount, Money.zero(amount.currency()));
+  }
+
+  /**
+   * Records a Stripe PaymentIntent created for an order with Dishpatch's application fee (KAN-222).
+   *
+   * @param orderId the order
+   * @param locationId the order's location
+   * @param attempt which attempt this is, from 1
+   * @param intentId the PaymentIntent id
+   * @param status the PaymentIntent's status
+   * @param amount the amount it collects
+   * @param applicationFee the application fee it sends Dishpatch; zero for none
+   * @return the payment, not yet saved
+   */
+  public static Payment stripe(
+      UUID orderId,
+      UUID locationId,
+      int attempt,
+      String intentId,
+      PaymentStatus status,
+      Money amount,
+      Money applicationFee) {
+    return new Payment(orderId, locationId, attempt, intentId, status, amount, applicationFee);
+  }
+
+  /**
+   * Notes Stripe's id for the application fee once Stripe created it with the charge. A repeat
+   * changes nothing.
+   *
+   * @param feeId the application fee's id, such as {@code fee_123}
+   * @return true if the id was new
+   * @throws IllegalStateException if the payment has no application fee or already has another id
+   */
+  public boolean recordApplicationFeeId(String feeId) {
+    Objects.requireNonNull(feeId, "feeId");
+    if (feeId.equals(applicationFeeId)) {
+      return false;
+    }
+    if (applicationFeeId != null) {
+      throw new IllegalStateException(
+          "The payment already has application fee %s".formatted(applicationFeeId));
+    }
+    applicationFeeId = feeId;
+    return true;
+  }
+
+  /**
+   * The application fee the payment sends Dishpatch.
+   *
+   * @return the fee; zero when there is none
+   */
+  public Money getApplicationFee() {
+    return new Money(applicationFee, Currency.getInstance(currency));
+  }
+
+  /**
+   * Stripe's id for the application fee.
+   *
+   * @return such as {@code fee_123}, or empty until Stripe reports it
+   */
+  public Optional<String> getApplicationFeeId() {
+    return Optional.ofNullable(applicationFeeId);
   }
 
   /**

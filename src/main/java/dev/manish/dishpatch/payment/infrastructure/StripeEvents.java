@@ -3,6 +3,7 @@ package dev.manish.dishpatch.payment.infrastructure;
 import com.google.gson.JsonParseException;
 import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Account;
+import com.stripe.model.Charge;
 import com.stripe.model.Dispute;
 import com.stripe.model.Event;
 import com.stripe.model.PaymentIntent;
@@ -53,6 +54,9 @@ public class StripeEvents {
   static final Set<String> REFUND_EVENTS =
       Set.of("refund.created", "refund.updated", "refund.failed", "charge.refund.updated");
 
+  /** The events that report a charge, with the application fee Stripe created for it (KAN-222). */
+  static final Set<String> CHARGE_EVENTS = Set.of("charge.succeeded", "charge.updated");
+
   /** Stripe changed what a connected account can do (KAN-219). */
   static final String ACCOUNT_UPDATED = "account.updated";
 
@@ -88,6 +92,14 @@ public class StripeEvents {
     }
     if (REFUND_EVENTS.contains(eventType)) {
       return new Data.RefundUpdate(reported(object(payload, Refund.class)));
+    }
+    if (CHARGE_EVENTS.contains(eventType)) {
+      Charge charge = object(payload, Charge.class);
+      if (charge.getPaymentIntent() == null) {
+        return new Data.Other();
+      }
+      return new Data.ChargeUpdate(
+          charge.getPaymentIntent(), Optional.ofNullable(charge.getApplicationFee()));
     }
     if (ACCOUNT_UPDATED.equals(eventType)) {
       Event event = event(payload);
@@ -254,6 +266,15 @@ public class StripeEvents {
      * @param at when Stripe created the event
      */
     record AccountDisconnected(String accountId, Instant at) implements Data {}
+
+    /**
+     * A charge of a PaymentIntent, with the application fee Stripe created for it (KAN-222).
+     *
+     * @param paymentIntentId the PaymentIntent the charge belongs to
+     * @param applicationFeeId Stripe's id for the application fee, or empty when it has none
+     */
+    record ChargeUpdate(String paymentIntentId, Optional<String> applicationFeeId)
+        implements Data {}
 
     /** An event type with no handler. */
     record Other() implements Data {}

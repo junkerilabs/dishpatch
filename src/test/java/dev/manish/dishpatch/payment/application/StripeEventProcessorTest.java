@@ -189,4 +189,22 @@ class StripeEventProcessorTest {
     when(events.findById(id)).thenReturn(Optional.of(event));
     return event;
   }
+
+  @Test
+  void chargeEvents_recordTheApplicationFeeId_andChargesWithoutOneAreIgnored() {
+    final IntegrationEvent withFee = stored("charge.succeeded");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.of("fee_1")));
+    when(settlement.applicationFee("pi_1", "fee_1")).thenReturn(true);
+    processor.process(id);
+
+    final IntegrationEvent withoutFee = stored("charge.updated");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.empty()));
+    processor.process(id);
+
+    assertThat(withFee.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    assertThat(withoutFee.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    verify(settlement).applicationFee("pi_1", "fee_1");
+  }
 }

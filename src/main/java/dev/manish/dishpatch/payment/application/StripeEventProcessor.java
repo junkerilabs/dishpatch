@@ -88,6 +88,11 @@ public class StripeEventProcessor {
           case StripeEvents.Data.PaymentUpdate update ->
               settlement.settle(update.payment()) != Settlement.UNKNOWN;
           case StripeEvents.Data.DisputeUpdate update -> disputes.report(update.dispute());
+          case StripeEvents.Data.ChargeUpdate charge ->
+              charge
+                  .applicationFeeId()
+                  .map(feeId -> settlement.applicationFee(charge.paymentIntentId(), feeId))
+                  .orElse(false);
           case StripeEvents.Data.RefundUpdate update ->
               refunds.settle(update.refund()) != RefundSettlement.Outcome.UNKNOWN;
           case StripeEvents.Data.AccountUpdate update ->

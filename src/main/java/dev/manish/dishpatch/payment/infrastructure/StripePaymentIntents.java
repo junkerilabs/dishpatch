@@ -57,7 +57,7 @@ public class StripePaymentIntents {
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
   public Intent create(NewIntent intent, String idempotencyKey) {
-    PaymentIntentCreateParams params =
+    PaymentIntentCreateParams.Builder params =
         PaymentIntentCreateParams.builder()
             .setAmount(ReportedPayment.minorUnits(intent.amount()))
             .setCurrency(intent.amount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
@@ -68,12 +68,18 @@ public class StripePaymentIntents {
             .setDescription("Order %s".formatted(intent.orderNumber()))
             .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
             .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
-            .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString())
-            .build();
+            .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString());
+    if (intent.applicationFee().amount().signum() > 0) {
+      params.setApplicationFeeAmount(ReportedPayment.minorUnits(intent.applicationFee()));
+    }
     StripeAccount account = clients.chargingAccount(intent.locationId());
     try {
       return view(
-          account.client().v1().paymentIntents().create(params, account.options(idempotencyKey)));
+          account
+              .client()
+              .v1()
+              .paymentIntents()
+              .create(params.build(), account.options(idempotencyKey)));
     } catch (StripeException e) {
       throw failed("create a payment for order %s".formatted(intent.orderId()), e);
     }
@@ -190,9 +196,16 @@ public class StripePaymentIntents {
    * @param locationId the order's location, whose account collects it
    * @param orderNumber the number the customer sees on their statement description
    * @param amount the order's stored total
+   * @param applicationFee the order's snapshot Dishpatch fee, sent as {@code
+   *     application_fee_amount} (KAN-222); zero sends none
    */
   public record NewIntent(
-      UUID tenantId, UUID orderId, UUID locationId, String orderNumber, Money amount) {}
+      UUID tenantId,
+      UUID orderId,
+      UUID locationId,
+      String orderNumber,
+      Money amount,
+      Money applicationFee) {}
 
   /**
    * A PaymentIntent as this application needs it.

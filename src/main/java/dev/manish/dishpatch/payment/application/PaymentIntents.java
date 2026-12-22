@@ -91,7 +91,8 @@ public class PaymentIntents {
                 order.id(),
                 order.locationId(),
                 order.orderNumber(),
-                order.total()),
+                order.total(),
+                order.dishpatchFee()),
             idempotencyKey(orderId, attempt));
     return started(record(order, attempt, intent), intent);
   }
@@ -157,7 +158,8 @@ public class PaymentIntents {
                   attempt,
                   intent.id(),
                   intent.status(),
-                  order.total())));
+                  order.total(),
+                  order.dishpatchFee())));
     } catch (DataIntegrityViolationException alreadySaved) {
       return payments
           .findFirstByOrderIdOrderByAttemptDesc(order.id())

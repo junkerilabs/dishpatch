@@ -146,7 +146,7 @@ class StripeEventsTest {
 
   @Test
   void otherTypes_haveNoHandler() {
-    assertThat(events.read("charge.updated", Map.of())).isEqualTo(new StripeEvents.Data.Other());
+    assertThat(events.read("charge.captured", Map.of())).isEqualTo(new StripeEvents.Data.Other());
   }
 
   @Test
@@ -212,5 +212,25 @@ class StripeEventsTest {
         """
             .formatted(object),
         new TypeReference<Map<String, Object>>() {});
+  }
+
+  @Test
+  void chargeEvents_readThePaymentAndItsApplicationFee() {
+    assertThat(
+            events.read(
+                "charge.succeeded",
+                payload(
+                    """
+                    {"id":"ch_1","object":"charge","payment_intent":"pi_1",\
+                    "application_fee":"fee_1"}\
+                    """)))
+        .isEqualTo(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.of("fee_1")));
+    assertThat(
+            events.read(
+                "charge.updated",
+                payload("{\"id\":\"ch_1\",\"object\":\"charge\",\"payment_intent\":\"pi_1\"}")))
+        .isEqualTo(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.empty()));
+    assertThat(events.read("charge.succeeded", payload("{\"id\":\"ch_1\",\"object\":\"charge\"}")))
+        .isEqualTo(new StripeEvents.Data.Other());
   }
 }
