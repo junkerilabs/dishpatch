@@ -84,12 +84,14 @@ class AuthorizationMatrixIT {
     STAFF,
     MANAGER,
     OWNER,
-    PLATFORM_OPERATOR
+    PLATFORM_OPERATOR,
+    /** An operator after the password and before the second step (KAN-199). */
+    OPERATOR_PASSWORD_STEP
   }
 
   /** Anyone signed in to the tenant, or no one. An operator token is for platform routes only. */
   private static final Set<Caller> PUBLIC =
-      EnumSet.complementOf(EnumSet.of(Caller.PLATFORM_OPERATOR));
+      EnumSet.complementOf(EnumSet.of(Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP));
 
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
@@ -115,7 +117,14 @@ class AuthorizationMatrixIT {
    * checked against the operators' keys, fails, and is refused.
    */
   private static final Set<Caller> OPERATOR_SIGN_IN =
-      EnumSet.of(Caller.ANONYMOUS, Caller.PLATFORM_OPERATOR);
+      EnumSet.of(Caller.ANONYMOUS, Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
+
+  /**
+   * The operators' second sign-in step: open to an operator whose password was right, and to a
+   * fully signed-in one. Every other platform route needs both factors.
+   */
+  private static final Set<Caller> OPERATOR_SECOND_STEP =
+      EnumSet.of(Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
 
   /** A coupon that passes validation. */
   private static final String SAMPLE_COUPON =
@@ -363,6 +372,25 @@ class AuthorizationMatrixIT {
               json("email", TestData.email(), "password", PASSWORD)),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/refresh", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/logout", OPERATOR_SIGN_IN),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/auth/totp/enrolment", OPERATOR_SECOND_STEP),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/totp/enrolment/confirm",
+              OPERATOR_SECOND_STEP,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/totp/verify",
+              OPERATOR_SECOND_STEP,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/totp/recovery",
+              OPERATOR_SECOND_STEP,
+              json("code", TestData.hex(10))),
+          new Endpoint(
+              HttpMethod.DELETE, "/api/v1/platform/operators/{operatorId}/totp", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
           new Endpoint(
@@ -910,7 +938,8 @@ class AuthorizationMatrixIT {
    */
   private static int refusalStatus(Endpoint endpoint, Caller caller) {
     boolean platformRoute = endpoint.path().startsWith(PLATFORM_PREFIX);
-    boolean operator = caller == Caller.PLATFORM_OPERATOR;
+    boolean operator =
+        caller == Caller.PLATFORM_OPERATOR || caller == Caller.OPERATOR_PASSWORD_STEP;
     if (caller == Caller.ANONYMOUS || platformRoute != operator) {
       return 401;
     }
@@ -956,6 +985,8 @@ class AuthorizationMatrixIT {
       case ANONYMOUS -> request.with(csrf());
       case PLATFORM_OPERATOR ->
           bearer(request, tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")));
+      case OPERATOR_PASSWORD_STEP ->
+          bearer(request, tokens.issueForOperatorPasswordStep(UUID.randomUUID()));
       case CUSTOMER ->
           bearer(
               request,

@@ -1,0 +1,15 @@
+scenario,description,verdict,after_coupon,loyalty_discount,points_per_dollar,tiers_enabled,tier_multiplier,campaign_multiplier,item_bonus,item_quantity,first_order_bonus,first_order,expected_total,source
+earn-01,one point per whole dollar paid,keep,25.00,0.00,1.00,false,,,,0,,false,25,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-02,cents never earn a point,keep,25.99,0.00,1.00,false,,,,0,,false,25,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-03,points per dollar may be a fraction,keep,10.00,0.00,2.50,false,,,,0,,false,25,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-04,points pay on the amount after the loyalty discount,keep,30.00,5.00,1.00,false,,,,0,,false,25,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-05,a discount bigger than the subtotal earns nothing,keep,10.00,12.00,1.00,false,,,,0,,false,0,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-06,the tier multiplies the base and rounds down,keep,33.00,0.00,1.00,true,1.50,,,0,,false,49,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-07,a tier multiplier is ignored while tiers are off,keep,33.00,0.00,1.00,false,1.50,,,0,,false,33,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-08,a multiplier campaign doubles the order points,keep,33.00,0.00,1.00,false,,2.00,,0,,false,66,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-09,a campaign multiplier compounds with the tier multiplier,keep,33.00,0.00,1.00,true,1.50,2.00,,0,,false,98,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-10,a fractional campaign multiplier rounds the extra points down,keep,10.00,0.00,1.00,false,,1.25,,0,,false,12,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-11,an item bonus pays per unit of its items,keep,20.00,0.00,1.00,false,,,10,2,,false,40,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-12,an item bonus pays nothing without its items,keep,20.00,0.00,1.00,false,,,10,0,,false,20,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-13,a first-order bonus pays on the first order,keep,20.00,0.00,1.00,false,,,,0,50,true,70,legacy code services/loyaltyRules.ts calculateEarn L218-304
+earn-14,a first-order bonus pays nothing on a later order,keep,20.00,0.00,1.00,false,,,,0,50,false,20,legacy code services/loyaltyRules.ts calculateEarn L218-304
