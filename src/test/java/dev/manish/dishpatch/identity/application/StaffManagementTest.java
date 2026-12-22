@@ -39,7 +39,8 @@ class StaffManagementTest {
       new StaffManagement(
           users,
           mock(PasswordResetTokenRepository.class),
-          new InvitationProperties(URI.create("https://shop.test/invite"), Duration.ofDays(7)),
+          new InvitationProperties(
+              URI.create("https://shop.test/invite"), Duration.ofDays(7), 50, 3),
           mock(AccountEmails.class),
           encoder,
           mock(ApplicationEventPublisher.class),

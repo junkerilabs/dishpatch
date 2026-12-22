@@ -41,15 +41,6 @@ public record RateLimitProperties(
   }
 
   /**
-   * Properties with the default aggregate limits.
-   *
-   * @param policies the limits, each for one method and path
-   */
-  public RateLimitProperties(List<Policy> policies) {
-    this(policies, new Limit(600, Duration.ofMinutes(1)), new Limit(300, Duration.ofMinutes(1)));
-  }
-
-  /**
    * One aggregate limit.
    *
    * @param capacity requests allowed per period, which is also the largest burst

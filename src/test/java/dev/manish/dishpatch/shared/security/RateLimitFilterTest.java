@@ -30,7 +30,9 @@ class RateLimitFilterTest {
           new RateLimitProperties(
               List.of(
                   new RateLimitProperties.Policy(
-                      "sign-in", HttpMethod.POST, LOGIN, 2, Duration.ofMinutes(1)))),
+                      "sign-in", HttpMethod.POST, LOGIN, 2, Duration.ofMinutes(1))),
+              new RateLimitProperties.Limit(600, Duration.ofMinutes(1)),
+              new RateLimitProperties.Limit(300, Duration.ofMinutes(1))),
           new SecurityProblems(JsonMapper.builder().build()));
 
   @AfterEach

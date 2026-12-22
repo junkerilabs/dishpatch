@@ -29,15 +29,4 @@ public record InvitationProperties(
     @NotNull @DurationMin(hours = 1) @DurationMax(days = 14) @DefaultValue("7d")
         Duration tokenTimeToLive,
     @Min(1) @Max(1000) @DefaultValue("50") int maxPerDay,
-    @Min(1) @Max(20) @DefaultValue("3") int maxResendsPerHour) {
-
-  /**
-   * Settings with the default invitation caps.
-   *
-   * @param url the invitation page
-   * @param tokenTimeToLive how long an invitation link works
-   */
-  public InvitationProperties(URI url, Duration tokenTimeToLive) {
-    this(url, tokenTimeToLive, 50, 3);
-  }
-}
+    @Min(1) @Max(20) @DefaultValue("3") int maxResendsPerHour) {}
