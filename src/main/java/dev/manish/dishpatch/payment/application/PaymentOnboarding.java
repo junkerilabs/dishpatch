@@ -50,6 +50,7 @@ public class PaymentOnboarding {
   private final LocationProfiles locations;
   private final PaymentAccountRepository accounts;
   private final StripeConnectAccounts stripe;
+  private final PaymentDomainRegistration domains;
   private final StripeConnectProperties properties;
   private final TransactionTemplate transactions;
   private final ApplicationEventPublisher events;
@@ -61,6 +62,7 @@ public class PaymentOnboarding {
    * @param locations reads the location's name, country and currency
    * @param accounts the locations' connected accounts
    * @param stripe Stripe's Connect API
+   * @param domains registers the storefront's host names on a new account
    * @param properties where onboarding returns the owner to
    * @param transactions runs each write in its own short transaction
    * @param events publishes audit events
@@ -70,6 +72,7 @@ public class PaymentOnboarding {
       LocationProfiles locations,
       PaymentAccountRepository accounts,
       StripeConnectAccounts stripe,
+      PaymentDomainRegistration domains,
       StripeConnectProperties properties,
       TransactionTemplate transactions,
       ApplicationEventPublisher events,
@@ -77,6 +80,7 @@ public class PaymentOnboarding {
     this.locations = locations;
     this.accounts = accounts;
     this.stripe = stripe;
+    this.domains = domains;
     this.properties = properties;
     this.transactions = transactions;
     this.events = events;
@@ -152,22 +156,27 @@ public class PaymentOnboarding {
                 location.name(),
                 location.address().countryCode(),
                 location.currency().getCurrencyCode()));
+    PaymentAccount saved;
     try {
-      return transactions.execute(status -> {
-        PaymentAccount saved = accounts.saveAndFlush(new PaymentAccount(location.id(), accountId));
-        events.publishEvent(
-            new AuditEvent(
-                ACCOUNT_CREATED,
-                AuditEvent.Outcome.SUCCESS,
-                null,
-                TARGET,
-                location.id().toString()));
-        return saved;
-      });
+      saved =
+          transactions.execute(status -> {
+            PaymentAccount created =
+                accounts.saveAndFlush(new PaymentAccount(location.id(), accountId));
+            events.publishEvent(
+                new AuditEvent(
+                    ACCOUNT_CREATED,
+                    AuditEvent.Outcome.SUCCESS,
+                    null,
+                    TARGET,
+                    location.id().toString()));
+            return created;
+          });
     } catch (DataIntegrityViolationException concurrent) {
       // Another request saved the same account first; Stripe gave both the same id.
       return accounts.findByLocationId(location.id()).orElseThrow(() -> concurrent);
     }
+    domains.register(accountId);
+    return saved;
   }
 
   private LocationProfile location(UUID locationId) {

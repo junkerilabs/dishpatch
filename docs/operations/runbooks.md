@@ -88,13 +88,13 @@ then retire the old value.
 | MQTT accounts (`MQTT_WORKER_PASSWORD`, `MQTT_PRINTER_ACCOUNTS`) | Change the password in `.env`, restart the broker and the app; for a printer, set the same password on the printer | Printing pauses for the restart; jobs are retried |
 | SonarCloud token | [SonarCloud token renewal](sonarcloud-token.md) | None |
 
-Restaurants' own SMTP passwords and each location's Stripe secret key and webhook signing secret
-are stored encrypted with `SECRETS_KEYSET`, per location; there is no platform-wide Stripe key.
-To rotate a location's Stripe secret key, create a new secret key in that location's Stripe
-account, save it in the location's Stripe settings, then delete the old key in Stripe. For the
-webhook signing secret, roll it in Stripe with the old one kept active (Stripe allows up to seven
-days), save the new one in the location's Stripe settings, then let the old one expire. The app
-drops its cached Stripe client when a location's settings change.
+Restaurants' own SMTP passwords are stored encrypted with `SECRETS_KEYSET`, per tenant.
+Restaurants never give Dishpatch Stripe keys: every Stripe call uses the platform's key with the
+location's connected account (ADR 0019). To rotate `STRIPE_SECRET_KEY`, create a new secret key
+in Dishpatch's Stripe account, update `.env`, restart the app, then delete the old key in Stripe.
+For a webhook signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`), roll it in
+Stripe with the old one kept active (Stripe allows up to seven days), update `.env`, restart the
+app, then let the old one expire.
 
 ## Printer or broker outage
 

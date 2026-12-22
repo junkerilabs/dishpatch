@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -13,6 +14,8 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.domain.TenantDomain;
+import dev.manish.dishpatch.platform.infrastructure.TenantDomainRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +33,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
 
   @Autowired private WireMockServer stripeApi;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private TenantDomainRepository tenantDomains;
 
   @AfterEach
   void resetStripe() {
@@ -42,6 +46,8 @@ class PaymentAccountE2eIT extends ApiE2eTest {
     final UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     String accountId = TestData.secret("acct_", 16);
     stubOnboarding(accountId);
+    String host = "order-%s.pasta.example".formatted(TestData.hex(8));
+    tenantDomains.save(new TenantDomain(tenant, host));
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
     ApiSession owner = browser(tenant);
@@ -77,6 +83,12 @@ class PaymentAccountE2eIT extends ApiE2eTest {
             .withRequestBody(
                 matchingJsonPath(
                     "$.defaults.responsibilities.losses_collector", equalTo("stripe"))));
+    // The storefront's host is registered on the new account once, so wallets show at checkout.
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/payment_method_domains"))
+            .withHeader("Stripe-Account", equalTo(accountId))
+            .withRequestBody(containing("domain_name=%s".formatted(host))));
     stripeApi.verify(
         2,
         postRequestedFor(urlPathEqualTo("/v2/core/account_links"))
@@ -165,6 +177,9 @@ class PaymentAccountE2eIT extends ApiE2eTest {
   }
 
   private void stubOnboarding(String accountId) {
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/payment_method_domains"))
+            .willReturn(json("{\"id\":\"pmd_e2e\",\"object\":\"payment_method_domain\"}")));
     stripeApi.stubFor(
         post(urlPathEqualTo("/v2/core/accounts"))
             .willReturn(

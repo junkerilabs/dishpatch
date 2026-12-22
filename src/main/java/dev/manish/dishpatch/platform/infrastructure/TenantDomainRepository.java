@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.platform.infrastructure;
 
 import dev.manish.dishpatch.platform.domain.TenantDomain;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -25,4 +27,13 @@ public interface TenantDomainRepository extends Repository<TenantDomain, UUID> {
    */
   @EntityGraph(attributePaths = "tenant")
   Optional<TenantDomain> findByDomain(String domain);
+
+  /**
+   * A tenant's host names.
+   *
+   * @param tenantId the tenant
+   * @return its rows, by host name
+   */
+  @BoundedResult("a restaurant serves its storefront on a handful of host names")
+  List<TenantDomain> findByTenantIdOrderByDomain(UUID tenantId);
 }
