@@ -5,12 +5,18 @@ import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.NewOrderLine;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.pricing.DishpatchFee;
+import dev.manish.dishpatch.pricing.FeeBreakdown;
+import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderPricing;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.pricing.PricedOrder;
 import dev.manish.dishpatch.pricing.PricingRequest;
+import dev.manish.dishpatch.pricing.ProcessingFee;
+import dev.manish.dishpatch.pricing.ServiceFees;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
@@ -31,8 +37,60 @@ public final class OrderFixtures {
   /** When the fixture orders are placed. */
   public static final Instant PLACED_AT = Instant.parse("2026-12-19T17:00:00Z");
 
+  /** The processing rate and fixed fee fixtures use, as Stripe's standard US pricing. */
+  public static final ProcessingFee PROCESSING =
+      new ProcessingFee(new BigDecimal("0.029"), Money.of("0.30", "USD"));
+
   /** Not instantiated; the methods are static. */
   private OrderFixtures() {}
+
+  /**
+   * Fees for an order that owes none: no online ordering fee and no Dishpatch fee, so its total is
+   * the breakdown's total. Cash orders say so; card orders read as waived by a plan.
+   *
+   * @param breakdown the order's priced amounts
+   * @param method how the customer pays
+   * @return the fees
+   */
+  public static FeeBreakdown noFees(PriceBreakdown breakdown, PaymentMethod method) {
+    Money total = breakdown.total();
+    DishpatchFee.NoFee reason =
+        method == PaymentMethod.ONLINE ? DishpatchFee.NoFee.WAIVED : DishpatchFee.NoFee.CASH;
+    return ServiceFees.calculate(
+        FeePayer.RESTAURANT,
+        DishpatchFee.none(reason, Money.zero(total.currency())),
+        PROCESSING,
+        total);
+  }
+
+  /**
+   * The same order with the fees a fee payer and Dishpatch fee give it, worked out as checkout does
+   * (KAN-218, KAN-230).
+   *
+   * @param order the order
+   * @param payer who pays the fees
+   * @param dishpatchFee the Dishpatch fee the location's policy answers
+   * @param planId the location's plan, or empty
+   * @return the order with its fees
+   */
+  public static NewOrder withFees(
+      NewOrder order, FeePayer payer, DishpatchFee dishpatchFee, Optional<UUID> planId) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        order.deliveryAddress(),
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        ServiceFees.calculate(payer, dishpatchFee, PROCESSING, order.breakdown().total()),
+        planId,
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.placedAt());
+  }
 
   /**
    * A guest pickup order of two burgers (one with cheese) and a cola, at 8 percent tax with a 2.00
@@ -88,6 +146,8 @@ public final class OrderFixtures {
         PaymentMethod.ONLINE,
         new BigDecimal("0.08"),
         priced.breakdown(),
+        OrderFixtures.noFees(priced.breakdown(), PaymentMethod.ONLINE),
+        Optional.empty(),
         List.of(
             new NewOrderLine(
                 burgerId,
@@ -134,6 +194,8 @@ public final class OrderFixtures {
         PaymentMethod.CASH_ON_DELIVERY,
         BigDecimal.ZERO,
         priced.breakdown(),
+        OrderFixtures.noFees(priced.breakdown(), PaymentMethod.CASH_ON_DELIVERY),
+        Optional.empty(),
         List.of(
             new NewOrderLine(
                 colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(0))),
@@ -172,6 +234,8 @@ public final class OrderFixtures {
         PaymentMethod.ONLINE,
         BigDecimal.ZERO,
         priced.breakdown(),
+        OrderFixtures.noFees(priced.breakdown(), PaymentMethod.ONLINE),
+        Optional.empty(),
         List.of(
             new NewOrderLine(
                 colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(0))),
@@ -201,6 +265,21 @@ public final class OrderFixtures {
         .param("id", id)
         .param("tenantId", tenantId)
         .param("from", Timestamp.from(PLACED_AT))
+        .update();
+    return id;
+  }
+
+  /**
+   * Writes a platform plan, so an order can keep the plan its location had (KAN-230).
+   *
+   * @param jdbc runs the insert
+   * @return the plan's id
+   */
+  public static UUID savePlan(JdbcClient jdbc) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql("insert into plans (id, code, name) values (:id, :code, 'Monthly')")
+        .param("id", id)
+        .param("code", "plan-%s".formatted(TestData.hex(8)))
         .update();
     return id;
   }
