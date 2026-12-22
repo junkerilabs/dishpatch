@@ -95,7 +95,6 @@ class LocationFeeE2eIT extends ApiE2eTest {
   void ownersReadIt_butNoStaffAccountCanChangeIt() {
     ApiSession owner = signedIn(Role.OWNER);
     ApiSession manager = signedIn(Role.MANAGER);
-    ApiSession staff = signedIn(Role.STAFF);
     String ownerPath = "/api/v1/locations/%s/fees".formatted(location);
 
     owner
@@ -106,8 +105,9 @@ class LocationFeeE2eIT extends ApiE2eTest {
         .jsonPath("$.feePayer")
         .isEqualTo("CUSTOMER_PLATFORM_FEE");
     manager.get(ownerPath).expectStatus().isForbidden();
-    for (ApiSession account : List.of(owner, manager, staff)) {
-      account
+    // A refused request clears the CSRF cookie, so each attempt starts from a fresh sign-in.
+    for (Role role : List.of(Role.OWNER, Role.MANAGER, Role.STAFF)) {
+      signedIn(role)
           .send(
               HttpMethod.PUT,
               operatorPath,
