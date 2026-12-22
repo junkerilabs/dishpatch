@@ -23,6 +23,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class OrderStatusMailerTest {
 
@@ -41,7 +43,8 @@ class OrderStatusMailerTest {
           new OrderRecipients(
               customers, links, new OrderEmailProperties(URI.create("https://shop.test/o"))),
           settings,
-          mail);
+          mail,
+          new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
   @Test
   void guest_hearsTheOrderIsReady_withTheirLinkAndTheLocationsReplyTo() {
@@ -105,6 +108,21 @@ class OrderStatusMailerTest {
   }
 
   @Test
+  void updateThatWaitedUntilTheOrderWasCancelled_isDropped() {
+    OrderView cancelled = withStatus(guestOrder(), OrderStatus.CANCELLED);
+    when(orders.find(cancelled.id())).thenReturn(Optional.of(cancelled));
+    when(settings.forLocation(cancelled.locationId())).thenReturn(Choice.DEFAULT);
+    when(links.issueLink(cancelled.id())).thenReturn("tok");
+
+    mailer.send(cancelled.id(), OrderStatus.OUT_FOR_DELIVERY);
+    verify(mail, never()).send(any());
+    verify(links, never()).issueLink(any());
+
+    mailer.send(cancelled.id(), OrderStatus.CANCELLED);
+    verify(mail).send(any());
+  }
+
+  @Test
   void locationThatSendsNoOrderEmails_stillEmailsCancellations() {
     OrderView order = guestOrder();
     when(orders.find(order.id())).thenReturn(Optional.of(order));
@@ -123,6 +141,22 @@ class OrderStatusMailerTest {
     ArgumentCaptor<MailMessage> sent = ArgumentCaptor.forClass(MailMessage.class);
     verify(mail).send(sent.capture());
     assertThat(sent.getValue().subject()).isEqualTo("Your order MS-9 is cancelled");
+  }
+
+  private static OrderView withStatus(OrderView order, OrderStatus status) {
+    return new OrderView(
+        order.id(),
+        order.locationId(),
+        order.orderNumber(),
+        status,
+        order.placedAt(),
+        order.customerId(),
+        order.guest(),
+        order.deliveryAddress(),
+        order.lines(),
+        order.totals(),
+        order.payment(),
+        order.specialInstructions());
   }
 
   private static OrderView guestOrder() {

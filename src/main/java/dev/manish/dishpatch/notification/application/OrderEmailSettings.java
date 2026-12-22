@@ -9,6 +9,7 @@ import dev.manish.dishpatch.notification.infrastructure.CustomerEmailPreferenceR
 import dev.manish.dishpatch.notification.infrastructure.LocationEmailSettingsRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.Optional;
@@ -87,7 +88,14 @@ public class OrderEmailSettings {
         stored.map(OrderEmailSettings::versioned).map(Versioned::version).orElse(0L));
     LocationEmailSettings settings = stored.orElseGet(() -> new LocationEmailSettings(locationId));
     settings.choose(choice);
-    return versioned(locationSettings.saveAndFlush(settings));
+    // Two first writes at once both find no row; the unique constraint lets one win, and the other
+    // reads again. A clash on an existing row fails the version check, which the shared handler
+    // answers the same way.
+    return versioned(
+        UniqueConstraints.save(
+            () -> locationSettings.saveAndFlush(settings),
+            "uq_location_email_settings_tenant_id_location_id",
+            OrderEmailSettings::changedMeanwhile));
   }
 
   /**
@@ -135,7 +143,18 @@ public class OrderEmailSettings {
         .findByUserId(userId)
         .ifPresentOrElse(
             preference -> preference.choose(orderUpdates),
-            () -> preferences.save(new CustomerEmailPreference(userId, orderUpdates)));
+            () ->
+                UniqueConstraints.save(
+                    () ->
+                        preferences.saveAndFlush(new CustomerEmailPreference(userId, orderUpdates)),
+                    "uq_customer_email_preferences_tenant_id_user_id",
+                    OrderEmailSettings::changedMeanwhile));
+  }
+
+  private static DomainException changedMeanwhile() {
+    return new DomainException(
+        PlatformErrorCode.STALE_VERSION,
+        "Another request changed these settings. Read them again.");
   }
 
   // The defaults read as version 0, so a stored row counts from 1 and the two never share a tag.

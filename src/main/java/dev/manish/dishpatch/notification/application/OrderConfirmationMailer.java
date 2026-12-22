@@ -21,7 +21,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Builds and sends an order's confirmation email when its task runs (KAN-105), from the order as it
@@ -43,6 +43,7 @@ public class OrderConfirmationMailer {
   private final OrderRecipients recipients;
   private final OrderEmailSettings settings;
   private final Mailer mailer;
+  private final TransactionTemplate transactions;
 
   /**
    * Creates the mailer.
@@ -52,18 +53,21 @@ public class OrderConfirmationMailer {
    * @param recipients finds who to write to
    * @param settings the location's reply-to address
    * @param mailer renders and sends the email
+   * @param transactions reads the order and issues a guest's link before the email is sent
    */
   OrderConfirmationMailer(
       OrderLookup orders,
       LocationProfiles locations,
       OrderRecipients recipients,
       OrderEmailSettings settings,
-      Mailer mailer) {
+      Mailer mailer,
+      TransactionTemplate transactions) {
     this.orders = orders;
     this.locations = locations;
     this.recipients = recipients;
     this.settings = settings;
     this.mailer = mailer;
+    this.transactions = transactions;
   }
 
   /**
@@ -73,24 +77,31 @@ public class OrderConfirmationMailer {
    *
    * @param orderId the order
    */
-  @Transactional
   public void send(UUID orderId) {
+    // The email goes out after the transaction commits, so a slow mail server holds no connection.
+    Optional<MailMessage> message = transactions.execute(status -> prepare(orderId));
+    if (message != null) {
+      message.ifPresent(mailer::send);
+    }
+  }
+
+  private Optional<MailMessage> prepare(UUID orderId) {
     Optional<OrderView> found = orders.find(orderId);
     if (found.isEmpty()) {
       LOG.atWarn()
           .setMessage("No confirmation sent: the order is gone")
           .addKeyValue("orderId", orderId)
           .log();
-      return;
+      return Optional.empty();
     }
     OrderView order = found.get();
     if (order.payment() == OrderView.Payment.AWAITING_CARD_PAYMENT) {
       // Confirmed when the card payment arrives, so a failed payment never reads as an order.
-      return;
+      return Optional.empty();
     }
     Optional<LocationProfile> location = locations.find(order.locationId());
     if (!location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
-      return;
+      return Optional.empty();
     }
     Optional<Recipient> recipient = recipients.of(order);
     if (recipient.isEmpty()) {
@@ -98,7 +109,7 @@ public class OrderConfirmationMailer {
           .setMessage("No confirmation sent: the customer cannot be reached")
           .addKeyValue("orderId", orderId)
           .log();
-      return;
+      return Optional.empty();
     }
     Map<String, Object> variables = new LinkedHashMap<>();
     variables.put("name", recipient.get().name());
@@ -109,7 +120,7 @@ public class OrderConfirmationMailer {
     variables.put("lines", lines(order));
     variables.put("totals", totals(order.totals()));
     variables.put("link", recipient.get().link().orElse(""));
-    mailer.send(
+    return Optional.of(
         new MailMessage(
             recipient.get().email(),
             "Your order %s is placed".formatted(order.orderNumber()),

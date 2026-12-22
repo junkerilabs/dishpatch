@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Emails a customer when their order is accepted, ready to pick up, out for delivery or cancelled
@@ -35,6 +35,7 @@ public class OrderStatusMailer {
   private final OrderRecipients recipients;
   private final OrderEmailSettings settings;
   private final Mailer mailer;
+  private final TransactionTemplate transactions;
 
   /**
    * Creates the mailer.
@@ -44,18 +45,21 @@ public class OrderStatusMailer {
    * @param recipients finds who to write to
    * @param settings what the location sends and what the customer chose
    * @param mailer renders and sends the email
+   * @param transactions reads the order and issues a guest's link before the email is sent
    */
   OrderStatusMailer(
       OrderLookup orders,
       LocationProfiles locations,
       OrderRecipients recipients,
       OrderEmailSettings settings,
-      Mailer mailer) {
+      Mailer mailer,
+      TransactionTemplate transactions) {
     this.orders = orders;
     this.locations = locations;
     this.recipients = recipients;
     this.settings = settings;
     this.mailer = mailer;
+    this.transactions = transactions;
   }
 
   /**
@@ -64,27 +68,39 @@ public class OrderStatusMailer {
    * @param orderId the order
    * @param status the status it moved to
    */
-  @Transactional
   public void send(UUID orderId, OrderStatus status) {
+    // The email goes out after the transaction commits, so a slow mail server holds no connection.
+    Optional<MailMessage> message = transactions.execute(tx -> prepare(orderId, status));
+    if (message != null) {
+      message.ifPresent(mailer::send);
+    }
+  }
+
+  private Optional<MailMessage> prepare(UUID orderId, OrderStatus status) {
     Optional<OrderView> found = orders.find(orderId);
     if (found.isEmpty()) {
-      return;
+      return Optional.empty();
     }
     OrderView order = found.get();
     Choice choice = settings.forLocation(order.locationId());
     Optional<StatusEmail> email = choice.emailFor(status);
     if (email.isEmpty()) {
-      return;
+      return Optional.empty();
+    }
+    // An update that waited (a retry, or two changes in one poll) is dropped once the order is
+    // cancelled, so the customer never hears it is on its way after it was cancelled.
+    if (email.get().optional() && order.status() == OrderStatus.CANCELLED) {
+      return Optional.empty();
     }
     Optional<LocationProfile> location = locations.find(order.locationId());
     if (email.get().optional() && !location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
-      return;
+      return Optional.empty();
     }
     Optional<Recipient> recipient = recipients.of(order);
     if (recipient.isEmpty() || turnedOff(recipient.get(), email.get())) {
-      return;
+      return Optional.empty();
     }
-    mailer.send(
+    return Optional.of(
         new MailMessage(
             recipient.get().email(),
             SUBJECTS.get(email.get()).formatted(order.orderNumber()),

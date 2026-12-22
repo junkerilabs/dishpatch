@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class OrderEmailSettingsTest {
 
@@ -53,6 +54,34 @@ class OrderEmailSettingsTest {
     assertThat(settings.forLocation(location)).isEqualTo(Choice.DEFAULT);
     assertThat(settings.change(owner, location, ifMatch(0), QUIET))
         .isEqualTo(new OrderEmailSettings.Versioned(QUIET, 1));
+  }
+
+  @Test
+  void firstChangesAtTheSameTime_letOneWin_andTellTheOtherToReadAgain() {
+    final StaffMember owner = StaffMember.owner(UUID.randomUUID());
+    when(locations.find(location)).thenReturn(Optional.of(mock(LocationProfile.class)));
+    when(locationSettings.findByLocationId(location)).thenReturn(Optional.empty());
+    when(locationSettings.saveAndFlush(any()))
+        .thenThrow(
+            new DataIntegrityViolationException(
+                "duplicate key uq_location_email_settings_tenant_id_location_id"));
+    UUID customer = UUID.randomUUID();
+    when(customers.find(customer))
+        .thenReturn(Optional.of(new CustomerContacts.Contact(TestData.email(), "Bo")));
+    when(preferences.findByUserId(customer)).thenReturn(Optional.empty());
+    when(preferences.saveAndFlush(any()))
+        .thenThrow(
+            new DataIntegrityViolationException(
+                "duplicate key uq_customer_email_preferences_tenant_id_user_id"));
+
+    assertThatThrownBy(() -> settings.change(owner, location, ifMatch(0), QUIET))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.STALE_VERSION));
+    assertThatThrownBy(() -> settings.chooseOrderUpdates(customer, false))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.STALE_VERSION));
   }
 
   @Test
@@ -103,7 +132,7 @@ class OrderEmailSettingsTest {
     UUID newcomer = UUID.randomUUID();
     when(preferences.findByUserId(newcomer)).thenReturn(Optional.empty());
     settings.chooseOrderUpdates(newcomer, false);
-    verify(preferences).save(any(CustomerEmailPreference.class));
+    verify(preferences).saveAndFlush(any(CustomerEmailPreference.class));
   }
 
   @Test
@@ -115,7 +144,7 @@ class OrderEmailSettingsTest {
         .isInstanceOf(DomainException.class)
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(PlatformErrorCode.NOT_FOUND);
-    verify(preferences, never()).save(any());
+    verify(preferences, never()).saveAndFlush(any());
   }
 
   private static IfMatch ifMatch(long version) {
