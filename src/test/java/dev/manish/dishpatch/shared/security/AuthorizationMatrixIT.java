@@ -96,6 +96,13 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
+  /** An order that passes validation, for an item no tenant has. */
+  private static final String SAMPLE_ORDER =
+      """
+      {"fulfillment":"PICKUP","paymentMethod":"ONLINE","lines":[{"itemId":"%s","quantity":1}]}\
+      """
+          .formatted(UUID.randomUUID());
+
   /** A pickup cart that passes validation, for an item no tenant has. */
   private static final String SAMPLE_CART =
       """
@@ -197,6 +204,12 @@ class AuthorizationMatrixIT {
       {"tierId": "%s", "until": null, "note": "VIP guest"}
       """
           .formatted(UUID.randomUUID());
+
+  /** A loyalty member's birthday that passes validation. */
+  private static final String LOYALTY_BIRTHDAY =
+      """
+      {"month": 7, "day": 14}
+      """;
 
   /** A loyalty tier that passes validation. */
   private static final String LOYALTY_TIER =
@@ -547,6 +560,14 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders",
+              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}",
+              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
               MANAGERS,
@@ -672,6 +693,11 @@ class AuthorizationMatrixIT {
               HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/locations/{locationId}/orders",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
+              SAMPLE_ORDER),
+          new Endpoint(
+              HttpMethod.POST,
               REVIEWS,
               MANAGERS_AND_OWNERS,
               """
@@ -736,6 +762,7 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, LOYALTY + "/me", CUSTOMERS),
           new Endpoint(HttpMethod.POST, LOYALTY + "/me/join", CUSTOMERS),
           new Endpoint(HttpMethod.POST, LOYALTY + "/me/leave", CUSTOMERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/me/birthday", CUSTOMERS, LOYALTY_BIRTHDAY),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/transactions", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members", MANAGERS),

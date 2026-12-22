@@ -25,6 +25,7 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -177,6 +178,53 @@ class LoyaltyLedgerIT {
 
     assertThat(member().getBalance()).isEqualTo(50);
     assertThat(rowCount(tenants.owner())).isEqualTo(1);
+  }
+
+  @Test
+  void anyMixOfPostings_keepsTheBalanceEqualToTheLedgerAndNeverBelowZero() {
+    SecureRandom random = new SecureRandom();
+    int expected = 0;
+    for (int i = 0; i < 200; i++) {
+      int points = 1 + random.nextInt(150);
+      LedgerPosting posting =
+          switch (random.nextInt(3)) {
+            case 0 ->
+                LedgerPosting.of(memberId, Type.EARN, points, Source.ORDER, UUID.randomUUID());
+            case 1 ->
+                LedgerPosting.of(memberId, Type.REDEEM, -points, Source.ORDER, UUID.randomUUID());
+            default ->
+                LedgerPosting.of(
+                        memberId,
+                        Type.ADJUSTMENT,
+                        random.nextBoolean() ? points : -points,
+                        Source.ADJUSTMENT,
+                        UUID.randomUUID())
+                    .withReason("Goodwill", null);
+          };
+      try {
+        LedgerEntry row = post(posting);
+        expected += posting.points();
+        assertThat(row.getBalanceAfter()).isEqualTo(expected);
+      } catch (DomainException refused) {
+        assertThat(refused.code()).isEqualTo(LoyaltyErrorCode.LOYALTY_INSUFFICIENT_POINTS);
+        assertThat(expected + posting.points()).isNegative();
+      }
+      assertThat(expected).isNotNegative();
+    }
+
+    assertThat(member().getBalance()).isEqualTo(expected);
+    assertThat(
+            jdbc.sql(
+                    """
+                    select coalesce(sum(points), 0) from loyalty_ledger_entries
+                     where tenant_id = :tenant and member_id = :member
+                    """)
+                .param("tenant", tenants.owner().getId())
+                .param("member", memberId)
+                .query(Integer.class)
+                .single())
+        .isEqualTo(expected);
+    assertThat(inOwner(() -> ledger.balanceMismatches(10))).isEmpty();
   }
 
   @Test

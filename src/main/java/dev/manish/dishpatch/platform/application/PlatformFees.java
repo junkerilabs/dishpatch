@@ -5,6 +5,7 @@ import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.LocationCurrencies;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
+import dev.manish.dishpatch.platform.domain.EffectiveDatedRow;
 import dev.manish.dishpatch.platform.domain.PlatformFeeTier;
 import dev.manish.dishpatch.platform.domain.ProcessingRate;
 import dev.manish.dishpatch.platform.domain.ProcessingRate.LocationRef;
@@ -193,7 +194,9 @@ public class PlatformFees implements FeeSchedules {
         () -> {
           requireCurrency(location, currency);
           Instant now = clock.instant();
-          Instant start = effectiveFrom.orElse(now);
+          // A start that has passed is refused before anything is read, so the answer never
+          // depends on whether the stored start matches the one sent to the microsecond.
+          Instant start = EffectiveDatedRow.notPast(effectiveFrom.orElse(now), now);
           List<PlatformFeeTier> replaced =
               tiers.findLocationSchedule(
                   location.tenantId(),

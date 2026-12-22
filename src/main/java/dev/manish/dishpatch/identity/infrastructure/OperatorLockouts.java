@@ -35,12 +35,15 @@ public class OperatorLockouts {
    * @param threshold the count at which the first lock starts
    * @param firstLock how long the first lock lasts
    * @param maxLock the longest lock
-   * @return the count of wrong passwords after this one, or empty when no operator has the email
+   * @return the count of wrong passwords after this one, or empty when no operator has the email or
+   *     the operator is still locked, so guessing during a lock neither counts nor stretches it
+   *     (KAN-240)
    */
   public Optional<Integer> recordFailure(
       String email, Instant now, int threshold, Duration firstLock, Duration maxLock) {
     return operators
         .findLockedByEmail(email)
+        .filter(operator -> operator.getLockedUntil().filter(now::isBefore).isEmpty())
         .map(operator -> operator.recordWrongPassword(now, threshold, firstLock, maxLock));
   }
 

@@ -169,3 +169,18 @@ shows availability as `available`: `AVAILABLE` reads as `true`, and `SOLD_OUT` a
 
 The legacy service has no account lockout, so lockout has no golden rows; `SignInIT` tests it.
 The leaked-password check is new too and is tested in `PasswordPolicyTest`.
+
+## Loyalty (KAN-133)
+
+| File | Rows | What it pins | Run by |
+| --- | --- | --- | --- |
+| `loyalty/earn.csv` | 14 | An order earns a whole point per dollar paid after the coupon and the loyalty discount, rounded down; the tier multiplies it while tiers are on; the best multiplier campaign compounds with the tier; item bonuses pay per unit; a first-order bonus pays only on the first order | KAN-133 |
+| `loyalty/pay-with-points.csv` | 7 | Points pay in whole blocks, up to the percent cap of the subtotal after the coupon and the balance; below one block or the minimum pays nothing; the value is rounded down to the cent | KAN-133 |
+| `loyalty/reward-discounts.csv` | 7 | An amount off, a percent off rounded down and capped by its maximum, and one free item at its base price; never more than the subtotal after the coupon | KAN-133 |
+
+`LoyaltyScenarioTest` runs all three through the rules engine, the program's terms and the reward
+rules. What a refund takes back is decided by
+[BR-015](business-rules-log.md#br-015-loyalty-points-after-a-partial-refund) (any refund takes back everything the order earned; spent points
+come back only on a cancel or full refund; what the balance cannot cover is owed), which departs
+from legacy's proportional take-back; `LoyaltyOrdersIT` pins it against the ledger. Loyalty
+discounts come off before tax, as decided for coupons ([BR-017](business-rules-log.md#br-017-tax-is-charged-on-the-subtotal-before-the-coupon)).
