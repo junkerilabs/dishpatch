@@ -8,12 +8,13 @@ class UserSearchTest {
 
   @Test
   void pattern_escapesWildcardsAndLowerCases() {
-    assertThat(new UserSearch(null, null, "Ana_50%\\").pattern()).isEqualTo("%ana\\_50\\%\\\\%");
+    assertThat(new UserSearch(null, null, "Ana_50%\\", null).pattern())
+        .isEqualTo("%ana\\_50\\%\\\\%");
   }
 
   @Test
   void pattern_withoutText_isNull() {
-    assertThat(new UserSearch(null, null, null).pattern()).isNull();
-    assertThat(new UserSearch(null, null, "  ").pattern()).isNull();
+    assertThat(new UserSearch(null, null, null, null).pattern()).isNull();
+    assertThat(new UserSearch(null, null, "  ", null).pattern()).isNull();
   }
 }

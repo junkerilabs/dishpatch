@@ -60,6 +60,10 @@ public class TenantResolver {
                   new DomainException(
                       TenancyErrorCode.TENANT_REQUIRED, "Name the tenant in the X-Tenant header."));
     }
+    if (tenant.getStatus() == TenantStatus.ARCHIVED) {
+      throw new DomainException(
+          TenancyErrorCode.TENANT_NOT_FOUND, "No tenant matches the request.");
+    }
     if (tenant.getStatus() == TenantStatus.SUSPENDED) {
       throw new DomainException(TenancyErrorCode.TENANT_SUSPENDED, "This tenant is suspended.");
     }
