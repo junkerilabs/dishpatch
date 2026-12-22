@@ -50,6 +50,24 @@ public class MemberBalances {
       RETURNING balance
       """;
 
+  private static final String POINTS =
+      """
+      SELECT balance, points_owed, bonus_points_owed FROM loyalty_members WHERE tenant_id = :tenantId AND id = :memberId
+      """;
+
+  // Owed points rise when a take-back finds too small a balance, and fall when earnings pay them
+  // back; the condition keeps them from going below zero and the bonus share within the total.
+  private static final String ADD_OWED =
+      """
+      UPDATE loyalty_members
+         SET points_owed = points_owed + :points,
+             bonus_points_owed = bonus_points_owed + :bonusPoints
+       WHERE tenant_id = :tenantId AND id = :memberId
+         AND points_owed + :points >= 0
+         AND bonus_points_owed + :bonusPoints >= 0
+         AND bonus_points_owed + :bonusPoints <= points_owed + :points
+      """;
+
   private static final String MISMATCHES =
       """
       SELECT m.id AS member_id, m.balance, COALESCE(SUM(e.points), 0) AS ledger_points
@@ -122,6 +140,45 @@ public class MemberBalances {
   }
 
   /**
+   * A member's balance and points owed as they are now, read past any member loaded earlier in the
+   * transaction. Lock the member first so they cannot change before the transaction ends.
+   *
+   * @param memberId the member
+   * @return the points, or empty when the current tenant has no such member
+   */
+  public Optional<Points> points(UUID memberId) {
+    return jdbc.sql(POINTS)
+        .param("memberId", memberId)
+        .query((row, number) ->
+            new Points(
+                row.getInt("balance"), row.getInt("points_owed"), row.getInt("bonus_points_owed")))
+        .optional();
+  }
+
+  /**
+   * Raises (positive) or lowers (negative) the points a member owes, never below zero. Run it in
+   * the transaction that writes the ledger rows that explain the change.
+   *
+   * @param memberId the member
+   * @param points the signed change
+   * @param bonusPoints the signed change to the part that came from a signup bonus, within points
+   * @throws IllegalStateException if the member owes fewer points than are paid back, or there is
+   *     no such member
+   */
+  public void addOwed(UUID memberId, int points, int bonusPoints) {
+    int changed =
+        jdbc.sql(ADD_OWED)
+            .param("memberId", memberId)
+            .param("points", points)
+            .param("bonusPoints", bonusPoints)
+            .update();
+    if (changed != 1) {
+      throw new IllegalStateException(
+          "Cannot change member %s's points owed by %d".formatted(memberId, points));
+    }
+  }
+
+  /**
    * The members whose cached balance differs from the sum of their ledger rows. There should never
    * be any; the nightly check reports them.
    *
@@ -147,4 +204,13 @@ public class MemberBalances {
    * @param ledgerPoints the sum of the member's ledger rows
    */
   public record Mismatch(UUID memberId, int balance, long ledgerPoints) {}
+
+  /**
+   * A member's points now.
+   *
+   * @param balance the points they can spend
+   * @param owed the points they owe from take-backs their balance could not cover
+   * @param bonusOwed the part of {@code owed} that came from a signup bonus
+   */
+  public record Points(int balance, int owed, int bonusOwed) {}
 }

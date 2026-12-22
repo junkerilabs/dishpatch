@@ -13,6 +13,16 @@ public enum PaymentStatus {
   SUCCEEDED;
 
   /**
+   * Whether Stripe ends a PaymentIntent in this status. A succeeded or cancelled intent never moves
+   * again, so a later report of another status is a late, out-of-order delivery.
+   *
+   * @return true for {@link #SUCCEEDED} and {@link #CANCELED}
+   */
+  public boolean isTerminal() {
+    return this == SUCCEEDED || this == CANCELED;
+  }
+
+  /**
    * Reads Stripe's lower-case status.
    *
    * @param stripeStatus such as {@code requires_payment_method}
