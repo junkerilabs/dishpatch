@@ -49,6 +49,8 @@
     <stripe-java.version>35.0.0</stripe-java.version>
     <wiremock.version>3.13.3</wiremock.version>
     <commons-csv.version>1.14.1</commons-csv.version>
+    <java-otp.version>1.0.0</java-otp.version>
+    <zxing.version>3.6.0</zxing.version>
 
     <!-- SonarCloud: set once the project is imported -->
     <sonar.organization>mshrestha60</sonar.organization>
@@ -148,6 +150,22 @@
       <groupId>com.google.crypto.tink</groupId>
       <artifactId>tink</artifactId>
       <version>${tink.version}</version>
+    </dependency>
+    <dependency>
+      <!-- Operators' second sign-in step (KAN-199): TOTP codes per RFC 6238, the QR code an
+           authenticator app scans, and Base32 for the shared secret. -->
+      <groupId>com.eatthepath</groupId>
+      <artifactId>java-otp</artifactId>
+      <version>${java-otp.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.google.zxing</groupId>
+      <artifactId>core</artifactId>
+      <version>${zxing.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>commons-codec</groupId>
+      <artifactId>commons-codec</artifactId>
     </dependency>
     <dependency>
       <!-- Stripe's own Java SDK (KAN-110): one thread-safe StripeClient per location's API key. -->
