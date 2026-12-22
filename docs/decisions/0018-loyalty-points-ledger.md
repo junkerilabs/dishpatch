@@ -156,13 +156,33 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 - **Manual adjustments** (`POST /members/{userId}/adjustments`). One `ADJUSTMENT` ledger row
   posted through `LoyaltyLedger.post`, never an edit of the balance, with a required reason the
   member sees (1 to 255 characters), an optional note only staff see and the staff member as
-  `created_by`. Owners may move up to 1,000,000 points at once and managers up to 500
-  (`AdjustmentLimit`); more is refused with `LOYALTY_ADJUSTMENT_OVER_LIMIT` (422). Removing more
+  `created_by`. Owners may move up to 1,000,000 points at once; more is refused with
+  `LOYALTY_ADJUSTMENT_OVER_LIMIT` (422). Removing more
   than the balance is refused with `LOYALTY_INSUFFICIENT_POINTS` (422) and says the balance; the
   ledger's conditional update stays the guard against a race. A user who is not a member yet
   becomes one with their first adjustment. Each adjustment is audited
   (`LOYALTY_POINTS_ADJUSTED`). As in legacy, adjustments move lifetime points but not qualifying
   points; unlike legacy they restart the expiry clock.
+- **Manager limits and owner approval** (KAN-261, from the Dec 22 code review). Nobody adjusts
+  their own points, and an owner can't approve an adjustment of theirs (`LOYALTY_ADJUSTMENT_SELF`,
+  422). A manager may move up to 500 points at once and add up to 1,000 points across all members
+  in a rolling 24 hours (`AdjustmentLimit`), so splitting a large gift into small ones gains
+  nothing. Anything larger is not refused but kept in `loyalty_pending_adjustments` (V473) and
+  answered with 202; owners list what waits (`GET /pending-adjustments`, oldest first) and approve
+  it, which posts the row with the owner as `created_by`, or decline it, each once
+  (`LOYALTY_PENDING_ADJUSTMENT_DECIDED`, 409). The points a manager's requests add count toward
+  that manager's day total, by when the request was made, while it waits and once approved (the
+  approved row is posted by the owner, so it is counted once, through the request); a declined or
+  expired request stops counting. So asking for a large adjustment never leaves room for more small
+  ones. A request nobody decided within 7 days expires in the nightly run (`EXPIRED`, audited as
+  `LOYALTY_ADJUSTMENT_EXPIRED`), whether or not the program is on. Each member of staff's
+  adjustments are checked one at a time under a lock on their row in `loyalty_adjusters` (saved on
+  their first adjustment), so two at once can't both fit under the day total or both miss the
+  alert.
+  Removals don't count toward it, since they mint nothing. A request for an owner, and every tenth adjustment by
+  one member of staff in 24 hours (an owner's approvals count as theirs), raise an alert: a `LOYALTY_ADJUSTMENT_ALERT` audit row on the
+  staff member, a warning in the log and the `dishpatch.loyalty.adjustment.alerts` meter by kind.
+  Requests, approvals and declines are audited too.
 - **Tier overrides** (`PUT` and `DELETE /members/{userId}/tier-override`, owners only). The tier
   must be switched on and not archived (`LOYALTY_TIER_UNKNOWN`) and the end, if any, in the
   future (`LOYALTY_OVERRIDE_END_PAST`). Both need the member's `ETag` (their version, which the
@@ -297,6 +317,29 @@ order table needs no loyalty columns.
 - **Signup bonus.** Paid once per member, with their first order that earns points (key: the
   member), and taken back with that order. A bonus taken back is not paid again.
 
+### Nightly job (KAN-132)
+
+- At 10:00 UTC, as legacy, the db-scheduler task `loyalty-nightly` schedules one
+  `loyalty-nightly-tenant` task per active tenant, keyed by tenant and day, so one tenant's
+  failure is retried (with backoff, then kept) without running the others again.
+- While the program is on: (1) expire each whole balance with no activity in the expiry period,
+  one `EXPIRY` row keyed by member and day; the period is added in calendar months in UTC in the
+  query, the same rule as the member's `expiresAt`, and checked again under the member's lock;
+  (2) work out every tier again, then clear overrides that have ended and record
+  `OVERRIDE_CLEARED` with the note "Override ended" when the tier in force changes; (3) pay each
+  live birthday campaign's bonus to members in the program whose birthday is the run's UTC day,
+  keyed by campaign, member and year, and only when the member meets the campaign's tier.
+  Always: (4) compare every cached balance with the ledger and log any difference as an error.
+- Each member is changed in a transaction of its own; failures are counted and logged, the run
+  goes on, then fails so the task is retried. Every write is keyed, so a retry changes nothing
+  twice.
+- Birthdays: users have no birthday, so a member sets month and day on
+  `PUT /api/v1/loyalty/me/birthday` (V471), as Toast Loyalty asks guests for month and date only.
+  A birthday set less than a day before the run is skipped (Toast also waits a day before a
+  birthday reward can be used), February 29 is paid on February 28 in other years, and moving
+  the birthday cannot pay a campaign twice in one year. Legacy's nightly order reconcile is not
+  carried over: orders call `LoyaltyOrders` when they change (KAN-123/124 wiring).
+
 ### Legacy mistakes fixed
 
 | Legacy behaviour | Here | Where |
@@ -305,6 +348,7 @@ order table needs no loyalty columns.
 | Tier name and threshold unique in code only, open to races | Unique indexes among tiers that are not archived | V400, this change |
 | A tier override pointing at a deactivated tier showed the member no tier | Falls back to the tier the member's points reach | `Tier.inForce`, this change |
 | A birthday bonus, signup bonus or adjustment did not count as activity, so it expired the next night | Every bonus and adjustment restarts the expiry clock | `LedgerEntry.Type`, this change |
+| A birthday could be set or changed to today and paid at once | A birthday set in the last day is skipped, and each campaign pays once a year | `LoyaltyNightly` (KAN-132) |
 | Deleting a tier nulled members' references and wrote two audit rows | Tiers are archived, never deleted; one audit row per change | V400, `TierRefresh` (KAN-130) |
 | The tier refresh after a tier change was fire-and-forget | A db-scheduler task, retried and kept on failure | `RetierTask` (KAN-130) |
 | Stats counted UTC days and dropped the `to` day | Local days in the caller's time zone, `to` inclusive | `LoyaltyStats` (KAN-126) |

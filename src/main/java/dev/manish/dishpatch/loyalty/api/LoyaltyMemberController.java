@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.loyalty.api;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.HistoryEntry;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.HistoryPage;
@@ -16,11 +17,15 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.Month;
+import java.time.MonthDay;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -30,6 +35,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -116,6 +123,37 @@ public class LoyaltyMemberController {
   }
 
   /**
+   * Sets the customer's birthday, for birthday bonuses. Only the month and day are kept.
+   *
+   * @param accessToken the caller's access token
+   * @param request the month and day
+   * @return their standing with the birthday
+   */
+  @PutMapping("/birthday")
+  @Operation(
+      operationId = "setMyLoyaltyBirthday",
+      summary = "Set the signed-in customer's birthday")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "400",
+      description = "The month or day is missing or not a date",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "The account no longer exists",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public MemberView setBirthday(
+      @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody BirthdayRequest request) {
+    return membership.setBirthday(userId(accessToken), MonthDay.of(request.month(), request.day()));
+  }
+
+  /**
    * Pages the customer's points history, newest first.
    *
    * @param accessToken the caller's access token
@@ -180,6 +218,28 @@ public class LoyaltyMemberController {
 
   private static UUID userId(Jwt accessToken) {
     return UUID.fromString(accessToken.getSubject());
+  }
+
+  /**
+   * A birthday without the year.
+   *
+   * @param month the month, 1 to 12
+   * @param day the day of the month; February 29 is allowed
+   */
+  public record BirthdayRequest(
+      @NotNull @Min(1) @Max(12) Integer month, @NotNull @Min(1) @Max(31) Integer day) {
+
+    /** The day exists in the month, in a leap year for February 29. */
+    @JsonIgnore
+    @jakarta.validation.constraints.AssertTrue(
+        message = "must be a day of the month: day is past the month's last day")
+    public boolean isDayOfTheMonth() {
+      return month == null
+          || day == null
+          || month < 1
+          || month > 12
+          || day <= Month.of(month).maxLength();
+    }
   }
 
   /**
