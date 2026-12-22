@@ -325,17 +325,16 @@ public class PlatformFeeController {
       @PathVariable UUID tenantId,
       @PathVariable UUID locationId,
       @Valid @RequestBody LocationTiersRequest request) {
-    Instant now = clock.instant();
-    return fees
-        .setLocationTiers(
+    List<PlatformFeeTier> saved =
+        fees.setLocationTiers(
             new LocationRef(tenantId, locationId),
             currency(request.currency()),
             Optional.ofNullable(request.effectiveFrom()),
             request.toTiers(),
-            operatorId(operator))
-        .stream()
-        .map(tier -> FeeTierResponse.of(tier, now))
-        .toList();
+            operatorId(operator));
+    // Read the time after the save, which stamps a table with no start at its own time.
+    Instant now = clock.instant();
+    return saved.stream().map(tier -> FeeTierResponse.of(tier, now)).toList();
   }
 
   private ResponseEntity<RateResponse> added(
