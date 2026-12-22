@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -40,6 +41,7 @@ public class StaffManagement {
   private final PasswordEncoder passwordEncoder;
   private final ApplicationEventPublisher events;
   private final Clock clock;
+  private final UnverifiedAccountRows unverifiedAccounts;
 
   /**
    * Creates the use cases.
@@ -55,12 +57,14 @@ public class StaffManagement {
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
-      Clock clock) {
+      Clock clock,
+      UnverifiedAccountRows unverifiedAccounts) {
     this.users = users;
     this.emails = emails;
     this.passwordEncoder = passwordEncoder;
     this.events = events;
     this.clock = clock;
+    this.unverifiedAccounts = unverifiedAccounts;
   }
 
   /**
@@ -200,12 +204,14 @@ public class StaffManagement {
    * Invites the address of a customer account whose owner never confirmed it (KAN-241). Anyone
    * could have signed up with someone else's address, so the account is taken over for the invited
    * person: the old password stops working, its sessions end, and the invitation link goes to the
-   * inbox. An account with a confirmed address or with staff access stays as it is.
+   * inbox. An account with a confirmed address, with staff access, or with orders, loyalty or saved
+   * addresses of its own stays as it is, so nobody inherits another person's records.
    */
   private User claimUnverified(User existing, String name, Role role) {
     if (existing.getEmailVerifiedAt().isPresent()
         || existing.getStaffRole().isPresent()
-        || existing.getStatus() != UserStatus.ACTIVE) {
+        || existing.getStatus() != UserStatus.ACTIVE
+        || unverifiedAccounts.hasCustomerData(existing.getId())) {
       throw alreadyExists();
     }
     existing.claimForInvitation(

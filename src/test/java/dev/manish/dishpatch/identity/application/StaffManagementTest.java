@@ -13,6 +13,7 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
@@ -36,7 +37,12 @@ class StaffManagementTest {
   private final AccountEmails emails = mock(AccountEmails.class);
   private final StaffManagement staff =
       new StaffManagement(
-          users, emails, encoder, mock(ApplicationEventPublisher.class), Clock.systemUTC());
+          users,
+          emails,
+          encoder,
+          mock(ApplicationEventPublisher.class),
+          Clock.systemUTC(),
+          mock(UnverifiedAccountRows.class));
 
   @Test
   void demotingOrDisablingAnActiveOwner_locksTheOwnersBeforeCounting() {

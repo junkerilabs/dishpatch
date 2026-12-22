@@ -241,6 +241,26 @@ class UserManagementIT {
   }
 
   @Test
+  void invite_addressOfUnconfirmedCustomerWithSavedAddress_isRefused() throws Exception {
+    String email = TestData.email();
+    User squatted = saveUnverifiedCustomer(email);
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            insert into customer_addresses
+              (id, tenant_id, user_id, line1, city, region, postal_code, country_code)
+            values (?, ?, ?, '1 Main St', 'Springfield', 'IL', '62701', 'US')
+            """)
+        .params(UUID.randomUUID(), tenant.getId(), squatted.getId())
+        .update();
+
+    as(owner, post(INVITATIONS).content(invite(email, "Nina", "MANAGER")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("USER_ALREADY_EXISTS"));
+    login(email, ACCOUNT_PASSWORD).andExpect(status().isOk());
+  }
+
+  @Test
   void invite_addressOfConfirmedCustomer_isRefused() throws Exception {
     as(owner, post(INVITATIONS).content(invite(customerEmail, "Cara", "STAFF")))
         .andExpect(status().isConflict())

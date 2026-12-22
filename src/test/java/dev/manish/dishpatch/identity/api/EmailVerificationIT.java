@@ -212,6 +212,24 @@ class EmailVerificationIT {
   }
 
   @Test
+  void verify_keepsResetLinkSentMeanwhileWorking() throws Exception {
+    register(email, password).andExpect(status().isAccepted());
+    awaitMail(VERIFY_SUBJECT, email);
+    String accessToken = accessToken(login(email, password).andReturn());
+    forgot(email).andExpect(status().isAccepted());
+    final String reset = Mailbox.find(TOKEN_PARAM, text(awaitMail("Reset your password", email)));
+    resend(accessToken).andExpect(status().isAccepted());
+    awaitMailCount(3);
+    String verification = Mailbox.find(TOKEN_PARAM, text(awaitMail(VERIFY_SUBJECT, email)));
+
+    verify(verification).andExpect(status().isNoContent());
+
+    String newPassword = TestData.password();
+    reset(reset, newPassword).andExpect(status().isNoContent());
+    login(email, newPassword).andExpect(status().isOk());
+  }
+
+  @Test
   void resend_mailsUnconfirmedUser_andNothingOnceConfirmed() throws Exception {
     register(email, password).andExpect(status().isAccepted());
     String first = Mailbox.find(TOKEN_PARAM, text(awaitMail(VERIFY_SUBJECT, email)));

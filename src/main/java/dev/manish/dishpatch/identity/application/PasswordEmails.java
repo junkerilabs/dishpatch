@@ -19,6 +19,8 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -28,6 +30,11 @@ import org.springframework.web.util.UriComponentsBuilder;
  * retried task or a second request leaves only the newest link working.
  */
 public class PasswordEmails {
+
+  private static final Logger LOG = LoggerFactory.getLogger(PasswordEmails.class);
+
+  /** The window of the hourly cap on emails with a link. */
+  private static final Duration HOURLY_WINDOW = Duration.ofHours(1);
 
   private final UserRepository users;
   private final PasswordResetTokenRepository tokens;
@@ -85,6 +92,7 @@ public class PasswordEmails {
     Instant now = clock.instant();
     return lockedActiveUser(userId)
         .filter(user -> user.getEmailVerifiedAt().isEmpty())
+        .filter(user -> underHourlyCap(user, now))
         .map(user -> {
           Link link = issueLink(user, verification.url(), verification.tokenTimeToLive(), now);
           return new EmailVerificationMail(
@@ -104,6 +112,7 @@ public class PasswordEmails {
   public Optional<AccountExistsMail> issueAccountExists(UUID userId) {
     Instant now = clock.instant();
     return lockedActiveUser(userId)
+        .filter(user -> underHourlyCap(user, now))
         .map(user -> {
           Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now);
           return new AccountExistsMail(
@@ -196,6 +205,24 @@ public class PasswordEmails {
    * @param expiresAt when the token stops working
    */
   private record Link(String url, Instant expiresAt) {}
+
+  /**
+   * Whether the user got fewer emails with a link this hour than a reset allows. Checked again
+   * here, with the user locked, because requests only schedule these emails: a burst of requests
+   * all see the count from before any of their emails went out.
+   */
+  private boolean underHourlyCap(User user, Instant now) {
+    boolean under =
+        tokens.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(HOURLY_WINDOW))
+            < properties.maxEmailsPerHour();
+    if (!under) {
+      LOG.atWarn()
+          .setMessage("Email with a link skipped: hourly limit reached")
+          .addKeyValue("userId", user.getId())
+          .log();
+    }
+    return under;
+  }
 
   /**
    * Locks and loads a user who may still sign in, before their tokens change. Revoking an

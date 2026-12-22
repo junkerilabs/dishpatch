@@ -122,8 +122,8 @@ public class EmailVerifications {
       users.save(user);
       events.publishEvent(AuditEvent.onUser("EMAIL_VERIFIED", user.getId()));
     }
+    // Only this link is spent: a password reset link sent meanwhile keeps working.
     found.markUsed(now);
-    tokens.spendUnusedForUser(user.getId(), now);
     LOG.atInfo().setMessage("Email verified").addKeyValue("userId", user.getId()).log();
   }
 
