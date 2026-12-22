@@ -110,7 +110,8 @@ class PaymentIntentsTest {
                     true,
                     true,
                     TOTAL,
-                    Money.of("1.00", "USD"))));
+                    Money.of("1.00", "USD"),
+                    Money.of("0.40", "USD"))));
     when(stripe.create(any(), anyString()))
         .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
 

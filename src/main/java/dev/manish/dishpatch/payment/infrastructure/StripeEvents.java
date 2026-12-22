@@ -3,6 +3,7 @@ package dev.manish.dishpatch.payment.infrastructure;
 import com.google.gson.JsonParseException;
 import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Account;
+import com.stripe.model.ApplicationFee;
 import com.stripe.model.Charge;
 import com.stripe.model.Dispute;
 import com.stripe.model.Event;
@@ -57,6 +58,9 @@ public class StripeEvents {
   /** The events that report a charge, with the application fee Stripe created for it (KAN-222). */
   static final Set<String> CHARGE_EVENTS = Set.of("charge.succeeded", "charge.updated");
 
+  /** Stripe took Dishpatch's application fee from a charge, on the platform account (KAN-225). */
+  static final String APPLICATION_FEE_CREATED = "application_fee.created";
+
   /** Stripe changed what a connected account can do (KAN-219). */
   static final String ACCOUNT_UPDATED = "account.updated";
 
@@ -99,7 +103,15 @@ public class StripeEvents {
         return new Data.Other();
       }
       return new Data.ChargeUpdate(
-          charge.getPaymentIntent(), Optional.ofNullable(charge.getApplicationFee()));
+          charge.getPaymentIntent(),
+          required(charge.getId(), "charge id"),
+          Optional.ofNullable(charge.getApplicationFee()),
+          Optional.ofNullable(charge.getBalanceTransaction()));
+    }
+    if (APPLICATION_FEE_CREATED.equals(eventType)) {
+      ApplicationFee fee = object(payload, ApplicationFee.class);
+      return new Data.ApplicationFeeCreated(
+          required(fee.getCharge(), "charge"), required(fee.getId(), "application fee id"));
     }
     if (ACCOUNT_UPDATED.equals(eventType)) {
       Event event = event(payload);
@@ -268,13 +280,28 @@ public class StripeEvents {
     record AccountDisconnected(String accountId, Instant at) implements Data {}
 
     /**
-     * A charge of a PaymentIntent, with the application fee Stripe created for it (KAN-222).
+     * A charge of a PaymentIntent, with the application fee Stripe created for it (KAN-222) and its
+     * balance transaction once Stripe has one (KAN-225).
      *
      * @param paymentIntentId the PaymentIntent the charge belongs to
+     * @param chargeId Stripe's id for the charge
      * @param applicationFeeId Stripe's id for the application fee, or empty when it has none
+     * @param balanceTransactionId the charge's balance transaction, or empty while Stripe has none
      */
-    record ChargeUpdate(String paymentIntentId, Optional<String> applicationFeeId)
+    record ChargeUpdate(
+        String paymentIntentId,
+        String chargeId,
+        Optional<String> applicationFeeId,
+        Optional<String> balanceTransactionId)
         implements Data {}
+
+    /**
+     * Stripe took Dishpatch's application fee from a charge (KAN-225).
+     *
+     * @param chargeId the charge, on the connected account
+     * @param applicationFeeId Stripe's id for the fee
+     */
+    record ApplicationFeeCreated(String chargeId, String applicationFeeId) implements Data {}
 
     /** An event type with no handler. */
     record Other() implements Data {}

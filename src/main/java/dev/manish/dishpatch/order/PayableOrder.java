@@ -19,6 +19,8 @@ import java.util.UUID;
  * @param total the amount to collect
  * @param dishpatchFee the Dishpatch fee the order kept when it was placed (KAN-230), sent as the
  *     application fee (KAN-222); zero when it has none
+ * @param estimatedProcessingFee the processor's fee the order's snapshot estimated, which the
+ *     payment compares with what the processor really charged (KAN-225); zero when none
  */
 public record PayableOrder(
     UUID id,
@@ -29,7 +31,8 @@ public record PayableOrder(
     boolean payableOnline,
     boolean awaitingPayment,
     Money total,
-    Money dishpatchFee) {
+    Money dishpatchFee,
+    Money estimatedProcessingFee) {
 
   /**
    * Checks the values are present and the Dishpatch fee is in the total's currency, not negative,
@@ -43,6 +46,7 @@ public record PayableOrder(
     Objects.requireNonNull(status, "status");
     Objects.requireNonNull(total, "total");
     Objects.requireNonNull(dishpatchFee, "dishpatchFee");
+    Objects.requireNonNull(estimatedProcessingFee, "estimatedProcessingFee");
     if (!dishpatchFee.currency().equals(total.currency()) || dishpatchFee.isNegative()) {
       throw new IllegalArgumentException("The Dishpatch fee is in the order's currency");
     }
@@ -81,6 +85,7 @@ public record PayableOrder(
         payableOnline,
         awaitingPayment,
         total,
+        Money.zero(total.currency()),
         Money.zero(total.currency()));
   }
 

@@ -43,6 +43,7 @@ class StripeEventProcessorTest {
   private final RefundSettlement refunds = mock(RefundSettlement.class);
   private final PaymentAccountSync accounts = mock(PaymentAccountSync.class);
   private final Disputes disputes = mock(Disputes.class);
+  private final PaymentCharges charges = mock(PaymentCharges.class);
   private final StripeEventProcessor processor =
       new StripeEventProcessor(
           events,
@@ -50,6 +51,7 @@ class StripeEventProcessorTest {
           settlement,
           refunds,
           disputes,
+          charges,
           accounts,
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID id = UUID.randomUUID();
@@ -191,20 +193,23 @@ class StripeEventProcessorTest {
   }
 
   @Test
-  void chargeEvents_recordTheApplicationFeeId_andChargesWithoutOneAreIgnored() {
-    final IntegrationEvent withFee = stored("charge.succeeded");
-    when(stripeEvents.read(any(), any()))
-        .thenReturn(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.of("fee_1")));
-    when(settlement.applicationFee("pi_1", "fee_1")).thenReturn(true);
+  void chargeAndApplicationFeeEvents_goThroughPaymentCharges() {
+    StripeEvents.Data.ChargeUpdate charge =
+        new StripeEvents.Data.ChargeUpdate(
+            "pi_1", "ch_1", Optional.of("fee_1"), Optional.of("txn_1"));
+    final IntegrationEvent known = stored("charge.updated");
+    when(stripeEvents.read(any(), any())).thenReturn(charge);
+    when(charges.report(charge)).thenReturn(true);
     processor.process(id);
 
-    final IntegrationEvent withoutFee = stored("charge.updated");
+    final IntegrationEvent early = stored("application_fee.created");
     when(stripeEvents.read(any(), any()))
-        .thenReturn(new StripeEvents.Data.ChargeUpdate("pi_1", Optional.empty()));
+        .thenReturn(new StripeEvents.Data.ApplicationFeeCreated("ch_9", "fee_9"));
+    when(charges.applicationFee("ch_9", "fee_9")).thenReturn(false);
     processor.process(id);
 
-    assertThat(withFee.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
-    assertThat(withoutFee.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
-    verify(settlement).applicationFee("pi_1", "fee_1");
+    assertThat(known.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    assertThat(early.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    verify(charges).report(charge);
   }
 }
