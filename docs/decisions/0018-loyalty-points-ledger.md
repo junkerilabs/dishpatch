@@ -156,13 +156,33 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 - **Manual adjustments** (`POST /members/{userId}/adjustments`). One `ADJUSTMENT` ledger row
   posted through `LoyaltyLedger.post`, never an edit of the balance, with a required reason the
   member sees (1 to 255 characters), an optional note only staff see and the staff member as
-  `created_by`. Owners may move up to 1,000,000 points at once and managers up to 500
-  (`AdjustmentLimit`); more is refused with `LOYALTY_ADJUSTMENT_OVER_LIMIT` (422). Removing more
+  `created_by`. Owners may move up to 1,000,000 points at once; more is refused with
+  `LOYALTY_ADJUSTMENT_OVER_LIMIT` (422). Removing more
   than the balance is refused with `LOYALTY_INSUFFICIENT_POINTS` (422) and says the balance; the
   ledger's conditional update stays the guard against a race. A user who is not a member yet
   becomes one with their first adjustment. Each adjustment is audited
   (`LOYALTY_POINTS_ADJUSTED`). As in legacy, adjustments move lifetime points but not qualifying
   points; unlike legacy they restart the expiry clock.
+- **Manager limits and owner approval** (KAN-261, from the Dec 22 code review). Nobody adjusts
+  their own points, and an owner can't approve an adjustment of theirs (`LOYALTY_ADJUSTMENT_SELF`,
+  422). A manager may move up to 500 points at once and add up to 1,000 points across all members
+  in a rolling 24 hours (`AdjustmentLimit`), so splitting a large gift into small ones gains
+  nothing. Anything larger is not refused but kept in `loyalty_pending_adjustments` (V473) and
+  answered with 202; owners list what waits (`GET /pending-adjustments`, oldest first) and approve
+  it, which posts the row with the owner as `created_by`, or decline it, each once
+  (`LOYALTY_PENDING_ADJUSTMENT_DECIDED`, 409). The points a manager's requests add count toward
+  that manager's day total, by when the request was made, while it waits and once approved (the
+  approved row is posted by the owner, so it is counted once, through the request); a declined or
+  expired request stops counting. So asking for a large adjustment never leaves room for more small
+  ones. A request nobody decided within 7 days expires in the nightly run (`EXPIRED`, audited as
+  `LOYALTY_ADJUSTMENT_EXPIRED`), whether or not the program is on. Each member of staff's
+  adjustments are checked one at a time under a lock on their row in `loyalty_adjusters` (saved on
+  their first adjustment), so two at once can't both fit under the day total or both miss the
+  alert.
+  Removals don't count toward it, since they mint nothing. A request for an owner, and every tenth adjustment by
+  one member of staff in 24 hours (an owner's approvals count as theirs), raise an alert: a `LOYALTY_ADJUSTMENT_ALERT` audit row on the
+  staff member, a warning in the log and the `dishpatch.loyalty.adjustment.alerts` meter by kind.
+  Requests, approvals and declines are audited too.
 - **Tier overrides** (`PUT` and `DELETE /members/{userId}/tier-override`, owners only). The tier
   must be switched on and not archived (`LOYALTY_TIER_UNKNOWN`) and the end, if any, in the
   future (`LOYALTY_OVERRIDE_END_PAST`). Both need the member's `ETag` (their version, which the
