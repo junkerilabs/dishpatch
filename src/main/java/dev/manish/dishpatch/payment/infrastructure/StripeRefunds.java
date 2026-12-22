@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import com.stripe.exception.StripeException;
-import com.stripe.net.RequestOptions;
 import com.stripe.param.RefundCreateParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
@@ -55,11 +54,14 @@ public class StripeRefunds {
             .putMetadata(PaymentVerification.ORDER_ID, refund.getOrderId().toString())
             .putMetadata(PaymentVerification.TENANT_ID, tenantId.toString())
             .build();
-    RequestOptions options =
-        RequestOptions.builder().setIdempotencyKey(idempotencyKey(refund.getId())).build();
+    StripeClients.StripeAccount account = clients.account(refund.getLocationId());
     try {
       com.stripe.model.Refund created =
-          clients.account(refund.getLocationId()).client().v1().refunds().create(params, options);
+          account
+              .client()
+              .v1()
+              .refunds()
+              .create(params, account.options(idempotencyKey(refund.getId())));
       return new ProviderRefund(created.getId(), created.getStatus(), created.getFailureReason());
     } catch (StripeException e) {
       LOG.warn(
