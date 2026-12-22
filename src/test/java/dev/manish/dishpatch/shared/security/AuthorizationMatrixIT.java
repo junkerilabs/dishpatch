@@ -911,7 +911,13 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, FEES + "/processing-rates", OPERATORS, PROCESSING_RATE),
           new Endpoint(HttpMethod.PUT, FEES + "/processing-rates/{id}", OPERATORS, PROCESSING_RATE),
           new Endpoint(HttpMethod.POST, LOCATION_RATES, OPERATORS, PROCESSING_RATE),
-          new Endpoint(HttpMethod.PUT, LOCATION_RATES + "/{id}", OPERATORS, PROCESSING_RATE));
+          new Endpoint(HttpMethod.PUT, LOCATION_RATES + "/{id}", OPERATORS, PROCESSING_RATE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup",
+              PUBLIC,
+              json("orderNumber", "MS-1", "email", TestData.email())),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
