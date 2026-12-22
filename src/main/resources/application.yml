@@ -293,6 +293,15 @@ dishpatch:
     keyset: ${SECRETS_KEYSET:}
 
   stripe:
+    # Dishpatch's own Stripe account, which reaches each location's connected account (KAN-213,
+    # ADR 0019). No defaults: the application does not start without them. Tests set throwaway
+    # values in src/test/resources/config. See docs/operations/stripe-connect.md.
+    platform:
+      secret-key: ${STRIPE_SECRET_KEY:}
+      publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+      connect-webhook-secret: ${STRIPE_CONNECT_WEBHOOK_SECRET:}
+      connect-client-id: ${STRIPE_CONNECT_CLIENT_ID:}
     # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s
