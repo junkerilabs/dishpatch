@@ -66,7 +66,8 @@ that passes CI:
 `deploy/deploy.sh` writes the digest into `APP_IMAGE` and restarts the app container. Compose waits
 for its health check (`/readyz`), so Flyway's migrations have run before it takes traffic. It then
 checks `/livez` and `/readyz` answer 200 on the loopback port. If either step fails it puts the
-previous digest back, starts that again and the run fails. Every deploy, rollback and failure is a
+previous digest and the previous deploy files back (the pipeline keeps them in
+`.previous-deploy-files` in the deploy directory), starts that again and the run fails. Every deploy, rollback and failure is a
 line in `deploys.log` beside the script: time, outcome, image, commit and who started it. GitHub
 keeps each environment's deployments, with who approved production.
 
