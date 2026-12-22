@@ -11,8 +11,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
- * A platform operator signs in over HTTP, manages plans, refreshes the session and signs out
- * (KAN-155). The operator's token is refused on the restaurant's admin routes.
+ * A platform operator signs in over HTTP with a password and an authenticator app, manages plans,
+ * refreshes the session and signs out (KAN-155, KAN-199). The operator's token is refused on the
+ * restaurant's admin routes.
  */
 class OperatorSignInE2eIT extends ApiE2eTest {
 
@@ -45,5 +46,26 @@ class OperatorSignInE2eIT extends ApiE2eTest {
 
     operator.post("/api/v1/platform/auth/logout", null).expectStatus().isNoContent();
     assertThat(operator.operatorRefreshToken()).isNull();
+
+    // The second sign-in asks for the code from the app set up the first time.
+    operator.signInAsOperator(email, PASSWORD);
+    operator.get("/api/v1/platform/plans").expectStatus().isOk();
+  }
+
+  @Test
+  void passwordAlone_opensNoPlatformRoute() {
+    String email = TestData.email();
+    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    ApiSession operator = browser(newTenant());
+
+    operator
+        .post("/api/v1/platform/auth/login", Map.of("email", email, "password", PASSWORD))
+        .expectStatus()
+        .isOk();
+    operator.get("/api/v1/platform/plans").expectStatus().isForbidden();
+    operator
+        .post("/api/v1/platform/auth/totp/verify", Map.of("code", "123456"))
+        .expectStatus()
+        .isEqualTo(409);
   }
 }

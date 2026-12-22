@@ -3,6 +3,7 @@ package dev.manish.dishpatch.platform.application;
 import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
+import dev.manish.dishpatch.platform.LocationCurrencies;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.platform.domain.PlatformFeeTier;
 import dev.manish.dishpatch.platform.domain.ProcessingRate;
@@ -58,6 +59,7 @@ public class PlatformFees implements FeeSchedules {
   private final PlatformFeeTierRepository tiers;
   private final ProcessingRateRepository rates;
   private final ApplicationEventPublisher events;
+  private final LocationCurrencies currencies;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -67,6 +69,7 @@ public class PlatformFees implements FeeSchedules {
    * @param tiers the fee tiers
    * @param rates the processing rates
    * @param events publishes audit events
+   * @param currencies reads the currency a location charges in
    * @param transactions runs a location's rate changes once its tenant is bound
    * @param clock the current time
    */
@@ -74,11 +77,13 @@ public class PlatformFees implements FeeSchedules {
       PlatformFeeTierRepository tiers,
       ProcessingRateRepository rates,
       ApplicationEventPublisher events,
+      LocationCurrencies currencies,
       TransactionTemplate transactions,
       Clock clock) {
     this.tiers = tiers;
     this.rates = rates;
     this.events = events;
+    this.currencies = currencies;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -186,6 +191,7 @@ public class PlatformFees implements FeeSchedules {
     return inScope(
         Optional.of(location),
         () -> {
+          requireCurrency(location, currency);
           Instant now = clock.instant();
           Instant start = effectiveFrom.orElse(now);
           List<PlatformFeeTier> replaced =
@@ -225,6 +231,22 @@ public class PlatformFees implements FeeSchedules {
           audit("LOCATION_FEE_TIERS_SET", operatorId, "location_fee_tiers", location.locationId());
           return saved;
         });
+  }
+
+  /** A location's table must be in the currency the location charges in, or no order uses it. */
+  private void requireCurrency(LocationRef location, Currency currency) {
+    Currency charged =
+        currencies
+            .currency(location.locationId())
+            .orElseThrow(() ->
+                new DomainException(
+                    PlatformFeeErrorCode.FEE_ROW_INVALID, "The tenant has no such location."));
+    if (!charged.equals(currency)) {
+      throw new DomainException(
+          PlatformFeeErrorCode.FEE_ROW_INVALID,
+          "The location charges in %s, so its fee table must be in %s."
+              .formatted(charged.getCurrencyCode(), charged.getCurrencyCode()));
+    }
   }
 
   /**
