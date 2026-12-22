@@ -7,6 +7,8 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -59,15 +61,15 @@ public interface FeeSchedules {
    *     needs a tier and none has started for the currency
    */
   default DishpatchFee dishpatchFee(Money foodSubtotal, Money baseTotal, boolean card, Instant at) {
-    return dishpatchFee(null, null, foodSubtotal, baseTotal, card, at);
+    return noFee(baseTotal, card).orElseGet(() -> DishpatchFee.of(tierFee(foodSubtotal, at)));
   }
 
   /**
    * The Dishpatch fee policy for an order at one location: as {@link #dishpatchFee(Money, Money,
    * boolean, Instant)}, with the location's own tiers when it has them (KAN-237).
    *
-   * @param tenantId the location's tenant, or {@code null} for the platform default
-   * @param locationId the location, or {@code null} for the platform default
+   * @param tenantId the location's tenant
+   * @param locationId the location
    * @param foodSubtotal the food subtotal after discounts
    * @param baseTotal the total before the service fee
    * @param card whether the customer pays online by card
@@ -81,17 +83,22 @@ public interface FeeSchedules {
       Money baseTotal,
       boolean card,
       Instant at) {
+    Objects.requireNonNull(tenantId, "tenantId");
+    Objects.requireNonNull(locationId, "locationId");
+    return noFee(baseTotal, card)
+        .orElseGet(() -> DishpatchFee.of(tierFee(tenantId, locationId, foodSubtotal, at)));
+  }
+
+  /** No Dishpatch fee, with its reason, for an order not paid by card or with nothing to pay. */
+  private static Optional<DishpatchFee> noFee(Money baseTotal, boolean card) {
     Money zero = Money.zero(baseTotal.currency());
     if (!card) {
-      return DishpatchFee.none(DishpatchFee.NoFee.CASH, zero);
+      return Optional.of(DishpatchFee.none(DishpatchFee.NoFee.CASH, zero));
     }
     if (baseTotal.amount().signum() == 0) {
-      return DishpatchFee.none(DishpatchFee.NoFee.ZERO_TOTAL, zero);
+      return Optional.of(DishpatchFee.none(DishpatchFee.NoFee.ZERO_TOTAL, zero));
     }
-    return DishpatchFee.of(
-        locationId == null
-            ? tierFee(foodSubtotal, at)
-            : tierFee(tenantId, locationId, foodSubtotal, at));
+    return Optional.empty();
   }
 
   /**

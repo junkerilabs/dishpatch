@@ -2,10 +2,12 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.jayway.jsonpath.JsonPath;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.TestLocations;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -125,6 +127,63 @@ class LocationFeeTierE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void aFutureTable_isReplacedAtTheSameStart_butOneInEffectNeverChanges() {
+    String future = "2099-01-01T00:00:00Z";
+    send(Map.of("currency", "USD", "effectiveFrom", future, "tiers", tiers("0.00", "0.75")))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$[0].inEffect")
+        .isEqualTo(false);
+    send(Map.of("currency", "USD", "effectiveFrom", future, "tiers", tiers("0.00", "0.25")))
+        .expectStatus()
+        .isOk();
+    operator()
+        .get(tiersPath + "?currency=USD")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$[*].dishpatchFee")
+        .isEqualTo(List.of("0.25"));
+
+    // A table in effect never changes: its start has passed, so setting it again is refused.
+    String started =
+        new String(
+            send(Map.of("currency", "USD", "tiers", tiers("0.00", "0.60")))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$[0].inEffect")
+                .isEqualTo(true)
+                .returnResult()
+                .getResponseBody(),
+            StandardCharsets.UTF_8);
+    String start = JsonPath.read(started, "$[0].effectiveFrom");
+    send(Map.of("currency", "USD", "effectiveFrom", start, "tiers", tiers("0.00", "0.10")))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("FEE_EFFECTIVE_DATE_PAST");
+  }
+
+  @Test
+  void aTableInAnotherCurrencyThanTheLocations_isRefused() {
+    send(Map.of("currency", "EUR", "tiers", tiers("0.00", "0.50")))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("FEE_ROW_INVALID");
+    assertThat(
+            jdbc.sql("select count(*) from platform_fee_tiers where location_id = :location")
+                .param("location", location)
+                .query(Integer.class)
+                .single())
+        .isZero();
+  }
+
+  @Test
   void tiersWithTheSameThreshold_areRefused() {
     setTiers(
             List.of(
@@ -140,6 +199,15 @@ class LocationFeeTierE2eIT extends ApiE2eTest {
   private org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec setTiers(
       List<Map<String, String>> tiers) {
     return operator().send(HttpMethod.PUT, tiersPath, body(tiers), headers -> {});
+  }
+
+  private org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec send(
+      Map<String, Object> request) {
+    return operator().send(HttpMethod.PUT, tiersPath, request, headers -> {});
+  }
+
+  private static List<Map<String, String>> tiers(String from, String fee) {
+    return List.of(Map.of("foodSubtotalFrom", from, "dishpatchFee", fee));
   }
 
   /** A table that takes effect now, so the reads right after it see it. */
