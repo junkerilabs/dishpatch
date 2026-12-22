@@ -120,7 +120,6 @@ public class LoyaltyAdjustments {
     if (userId.equals(staffId)) {
       throw self();
     }
-    lockStaff(staffId);
     int points = adjustment.points();
     // Nobody, an owner approving a manager's request included, moves more than an owner may.
     if (!AdjustmentLimit.OWNER.allows(points)) {
@@ -131,6 +130,7 @@ public class LoyaltyAdjustments {
     }
     LoyaltyMember member = ledger.memberFor(userId);
     checkBalance(member, points);
+    lockStaff(staffId);
     if (limit == AdjustmentLimit.MANAGER) {
       PendingAdjustment.Why over = managerOver(staffId, points);
       if (over != null) {
