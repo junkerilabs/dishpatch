@@ -52,6 +52,9 @@ public class PlatformFees implements FeeSchedules {
   // Both foreign keys from a location's rate to its tenant and location start with this name.
   private static final String LOCATION_KEY = "fk_processing_rates_tenant_id";
 
+  // Both foreign keys from a location's fee tier to its tenant and location start with this name.
+  private static final String LOCATION_TIER_KEY = "fk_platform_fee_tiers_tenant_id";
+
   private final PlatformFeeTierRepository tiers;
   private final ProcessingRateRepository rates;
   private final ApplicationEventPublisher events;
@@ -207,16 +210,18 @@ public class PlatformFees implements FeeSchedules {
                   : table.stream()
                       .sorted(Comparator.comparing(tier -> tier.foodSubtotalFrom().amount()))
                       .toList();
-          List<PlatformFeeTier> saved;
-          try {
-            saved =
-                rows.stream()
-                    .map(tier -> saveTier(location, tier, start, operatorId, now))
-                    .toList();
-          } catch (DataIntegrityViolationException unknownLocation) {
-            throw new DomainException(
-                PlatformFeeErrorCode.FEE_ROW_INVALID, "The tenant has no such location.");
-          }
+          // Only the location's foreign keys are translated; any other violation stays a 500.
+          List<PlatformFeeTier> saved =
+              UniqueConstraints.save(
+                  () ->
+                      rows.stream()
+                          .map(tier -> saveTier(location, tier, start, operatorId, now))
+                          .toList(),
+                  LOCATION_TIER_KEY,
+                  () ->
+                      new DomainException(
+                          PlatformFeeErrorCode.FEE_ROW_INVALID,
+                          "The tenant has no such location."));
           audit("LOCATION_FEE_TIERS_SET", operatorId, "location_fee_tiers", location.locationId());
           return saved;
         });

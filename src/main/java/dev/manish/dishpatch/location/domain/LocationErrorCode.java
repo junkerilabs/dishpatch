@@ -48,10 +48,7 @@ public enum LocationErrorCode implements ErrorCode {
   /** A billing change is not allowed, such as a note that is too long. */
   INVALID_BILLING(HttpStatus.BAD_REQUEST, "Invalid billing change"),
 
-  /**
-   * The customer paying every fee (option 3) stays off until a lawyer reviews the wording
-   * (KAN-228).
-   */
+  /** Fee-payer option 3 stays off until an operator turns its platform flag on (KAN-228). */
   FEE_PAYER_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This fee payer is not available");
 
   private final HttpStatus status;
