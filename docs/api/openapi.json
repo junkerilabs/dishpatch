@@ -3448,48 +3448,6 @@
         "tags" : [ "coupon-controller" ]
       }
     },
-    "/api/v1/location-categories" : {
-      "get" : {
-        "operationId" : "listPublicLocationCategories",
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/PublicCategory"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List location categories",
-        "tags" : [ "location-category-controller" ]
-      }
-    },
     "/api/v1/locations" : {
       "get" : {
         "operationId" : "listLocations",
@@ -11051,7 +11009,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/TokenResponse"
+                  "$ref" : "#/components/schemas/PasswordStepResponse"
                 }
               }
             },
@@ -11096,7 +11054,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Sign an operator in",
+        "summary" : "Check an operator's password, the first of two sign-in steps",
         "tags" : [ "operator-sign-in-controller" ]
       }
     },
@@ -11185,6 +11143,264 @@
         },
         "summary" : "Get a new operator access token with the refresh cookie",
         "tags" : [ "operator-sign-in-controller" ]
+      }
+    },
+    "/api/v1/platform/auth/totp/enrolment" : {
+      "post" : {
+        "operationId" : "startOperatorAuthenticatorSetup",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EnrolmentResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Start setting up an operator's authenticator app",
+        "tags" : [ "operator-second-step-controller" ]
+      }
+    },
+    "/api/v1/platform/auth/totp/enrolment/confirm" : {
+      "post" : {
+        "operationId" : "confirmOperatorAuthenticatorSetup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConfirmedResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Confirm an operator's new authenticator app and finish signing in",
+        "tags" : [ "operator-second-step-controller" ]
+      }
+    },
+    "/api/v1/platform/auth/totp/recovery" : {
+      "post" : {
+        "operationId" : "recoverOperatorSignIn",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RecoveryCodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RecoveredResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Finish an operator's sign-in with a recovery code",
+        "tags" : [ "operator-second-step-controller" ]
+      }
+    },
+    "/api/v1/platform/auth/totp/verify" : {
+      "post" : {
+        "operationId" : "verifyOperatorCode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Check an operator's authenticator code and finish signing in",
+        "tags" : [ "operator-second-step-controller" ]
       }
     },
     "/api/v1/platform/fees/processing-rates" : {
@@ -11535,238 +11751,21 @@
         "tags" : [ "platform-fee-controller" ]
       }
     },
-    "/api/v1/platform/location-categories" : {
-      "get" : {
-        "operationId" : "listLocationCategories",
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/LocationCategoryResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List location categories",
-        "tags" : [ "platform-location-category-controller" ]
-      },
-      "post" : {
-        "operationId" : "createLocationCategory",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CategoryRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/LocationCategoryResponse"
-                }
-              }
-            },
-            "description" : "Created",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "409" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Another category has the name, or the platform has the most it may"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Add a location category",
-        "tags" : [ "platform-location-category-controller" ]
-      }
-    },
-    "/api/v1/platform/location-categories/order" : {
-      "put" : {
-        "operationId" : "reorderLocationCategories",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CategoryOrderRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/LocationCategoryResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Reorder location categories",
-        "tags" : [ "platform-location-category-controller" ]
-      }
-    },
-    "/api/v1/platform/location-categories/{categoryId}" : {
-      "put" : {
-        "operationId" : "renameLocationCategory",
+    "/api/v1/platform/operators/{operatorId}/totp" : {
+      "delete" : {
+        "operationId" : "resetOperatorAuthenticator",
         "parameters" : [ {
           "in" : "path",
-          "name" : "categoryId",
+          "name" : "operatorId",
           "required" : true,
           "schema" : {
             "type" : "string",
             "format" : "uuid"
           }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
         } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CategoryRequest"
-              }
-            }
-          },
-          "required" : true
-        },
         "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/LocationCategoryResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "The new version",
-                "style" : "simple"
-              }
-            }
-          },
-          "409" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Another category has the name, or the platform has the most it may"
-          },
-          "412" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The resource changed since the If-Match version was read"
-          },
-          "428" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The If-Match header is missing"
+          "204" : {
+            "description" : "No Content"
           },
           "500" : {
             "content" : {
@@ -11789,89 +11788,8 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Rename a location category",
-        "tags" : [ "platform-location-category-controller" ]
-      }
-    },
-    "/api/v1/platform/location-categories/{categoryId}/archive" : {
-      "post" : {
-        "operationId" : "archiveLocationCategory",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "categoryId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/LocationCategoryResponse"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "The new version",
-                "style" : "simple"
-              }
-            }
-          },
-          "412" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The resource changed since the If-Match version was read"
-          },
-          "428" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The If-Match header is missing"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Archive a location category",
-        "tags" : [ "platform-location-category-controller" ]
+        "summary" : "Reset another operator's authenticator app",
+        "tags" : [ "operator-second-step-controller" ]
       }
     },
     "/api/v1/platform/plans" : {
@@ -12586,676 +12504,6 @@
         "tags" : [ "platform-tenant-controller" ]
       }
     },
-    "/api/v1/platform/tenants/{tenantId}/domains" : {
-      "get" : {
-        "operationId" : "listTenantDomains",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/TenantDomainResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List a tenant's domains",
-        "tags" : [ "platform-tenant-domain-controller" ]
-      },
-      "post" : {
-        "operationId" : "addTenantDomain",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/NewDomainRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/TenantDomainResponse"
-                }
-              }
-            },
-            "description" : "Added, not yet verified"
-          },
-          "409" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "A tenant already has the domain, or this one has the most it may"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Add a domain to a tenant",
-        "tags" : [ "platform-tenant-domain-controller" ]
-      }
-    },
-    "/api/v1/platform/tenants/{tenantId}/domains/{domainId}" : {
-      "delete" : {
-        "operationId" : "removeTenantDomain",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "domainId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "Removed"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Remove a tenant's domain",
-        "tags" : [ "platform-tenant-domain-controller" ]
-      }
-    },
-    "/api/v1/platform/tenants/{tenantId}/domains/{domainId}/verification" : {
-      "post" : {
-        "operationId" : "verifyTenantDomain",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "domainId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/TenantDomainResponse"
-                }
-              }
-            },
-            "description" : "Verified"
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "No TXT record holds the verification token"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Verify a tenant's domain by DNS",
-        "tags" : [ "platform-tenant-domain-controller" ]
-      }
-    },
-    "/api/v1/platform/tenants/{tenantId}/locations" : {
-      "get" : {
-        "operationId" : "listTenantLocations",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "description" : "Zero-based page index (0..N)",
-          "in" : "query",
-          "name" : "page",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "default" : 0,
-            "minimum" : 0
-          }
-        }, {
-          "description" : "The size of the page to be returned",
-          "in" : "query",
-          "name" : "size",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "default" : 50,
-            "minimum" : 1
-          }
-        }, {
-          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
-          "in" : "query",
-          "name" : "sort",
-          "required" : false,
-          "schema" : {
-            "type" : "array",
-            "default" : [ "name,ASC" ],
-            "items" : {
-              "type" : "string"
-            }
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/PagedModelAdminLocation"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List a tenant's locations",
-        "tags" : [ "platform-location-controller" ]
-      },
-      "post" : {
-        "operationId" : "createTenantLocation",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CreateLocationRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/AdminLocation"
-                }
-              }
-            },
-            "description" : "Created",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "409" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The slug is already used"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Open a location for a tenant",
-        "tags" : [ "platform-location-controller" ]
-      }
-    },
-    "/api/v1/platform/tenants/{tenantId}/locations/archived" : {
-      "get" : {
-        "operationId" : "listArchivedTenantLocations",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "description" : "Zero-based page index (0..N)",
-          "in" : "query",
-          "name" : "page",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "default" : 0,
-            "minimum" : 0
-          }
-        }, {
-          "description" : "The size of the page to be returned",
-          "in" : "query",
-          "name" : "size",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "default" : 50,
-            "minimum" : 1
-          }
-        }, {
-          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
-          "in" : "query",
-          "name" : "sort",
-          "required" : false,
-          "schema" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/PagedModelArchivedLocation"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "List a tenant's archived locations",
-        "tags" : [ "platform-location-controller" ]
-      }
-    },
-    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}" : {
-      "delete" : {
-        "operationId" : "archiveTenantLocation",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "204" : {
-            "description" : "Archived"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Archive a tenant's location",
-        "tags" : [ "platform-location-controller" ]
-      },
-      "get" : {
-        "operationId" : "getTenantLocation",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/AdminLocation"
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Read a tenant's location",
-        "tags" : [ "platform-location-controller" ]
-      },
-      "put" : {
-        "operationId" : "updateTenantLocation",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "header",
-          "name" : "If-Match",
-          "required" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/UpdateLocationRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/AdminLocation"
-                }
-              }
-            },
-            "description" : "OK",
-            "headers" : {
-              "ETag" : {
-                "description" : "The new version",
-                "style" : "simple"
-              }
-            }
-          },
-          "412" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The resource changed since the If-Match version was read"
-          },
-          "428" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "The If-Match header is missing"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Change a tenant's location",
-        "tags" : [ "platform-location-controller" ]
-      }
-    },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing" : {
       "get" : {
         "operationId" : "getLocationBilling",
@@ -13384,142 +12632,6 @@
         },
         "summary" : "Set a location's billing",
         "tags" : [ "location-billing-controller" ]
-      }
-    },
-    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/categories" : {
-      "get" : {
-        "operationId" : "getTenantLocationCategories",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/LocationCategoryResponse"
-                  }
-                }
-              }
-            },
-            "description" : "OK"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Read a tenant's location's categories",
-        "tags" : [ "platform-location-controller" ]
-      },
-      "put" : {
-        "operationId" : "assignTenantLocationCategories",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/CategoryAssignmentRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/LocationCategoryResponse"
-                  }
-                }
-              }
-            },
-            "description" : "The location's categories"
-          },
-          "422" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "A new category is unknown or archived"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Set a tenant's location's categories",
-        "tags" : [ "platform-location-controller" ]
       }
     },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/processing-rates" : {
@@ -13677,78 +12789,6 @@
         },
         "summary" : "Correct a location's processing rate that has not taken effect",
         "tags" : [ "platform-fee-controller" ]
-      }
-    },
-    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/restore" : {
-      "post" : {
-        "operationId" : "restoreTenantLocation",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "tenantId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/AdminLocation"
-                }
-              }
-            },
-            "description" : "Restored",
-            "headers" : {
-              "ETag" : {
-                "description" : "Send it back in If-Match",
-                "style" : "simple"
-              }
-            }
-          },
-          "404" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "No archived location with that id"
-          },
-          "500" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Unexpected server error. Quote the requestId when reporting it."
-          },
-          "default" : {
-            "content" : {
-              "application/problem+json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description" : "Any other error, as a problem document. The code member names the error."
-          }
-        },
-        "summary" : "Restore a tenant's archived location",
-        "tags" : [ "platform-location-controller" ]
       }
     },
     "/api/v1/platform/tenants/{tenantId}/members" : {
@@ -14801,25 +13841,6 @@
           }
         }
       },
-      "ArchivedLocation" : {
-        "type" : "object",
-        "properties" : {
-          "archivedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "name" : {
-            "type" : "string"
-          },
-          "slug" : {
-            "type" : "string"
-          }
-        }
-      },
       "AuditEventResponse" : {
         "type" : "object",
         "properties" : {
@@ -15337,22 +14358,6 @@
         },
         "required" : [ "latitude", "longitude" ]
       },
-      "CategoryAssignmentRequest" : {
-        "type" : "object",
-        "properties" : {
-          "categoryIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string",
-              "format" : "uuid"
-            },
-            "maxItems" : 10,
-            "minItems" : 0,
-            "uniqueItems" : true
-          }
-        },
-        "required" : [ "categoryIds" ]
-      },
       "CategoryChanges" : {
         "type" : "object",
         "properties" : {
@@ -15368,33 +14373,6 @@
             "pattern" : "(?s).*\\S.*"
           }
         }
-      },
-      "CategoryOrderRequest" : {
-        "type" : "object",
-        "properties" : {
-          "categoryIds" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string",
-              "format" : "uuid"
-            },
-            "maxItems" : 200,
-            "minItems" : 0
-          }
-        },
-        "required" : [ "categoryIds" ]
-      },
-      "CategoryRequest" : {
-        "type" : "object",
-        "properties" : {
-          "name" : {
-            "type" : "string",
-            "example" : "Pizza",
-            "maxLength" : 60,
-            "minLength" : 0
-          }
-        },
-        "required" : [ "name" ]
       },
       "CategoryResponse" : {
         "type" : "object",
@@ -15629,6 +14607,17 @@
           }
         }
       },
+      "CodeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "minLength" : 1,
+            "pattern" : "\\d{6}"
+          }
+        },
+        "required" : [ "code" ]
+      },
       "ConfirmEmailRequest" : {
         "type" : "object",
         "properties" : {
@@ -15639,6 +14628,27 @@
           }
         },
         "required" : [ "token" ]
+      },
+      "ConfirmedResponse" : {
+        "type" : "object",
+        "properties" : {
+          "accessToken" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "recoveryCodes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "tokenType" : {
+            "type" : "string"
+          }
+        }
       },
       "Coordinates" : {
         "type" : "object",
@@ -16112,6 +15122,20 @@
           "radiusMeters" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "EnrolmentResponse" : {
+        "type" : "object",
+        "properties" : {
+          "otpauthUri" : {
+            "type" : "string"
+          },
+          "qrCode" : {
+            "type" : "string"
+          },
+          "secret" : {
+            "type" : "string"
           }
         }
       },
@@ -16680,30 +15704,6 @@
           }
         }
       },
-      "LocationCategoryResponse" : {
-        "type" : "object",
-        "properties" : {
-          "archivedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "name" : {
-            "type" : "string"
-          },
-          "position" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "version" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        }
-      },
       "LocationPlanStatus" : {
         "type" : "object",
         "properties" : {
@@ -17161,18 +16161,6 @@
           }
         }
       },
-      "NewDomainRequest" : {
-        "type" : "object",
-        "properties" : {
-          "domain" : {
-            "type" : "string",
-            "example" : "order.pastapalace.com",
-            "maxLength" : 253,
-            "minLength" : 0
-          }
-        },
-        "required" : [ "domain" ]
-      },
       "NewPlanRequest" : {
         "type" : "object",
         "properties" : {
@@ -17331,21 +16319,6 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/AdminUserResponse"
-            }
-          },
-          "page" : {
-            "$ref" : "#/components/schemas/PageMetadata"
-          }
-        },
-        "required" : [ "content", "page" ]
-      },
-      "PagedModelArchivedLocation" : {
-        "type" : "object",
-        "properties" : {
-          "content" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/ArchivedLocation"
             }
           },
           "page" : {
@@ -17548,6 +16521,25 @@
           }
         },
         "required" : [ "content", "page" ]
+      },
+      "PasswordStepResponse" : {
+        "type" : "object",
+        "properties" : {
+          "accessToken" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "nextStep" : {
+            "type" : "string",
+            "enum" : [ "SET_UP_AUTHENTICATOR", "ENTER_CODE" ]
+          },
+          "tokenType" : {
+            "type" : "string"
+          }
+        }
       },
       "PaymentAccountResponse" : {
         "type" : "object",
@@ -18351,6 +17343,36 @@
             "type" : "boolean"
           }
         }
+      },
+      "RecoveredResponse" : {
+        "type" : "object",
+        "properties" : {
+          "accessToken" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "recoveryCodesLeft" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tokenType" : {
+            "type" : "string"
+          }
+        }
+      },
+      "RecoveryCodeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "maxLength" : 20,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "code" ]
       },
       "Redemption" : {
         "type" : "object",
@@ -19210,32 +18232,6 @@
           }
         }
       },
-      "TenantDomainResponse" : {
-        "type" : "object",
-        "properties" : {
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "domain" : {
-            "type" : "string"
-          },
-          "id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "verificationRecord" : {
-            "$ref" : "#/components/schemas/VerificationRecord"
-          },
-          "verified" : {
-            "type" : "boolean"
-          },
-          "verifiedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        }
-      },
       "TenantResponse" : {
         "type" : "object",
         "properties" : {
@@ -19660,20 +18656,6 @@
               "type" : "string",
               "format" : "uuid"
             }
-          }
-        }
-      },
-      "VerificationRecord" : {
-        "type" : "object",
-        "properties" : {
-          "name" : {
-            "type" : "string"
-          },
-          "type" : {
-            "type" : "string"
-          },
-          "value" : {
-            "type" : "string"
           }
         }
       },

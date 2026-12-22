@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
+import org.springframework.security.authorization.AllRequiredFactorsAuthorizationManager;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
@@ -18,6 +19,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
@@ -124,6 +126,13 @@ public class SecurityConfiguration {
     "/api/v1/platform/auth/refresh",
     "/api/v1/platform/auth/logout"
   };
+
+  /**
+   * The operators' second sign-in step (KAN-199): open to an operator whose password was right,
+   * with the token that proves only that. Every other platform route also needs the authenticator
+   * code.
+   */
+  private static final String PLATFORM_SECOND_STEP_PATHS = "/api/v1/platform/auth/totp/**";
 
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
@@ -253,10 +262,20 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(PLATFORM_AUTH_PATHS)
                 .access(platformNetwork)
+                .requestMatchers(PLATFORM_SECOND_STEP_PATHS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        requiredFactors(FactorGrantedAuthority.PASSWORD_AUTHORITY)))
                 .requestMatchers(AccessTokenConfiguration.PLATFORM_PATHS)
                 .access(
                     AuthorizationManagers.allOf(
-                        platformNetwork, AuthenticatedAuthorizationManager.authenticated()))
+                        platformNetwork,
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        requiredFactors(
+                            FactorGrantedAuthority.PASSWORD_AUTHORITY,
+                            AccessTokenConfiguration.TOTP_AUTHORITY)))
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
@@ -359,5 +378,21 @@ public class SecurityConfiguration {
   @SuppressWarnings("java:S4502")
   private static void csrfExceptStripeWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
     csrf.spa().ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
+  }
+
+  /**
+   * Spring Security's multi-factor check: the caller's token must prove every listed factor.
+   *
+   * @param authorities the factor authorities, such as {@code FACTOR_PASSWORD}
+   * @return the check
+   */
+  private static AuthorizationManager<RequestAuthorizationContext> requiredFactors(
+      String... authorities) {
+    AllRequiredFactorsAuthorizationManager.Builder<RequestAuthorizationContext> factors =
+        AllRequiredFactorsAuthorizationManager.builder();
+    for (String authority : authorities) {
+      factors.requireFactor(factor -> factor.authority(authority));
+    }
+    return factors.build();
   }
 }
