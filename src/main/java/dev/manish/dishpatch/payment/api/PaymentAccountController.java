@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.payment.api;
 
+import dev.manish.dishpatch.payment.application.ExistingAccountConnection;
 import dev.manish.dishpatch.payment.application.PaymentOnboarding;
 import dev.manish.dishpatch.payment.domain.OnboardingLink;
 import dev.manish.dishpatch.payment.domain.PaymentAccount;
@@ -8,15 +9,21 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,14 +37,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class PaymentAccountController {
 
   private final PaymentOnboarding onboarding;
+  private final ExistingAccountConnection connection;
 
   /**
    * Creates the controller.
    *
-   * @param onboarding the onboarding use cases
+   * @param onboarding hosted onboarding and the account's status
+   * @param connection connects an existing Stripe account
    */
-  public PaymentAccountController(PaymentOnboarding onboarding) {
+  public PaymentAccountController(
+      PaymentOnboarding onboarding, ExistingAccountConnection connection) {
     this.onboarding = onboarding;
+    this.connection = connection;
   }
 
   /**
@@ -100,6 +111,118 @@ public class PaymentAccountController {
         .map(PaymentAccountResponse::of)
         .orElseGet(PaymentAccountResponse::notStarted);
   }
+
+  /**
+   * Gives the owner Stripe's page for connecting the restaurant's existing Stripe account
+   * (KAN-220). New restaurants use onboarding instead.
+   *
+   * @param locationId the location
+   * @param owner the owner's access token
+   * @return Stripe's page, and when its single-use state expires
+   */
+  @PostMapping("/connect-existing")
+  @Operation(
+      operationId = "startExistingAccountConnection",
+      summary = "Start connecting a restaurant's existing Stripe account")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "404",
+      description = "There is no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The location already has a Stripe account",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "Connecting existing accounts is not set up",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public OnboardingLinkResponse startExistingAccountConnection(
+      @PathVariable UUID locationId, @AuthenticationPrincipal Jwt owner) {
+    return OnboardingLinkResponse.of(
+        connection.start(locationId, UUID.fromString(owner.getSubject())));
+  }
+
+  /**
+   * Finishes connecting an existing Stripe account with what Stripe sent the owner back with: the
+   * code and state, or the error when they declined (KAN-220).
+   *
+   * @param locationId the location
+   * @param owner the owner's access token
+   * @param body Stripe's answer
+   * @return the connected account's status
+   */
+  @PostMapping("/connect-existing/complete")
+  @Operation(
+      operationId = "completeExistingAccountConnection",
+      summary = "Finish connecting a restaurant's existing Stripe account")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "400",
+      description = "The body is not valid",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "There is no such location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The location or the Stripe account is already connected",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "Declined, expired, already used or not this owner's",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "502",
+      description = "Stripe did not answer",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public PaymentAccountResponse completeExistingAccountConnection(
+      @PathVariable UUID locationId,
+      @AuthenticationPrincipal Jwt owner,
+      @Valid @RequestBody ConnectAnswerRequest body) {
+    return PaymentAccountResponse.of(
+        connection.complete(
+            locationId,
+            UUID.fromString(owner.getSubject()),
+            new ExistingAccountConnection.Answer(body.state(), body.code(), body.error())));
+  }
+
+  /**
+   * What Stripe sent the owner back with, copied by the admin app from the redirect.
+   *
+   * @param state the state Dishpatch gave
+   * @param code Stripe's code, absent when the owner declined
+   * @param error Stripe's error, such as {@code access_denied}, when the owner declined
+   */
+  public record ConnectAnswerRequest(
+      @NotBlank @Size(max = 200) String state,
+      @Size(max = 200) String code,
+      @Size(max = 200) String error) {}
 
   /**
    * A link to Stripe's hosted onboarding.

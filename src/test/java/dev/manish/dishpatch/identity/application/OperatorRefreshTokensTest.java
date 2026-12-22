@@ -52,7 +52,7 @@ class OperatorRefreshTokensTest {
     UUID operatorId = UUID.randomUUID();
     UUID familyId = UUID.randomUUID();
     OperatorRefreshToken used =
-        new OperatorRefreshToken(operatorId, familyId, TestData.hex(64), NOW.plusSeconds(60));
+        new OperatorRefreshToken(operatorId, familyId, TestData.hex(64), NOW.plusSeconds(60), true);
     used.markUsed(NOW.minusSeconds(60));
     given(tokens.findLockedByTokenHash(any())).willReturn(Optional.of(used));
 
@@ -72,7 +72,7 @@ class OperatorRefreshTokensTest {
         .willReturn(
             Optional.of(
                 new OperatorRefreshToken(
-                    UUID.randomUUID(), familyId, TestData.hex(64), NOW.plusSeconds(60))));
+                    UUID.randomUUID(), familyId, TestData.hex(64), NOW.plusSeconds(60), true)));
 
     sessions.endSession(TestData.secret("", 43));
     sessions.endSession(familyId);
