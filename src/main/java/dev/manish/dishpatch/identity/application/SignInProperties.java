@@ -35,23 +35,6 @@ public record SignInProperties(
         Duration staffAbsoluteSessionTimeToLive) {
 
   /**
-   * Settings with the default absolute session caps, for callers that do not set them.
-   *
-   * @param lockout when wrong passwords lock an account
-   * @param refreshTokenTimeToLive how long a refresh token stays valid
-   * @param refreshTokenReuseGrace the parallel-refresh grace window
-   */
-  public SignInProperties(
-      Lockout lockout, Duration refreshTokenTimeToLive, Duration refreshTokenReuseGrace) {
-    this(
-        lockout,
-        refreshTokenTimeToLive,
-        refreshTokenReuseGrace,
-        Duration.ofDays(30),
-        Duration.ofDays(7));
-  }
-
-  /**
    * Account lockout after wrong passwords.
    *
    * @param threshold wrong passwords in a row that start the first lock

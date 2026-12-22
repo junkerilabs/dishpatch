@@ -32,11 +32,14 @@ class OperatorRefreshTokensTest {
           events,
           new OperatorSignInProperties(
               new SignInProperties.Lockout(3, Duration.ofMinutes(5), Duration.ofHours(24)),
-              Duration.ofHours(8)),
+              Duration.ofHours(8),
+              Duration.ofHours(12)),
           new SignInProperties(
               new SignInProperties.Lockout(5, Duration.ofMinutes(1), Duration.ofHours(1)),
               Duration.ofDays(30),
-              Duration.ofSeconds(10)),
+              Duration.ofSeconds(10),
+              Duration.ofDays(30),
+              Duration.ofDays(7)),
           Clock.fixed(NOW, ZoneOffset.UTC));
 
   @Test

@@ -25,16 +25,4 @@ public record OperatorSignInProperties(
     @NotNull @DurationMin(hours = 1) @DurationMax(days = 1) @DefaultValue("8h")
         Duration refreshTokenTimeToLive,
     @NotNull @DurationMin(hours = 1) @DurationMax(days = 7) @DefaultValue("12h")
-        Duration absoluteSessionTimeToLive) {
-
-  /**
-   * Settings with the default absolute session cap, for callers that do not set it.
-   *
-   * @param lockout when wrong passwords lock the account
-   * @param refreshTokenTimeToLive how long a session lasts without a refresh
-   */
-  public OperatorSignInProperties(
-      SignInProperties.Lockout lockout, Duration refreshTokenTimeToLive) {
-    this(lockout, refreshTokenTimeToLive, Duration.ofHours(12));
-  }
-}
+        Duration absoluteSessionTimeToLive) {}
