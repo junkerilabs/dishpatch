@@ -27,7 +27,7 @@ Payments are direct charges on each location's connected account, created with o
 
 - Connected accounts are v2 accounts with Stripe as fee collector and loss collector and the full
   Stripe Dashboard. These are fixed for an account once it is created.
-- Dishpatch's fee is charged as `application_fee_amount`, worked out by `OnlineOrderingFees`
+- Dishpatch's fee is charged as `application_fee_amount`, worked out by `ServiceFees`
   (ADR 0017 rounding, long cents). Cash and $0 orders carry no fee but are counted.
 - A refund returns the matching share of the application fee (`refund_application_fee=true`);
   refunds made in the restaurant's Dashboard sync back by webhook and Dishpatch returns its share
@@ -49,7 +49,8 @@ Stripe references: [Direct charges](https://docs.stripe.com/connect/direct-charg
 - KAN-214 onboards locations and stores only the connected account id; KAN-215 moves every call to
   the platform client; KAN-217 replaces the per-location webhook endpoint with a Connect endpoint
   and a platform endpoint; KAN-223, KAN-224 and KAN-226 follow the fee rules above.
-- The per-location key columns and their encryption stay until KAN-215 removes the last reader.
+- KAN-232 drops the per-location key table and its code once KAN-215 and KAN-217 removed the last
+  readers.
 - `StripePlatformPropertiesTest` checks that the application refuses to start without the platform
   values, with a malformed key or with a live key beside a test key.
 - Reversing it means re-onboarding every restaurant, so it is costly once restaurants are live.

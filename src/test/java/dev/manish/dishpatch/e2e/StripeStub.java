@@ -3,11 +3,8 @@ package dev.manish.dishpatch.e2e;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.stripe.net.Webhook;
-import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.location.domain.Location;
-import dev.manish.dishpatch.location.domain.LocationIntegration;
 import dev.manish.dishpatch.location.domain.PostalAddress;
-import dev.manish.dishpatch.location.infrastructure.LocationIntegrationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
@@ -17,11 +14,12 @@ import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentAccount;
+import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.payment.infrastructure.PaymentAccountRepository;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
-import dev.manish.dishpatch.shared.integration.IntegrationProvider;
-import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +28,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -48,31 +47,85 @@ import org.springframework.transaction.support.TransactionTemplate;
 @TestConfiguration(proxyBeanMethods = false)
 class StripeStub {
 
-  /** The webhook secret every test location gets. */
+  /** The secret that signs the platform's Connect webhooks. */
   static final String WEBHOOK_SECRET = TestData.secret("whsec_", 32);
 
-  /** The publishable key every test location gets. */
+  /** The secret that signs the platform's own webhooks, such as application fees. */
+  static final String PLATFORM_WEBHOOK_SECRET = TestData.secret("whsec_", 32);
+
+  /** The platform's publishable key, which every location's checkout uses. */
   static final String PUBLISHABLE_KEY = TestData.secret("pk_test_", 24);
 
   /**
-   * Delivers a webhook as Stripe does, with the raw body and its signature header.
+   * The connected account a test location's Stripe calls go to.
    *
-   * @param session any browser session of the restaurant
-   * @param location the location whose webhook address it goes to
+   * @param location the location
+   * @return Stripe's id for its account
+   */
+  static String accountId(UUID location) {
+    return "acct_%s".formatted(location.toString().replace("-", "").substring(0, 16));
+  }
+
+  /**
+   * An event as Stripe sends it about a location's connected account, which it names at the top.
+   *
+   * @param location the location
+   * @param event the event's JSON object, without {@code account}
+   * @return the event naming the location's account
+   */
+  static String fromAccount(UUID location, String event) {
+    return "{\"account\":\"%s\",%s".formatted(accountId(location), event.substring(1));
+  }
+
+  /**
+   * Delivers an event about a location's account to the Connect webhook, signed as Stripe signs it.
+   *
+   * @param session any browser session
+   * @param location the location whose account the event is about
+   * @param event the event's JSON object, without {@code account}
+   * @return the response
+   */
+  static ResponseSpec deliverFrom(ApiSession session, UUID location, String event) {
+    String sent = fromAccount(location, event);
+    return deliver(session, sent, signed(sent));
+  }
+
+  /**
+   * Delivers a webhook to the Connect endpoint as Stripe does, with the raw body and its signature.
+   *
+   * @param session any browser session
    * @param event the event's JSON
    * @param signature the Stripe-Signature header
    * @return the response
    */
-  static ResponseSpec deliver(ApiSession session, UUID location, String event, String signature) {
+  static ResponseSpec deliver(ApiSession session, String event, String signature) {
+    return send(session, "/webhooks/stripe/connect", event, signature);
+  }
+
+  /**
+   * Delivers a webhook to the platform endpoint as Stripe does, with the raw body and its
+   * signature.
+   *
+   * @param session any browser session
+   * @param event the event's JSON
+   * @param signature the Stripe-Signature header
+   * @return the response
+   */
+  static ResponseSpec deliverToPlatform(ApiSession session, String event, String signature) {
+    return send(session, "/webhooks/stripe/platform", event, signature);
+  }
+
+  private static ResponseSpec send(
+      ApiSession session, String path, String event, String signature) {
     return session.send(
         HttpMethod.POST,
-        "/webhooks/stripe/%s".formatted(location),
+        path,
         event.getBytes(StandardCharsets.UTF_8),
         headers -> headers.set("Stripe-Signature", signature));
   }
 
   /**
-   * Signs a payload with the test locations' webhook secret, now, as Stripe signs it.
+   * Signs a payload with the Connect webhook secret, now, as Stripe signs it.
    *
    * @param payload the raw body
    * @return the Stripe-Signature header
@@ -109,16 +162,18 @@ class StripeStub {
     return registry -> {
       registry.add("dishpatch.stripe.api-base", stripeApi::baseUrl);
       registry.add("dishpatch.stripe.max-network-retries", () -> 0);
+      registry.add("dishpatch.stripe.platform.publishable-key", () -> PUBLISHABLE_KEY);
+      registry.add("dishpatch.stripe.platform.connect-webhook-secret", () -> WEBHOOK_SECRET);
+      registry.add("dishpatch.stripe.platform.webhook-secret", () -> PLATFORM_WEBHOOK_SECRET);
     };
   }
 
   @Bean
   StripeAccounts stripeAccounts(
       LocationRepository locations,
-      LocationIntegrationRepository integrations,
-      SecretCipher cipher,
+      PaymentAccountRepository accounts,
       TransactionTemplate transactions) {
-    return new StripeAccounts(locations, integrations, cipher, transactions);
+    return new StripeAccounts(locations, accounts, transactions);
   }
 
   @Bean
@@ -231,57 +286,68 @@ class StripeStub {
     }
   }
 
-  /** Saves locations with Stripe turned on. */
+  /** Saves locations that take card payments through a connected Stripe account. */
   record StripeAccounts(
       LocationRepository locations,
-      LocationIntegrationRepository integrations,
-      SecretCipher cipher,
+      PaymentAccountRepository accounts,
       TransactionTemplate transactions) {
 
     /**
-     * Saves a location with an enabled Stripe account whose keys are encrypted as the settings
-     * screen saves them.
+     * Saves a location with a connected account that Stripe lets take charges, named by {@link
+     * #accountId(UUID)}.
      *
      * @param tenant the restaurant
      * @return the location id
      */
     UUID saveLocation(Tenant tenant) {
-      return TwoTenants.as(
+      return saveLocation(tenant, true);
+    }
+
+    /**
+     * Saves a location with a connected account, which Stripe may not let take charges yet, as
+     * while the restaurant is still onboarding.
+     *
+     * @param tenant the restaurant
+     * @param chargesEnabled whether Stripe lets the account take charges
+     * @return the location id
+     */
+    UUID saveLocation(Tenant tenant, boolean chargesEnabled) {
+      UUID location = saveUnconnectedLocation(tenant);
+      TwoTenants.as(
           tenant,
           () ->
               transactions.execute(status -> {
-                UUID location =
-                    locations
-                        .save(
-                            new Location(
-                                "main-%s".formatted(TestData.hex(6)),
-                                "Main Street",
-                                new PostalAddress(
-                                    "1 Main St", null, "New York", "NY", "10001", "US"),
-                                "+12125550123",
-                                ZoneId.of("America/New_York"),
-                                Currency.getInstance("USD"),
-                                "MS-"))
-                        .getId();
-                LocationIntegration stripe =
-                    new LocationIntegration(location, IntegrationProvider.STRIPE);
-                stripe.replaceSettings(Map.of("publishableKey", PUBLISHABLE_KEY));
-                stripe.putSecret(
-                    "secretKey",
-                    encrypt(tenant, location, "secretKey", TestData.secret("sk_test_", 24)));
-                stripe.putSecret(
-                    "webhookSecret", encrypt(tenant, location, "webhookSecret", WEBHOOK_SECRET));
-                stripe.enable();
-                integrations.saveAndFlush(stripe);
-                return location;
+                PaymentAccount account = new PaymentAccount(location, accountId(location));
+                account.report(
+                    new AccountStatus(chargesEnabled, chargesEnabled, chargesEnabled, List.of()),
+                    Instant.now());
+                return accounts.saveAndFlush(account);
               }));
+      return location;
     }
 
-    private String encrypt(Tenant tenant, UUID location, String name, String plain) {
-      return cipher.encrypt(
-          plain,
-          LocationIntegrations.secretContext(
-              tenant.getId(), location, IntegrationProvider.STRIPE, name));
+    /**
+     * Saves a location that has not connected a Stripe account yet.
+     *
+     * @param tenant the restaurant
+     * @return the location id
+     */
+    UUID saveUnconnectedLocation(Tenant tenant) {
+      return TwoTenants.as(
+          tenant,
+          () ->
+              transactions.execute(status ->
+                  locations
+                      .save(
+                          new Location(
+                              "main-%s".formatted(TestData.hex(6)),
+                              "Main Street",
+                              new PostalAddress("1 Main St", null, "New York", "NY", "10001", "US"),
+                              "+12125550123",
+                              ZoneId.of("America/New_York"),
+                              Currency.getInstance("USD"),
+                              "MS-"))
+                      .getId()));
     }
   }
 }

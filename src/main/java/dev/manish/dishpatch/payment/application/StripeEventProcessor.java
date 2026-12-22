@@ -17,7 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
  * PaymentSettlement}, which re-reads the stored payment and order and verifies a success before the
  * order counts as paid, so late, repeated or out-of-order events are harmless. A new dispute flags
  * the payment for staff. Other types, and payments this application did not create, are marked
- * ignored. Refund events go through {@link RefundSettlement} (KAN-118).
+ * ignored. Refund events go through {@link RefundSettlement} (KAN-118), and connected account
+ * events through {@link PaymentAccountSync} (KAN-219).
  */
 @Service
 public class StripeEventProcessor {
@@ -28,6 +29,7 @@ public class StripeEventProcessor {
   private final StripeEvents stripeEvents;
   private final PaymentSettlement settlement;
   private final RefundSettlement refunds;
+  private final PaymentAccountSync accounts;
   private final Clock clock;
 
   /**
@@ -37,6 +39,7 @@ public class StripeEventProcessor {
    * @param stripeEvents reads what a stored event reports
    * @param settlement applies payment reports and disputes
    * @param refunds applies refund reports
+   * @param accounts applies connected account reports
    * @param clock when an event finished
    */
   public StripeEventProcessor(
@@ -44,11 +47,13 @@ public class StripeEventProcessor {
       StripeEvents stripeEvents,
       PaymentSettlement settlement,
       RefundSettlement refunds,
+      PaymentAccountSync accounts,
       Clock clock) {
     this.events = events;
     this.stripeEvents = stripeEvents;
     this.settlement = settlement;
     this.refunds = refunds;
+    this.accounts = accounts;
     this.clock = clock;
   }
 
@@ -82,6 +87,12 @@ public class StripeEventProcessor {
               settlement.dispute(dispute.paymentIntentId(), dispute.reason()) != Settlement.UNKNOWN;
           case StripeEvents.Data.RefundUpdate update ->
               refunds.settle(update.refund()) != RefundSettlement.Outcome.UNKNOWN;
+          case StripeEvents.Data.AccountUpdate update ->
+              accounts.report(
+                  event.getLocationId(), update.accountId(), update.status(), update.asOf());
+          case StripeEvents.Data.AccountDisconnected disconnected ->
+              accounts.disconnect(
+                  event.getLocationId(), disconnected.accountId(), disconnected.at());
           case StripeEvents.Data.Other other -> false;
         };
     if (!known) {
