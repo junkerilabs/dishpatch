@@ -9,6 +9,7 @@ import java.time.MonthDay;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -47,11 +48,18 @@ public class NightlyMembers {
 
   private static final String ENDED_OVERRIDES =
       """
-      SELECT id, tier_id, tier_override_id
+      SELECT id
         FROM loyalty_members
        WHERE tenant_id = :tenantId AND tier_override_until <= :now AND id > :after
        ORDER BY id
        FETCH FIRST :limit ROWS ONLY
+      """;
+
+  private static final String ENDED_OVERRIDE_ONE =
+      """
+      SELECT id, tier_id, tier_override_id
+        FROM loyalty_members
+       WHERE tenant_id = :tenantId AND id = :memberId AND tier_override_until <= :now
          FOR UPDATE
       """;
 
@@ -140,20 +148,37 @@ public class NightlyMembers {
   }
 
   /**
-   * Members whose tier override has ended, locked until the transaction ends.
+   * Members whose tier override has ended. {@link #lockEndedOverride} reads each one again under a
+   * lock before it is cleared.
    *
    * @param after the last member of the previous batch, or {@code null} to start
    * @param now the time of the run
    * @param limit the most to return
    * @return the members, by id
    */
-  public List<EndedOverride> endedOverrides(UUID after, Instant now, int limit) {
+  public List<UUID> endedOverrides(UUID after, Instant now, int limit) {
     return jdbc.sql(ENDED_OVERRIDES)
         .param("now", utc(now))
         .param("after", after == null ? FIRST : after)
         .param("limit", limit)
-        .query(NightlyMembers::endedOverride)
+        .query(UUID.class)
         .list();
+  }
+
+  /**
+   * Locks a member whose tier override has ended and reads their tier and override, so the change
+   * recorded is the one the clear makes.
+   *
+   * @param memberId the member
+   * @param now the time of the run
+   * @return the ended override, or empty when staff changed it since the member was listed
+   */
+  public Optional<EndedOverride> lockEndedOverride(UUID memberId, Instant now) {
+    return jdbc.sql(ENDED_OVERRIDE_ONE)
+        .param("memberId", memberId)
+        .param("now", utc(now))
+        .query(NightlyMembers::endedOverride)
+        .optional();
   }
 
   /**

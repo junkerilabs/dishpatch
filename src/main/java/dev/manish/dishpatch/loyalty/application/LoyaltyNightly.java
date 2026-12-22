@@ -25,6 +25,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -174,24 +175,26 @@ public class LoyaltyNightly {
     forEachBatch(
         after -> nightly.expiring(after, now, months, BATCH),
         memberId ->
-            inOwnTransaction(
-                memberId,
-                failures,
-                () -> {
-                  OptionalInt balance = nightly.lockExpiring(memberId, now, months);
-                  if (balance.isPresent()) {
-                    ledger.post(
-                        LedgerPosting.of(
-                                memberId,
-                                LedgerEntry.Type.EXPIRY,
-                                -balance.getAsInt(),
-                                LedgerEntry.Source.JOB,
-                                memberId)
-                            .withKey(day.toString())
-                            .withReason(reason, null));
-                    expired.count++;
-                  }
-                }));
+            expired.count +=
+                inOwnTransaction(
+                    memberId,
+                    failures,
+                    () -> {
+                      OptionalInt balance = nightly.lockExpiring(memberId, now, months);
+                      if (balance.isEmpty()) {
+                        return 0;
+                      }
+                      ledger.post(
+                          LedgerPosting.of(
+                                  memberId,
+                                  LedgerEntry.Type.EXPIRY,
+                                  -balance.getAsInt(),
+                                  LedgerEntry.Source.JOB,
+                                  memberId)
+                              .withKey(day.toString())
+                              .withReason(reason, null));
+                      return 1;
+                    }));
     return expired.count;
   }
 
@@ -201,36 +204,30 @@ public class LoyaltyNightly {
    */
   private int endOverrides(Instant now, Counter failures) {
     Counter ended = new Counter();
-    UUID after = null;
-    while (true) {
-      UUID start = after;
-      List<EndedOverride> rows =
-          Objects.requireNonNull(
-              transactions.execute(status -> nightly.endedOverrides(start, now, BATCH)));
-      rows.forEach(row ->
-          inOwnTransaction(
-              row.memberId(),
-              failures,
-              () -> {
-                if (!nightly.clearEndedOverride(row.memberId(), now)) {
-                  return;
-                }
-                if (!Objects.equals(row.overrideId(), row.tierId())) {
-                  memberTiers.recordChange(
-                      row.memberId(),
-                      row.overrideId(),
-                      row.tierId(),
-                      "OVERRIDE_CLEARED",
-                      OVERRIDE_ENDED,
-                      null);
-                }
-                ended.count++;
-              }));
-      if (rows.size() < BATCH) {
-        return ended.count;
-      }
-      after = rows.getLast().memberId();
-    }
+    forEachBatch(
+        after -> nightly.endedOverrides(after, now, BATCH),
+        memberId ->
+            ended.count +=
+                inOwnTransaction(
+                    memberId,
+                    failures,
+                    () -> {
+                      Optional<EndedOverride> row = nightly.lockEndedOverride(memberId, now);
+                      if (row.isEmpty() || !nightly.clearEndedOverride(memberId, now)) {
+                        return 0;
+                      }
+                      if (!Objects.equals(row.get().overrideId(), row.get().tierId())) {
+                        memberTiers.recordChange(
+                            memberId,
+                            row.get().overrideId(),
+                            row.get().tierId(),
+                            "OVERRIDE_CLEARED",
+                            OVERRIDE_ENDED,
+                            null);
+                      }
+                      return 1;
+                    }));
+    return ended.count;
   }
 
   /** Pays each live birthday campaign's bonus to the members whose birthday is today. */
@@ -250,43 +247,45 @@ public class LoyaltyNightly {
     forEachBatch(
         after -> nightly.birthdays(after, day, setBefore, BATCH),
         memberId ->
-            inOwnTransaction(
-                memberId,
-                failures,
-                () -> {
-                  Optional<UUID> userId = members.findById(memberId).map(LoyaltyMember::getUserId);
-                  if (userId.isEmpty()) {
-                    return;
-                  }
-                  Standing standing = reads.standing(program, userId.get());
-                  boolean any = false;
-                  for (Campaign campaign : birthday) {
-                    if (!Tier.meets(
-                        campaign.minTier(),
-                        Optional.ofNullable(standing.tier()),
-                        program.terms().tiersEnabled())) {
-                      continue;
-                    }
-                    LedgerPosting posting =
-                        LedgerPosting.of(
-                                memberId,
-                                LedgerEntry.Type.BIRTHDAY_BONUS,
-                                campaign.bonusPoints(),
-                                LedgerEntry.Source.JOB,
-                                memberId)
-                            .withKey("%s:%d".formatted(campaign.id(), day.getYear()))
-                            .withCampaign(campaign.id())
-                            .withReason("Happy birthday: %s".formatted(campaign.name()), null);
-                    if (entries.findByKey(posting.key()).isEmpty()) {
-                      ledger.post(posting);
-                      paid.count++;
-                      any = true;
-                    }
-                  }
-                  if (any) {
-                    tiers.refreshMember(memberId);
-                  }
-                }));
+            paid.count +=
+                inOwnTransaction(
+                    memberId,
+                    failures,
+                    () -> {
+                      Optional<UUID> userId =
+                          members.findById(memberId).map(LoyaltyMember::getUserId);
+                      if (userId.isEmpty()) {
+                        return 0;
+                      }
+                      Standing standing = reads.standing(program, userId.get());
+                      int bonuses = 0;
+                      for (Campaign campaign : birthday) {
+                        if (!Tier.meets(
+                            campaign.minTier(),
+                            Optional.ofNullable(standing.tier()),
+                            program.terms().tiersEnabled())) {
+                          continue;
+                        }
+                        LedgerPosting posting =
+                            LedgerPosting.of(
+                                    memberId,
+                                    LedgerEntry.Type.BIRTHDAY_BONUS,
+                                    campaign.bonusPoints(),
+                                    LedgerEntry.Source.JOB,
+                                    memberId)
+                                .withKey("%s:%d".formatted(campaign.id(), day.getYear()))
+                                .withCampaign(campaign.id())
+                                .withReason("Happy birthday: %s".formatted(campaign.name()), null);
+                        if (entries.findByKey(posting.key()).isEmpty()) {
+                          ledger.post(posting);
+                          bonuses++;
+                        }
+                      }
+                      if (bonuses > 0) {
+                        tiers.refreshMember(memberId);
+                      }
+                      return bonuses;
+                    }));
     return paid.count;
   }
 
@@ -304,10 +303,14 @@ public class LoyaltyNightly {
     }
   }
 
-  /** Changes one member in a transaction of its own; a failure is logged and counted. */
-  private void inOwnTransaction(UUID memberId, Counter failures, Runnable change) {
+  /**
+   * Changes one member in a transaction of its own; a failure is logged and counted.
+   *
+   * @return how many changes the transaction committed, or 0 when it failed and rolled back
+   */
+  private int inOwnTransaction(UUID memberId, Counter failures, IntSupplier change) {
     try {
-      transactions.executeWithoutResult(status -> change.run());
+      return Objects.requireNonNull(transactions.execute(status -> change.getAsInt()));
     } catch (RuntimeException error) {
       failures.count++;
       LOG.atWarn()
@@ -315,6 +318,7 @@ public class LoyaltyNightly {
           .addKeyValue("memberId", memberId)
           .setCause(error)
           .log();
+      return 0;
     }
   }
 
