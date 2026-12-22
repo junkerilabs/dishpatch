@@ -10,6 +10,7 @@ import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -33,9 +34,13 @@ public class PaymentSettlement {
   static final String CANCELLED_BEFORE_PAYMENT =
       "The order was cancelled before this payment arrived; refund the customer.";
 
+  /** The meter counting newly flagged payments, for alerting (KAN-257). */
+  static final String FLAGGED_METER = "dishpatch.payments.flagged";
+
   private final PaymentRepository payments;
   private final PayableOrders orders;
   private final ApplicationEventPublisher events;
+  private final MeterRegistry meters;
   private final Clock clock;
 
   /**
@@ -44,16 +49,19 @@ public class PaymentSettlement {
    * @param payments reads and saves payments
    * @param orders reads orders and records their payments
    * @param events publishes audit events
+   * @param meters counts newly flagged payments for alerting
    * @param clock dates the flags it raises
    */
   PaymentSettlement(
       PaymentRepository payments,
       PayableOrders orders,
       ApplicationEventPublisher events,
+      MeterRegistry meters,
       Clock clock) {
     this.payments = payments;
     this.orders = orders;
     this.events = events;
+    this.meters = meters;
     this.clock = clock;
   }
 
@@ -125,16 +133,28 @@ public class PaymentSettlement {
       return Settlement.UNKNOWN;
     }
     Payment payment = stored.get();
-    if (payment.flagDispute(
-        "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
-        clock.instant())) {
+    boolean newlyFlagged =
+        payment.flagDispute(
+            "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
+            clock.instant());
+    if (newlyFlagged) {
       payments.saveAndFlush(payment);
+      audit("PAYMENT_DISPUTED", AuditEvent.Outcome.FAILURE, payment);
     }
-    audit("PAYMENT_DISPUTED", AuditEvent.Outcome.FAILURE, payment);
     return Settlement.FLAGGED;
   }
 
   private void audit(String action, AuditEvent.Outcome outcome, Payment payment) {
+    if ("PAYMENT_FLAGGED".equals(action) || "PAYMENT_DISPUTED".equals(action)) {
+      // Alerting hooks onto this counter and the audit row (KAN-257); the queue is where staff
+      // work the flag.
+      meters.counter(FLAGGED_METER, "outcome", "flagged").increment();
+      LOG.atWarn()
+          .setMessage("Payment flagged for staff")
+          .addKeyValue("paymentId", payment.getId())
+          .addKeyValue("orderId", payment.getOrderId())
+          .log();
+    }
     events.publishEvent(new AuditEvent(action, outcome, null, TARGET, payment.getId().toString()));
   }
 

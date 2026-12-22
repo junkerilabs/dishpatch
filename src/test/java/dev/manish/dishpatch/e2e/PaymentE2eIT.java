@@ -183,6 +183,77 @@ class PaymentE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void flaggedPayments_areListedForStaff_andCanBeResolved() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String intent = startPayment(ana, order);
+    String underpaid = succeeded(tenant, location, order, intent, 249);
+    StripeStub.deliver(ana, location, underpaid, StripeStub.signed(underpaid))
+        .expectStatus()
+        .isOk();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(flag(jdbc, intent)).contains("amount paid differs"));
+    String paymentId =
+        jdbc.sql("select id::text from payments where external_id = ?")
+            .param(intent)
+            .query(String.class)
+            .single();
+
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].paymentId")
+        .isEqualTo(paymentId)
+        .jsonPath("$.content[0].flagReason")
+        .value(reason -> assertThat((String) reason).contains("amount paid differs"));
+    ana.get("/api/v1/payments/flagged").expectStatus().isForbidden();
+
+    owner
+        .post(
+            "/api/v1/payments/%s/flag-resolution".formatted(paymentId),
+            Map.of("resolution", "Refunded the customer"))
+        .expectStatus()
+        .isOk();
+    owner
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(0);
+
+    Tenant other = newTenant();
+    String otherOwnerEmail = newEmail();
+    saveUser(other, otherOwnerEmail, Role.OWNER);
+    ApiSession stranger = browser(other);
+    stranger.signIn(otherOwnerEmail, PASSWORD);
+    stranger
+        .post(
+            "/api/v1/payments/%s/flag-resolution".formatted(paymentId),
+            Map.of("resolution", "Not mine"))
+        .expectStatus()
+        .isNotFound();
+  }
+
+  @Test
   void misroutedRepeatedAndLateWebhooks_changeNothing_andOtherRestaurantsSeeNoOrder() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);

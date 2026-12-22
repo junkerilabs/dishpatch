@@ -38,6 +38,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * anything else has its PaymentIntent cancelled first, so no late payment can arrive, and then the
  * order is cancelled through the state machine and its coupon use given back (BR-014). When a
  * location's provider does not answer, the rest of its orders wait for the next run.
+ *
+ * <p>An order the sweep leaves is deferred with exponential backoff (KAN-258): it carries an
+ * attempt count and a next-check time and drops out of the batch until then, so a batch full of
+ * stuck orders cannot starve newer ones. Repeatedly left orders are logged at warn.
  */
 @Service
 @EnableConfigurationProperties(AbandonedOrderProperties.class)
@@ -51,6 +55,12 @@ public class AbandonedOrderSweep {
   static final String RECOVERED = "The payment succeeded but its notice never arrived.";
 
   private static final Logger LOG = LoggerFactory.getLogger(AbandonedOrderSweep.class);
+
+  /** The longest a left order waits before the sweep checks it again (KAN-258). */
+  static final java.time.Duration MAX_DEFERRAL = java.time.Duration.ofHours(24);
+
+  /** Attempts after which a repeatedly left order is logged for staff. */
+  static final int WARN_AFTER_ATTEMPTS = 5;
 
   private final PayableOrders orders;
   private final PaymentRepository payments;
@@ -114,7 +124,7 @@ public class AbandonedOrderSweep {
    */
   public Map<Outcome, Integer> sweep(Instant now) {
     List<PayableOrder> due =
-        orders.awaitingPaymentSince(now.minus(properties.after()), properties.batchSize());
+        orders.awaitingPaymentSince(now.minus(properties.after()), now, properties.batchSize());
     Map<Outcome, Integer> counts = new EnumMap<>(Outcome.class);
     Set<UUID> unreachable = new HashSet<>();
     for (PayableOrder order : due) {
@@ -136,11 +146,29 @@ public class AbandonedOrderSweep {
           outcome = Outcome.SKIPPED;
         }
       }
+      if (outcome == Outcome.LEFT || outcome == Outcome.SKIPPED) {
+        defer(order, now);
+      }
       counts.merge(outcome, 1, Integer::sum);
       meters.counter(METER, "outcome", outcome.tag()).increment();
     }
     meters.counter(METER, "outcome", "checked").increment(due.size());
     return counts;
+  }
+
+  /** Defers an order the sweep could not close, in its own transaction. */
+  private void defer(PayableOrder order, Instant now) {
+    Integer attempts =
+        transactions.execute(status ->
+            orders.deferAbandonedCheck(order.id(), now, properties.interval(), MAX_DEFERRAL));
+    if (attempts != null && attempts >= WARN_AFTER_ATTEMPTS) {
+      LOG.atWarn()
+          .setMessage("Abandoned order repeatedly left by the sweep; staff should look")
+          .addKeyValue("orderId", order.id())
+          .addKeyValue("locationId", order.locationId())
+          .addKeyValue("attempts", attempts)
+          .log();
+    }
   }
 
   private Outcome close(PayableOrder order) {

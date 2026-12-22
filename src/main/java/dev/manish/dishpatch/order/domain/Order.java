@@ -112,6 +112,11 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private Instant placedAt;
 
+  @Column(nullable = false)
+  private int sweepAttempts;
+
+  private Instant sweepNextCheckAt;
+
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
   @OrderBy("lineNumber")
   private List<OrderLine> lines = new ArrayList<>();
@@ -321,6 +326,45 @@ public class Order extends TenantOwnedEntity {
    */
   public Instant getPlacedAt() {
     return placedAt;
+  }
+
+  /**
+   * How many times the abandoned-order sweep left this order for staff or a later check (KAN-258).
+   *
+   * @return the count
+   */
+  public int getSweepAttempts() {
+    return sweepAttempts;
+  }
+
+  /**
+   * When the abandoned-order sweep may check this order again, or empty when it is due now.
+   *
+   * @return the next check time
+   */
+  public java.util.Optional<Instant> getSweepNextCheckAt() {
+    return java.util.Optional.ofNullable(sweepNextCheckAt);
+  }
+
+  /**
+   * Defers the next abandoned-order check with exponential backoff, so an order the sweep cannot
+   * close leaves the head of the batch and newer orders are reached (KAN-258).
+   *
+   * @param now the current time
+   * @param baseDelay the first wait; each further attempt doubles it
+   * @param maxDelay the longest wait
+   * @return the attempt count after this deferral
+   */
+  public int deferSweepCheck(
+      Instant now, java.time.Duration baseDelay, java.time.Duration maxDelay) {
+    sweepAttempts++;
+    long multiplier = 1L << Math.min(sweepAttempts - 1, 20);
+    java.time.Duration delay = baseDelay.multipliedBy(multiplier);
+    if (delay.compareTo(maxDelay) > 0) {
+      delay = maxDelay;
+    }
+    sweepNextCheckAt = now.plus(delay);
+    return sweepAttempts;
   }
 
   /**

@@ -217,6 +217,29 @@ class AbandonedOrderSweepTest {
   }
 
   @Test
+  void aBatchOfStuckOrders_isDeferred_soNewerOrdersAreReachedNextRun() {
+    // More stuck orders than one batch (50): each is left and deferred (KAN-258), so the next
+    // run's due list no longer starts with them and a newer order is processed.
+    List<PayableOrder> stuck = new java.util.ArrayList<>();
+    for (int i = 0; i < 50; i++) {
+      PayableOrder order = due(location);
+      stored(order, PaymentStatus.SUCCEEDED);
+      stuck.add(order);
+    }
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 50));
+    for (PayableOrder order : stuck) {
+      verify(orders)
+          .deferAbandonedCheck(
+              order.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL);
+    }
+
+    queue.clear();
+    PayableOrder newer = due(location);
+    when(orders.cancelUnpaid(newer.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.CANCELLED, 1));
+  }
+
+  @Test
   void otherErrors_stopTheRun() {
     PayableOrder order = due(location);
     when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID))
@@ -237,7 +260,7 @@ class AbandonedOrderSweepTest {
             true,
             Money.of("2.50", "USD"));
     queue.add(order);
-    when(orders.awaitingPaymentSince(CUTOFF, 50)).thenReturn(List.copyOf(queue));
+    when(orders.awaitingPaymentSince(CUTOFF, NOW, 50)).thenReturn(List.copyOf(queue));
     return order;
   }
 

@@ -53,14 +53,29 @@ public interface PayableOrders {
   void recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull);
 
   /**
-   * Online orders of the current tenant still waiting for their payment, placed before a time,
-   * oldest first, for the abandoned order job (KAN-108).
+   * Online orders of the current tenant still waiting for their payment, placed before a time and
+   * due for a check (not deferred by the sweep, KAN-258), oldest first, for the abandoned order job
+   * (KAN-108).
    *
    * @param placedBefore only orders placed before this
+   * @param now only orders due for a check at this time
    * @param limit the most to return
    * @return the orders
    */
-  List<PayableOrder> awaitingPaymentSince(Instant placedBefore, int limit);
+  List<PayableOrder> awaitingPaymentSince(Instant placedBefore, Instant now, int limit);
+
+  /**
+   * Defers the next abandoned-order check of an order the sweep left, with exponential backoff
+   * (KAN-258), so stuck orders do not fill every batch. Runs in the caller's transaction.
+   *
+   * @param orderId the order
+   * @param now the current time
+   * @param baseDelay the first wait
+   * @param maxDelay the longest wait
+   * @return how many times the sweep has now left this order
+   */
+  int deferAbandonedCheck(
+      UUID orderId, Instant now, java.time.Duration baseDelay, java.time.Duration maxDelay);
 
   /**
    * Cancels an online order whose payment never arrived, through the order state machine, with the

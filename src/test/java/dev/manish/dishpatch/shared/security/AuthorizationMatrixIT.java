@@ -793,6 +793,13 @@ class AuthorizationMatrixIT {
               EnumSet.of(Caller.MANAGER, Caller.OWNER),
               "{\"kind\":\"FULL\"}"),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/payments/flagged", EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/payments/{paymentId}/flag-resolution",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER),
+              "{\"resolution\":\"Refunded the customer\"}"),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/payments/onboarding",
               EnumSet.of(Caller.OWNER)),
