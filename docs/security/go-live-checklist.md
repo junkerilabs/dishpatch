@@ -30,6 +30,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | A new email address is confirmed by a link, and the old address is told | `EmailChangeIT` | Met |
 | Disabled accounts can't sign in or use a token they still hold | `SignInIT.login_disabledUser_isRefused`, `ProfileIT.disabledAccount_cannotReadItsProfile` | Met |
 | Platform operators sign in with a second factor | `OperatorSignInIT`, `OperatorSignInE2eIT`, `AuthorizationMatrixIT` (KAN-199) | Met |
+| Spending an operator second-step credential and starting the session are atomic, recovery codes can be regenerated with a fresh code, and operator lifecycle controls (password change/reset, disable, revoke sessions, unlock) are audited and never bypass the second factor | `OperatorSignInIT.recover_completionRefused_*`, `OperatorSignInIT.regenerateRecoveryCodes_*`, `OperatorSignInIT.lifecycle_*`, `OperatorSignInIT.changeOwnPassword_*`, `OperatorSignInE2eIT` (KAN-247, KAN-248) | Met |
 | Restaurant owners and staff can turn on a second factor | KAN-182 | After launch |
 
 ## Sessions and tokens

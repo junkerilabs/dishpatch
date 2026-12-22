@@ -156,7 +156,9 @@ public class OperatorSignInService {
   }
 
   /**
-   * Confirms a new authenticator with its first code and finishes signing in.
+   * Confirms a new authenticator with its first code and finishes signing in. Confirming, issuing
+   * the recovery codes and starting the session are one transaction (KAN-247): if finishing is
+   * refused, the enrolment is not confirmed and no unseen recovery codes are lost.
    *
    * @param operatorId the operator whose password was right
    * @param code the code from the app
@@ -167,7 +169,7 @@ public class OperatorSignInService {
    */
   public ConfirmedSignIn confirmEnrolment(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
-    Optional<List<String>> confirmed;
+    Optional<ConfirmedSignIn> confirmed;
     try {
       confirmed =
           transactions.execute(status -> {
@@ -180,19 +182,27 @@ public class OperatorSignInService {
             if (!authenticators.isEnrolmentStarted(operatorId)) {
               throw notSetUp();
             }
-            return authenticators.confirm(operatorId, code);
+            Optional<List<String>> codes = authenticators.confirm(operatorId, code);
+            if (codes.isEmpty()) {
+              return Optional.empty();
+            }
+            return Optional.of(new ConfirmedSignIn(completeWithin(operatorId), codes.get()));
           });
     } catch (DomainException e) {
-      throw outOfOrder(operatorId, e);
+      throw refusal(operatorId, e);
     }
-    List<String> recoveryCodes =
-        confirmed.orElseThrow(() -> wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator));
+    if (confirmed.isEmpty()) {
+      throw wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator);
+    }
     auditOperator("OPERATOR_TOTP_ENROLLED", Outcome.SUCCESS, operatorId, operatorId);
-    return new ConfirmedSignIn(complete(operatorId), recoveryCodes);
+    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
+    return confirmed.get();
   }
 
   /**
-   * Checks the authenticator code, the usual second step, and finishes signing in.
+   * Checks the authenticator code, the usual second step, and finishes signing in. Spending the
+   * code and starting the session are one transaction (KAN-247), so a refused finish does not burn
+   * the code.
    *
    * @param operatorId the operator whose password was right
    * @param code the code from the app; each code works once
@@ -203,17 +213,33 @@ public class OperatorSignInService {
    */
   public SignIn verify(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
-    if (!authenticators.isEnrolled(operatorId)) {
-      throw outOfOrder(operatorId, notSetUp());
+    Optional<SignIn> signIn;
+    try {
+      signIn =
+          transactions.execute(status -> {
+            lockOperator(operatorId);
+            if (!authenticators.isEnrolled(operatorId)) {
+              throw notSetUp();
+            }
+            if (!authenticators.verify(operatorId, code)) {
+              return Optional.empty();
+            }
+            return Optional.of(completeWithin(operatorId));
+          });
+    } catch (DomainException e) {
+      throw refusal(operatorId, e);
     }
-    if (!authenticators.verify(operatorId, code)) {
+    if (signIn.isEmpty()) {
       throw wrongCode("OPERATOR_SECOND_STEP_FAILED", operator);
     }
-    return complete(operatorId);
+    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
+    return signIn.get();
   }
 
   /**
    * Uses a recovery code in place of the authenticator, for an operator without their device.
+   * Spending the code and starting the session are one transaction (KAN-247), so a refused finish
+   * does not burn the code, and the success audit entry is written only after both commit.
    *
    * @param operatorId the operator whose password was right
    * @param code one of the operator's recovery codes; each works once
@@ -224,14 +250,30 @@ public class OperatorSignInService {
    */
   public RecoveredSignIn recover(UUID operatorId, String code) {
     Operator operator = signingIn(operatorId);
-    if (!authenticators.isEnrolled(operatorId)) {
-      throw outOfOrder(operatorId, notSetUp());
+    Optional<RecoveredSignIn> recovered;
+    try {
+      recovered =
+          transactions.execute(status -> {
+            lockOperator(operatorId);
+            if (!authenticators.isEnrolled(operatorId)) {
+              throw notSetUp();
+            }
+            if (!authenticators.useRecoveryCode(operatorId, code)) {
+              return Optional.empty();
+            }
+            SignIn signIn = completeWithin(operatorId);
+            return Optional.of(
+                new RecoveredSignIn(signIn, authenticators.recoveryCodesLeft(operatorId)));
+          });
+    } catch (DomainException e) {
+      throw refusal(operatorId, e);
     }
-    if (!authenticators.useRecoveryCode(operatorId, code)) {
+    if (recovered.isEmpty()) {
       throw wrongCode("OPERATOR_RECOVERY_CODE_FAILED", operator);
     }
     auditOperator("OPERATOR_RECOVERY_CODE_USED", Outcome.SUCCESS, operatorId, operatorId);
-    return new RecoveredSignIn(complete(operatorId), authenticators.recoveryCodesLeft(operatorId));
+    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
+    return recovered.get();
   }
 
   /**
@@ -347,27 +389,33 @@ public class OperatorSignInService {
   }
 
   /**
-   * Finishes signing in: clears the lockout count and starts the session. The operator is checked
-   * again under the row lock, so a reset or a disable that committed after the code was checked
-   * stops the sign-in, and one that comes later waits for the session and then ends it.
+   * Finishes signing in inside the caller's transaction, which already holds the operator's row
+   * lock: clears the lockout count and starts the session. The operator is checked again under the
+   * lock, so a reset or a disable that committed after the password step stops the sign-in;
+   * refusing here rolls the whole transaction back, so the code that was just spent is not burned
+   * (KAN-247). The success audit entry is the caller's, after the transaction commits.
    */
-  private SignIn complete(UUID operatorId) {
-    Optional<SignIn> signIn =
-        transactions.execute(status -> {
-          lockOperator(operatorId);
-          if (!mayStillSignIn(operatorId) || !authenticators.isEnrolled(operatorId)) {
-            return Optional.empty();
-          }
-          lockouts.clear(operatorId);
-          operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
-          return Optional.of(
-              new SignIn(
-                  accessTokens.issueForOperator(operatorId, ROLES),
-                  sessions.startSession(operatorId)));
-        });
-    SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));
-    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
-    return started;
+  private SignIn completeWithin(UUID operatorId) {
+    if (!mayStillSignIn(operatorId) || !authenticators.isEnrolled(operatorId)) {
+      throw new DomainException(
+          IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
+    }
+    lockouts.clear(operatorId);
+    operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
+    return new SignIn(
+        accessTokens.issueForOperator(operatorId, ROLES), sessions.startSession(operatorId));
+  }
+
+  /**
+   * The refusal to answer with after a second-step transaction rolled back: an out-of-order step is
+   * audited as such, and a refused finish is audited as a refused second step. Neither counts
+   * towards the lock; wrong codes do, through {@link #wrongCode}.
+   */
+  private DomainException refusal(UUID operatorId, DomainException refusal) {
+    if (refusal.code() == IdentityErrorCode.INVALID_CREDENTIALS) {
+      return signInAgain(operatorId);
+    }
+    return outOfOrder(operatorId, refusal);
   }
 
   private DomainException wrongCode(String action, Operator operator) {

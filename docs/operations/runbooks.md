@@ -19,6 +19,7 @@ Paths and commands assume the deploy directory on the host (`/opt/dishpatch/depl
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
+| [Locked-out operator](#locked-out-operator) | a platform operator cannot sign in |
 
 DoorDash is deferred until after go-live (KAN-206), so it has no runbook yet. When alerts are set
 up (KAN-169), each alert links to the runbook here that handles it.
@@ -216,3 +217,16 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
   bring in the Turnstile check and lock the account for a while.
 - Change one setting at a time, run `dc up -d`, and watch the 429 count for a day. The counts live
   in each instance's memory, so a restart starts them fresh.
+
+## Locked-out operator
+
+An operator locks after three wrong passwords or second-step codes, for up to 24 hours, and the
+right password does not clear the lock (KAN-248). Another operator who can still sign in unlocks
+them: `POST /api/v1/platform/operators/{operatorId}/unlock` with a fully signed-in operator token.
+Unlocking clears only the failure count and lock; the password and authenticator stay as they are,
+so the operator still signs in with both factors. The unlock is in the platform audit log as
+`OPERATOR_UNLOCKED`. Nobody can unlock, disable or reset the password of their own account; a
+colleague does it. If the operator lost their authenticator, a colleague resets it with
+`DELETE /api/v1/platform/operators/{operatorId}/totp` and the operator enrols again at the next
+sign-in. If every operator is locked out, wait for the lock to run out rather than editing the
+database: a manual edit leaves no audit entry.

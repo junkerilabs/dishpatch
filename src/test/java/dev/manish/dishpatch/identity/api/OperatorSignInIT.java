@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -249,7 +250,7 @@ class OperatorSignInIT {
 
   @Test
   void laterSignIn_needsTheCode_andEachCodeWorksOnce() throws Exception {
-    AuthenticatorApp app = signInFirstTime();
+    final AuthenticatorApp app = signInFirstTime();
 
     String passwordStep =
         accessToken(
@@ -294,7 +295,7 @@ class OperatorSignInIT {
 
   @Test
   void wrongCodes_lockTheAccountAfterThree() throws Exception {
-    AuthenticatorApp app = signInFirstTime();
+    final AuthenticatorApp app = signInFirstTime();
     String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
 
     for (int attempt = 0; attempt < 3; attempt++) {
@@ -524,6 +525,183 @@ class OperatorSignInIT {
         .update();
 
     refresh(cookie).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void recover_completionRefused_doesNotBurnTheRecoveryCode() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp app = enrol(passwordStep);
+    List<String> codes =
+        recoveryCodes(secondStep("/enrolment/confirm", passwordStep, app.nextCode()));
+    String next = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+
+    // Disable the operator in a transaction that stays open: the recovery request passes its
+    // first check, waits on the operator row, and only then learns the account is disabled.
+    // Spending the code and finishing are one transaction, so the refusal un-spends it (KAN-247).
+    CountDownLatch disabled = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread disabler =
+        new Thread(() ->
+            transactions.executeWithoutResult(status -> {
+              jdbc.sql("update platform_operators set status = 'DISABLED' where id = ?")
+                  .param(operator.getId())
+                  .update();
+              disabled.countDown();
+              try {
+                release.await();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+            }));
+    disabler.start();
+    disabled.await();
+    final java.util.concurrent.CompletableFuture<Integer> recovery =
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+          try {
+            return secondStep("/recovery", next, codes.get(0))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+          } catch (Exception e) {
+            throw new IllegalStateException(e);
+          }
+        });
+    // Wait until the recovery request is actually waiting on the operator row lock.
+    await()
+        .atMost(java.time.Duration.ofSeconds(10))
+        .until(() ->
+            jdbc.sql(
+                        "select count(*) from pg_stat_activity"
+                            + " where wait_event_type = 'Lock' and pid <> pg_backend_pid()")
+                    .query(Integer.class)
+                    .single()
+                > 0);
+    release.countDown();
+    disabler.join();
+    assertThat(recovery.get()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
+    assertThat(actions()).doesNotContain("OPERATOR_RECOVERY_CODE_USED");
+
+    jdbc.sql("update platform_operators set status = 'ACTIVE' where id = ?")
+        .param(operator.getId())
+        .update();
+    String again = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/recovery", again, codes.get(0))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.recoveryCodesLeft").value(9));
+  }
+
+  @Test
+  void regenerateRecoveryCodes_invalidatesOldCodesAndIsAudited() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp app = enrol(passwordStep);
+    List<String> oldCodes =
+        recoveryCodes(secondStep("/enrolment/confirm", passwordStep, app.nextCode()));
+    String full = tokens.issueForOperator(operator.getId(), List.of("OPERATOR")).value();
+
+    MvcResult result =
+        mvc.perform(
+                post("/api/v1/platform/operators/me/recovery-codes")
+                    .with(csrf())
+                    .header("Authorization", bearer(full))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(Map.of("code", app.nextCode()))))
+            .andExpect(status().isOk())
+            .andReturn();
+    @SuppressWarnings("unchecked")
+    List<String> newCodes =
+        (List<String>)
+            json.readValue(result.getResponse().getContentAsString(), Map.class)
+                .get("recoveryCodes");
+    assertThat(newCodes).hasSize(10).doesNotContainAnyElementsOf(oldCodes);
+    assertThat(actions()).contains("OPERATOR_RECOVERY_CODES_REGENERATED");
+
+    String next = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/recovery", next, oldCodes.get(0)).andExpect(status().isUnprocessableContent());
+    secondStep("/recovery", next, newCodes.get(0)).andExpect(status().isOk());
+  }
+
+  @Test
+  void lifecycle_disableRevokeUnlockAndPasswordResetTakeEffect() throws Exception {
+    final AuthenticatorApp app = signInFirstTime();
+    Cookie session = lastSession;
+    String colleague = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    String own = tokens.issueForOperator(operator.getId(), List.of("OPERATOR")).value();
+
+    // Self-disable and self-unlock are refused; a colleague does them.
+    lifecycle(own, "/disable").andExpect(status().isForbidden());
+    lifecycle(colleague, "/revoke-sessions").andExpect(status().isNoContent());
+    refresh(session).andExpect(status().isUnauthorized());
+
+    lifecycle(colleague, "/disable").andExpect(status().isNoContent());
+    login(operator.getEmail(), OPERATOR_PASSWORD).andExpect(status().isUnauthorized());
+    lifecycle(colleague, "/enable").andExpect(status().isNoContent());
+
+    // Lock the account with wrong codes, then unlock: the second factor still applies.
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    for (int attempt = 0; attempt < 3; attempt++) {
+      secondStep("/verify", passwordStep, "000000").andExpect(status().isUnprocessableContent());
+    }
+    login(operator.getEmail(), OPERATOR_PASSWORD).andExpect(status().isUnauthorized());
+    lifecycle(colleague, "/unlock").andExpect(status().isNoContent());
+    String unlocked = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/verify", unlocked, app.nextCode()).andExpect(status().isOk());
+
+    // A password reset by a colleague ends sessions and does not touch the authenticator.
+    String newPassword = TestData.password();
+    mvc.perform(
+            post("/api/v1/platform/operators/{id}/password-reset", operator.getId())
+                .with(csrf())
+                .header("Authorization", bearer(colleague))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("newPassword", newPassword))))
+        .andExpect(status().isNoContent());
+    login(operator.getEmail(), OPERATOR_PASSWORD).andExpect(status().isUnauthorized());
+    String reset = accessToken(login(operator.getEmail(), newPassword).andReturn());
+    secondStep("/verify", reset, app.nextCode()).andExpect(status().isOk());
+    assertThat(actions())
+        .contains(
+            "OPERATOR_DISABLED",
+            "OPERATOR_ENABLED",
+            "OPERATOR_SESSIONS_REVOKED",
+            "OPERATOR_UNLOCKED",
+            "OPERATOR_PASSWORD_RESET");
+  }
+
+  @Test
+  void changeOwnPassword_needsCurrentPasswordAndCodeAndEndsSessions() throws Exception {
+    final AuthenticatorApp app = signInFirstTime();
+    Cookie session = lastSession;
+    String own = tokens.issueForOperator(operator.getId(), List.of("OPERATOR")).value();
+    String newPassword = TestData.password();
+
+    mvc.perform(
+            post("/api/v1/platform/operators/me/password")
+                .with(csrf())
+                .header("Authorization", bearer(own))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    json.writeValueAsString(
+                        Map.of(
+                            "currentPassword",
+                            OPERATOR_PASSWORD,
+                            "newPassword",
+                            newPassword,
+                            "code",
+                            app.nextCode()))))
+        .andExpect(status().isNoContent());
+
+    refresh(session).andExpect(status().isUnauthorized());
+    login(operator.getEmail(), OPERATOR_PASSWORD).andExpect(status().isUnauthorized());
+    String next = accessToken(login(operator.getEmail(), newPassword).andReturn());
+    secondStep("/verify", next, app.nextCode()).andExpect(status().isOk());
+    assertThat(actions()).contains("OPERATOR_PASSWORD_CHANGED");
+  }
+
+  private ResultActions lifecycle(String token, String action) throws Exception {
+    return mvc.perform(
+        post("/api/v1/platform/operators/{id}" + action, operator.getId())
+            .with(csrf())
+            .header("Authorization", bearer(token)));
   }
 
   private ResultActions login(String email, String password) throws Exception {

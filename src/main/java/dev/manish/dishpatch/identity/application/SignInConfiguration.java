@@ -153,6 +153,45 @@ public class SignInConfiguration {
   }
 
   /**
+   * Operator lifecycle controls and recovery-code regeneration (KAN-247, KAN-248).
+   *
+   * @param operators the operator table
+   * @param authenticators operators' authenticator apps and recovery codes
+   * @param sessions operator refresh tokens
+   * @param lockouts counts wrong codes
+   * @param properties the operators' lockout limits
+   * @param passwordPolicy the rules a new password must meet
+   * @param passwordEncoder checks and hashes passwords
+   * @param events where audit events are published
+   * @param transactions runs each action's writes
+   * @return the use cases
+   */
+  @Bean
+  @SuppressWarnings("ParameterNumber") // skipcq: JAVA-R1000 the use case's collaborators
+  OperatorLifecycle operatorLifecycle(
+      OperatorRepository operators,
+      OperatorAuthenticators authenticators,
+      OperatorRefreshTokens sessions,
+      OperatorLockouts lockouts,
+      OperatorSignInProperties properties,
+      PasswordPolicy passwordPolicy,
+      PasswordEncoder passwordEncoder,
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
+    return new OperatorLifecycle(
+        operators,
+        authenticators,
+        sessions,
+        lockouts,
+        properties,
+        passwordPolicy,
+        passwordEncoder,
+        events,
+        transactions,
+        CLOCK);
+  }
+
+  /**
    * Operators' authenticator apps and recovery codes (KAN-199).
    *
    * @param enrolments the authenticator table

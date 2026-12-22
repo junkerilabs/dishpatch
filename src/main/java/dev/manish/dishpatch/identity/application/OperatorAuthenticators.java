@@ -169,6 +169,18 @@ public class OperatorAuthenticators {
   }
 
   /**
+   * Issues a fresh set of recovery codes, invalidating every old one (KAN-247). The caller proves
+   * the second factor first and audits the regeneration.
+   *
+   * @param operatorId the operator
+   * @return the new codes, shown once
+   */
+  @Transactional
+  public List<String> regenerateRecoveryCodes(UUID operatorId) {
+    return issueRecoveryCodes(operatorId);
+  }
+
+  /**
    * Removes an operator's authenticator and recovery codes, so they enrol again at next sign-in.
    *
    * @param operatorId the operator
