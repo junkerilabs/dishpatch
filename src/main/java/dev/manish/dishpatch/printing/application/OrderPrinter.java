@@ -201,8 +201,8 @@ public class OrderPrinter {
 
   /**
    * Makes a new claim code, keeps its hash and prints it (KAN-269). How the print went is not
-   * recorded: whether a printer answers would tell whoever added it that the printer exists. A
-   * retry makes a new code, so only a code that reached paper can be the current one.
+   * recorded or retried: whether a printer answers would tell whoever added it that the printer
+   * exists. If the page doesn't come out, the manager asks for a new code, which replaces this one.
    *
    * <p>The printer's row is locked while the code is saved, so a claim made at the same moment is
    * never overwritten, and the code is printed only once it is saved.

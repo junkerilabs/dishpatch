@@ -35,6 +35,9 @@ public class OperatorRefreshToken extends AuditedEntity implements RotatingToken
 
   private Instant revokedAt;
 
+  @Column(nullable = false, updatable = false)
+  private boolean secondStepPassed;
+
   /** For Hibernate, which creates instances when it loads rows. */
   protected OperatorRefreshToken() {}
 
@@ -45,12 +48,28 @@ public class OperatorRefreshToken extends AuditedEntity implements RotatingToken
    * @param familyId the rotation family
    * @param tokenHash the SHA-256 hash of the token, in hex
    * @param expiresAt when it stops working
+   * @param secondStepPassed whether its session passed the authenticator app step (KAN-244)
    */
-  public OperatorRefreshToken(UUID operatorId, UUID familyId, String tokenHash, Instant expiresAt) {
+  public OperatorRefreshToken(
+      UUID operatorId,
+      UUID familyId,
+      String tokenHash,
+      Instant expiresAt,
+      boolean secondStepPassed) {
     this.operatorId = Objects.requireNonNull(operatorId, "operatorId");
     this.familyId = Objects.requireNonNull(familyId, "familyId");
     this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash");
     this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+    this.secondStepPassed = secondStepPassed;
+  }
+
+  /**
+   * Whether its session passed the authenticator app step.
+   *
+   * @return true for sessions started after both steps
+   */
+  public boolean isSecondStepPassed() {
+    return secondStepPassed;
   }
 
   /**
