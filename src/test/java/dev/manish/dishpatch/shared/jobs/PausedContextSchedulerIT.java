@@ -37,15 +37,15 @@ class PausedContextSchedulerIT {
   @Autowired private Set<String> ran;
 
   @Test
-  void pausedContext_runsNoTasks_untilItRestarts() throws InterruptedException {
+  void pausedContext_runsNoTasks_untilItRestarts() {
     context.pause();
     try {
       assertThat(scheduler.getSchedulerState().isPaused()).isTrue();
       schedulerClient.scheduleIfNotExists(WORK.instance("while-paused").scheduledTo(Instant.now()));
 
       // Ten polling intervals: an unpaused scheduler would have run the task several times over.
-      Thread.sleep(Duration.ofSeconds(2));
-      assertThat(ran).doesNotContain("while-paused");
+      // The check fails as soon as the task runs, instead of only looking once at the end.
+      await().during(Duration.ofSeconds(2)).until(() -> !ran.contains("while-paused"));
     } finally {
       context.restart();
     }
