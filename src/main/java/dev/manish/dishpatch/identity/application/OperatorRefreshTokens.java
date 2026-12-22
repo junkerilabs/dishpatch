@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
 import dev.manish.dishpatch.identity.domain.OperatorRefreshToken;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRefreshTokenRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
