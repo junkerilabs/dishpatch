@@ -219,32 +219,45 @@ class DeployBrokerIT {
 
   @Test
   void plainAccount_reusingTlsPassword_stopsTheBroker() {
-    Path fullchain = certificates.resolve("fullchain.pem");
-    Path privkey = certificates.resolve("privkey.pem");
-    try (GenericContainer<?> reused =
-        brokerContainer(fullchain, privkey, true, plainAccounts(PRINTER_PASSWORD))) {
-      assertThatThrownBy(reused::start).isInstanceOf(RuntimeException.class);
-    }
+    assertThat(startupRefusal(plainAccounts(PRINTER_PASSWORD)))
+        .contains("also used on the TLS port");
   }
 
   @Test
   void plainAccounts_sharingOnePassword_stopTheBroker() {
-    Path fullchain = certificates.resolve("fullchain.pem");
-    Path privkey = certificates.resolve("privkey.pem");
-    try (GenericContainer<?> shared =
-        brokerContainer(fullchain, privkey, true, plainAccounts(OTHER_PLAIN_PASSWORD))) {
-      assertThatThrownBy(shared::start).isInstanceOf(RuntimeException.class);
-    }
+    assertThat(startupRefusal(plainAccounts(OTHER_PLAIN_PASSWORD))).contains("share a password");
   }
 
   @Test
   void plainAccount_withTheWorkersName_stopsTheBroker() {
-    Path fullchain = certificates.resolve("fullchain.pem");
-    Path privkey = certificates.resolve("privkey.pem");
     String accounts =
         "%s %s:%s".formatted(plainAccounts(PLAIN_PASSWORD), WORKER, TestData.password());
-    try (GenericContainer<?> worker = brokerContainer(fullchain, privkey, true, accounts)) {
-      assertThatThrownBy(worker::start).isInstanceOf(RuntimeException.class);
+
+    assertThat(startupRefusal(accounts)).contains("may not use the worker's name");
+  }
+
+  /**
+   * Runs the broker's start script with these plain-port accounts and returns its output once the
+   * script has refused to start the broker. A broker that starts instead never prints the line this
+   * waits for, so the start times out and the test fails. Waiting for the script's own exit, not
+   * for a failed start, keeps the check independent of how fast Docker reports a container that
+   * stopped (on CI, a container that exited at once was once reported as started).
+   */
+  private static String startupRefusal(String plainAccounts) {
+    Path fullchain = certificates.resolve("fullchain.pem");
+    Path privkey = certificates.resolve("privkey.pem");
+    try (GenericContainer<?> refused =
+        brokerContainer(fullchain, privkey, true, plainAccounts)
+            .withCreateContainerCmdModifier(cmd ->
+                cmd.withEntrypoint(
+                    "/bin/sh",
+                    "-c",
+                    "sh /mosquitto/config/start.sh; echo \"start.sh exited with $?\"; sleep 60"))
+            .waitingFor(
+                Wait.forLogMessage(".*start\\.sh exited with [1-9].*\\n", 1)
+                    .withStartupTimeout(Duration.ofSeconds(30)))) {
+      refused.start();
+      return refused.getLogs();
     }
   }
 
