@@ -3,30 +3,37 @@ package dev.manish.dishpatch.payment.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.stripe.net.Webhook;
-import dev.manish.dishpatch.location.IntegrationCredentials;
-import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.application.StripeWebhooks.Receipt;
+import dev.manish.dishpatch.payment.domain.UnroutedStripeEvent;
+import dev.manish.dishpatch.payment.domain.UnroutedStripeEvent.Endpoint;
+import dev.manish.dishpatch.payment.infrastructure.ConnectedAccountDirectory;
+import dev.manish.dishpatch.payment.infrastructure.ConnectedAccountDirectory.Owner;
+import dev.manish.dishpatch.payment.infrastructure.StripePlatformProperties;
+import dev.manish.dishpatch.payment.infrastructure.UnroutedStripeEventRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
-import dev.manish.dishpatch.shared.error.ErrorCode;
-import dev.manish.dishpatch.shared.error.PlatformErrorCode;
-import dev.manish.dishpatch.shared.integration.IntegrationProvider;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,133 +43,158 @@ import tools.jackson.databind.json.JsonMapper;
 /** Webhook signatures checked by Stripe's SDK, with payloads signed the way Stripe signs them. */
 class StripeWebhooksTest {
 
-  private static final String SECRET = TestData.secret("whsec_", 32);
+  private static final String CONNECT_SECRET = TestData.secret("whsec_", 32);
+  private static final String PLATFORM_SECRET = TestData.secret("whsec_", 32);
   private static final Instant NOW = Instant.parse("2027-03-15T16:00:00Z");
+  private static final String ACCOUNT = "acct_1Known";
   private static final String EVENT =
       """
-      {"id":"evt_1","object":"event","type":"payment_intent.succeeded",\
+      {"id":"evt_1","object":"event","type":"payment_intent.succeeded","account":"acct_1Known",\
       "data":{"object":{"id":"pi_1","object":"payment_intent"}}}\
       """;
+  private static final String FEE_EVENT =
+      """
+      {"id":"evt_fee","object":"event","type":"application_fee.created",\
+      "data":{"object":{"id":"fee_1","object":"application_fee","account":"acct_1Known"}}}\
+      """;
 
+  private final UUID tenant = UUID.randomUUID();
   private final UUID location = UUID.randomUUID();
-  private final LocationIntegrations integrations = mock(LocationIntegrations.class);
+  private final ConnectedAccountDirectory accounts = mock(ConnectedAccountDirectory.class);
   private final StripeEventInbox inbox = mock(StripeEventInbox.class);
+  private final UnroutedStripeEventRepository unrouted = mock(UnroutedStripeEventRepository.class);
   private final StripeWebhooks webhooks =
       new StripeWebhooks(
-          integrations, inbox, JsonMapper.shared(), Clock.fixed(NOW, ZoneOffset.UTC));
+          new StripePlatformProperties(
+              TestData.secret("sk_test_", 24),
+              TestData.secret("pk_test_", 24),
+              PLATFORM_SECRET,
+              CONNECT_SECRET,
+              null),
+          accounts,
+          inbox,
+          unrouted,
+          JsonMapper.shared(),
+          Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
-  void configureLocation() {
-    when(integrations.tenantOf(location)).thenReturn(Optional.of(UUID.randomUUID()));
-    when(integrations.credentials(location, IntegrationProvider.STRIPE))
-        .thenReturn(
-            Optional.of(
-                new IntegrationCredentials(
-                    location,
-                    IntegrationProvider.STRIPE,
-                    Map.of(),
-                    Map.of(StripeWebhooks.WEBHOOK_SECRET_FIELD, SECRET))));
+  void knownAccount() {
+    when(accounts.find(ACCOUNT)).thenReturn(Optional.of(new Owner(tenant, location)));
   }
 
   @Test
-  void receive_storesEventsStripeSigned() {
-    assertThat(webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET))).isTrue();
-
-    verify(inbox).store(eq(location), eq("evt_1"), eq("payment_intent.succeeded"), any());
-  }
-
-  @Test
-  void receive_answersRedeliveriesWithoutStoringThemAgain() {
-    doThrow(violation(StripeWebhooks.EVENT_ID_CONSTRAINT))
+  void connect_storesTheEventUnderTheAccountsRestaurantAndLocation() {
+    AtomicReference<UUID> boundTenant = new AtomicReference<>();
+    doAnswer(
+            call -> {
+              boundTenant.set(TenantContext.require());
+              return null;
+            })
         .when(inbox)
         .store(any(), any(), any(), any());
 
-    assertThat(webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET))).isFalse();
+    assertThat(webhooks.receiveConnect(bytes(EVENT), signed(EVENT, NOW, CONNECT_SECRET)))
+        .isEqualTo(Receipt.STORED);
+
+    verify(inbox).store(eq(location), eq("evt_1"), eq("payment_intent.succeeded"), any());
+    assertThat(boundTenant.get()).isEqualTo(tenant);
+    assertThat(TenantContext.current()).isEmpty();
   }
 
   @Test
-  void receive_passesOnOtherIntegrityFailures_soStripeRetries() {
+  void platform_routesAnApplicationFeeByTheAccountOnTheFee() {
+    assertThat(webhooks.receivePlatform(bytes(FEE_EVENT), signed(FEE_EVENT, NOW, PLATFORM_SECRET)))
+        .isEqualTo(Receipt.STORED);
+
+    verify(inbox).store(eq(location), eq("evt_fee"), eq("application_fee.created"), any());
+  }
+
+  @Test
+  void eachEndpoint_acceptsOnlyItsOwnSigningSecret() {
+    assertRefused(() -> webhooks.receiveConnect(bytes(EVENT), signed(EVENT, NOW, PLATFORM_SECRET)));
+    assertRefused(
+        () -> webhooks.receivePlatform(bytes(FEE_EVENT), signed(FEE_EVENT, NOW, CONNECT_SECRET)));
+    verifyNoInteractions(inbox);
+  }
+
+  @Test
+  void unknownAccount_isKeptAside_andNotProcessed() {
+    String unknown = EVENT.replace(ACCOUNT, "acct_1Stranger");
+
+    assertThat(webhooks.receiveConnect(bytes(unknown), signed(unknown, NOW, CONNECT_SECRET)))
+        .isEqualTo(Receipt.UNROUTED);
+
+    verifyNoInteractions(inbox);
+    verify(unrouted)
+        .saveAndFlush(
+            argThat((UnroutedStripeEvent event) ->
+                event.getExternalEventId().equals("evt_1")
+                    && event.getEndpoint() == Endpoint.CONNECT
+                    && event.getAccountId().equals("acct_1Stranger")));
+  }
+
+  @Test
+  void eventNamingNoAccount_isOnlyLogged() {
+    String platformOnly =
+        """
+        {"id":"evt_2","object":"event","type":"balance.available","data":{"object":{}}}\
+        """;
+
+    assertThat(
+            webhooks.receivePlatform(
+                bytes(platformOnly), signed(platformOnly, NOW, PLATFORM_SECRET)))
+        .isEqualTo(Receipt.IGNORED);
+
+    verifyNoInteractions(unrouted, inbox);
+    verify(accounts, never()).find(anyString());
+  }
+
+  @Test
+  void redeliveries_areAnsweredWithoutStoringAgain() {
+    doThrow(violation(StripeWebhooks.EVENT_ID_CONSTRAINT))
+        .when(inbox)
+        .store(any(), any(), any(), any());
+    when(unrouted.saveAndFlush(any()))
+        .thenThrow(violation(StripeWebhooks.UNROUTED_EVENT_ID_CONSTRAINT));
+    String unknown = EVENT.replace(ACCOUNT, "acct_1Stranger");
+
+    assertThat(webhooks.receiveConnect(bytes(EVENT), signed(EVENT, NOW, CONNECT_SECRET)))
+        .isEqualTo(Receipt.REDELIVERED);
+    assertThat(webhooks.receiveConnect(bytes(unknown), signed(unknown, NOW, CONNECT_SECRET)))
+        .isEqualTo(Receipt.REDELIVERED);
+  }
+
+  @Test
+  void otherIntegrityFailures_arePassedOn_soStripeRetries() {
     DataIntegrityViolationException other =
         violation("fk_integration_events_tenant_id_location_id");
     doThrow(other).when(inbox).store(any(), any(), any(), any());
 
-    assertThatThrownBy(() -> webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET)))
+    assertThatThrownBy(
+            () -> webhooks.receiveConnect(bytes(EVENT), signed(EVENT, NOW, CONNECT_SECRET)))
         .isSameAs(other);
+    assertThat(TenantContext.current()).isEmpty();
   }
 
   @Test
-  void receive_refusesLocationsWithNoWebhookSecret_asNotConfigured() {
-    when(integrations.credentials(location, IntegrationProvider.STRIPE))
-        .thenReturn(
-            Optional.of(
-                new IntegrationCredentials(
-                    location, IntegrationProvider.STRIPE, Map.of(), Map.of())));
-
-    assertRefused(
-        () -> webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET)),
-        PaymentErrorCode.PAYMENTS_NOT_CONFIGURED);
-    verifyNoInteractions(inbox);
-  }
-
-  @Test
-  void receive_refusesWrongSecretsTamperedBodiesAndMissingSignatures() {
-    assertRefused(
-        () ->
-            webhooks.receive(
-                location, bytes(EVENT), signed(EVENT, NOW, TestData.secret("whsec_", 32))),
-        PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
-    assertRefused(
-        () ->
-            webhooks.receive(
-                location, bytes(EVENT.replace("evt_1", "evt_2")), signed(EVENT, NOW, SECRET)),
-        PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
-    assertRefused(
-        () -> webhooks.receive(location, bytes(EVENT), ""),
-        PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
-    verifyNoInteractions(inbox);
-  }
-
-  @Test
-  void receive_refusesReplaysOutsideTheTolerance() {
+  void refusesTamperedBodiesMissingSignaturesAndReplays() {
+    assertRefused(() ->
+        webhooks.receiveConnect(
+            bytes(EVENT.replace("evt_1", "evt_2")), signed(EVENT, NOW, CONNECT_SECRET)));
+    assertRefused(() -> webhooks.receiveConnect(bytes(EVENT), ""));
     Instant stale = NOW.minusSeconds(StripeWebhooks.TOLERANCE_SECONDS + 1);
-
     assertRefused(
-        () -> webhooks.receive(location, bytes(EVENT), signed(EVENT, stale, SECRET)),
-        PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
+        () -> webhooks.receiveConnect(bytes(EVENT), signed(EVENT, stale, CONNECT_SECRET)));
+    verifyNoInteractions(inbox, unrouted);
   }
 
   @Test
-  void receive_refusesSignedBodiesThatAreNotEvents() {
-    String notJson = "not json";
-
-    assertRefused(
-        () -> webhooks.receive(location, bytes(notJson), signed(notJson, NOW, SECRET)),
-        PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
-  }
-
-  @Test
-  void receive_refusesSignedBodiesWithNoEventInThem() {
-    for (String notAnEvent : new String[] {"", "null", "{}"}) {
-      assertRefused(
-          () -> webhooks.receive(location, bytes(notAnEvent), signed(notAnEvent, NOW, SECRET)),
-          PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID);
+  void refusesSignedBodiesThatAreNotEvents() {
+    for (String notAnEvent : new String[] {"", "null", "{}", "not json", "[]"}) {
+      assertRefused(() ->
+          webhooks.receiveConnect(bytes(notAnEvent), signed(notAnEvent, NOW, CONNECT_SECRET)));
     }
-    verifyNoInteractions(inbox);
-  }
-
-  @Test
-  void receive_refusesUnknownLocationsAndLocationsWithoutStripe() {
-    UUID unknown = UUID.randomUUID();
-    when(integrations.tenantOf(unknown)).thenReturn(Optional.empty());
-    assertRefused(
-        () -> webhooks.receive(unknown, bytes(EVENT), signed(EVENT, NOW, SECRET)),
-        PlatformErrorCode.NOT_FOUND);
-
-    when(integrations.credentials(location, IntegrationProvider.STRIPE))
-        .thenReturn(Optional.empty());
-    assertRefused(
-        () -> webhooks.receive(location, bytes(EVENT), signed(EVENT, NOW, SECRET)),
-        PaymentErrorCode.PAYMENTS_NOT_CONFIGURED);
+    verifyNoInteractions(inbox, unrouted);
   }
 
   /** A Stripe-Signature header as Stripe builds it, with the SDK's own HMAC helper. */
@@ -187,9 +219,11 @@ class StripeWebhooksTest {
     return text.getBytes(StandardCharsets.UTF_8);
   }
 
-  private static void assertRefused(Runnable attempt, ErrorCode code) {
+  private static void assertRefused(Runnable attempt) {
     assertThatThrownBy(attempt::run)
         .isInstanceOfSatisfying(
-            DomainException.class, error -> assertThat(error.code()).isEqualTo(code));
+            DomainException.class,
+            error ->
+                assertThat(error.code()).isEqualTo(PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID));
   }
 }

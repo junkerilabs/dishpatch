@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.platform.infrastructure;
 
 import dev.manish.dishpatch.platform.domain.PlatformFeeTier;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +22,16 @@ public interface PlatformFeeTierRepository extends Repository<PlatformFeeTier, U
   PlatformFeeTier saveAndFlush(PlatformFeeTier tier);
 
   /**
+   * Deletes a tier; only a location's tier that has not taken effect is ever deleted.
+   *
+   * @param tier the tier
+   */
+  void delete(PlatformFeeTier tier);
+
+  /** Writes pending deletes now, so new rows with the same start do not clash with them. */
+  void flush();
+
+  /**
    * Finds a tier.
    *
    * @param id the tier's id
@@ -37,41 +46,117 @@ public interface PlatformFeeTierRepository extends Repository<PlatformFeeTier, U
    * @param limit how many to return
    * @return the tiers
    */
-  List<PlatformFeeTier> findByCurrencyOrderByEffectiveFromDescFoodSubtotalFromAsc(
-      String currency, Limit limit);
+  @Query(
+      """
+      select t from PlatformFeeTier t
+       where t.locationId is null and t.currency = :currency
+       order by t.effectiveFrom desc, t.foodSubtotalFrom asc
+      """)
+  List<PlatformFeeTier> findPlatformTiers(@Param("currency") String currency, Limit limit);
+
+  /**
+   * Lists one location's own tiers, newest start first and lowest threshold first within a start.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @param currency the ISO 4217 code
+   * @param limit how many to return
+   * @return the tiers
+   */
+  @Query(
+      """
+      select t from PlatformFeeTier t
+       where t.tenantId = :tenantId and t.locationId = :locationId and t.currency = :currency
+       order by t.effectiveFrom desc, t.foodSubtotalFrom asc
+      """)
+  List<PlatformFeeTier> findLocationTiers(
+      @Param("tenantId") UUID tenantId,
+      @Param("locationId") UUID locationId,
+      @Param("currency") String currency,
+      Limit limit);
+
+  /**
+   * Finds one of a location's own tiers in effect at a time: a row with its latest start at or
+   * before it.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @param currency the ISO 4217 code
+   * @param at the time
+   * @param limit how many to return; one is enough
+   * @return a row of the location's schedule in effect, or empty when none has started
+   */
+  @Query(
+      """
+      select t from PlatformFeeTier t
+       where t.tenantId = :tenantId and t.locationId = :locationId and t.currency = :currency
+         and t.effectiveFrom <= :at
+       order by t.effectiveFrom desc
+      """)
+  List<PlatformFeeTier> findLocationScheduleRow(
+      @Param("tenantId") UUID tenantId,
+      @Param("locationId") UUID locationId,
+      @Param("currency") String currency,
+      @Param("at") Instant at,
+      Limit limit);
 
   /**
    * Finds one of the tiers in effect at a time: a row with the latest start at or before it.
    *
    * @param currency the ISO 4217 code
    * @param at the time
+   * @param limit how many to return; one is enough
    * @return a tier of the schedule in effect, or empty when none has started
-   */
-  Optional<PlatformFeeTier>
-      findFirstByCurrencyAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
-          String currency, Instant at);
-
-  /**
-   * Lists the tiers of one schedule that cover a food subtotal, the highest threshold at or below
-   * it first.
-   *
-   * @param currency the ISO 4217 code
-   * @param effectiveFrom the schedule's start
-   * @param foodSubtotal the food subtotal after discounts
-   * @param limit how many to return
-   * @return the covering tiers; empty when the subtotal is below every threshold
    */
   @Query(
       """
       select t from PlatformFeeTier t
-       where t.currency = :currency
-         and t.effectiveFrom = :effectiveFrom
-         and t.foodSubtotalFrom <= :foodSubtotal
-       order by t.foodSubtotalFrom desc
+       where t.locationId is null and t.currency = :currency and t.effectiveFrom <= :at
+       order by t.effectiveFrom desc
       """)
-  List<PlatformFeeTier> findCovering(
+  List<PlatformFeeTier> findPlatformScheduleRow(
+      @Param("currency") String currency, @Param("at") Instant at, Limit limit);
+
+  /**
+   * Lists one location's schedule: its tiers with one start, lowest threshold first.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @param currency the ISO 4217 code
+   * @param effectiveFrom the schedule's start
+   * @param limit how many to return
+   * @return the tiers
+   */
+  @Query(
+      """
+      select t from PlatformFeeTier t
+       where t.tenantId = :tenantId and t.locationId = :locationId and t.currency = :currency
+         and t.effectiveFrom = :effectiveFrom
+       order by t.foodSubtotalFrom asc
+      """)
+  List<PlatformFeeTier> findLocationSchedule(
+      @Param("tenantId") UUID tenantId,
+      @Param("locationId") UUID locationId,
       @Param("currency") String currency,
       @Param("effectiveFrom") Instant effectiveFrom,
-      @Param("foodSubtotal") BigDecimal foodSubtotal,
+      Limit limit);
+
+  /**
+   * Lists the platform's schedule: its tiers with one start, lowest threshold first.
+   *
+   * @param currency the ISO 4217 code
+   * @param effectiveFrom the schedule's start
+   * @param limit how many to return
+   * @return the tiers
+   */
+  @Query(
+      """
+      select t from PlatformFeeTier t
+       where t.locationId is null and t.currency = :currency and t.effectiveFrom = :effectiveFrom
+       order by t.foodSubtotalFrom asc
+      """)
+  List<PlatformFeeTier> findPlatformSchedule(
+      @Param("currency") String currency,
+      @Param("effectiveFrom") Instant effectiveFrom,
       Limit limit);
 }
