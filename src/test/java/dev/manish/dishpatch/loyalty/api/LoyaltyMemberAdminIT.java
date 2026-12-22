@@ -27,6 +27,7 @@ import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -88,6 +89,7 @@ class LoyaltyMemberAdminIT {
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
   @Autowired private LoyaltyAdjustments adjustments;
+  @Autowired private Clock clock;
 
   private JdbcClient jdbc;
   private TwoTenants tenants;
@@ -431,7 +433,7 @@ class LoyaltyMemberAdminIT {
             update loyalty_pending_adjustments set created_at = :at
              where tenant_id = :tenantId and id = :id
             """)
-        .param("at", OffsetDateTime.now(ZoneOffset.UTC).minusDays(8))
+        .param("at", OffsetDateTime.now(clock).minusDays(8))
         .param("tenantId", tenant.getId())
         .param("id", stale)
         .update();
@@ -546,6 +548,23 @@ class LoyaltyMemberAdminIT {
             "LOYALTY_POINTS_ADJUSTED",
             "LOYALTY_ADJUSTMENT_APPROVED",
             "LOYALTY_ADJUSTMENT_DECLINED");
+  }
+
+  @Test
+  void pending_removalNoLongerCovered_isRefusedOnApproval_andStaysWaiting() throws Exception {
+    UUID user = member(700);
+    UUID removal = request(user, -600, "Wrong order");
+    owner(post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(-200, "Spent")))
+        .andExpect(status().isOk());
+
+    owner(post("%s/%s/approve".formatted(PENDING, removal)))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("LOYALTY_INSUFFICIENT_POINTS"));
+
+    assertThat(balanceOf(user)).isEqualTo(500);
+    owner(get(PENDING))
+        .andExpect(jsonPath("$", hasSize(1)))
+        .andExpect(jsonPath("$[0].status").value("PENDING"));
   }
 
   @Test
