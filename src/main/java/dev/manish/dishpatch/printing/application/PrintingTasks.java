@@ -12,6 +12,7 @@ import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
@@ -54,6 +55,7 @@ public class PrintingTasks {
    * @param brokers picks the broker for a location
    * @param clock the time source
    * @param transactions saves a new claim code in a transaction of its own
+   * @param passwordEncoder hashes a new claim code before it is saved
    * @return the runner
    */
   @Bean
@@ -65,9 +67,10 @@ public class PrintingTasks {
       PrintJobRepository jobs,
       PrinterBrokers brokers,
       Clock clock,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      PasswordEncoder passwordEncoder) {
     return new OrderPrinter(
-        orders, locations, settings, printers, jobs, brokers, clock, transactions);
+        orders, locations, settings, printers, jobs, brokers, clock, transactions, passwordEncoder);
   }
 
   /**

@@ -36,6 +36,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -69,6 +70,7 @@ public class OrderPrinter {
   private final PrinterBrokers brokers;
   private final Clock clock;
   private final TransactionTemplate inTransaction;
+  private final PasswordEncoder passwordEncoder;
 
   /**
    * Creates the runner.
@@ -81,6 +83,7 @@ public class OrderPrinter {
    * @param brokers picks the broker for a location
    * @param clock the time source
    * @param transactions saves a new claim code in a transaction of its own
+   * @param passwordEncoder hashes a new claim code before it is saved
    */
   public OrderPrinter(
       OrderLookup orders,
@@ -90,7 +93,8 @@ public class OrderPrinter {
       PrintJobRepository jobs,
       PrinterBrokers brokers,
       Clock clock,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      PasswordEncoder passwordEncoder) {
     this.orders = orders;
     this.locations = locations;
     this.settings = settings;
@@ -99,6 +103,7 @@ public class OrderPrinter {
     this.brokers = brokers;
     this.clock = clock;
     this.inTransaction = new TransactionTemplate(transactions);
+    this.passwordEncoder = passwordEncoder;
   }
 
   /**
@@ -229,7 +234,7 @@ public class OrderPrinter {
 
   private ClaimCode startClaim(Printer printer) {
     String code = "%08d".formatted(RANDOM.nextInt(100_000_000));
-    printer.startClaim(code, clock.instant().plus(CLAIM_CODE_LIFETIME));
+    printer.startClaim(passwordEncoder.encode(code), clock.instant().plus(CLAIM_CODE_LIFETIME));
     printers.saveAndFlush(printer);
     return new ClaimCode(printer.commandTopic(), code);
   }

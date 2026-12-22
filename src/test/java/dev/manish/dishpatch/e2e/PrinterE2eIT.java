@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
  * A manager adds a location's kitchen printer, staff watch whether it can print, and the manager
@@ -26,6 +27,7 @@ class PrinterE2eIT extends ApiE2eTest {
   private static final String PRINTED_CODE = "48201937";
 
   @Autowired private DataSource dataSource;
+  @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private PrinterSightings sightings;
 
   @Test
@@ -214,12 +216,12 @@ class PrinterE2eIT extends ApiE2eTest {
         .sql(
             """
             update printers
-               set claim_code_hash = encode(sha256(convert_to(:code, 'UTF8')), 'hex'),
+               set claim_code_hash = :hash,
                    claim_code_expires_at = now() + interval '15 minutes',
                    claim_attempts = 0
              where id = :id
             """)
-        .param("code", PRINTED_CODE)
+        .param("hash", passwordEncoder.encode(PRINTED_CODE))
         .param("id", UUID.fromString(printer.substring(printer.lastIndexOf('/') + 1)))
         .update();
   }

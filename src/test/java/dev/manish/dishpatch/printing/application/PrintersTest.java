@@ -20,6 +20,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /** The failures of the printer service that the database tests cannot provoke. */
@@ -35,6 +36,7 @@ class PrintersTest {
           mock(PrintRequests.class),
           mock(ApplicationEventPublisher.class),
           mock(PlatformTransactionManager.class),
+          new BCryptPasswordEncoder(4),
           Clock.systemUTC());
 
   @Test

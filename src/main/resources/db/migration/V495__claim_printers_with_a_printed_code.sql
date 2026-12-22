@@ -7,7 +7,8 @@
 -- restaurant.
 ALTER TABLE printers
     ADD COLUMN claimed_at            timestamptz,
-    -- SHA-256 of the newest printed code, as 64 hex digits; cleared once claimed or used up.
+    -- The newest printed code, hashed with the application's password encoder (bcrypt), so a copy
+    -- of the table can't be searched for an 8-digit code; cleared once claimed or used up.
     ADD COLUMN claim_code_hash       text,
     ADD COLUMN claim_code_expires_at timestamptz,
     -- Wrong codes typed for the current code; the code stops working after five.
@@ -19,7 +20,7 @@ UPDATE printers SET claimed_at = created_at;
 ALTER TABLE printers DROP CONSTRAINT uq_printers_cpu_id;
 ALTER TABLE printers ADD CONSTRAINT uq_printers_tenant_id_cpu_id UNIQUE (tenant_id, cpu_id);
 ALTER TABLE printers ADD CONSTRAINT ck_printers_claim_code_hash
-    CHECK (claim_code_hash ~ '^[0-9a-f]{64}$');
+    CHECK (char_length(claim_code_hash) BETWEEN 1 AND 255);
 ALTER TABLE printers ADD CONSTRAINT ck_printers_claim_code
     CHECK ((claim_code_hash IS NULL) = (claim_code_expires_at IS NULL));
 ALTER TABLE printers ADD CONSTRAINT ck_printers_claim_attempts

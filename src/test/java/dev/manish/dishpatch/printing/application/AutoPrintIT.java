@@ -40,6 +40,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -133,7 +134,8 @@ class AutoPrintIT {
         jobs,
         brokers,
         Clock.systemUTC(),
-        mock(PlatformTransactionManager.class));
+        mock(PlatformTransactionManager.class),
+        new BCryptPasswordEncoder(4));
   }
 
   private PrintJob saved() {
