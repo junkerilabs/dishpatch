@@ -1,4 +1,4 @@
-package dev.manish.dishpatch.identity.application;
+package dev.manish.dishpatch.shared.security;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -9,11 +9,12 @@ import org.springframework.security.crypto.keygen.Base64StringKeyGenerator;
 import org.springframework.security.crypto.keygen.StringKeyGenerator;
 
 /**
- * Random values handed to a client as refresh or password reset tokens, and the SHA-256 hash that
- * is stored in their place. A value is 32 bytes from {@link java.security.SecureRandom}, through
- * Spring Security's key generator, in URL-safe Base64 without padding.
+ * Random values handed to a client as refresh, password reset or other single-use tokens, and the
+ * SHA-256 hash that is stored in their place. A value is 32 bytes from {@link
+ * java.security.SecureRandom}, through Spring Security's key generator, in URL-safe Base64 without
+ * padding.
  */
-final class OpaqueTokens {
+public final class OpaqueTokens {
 
   private static final int TOKEN_BYTES = 32;
 
@@ -28,7 +29,7 @@ final class OpaqueTokens {
    *
    * @return 43 URL-safe characters
    */
-  static String generate() {
+  public static String generate() {
     return GENERATOR.generateKey();
   }
 
@@ -38,7 +39,7 @@ final class OpaqueTokens {
    * @param value the value the client holds
    * @return its SHA-256 hash as 64 lower-case hex digits
    */
-  static String hash(String value) {
+  public static String hash(String value) {
     try {
       byte[] digest =
           MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII));

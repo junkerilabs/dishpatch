@@ -49,7 +49,19 @@ public enum LocationErrorCode implements ErrorCode {
   INVALID_BILLING(HttpStatus.BAD_REQUEST, "Invalid billing change"),
 
   /** Fee-payer option 3 stays off until an operator turns its platform flag on (KAN-228). */
-  FEE_PAYER_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This fee payer is not available");
+  FEE_PAYER_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "This fee payer is not available"),
+
+  /** Another category already has the name, whatever its case. */
+  LOCATION_CATEGORY_NAME_TAKEN(HttpStatus.CONFLICT, "Category name already used"),
+
+  /** The platform has the most categories it may. */
+  LOCATION_CATEGORY_LIMIT_REACHED(HttpStatus.CONFLICT, "Category limit reached"),
+
+  /** A new order does not list every category in use exactly once. */
+  LOCATION_CATEGORY_ORDER_INVALID(HttpStatus.BAD_REQUEST, "Category order does not match"),
+
+  /** A category to assign is unknown or archived, or a location would have too many. */
+  LOCATION_CATEGORIES_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Categories not accepted");
 
   private final HttpStatus status;
   private final String title;
