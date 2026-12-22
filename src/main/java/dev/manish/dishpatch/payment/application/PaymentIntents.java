@@ -93,7 +93,26 @@ public class PaymentIntents {
                 order.orderNumber(),
                 order.total()),
             idempotencyKey(orderId, attempt));
-    return started(record(order, attempt, intent), intent);
+    Payment payment = record(order, attempt, intent);
+    endIfCancelledMeanwhile(payment);
+    return started(payment, intent);
+  }
+
+  /**
+   * Checks the order again once its new intent is saved (KAN-253). An order cancelled while Stripe
+   * created the intent has its intent cancelled here, so the customer is not handed a secret they
+   * could still pay with. The follow-up of the cancellation reads the saved intent too, so if this
+   * check runs before the cancellation commits, that follow-up cancels it.
+   */
+  private void endIfCancelledMeanwhile(Payment payment) {
+    if (orders.find(payment.getOrderId()).filter(PayableOrder::isCancelled).isEmpty()) {
+      return;
+    }
+    Intent cancelled = stripe.cancel(payment.getLocationId(), payment.getExternalId());
+    refreshed(payment.getId(), cancelled.status());
+    throw new DomainException(
+        PaymentErrorCode.PAYMENT_NOT_NEEDED,
+        "This order was cancelled, so it takes no card payment.");
   }
 
   /**
