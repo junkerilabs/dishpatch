@@ -92,19 +92,28 @@ Setting up the staging host, once:
    `deploy/.env.example` to `/opt/dishpatch/deploy/.env`, fill it in and `chmod 600` it. On staging set
    `COMPOSE_PROFILES=printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
    orders never email anyone real, and give test restaurants no SMTP account of their own.
-4. In the repository, Settings, Actions, Runners, New self-hosted runner, pick Linux x64 and follow
-   GitHub's commands as that user. When asked for labels, add `dishpatch-staging`. Install it as
-   a service with `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start`.
-5. In Settings, Environments, create `staging` and `production`. On `production`, add yourself as
-   a required reviewer and allow only the `main` branch.
-6. In Settings, Actions, General, set "Require approval for all external contributors" for
-   workflows from forks. This repository is public and a personal account can't limit a runner to
-   one workflow (runner groups need an organization), so a workflow in a pull request could ask
-   for this runner and run with Docker access on the machine, where `.env` holds staging's secrets.
-   Approve a fork's workflows only after reading the pull request, and never one that changes
-   `.github/` or names `self-hosted`. Moving the repository to an organization would allow a runner
-   group limited to `deploy.yml`.
-7. If the deploy directory isn't `/opt/dishpatch`, set the repository variable `DEPLOY_DIR`.
+4. The repository belongs to a GitHub organization, so the runner is registered in a runner group
+   that only the deploy workflow can use. In the organization's Settings, Actions, Runner groups,
+   New runner group:
+   - **Name:** `dishpatch-deploy`.
+   - **Repository access:** Selected repositories, `dishpatch` only, and tick "Allow public
+     repositories" (the group refuses public repositories otherwise).
+   - **Workflow access:** Selected workflows, `<org>/dishpatch/.github/workflows/deploy.yml@refs/heads/main`.
+     A workflow in a pull request, or `deploy.yml` from any other branch, then can't get this
+     runner, so pull request code never runs on the machine that holds staging's `.env`.
+
+   GitHub's documentation doesn't say clearly which plans have the workflow access setting. If the
+   group shows no "Selected workflows" choice, keep step 6 below as the only guard and tell the
+   project owner before staging holds anything that matters.
+5. In the runner group, New runner, pick Linux x64 and follow GitHub's commands as that user. When
+   asked for labels, add `dishpatch-staging`. Install it as a service with
+   `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start`.
+6. In the repository's Settings, Actions, General, set "Require approval for all external
+   contributors" for workflows from forks. Approve a fork's workflows only after reading the pull
+   request, and never one that changes `.github/` or names `self-hosted`.
+7. In the repository's Settings, Environments, create `staging` and `production`. On
+   `production`, add yourself as a required reviewer and allow only the `main` branch.
+8. If the deploy directory isn't `/opt/dishpatch`, set the repository variable `DEPLOY_DIR`.
 
 No repository secrets are needed for deploys. The application's own secrets stay in the host's
 `.env`.
