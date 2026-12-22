@@ -53,7 +53,8 @@ class SchemaConventionsIT {
   private static final String GLOBAL_TABLES =
       """
       ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
-      'platform_audit_events', 'platform_fee_tiers', 'processing_rates')\
+      'platform_audit_events', 'platform_fee_tiers', 'processing_rates',
+      'operator_totp_enrolments', 'operator_recovery_codes')\
       """;
 
   /**

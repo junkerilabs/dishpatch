@@ -249,6 +249,12 @@ dishpatch:
         path: /api/v1/platform/auth/login
         capacity: ${RATE_LIMIT_OPERATOR_SIGN_IN:5}
         period: 1m
+      # The operators' second step (KAN-199): a six-digit code must not be guessable by volume.
+      - name: operator-second-step
+        method: POST
+        path: /api/v1/platform/auth/totp/**
+        capacity: ${RATE_LIMIT_OPERATOR_SECOND_STEP:5}
+        period: 1m
       - name: sign-up
         method: POST
         path: /api/v1/auth/register

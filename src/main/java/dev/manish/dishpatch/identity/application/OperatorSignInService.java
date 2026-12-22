@@ -1,18 +1,23 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.application.OperatorAuthenticators.Enrolment;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
+import dev.manish.dishpatch.shared.security.IssuedAccessToken;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -28,6 +33,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Security's, on its own authentication manager over the operator table; tokens are signed with the
  * operators' own keys and audience, so they are never accepted on tenant routes. Every sign-in and
  * every refusal goes to the platform audit log.
+ *
+ * <p>A right password is only the first step (KAN-199). It gives a short token that proves the
+ * password alone and opens nothing but the second step: setting up an authenticator app the first
+ * time, and entering its code, or a recovery code, every time. Only then does the operator get a
+ * session. Wrong codes count towards the same lockout as wrong passwords, and the count is cleared
+ * only when both steps pass.
  */
 public class OperatorSignInService {
 
@@ -40,6 +51,7 @@ public class OperatorSignInService {
   private final SignInProperties.Lockout lockout;
   private final AccessTokenIssuer accessTokens;
   private final OperatorRefreshTokens sessions;
+  private final OperatorAuthenticators authenticators;
   private final ApplicationEventPublisher events;
   private final TransactionTemplate transactions;
   private final Clock clock;
@@ -54,6 +66,7 @@ public class OperatorSignInService {
    * @param properties the operators' lockout limits
    * @param accessTokens signs operator access tokens
    * @param sessions operator refresh tokens
+   * @param authenticators operators' authenticator apps and recovery codes
    * @param events where audit events are published
    * @param transactions runs the writes after a sign-in
    * @param clock the time of each attempt
@@ -67,6 +80,7 @@ public class OperatorSignInService {
       OperatorSignInProperties properties,
       AccessTokenIssuer accessTokens,
       OperatorRefreshTokens sessions,
+      OperatorAuthenticators authenticators,
       ApplicationEventPublisher events,
       TransactionTemplate transactions,
       Clock clock) {
@@ -77,21 +91,22 @@ public class OperatorSignInService {
     this.lockout = properties.lockout();
     this.accessTokens = accessTokens;
     this.sessions = sessions;
+    this.authenticators = authenticators;
     this.events = events;
     this.transactions = transactions;
     this.clock = clock;
   }
 
   /**
-   * Checks an operator's email and password and starts a session.
+   * Checks an operator's email and password, the first sign-in step.
    *
    * @param email the email, in any case
    * @param password the password
-   * @return the access token and the refresh token for the cookie
+   * @return the token for the second step, and which second step comes next
    * @throws DomainException with {@code INVALID_CREDENTIALS} for a wrong email or password, or a
    *     locked or disabled account; the answer is the same for each so it reveals nothing
    */
-  public SignIn signIn(String email, String password) {
+  public PasswordStep signIn(String email, String password) {
     String normalized = User.normalizeEmail(email);
     UUID operatorId;
     try {
@@ -106,21 +121,146 @@ public class OperatorSignInService {
     } catch (DisabledException e) {
       throw refused("OPERATOR_SIGN_IN_WHILE_DISABLED", normalized);
     } catch (AuthenticationException e) {
-      countWrongPassword(normalized);
+      countFailure(normalized);
       throw refused("OPERATOR_SIGN_IN_FAILED", normalized);
     }
+    auditOperator("OPERATOR_PASSWORD_ACCEPTED", Outcome.SUCCESS, operatorId, operatorId);
+    return new PasswordStep(
+        accessTokens.issueForOperatorPasswordStep(operatorId),
+        authenticators.isEnrolled(operatorId)
+            ? NextStep.ENTER_CODE
+            : NextStep.SET_UP_AUTHENTICATOR);
+  }
+
+  /**
+   * Starts setting up an authenticator app, or starts over with a new secret.
+   *
+   * @param operatorId the operator whose password was right
+   * @return the secret, its otpauth link and the link as a QR code
+   * @throws DomainException with {@code SECOND_FACTOR_ALREADY_SET_UP} once an authenticator is
+   *     confirmed, or {@code INVALID_CREDENTIALS} when the operator may no longer sign in
+   */
+  public Enrolment startEnrolment(UUID operatorId) {
+    Operator operator = signingIn(operatorId);
+    try {
+      return transactions.execute(status -> {
+        lockOperator(operatorId);
+        if (authenticators.isEnrolled(operatorId)) {
+          throw alreadySetUp();
+        }
+        return authenticators.start(operatorId, operator.getEmail());
+      });
+    } catch (DomainException e) {
+      throw outOfOrder(operatorId, e);
+    }
+  }
+
+  /**
+   * Confirms a new authenticator with its first code and finishes signing in.
+   *
+   * @param operatorId the operator whose password was right
+   * @param code the code from the app
+   * @return the session and the recovery codes, which are shown only now
+   * @throws DomainException with {@code INVALID_SECOND_FACTOR_CODE} for a wrong code, {@code
+   *     SECOND_FACTOR_ALREADY_SET_UP} once confirmed, {@code SECOND_FACTOR_NOT_SET_UP} before
+   *     set-up was started, or {@code INVALID_CREDENTIALS} when the operator may no longer sign in
+   */
+  public ConfirmedSignIn confirmEnrolment(UUID operatorId, String code) {
+    Operator operator = signingIn(operatorId);
+    Optional<List<String>> confirmed;
+    try {
+      confirmed =
+          transactions.execute(status -> {
+            lockOperator(operatorId);
+            if (authenticators.isEnrolled(operatorId)) {
+              throw alreadySetUp();
+            }
+            // Confirming before set-up is a step out of order, not a wrong code, so it is not
+            // counted towards the lock.
+            if (!authenticators.isEnrolmentStarted(operatorId)) {
+              throw notSetUp();
+            }
+            return authenticators.confirm(operatorId, code);
+          });
+    } catch (DomainException e) {
+      throw outOfOrder(operatorId, e);
+    }
+    List<String> recoveryCodes =
+        confirmed.orElseThrow(() -> wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator));
+    auditOperator("OPERATOR_TOTP_ENROLLED", Outcome.SUCCESS, operatorId, operatorId);
+    return new ConfirmedSignIn(complete(operatorId), recoveryCodes);
+  }
+
+  /**
+   * Checks the authenticator code, the usual second step, and finishes signing in.
+   *
+   * @param operatorId the operator whose password was right
+   * @param code the code from the app; each code works once
+   * @return the session
+   * @throws DomainException with {@code INVALID_SECOND_FACTOR_CODE} for a wrong or reused code,
+   *     {@code SECOND_FACTOR_NOT_SET_UP} before an authenticator is confirmed, or {@code
+   *     INVALID_CREDENTIALS} when the operator may no longer sign in
+   */
+  public SignIn verify(UUID operatorId, String code) {
+    Operator operator = signingIn(operatorId);
+    if (!authenticators.isEnrolled(operatorId)) {
+      throw outOfOrder(operatorId, notSetUp());
+    }
+    if (!authenticators.verify(operatorId, code)) {
+      throw wrongCode("OPERATOR_SECOND_STEP_FAILED", operator);
+    }
+    return complete(operatorId);
+  }
+
+  /**
+   * Uses a recovery code in place of the authenticator, for an operator without their device.
+   *
+   * @param operatorId the operator whose password was right
+   * @param code one of the operator's recovery codes; each works once
+   * @return the session and how many recovery codes are left
+   * @throws DomainException with {@code INVALID_SECOND_FACTOR_CODE} for a wrong or used code,
+   *     {@code SECOND_FACTOR_NOT_SET_UP} before an authenticator is confirmed, or {@code
+   *     INVALID_CREDENTIALS} when the operator may no longer sign in
+   */
+  public RecoveredSignIn recover(UUID operatorId, String code) {
+    Operator operator = signingIn(operatorId);
+    if (!authenticators.isEnrolled(operatorId)) {
+      throw outOfOrder(operatorId, notSetUp());
+    }
+    if (!authenticators.useRecoveryCode(operatorId, code)) {
+      throw wrongCode("OPERATOR_RECOVERY_CODE_FAILED", operator);
+    }
+    auditOperator("OPERATOR_RECOVERY_CODE_USED", Outcome.SUCCESS, operatorId, operatorId);
+    return new RecoveredSignIn(complete(operatorId), authenticators.recoveryCodesLeft(operatorId));
+  }
+
+  /**
+   * Removes another operator's authenticator and recovery codes and ends their sessions, so they
+   * set up a new one at their next sign-in. An operator cannot reset their own: someone who knows
+   * only the password must not be able to replace the second step.
+   *
+   * @param actorId the operator doing the reset
+   * @param operatorId the operator whose authenticator is reset
+   * @throws DomainException with {@code OWN_SECOND_FACTOR_RESET} for the actor's own account, or
+   *     {@code NOT_FOUND} for an unknown operator
+   */
+  public void resetSecondStep(UUID actorId, UUID operatorId) {
+    if (actorId.equals(operatorId)) {
+      auditOperator("OPERATOR_TOTP_RESET", Outcome.DENIED, actorId, operatorId);
+      throw new DomainException(
+          IdentityErrorCode.OWN_SECOND_FACTOR_RESET,
+          "Another operator has to reset your authenticator.");
+    }
+    // Under the operator's row lock, like setting up and signing in, so a reset never lands in the
+    // middle of a confirmation or a sign-in that is finishing.
     transactions.executeWithoutResult(status -> {
-      lockouts.clear(operatorId);
-      operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
+      if (operators.findLockedById(operatorId).isEmpty()) {
+        throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such operator.");
+      }
+      authenticators.reset(operatorId);
+      sessions.endAllSessions(operatorId);
     });
-    audit(
-        "OPERATOR_SIGN_IN_SUCCEEDED",
-        Outcome.SUCCESS,
-        "operator",
-        operatorId.toString(),
-        operatorId);
-    return new SignIn(
-        accessTokens.issueForOperator(operatorId, ROLES), sessions.startSession(operatorId));
+    auditOperator("OPERATOR_TOTP_RESET", Outcome.SUCCESS, actorId, operatorId);
   }
 
   /**
@@ -161,7 +301,7 @@ public class OperatorSignInService {
     }
   }
 
-  private void countWrongPassword(String email) {
+  private void countFailure(String email) {
     transactions
         .execute(status ->
             lockouts.recordFailure(
@@ -172,6 +312,97 @@ public class OperatorSignInService {
                 lockout.maxLock()))
         .filter(count -> count >= lockout.threshold())
         .ifPresent(count -> audit("OPERATOR_LOCKED", Outcome.SUCCESS, "email", email, null));
+  }
+
+  /**
+   * The operator in the middle of signing in, while they still may: not disabled, and not locked by
+   * wrong passwords or codes since the password step.
+   */
+  private Operator signingIn(UUID operatorId) {
+    Optional<Operator> operator =
+        mayStillSignIn(operatorId) ? operators.findById(operatorId) : Optional.empty();
+    return operator.orElseThrow(() -> signInAgain(operatorId));
+  }
+
+  private boolean mayStillSignIn(UUID operatorId) {
+    return accounts
+        .loadById(operatorId)
+        .filter(UserDetails::isEnabled)
+        .filter(UserDetails::isAccountNonLocked)
+        .isPresent();
+  }
+
+  private DomainException signInAgain(UUID operatorId) {
+    auditOperator("OPERATOR_SECOND_STEP_REFUSED", Outcome.DENIED, operatorId, operatorId);
+    return new DomainException(IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
+  }
+
+  /**
+   * Locks the operator's row until the transaction ends, so setting up, confirming, resetting and
+   * finishing a sign-in run one after the other: two set-up requests at once cannot both add an
+   * authenticator, and none of them can land between another's check and its write.
+   */
+  private void lockOperator(UUID operatorId) {
+    operators.findLockedById(operatorId);
+  }
+
+  /**
+   * Finishes signing in: clears the lockout count and starts the session. The operator is checked
+   * again under the row lock, so a reset or a disable that committed after the code was checked
+   * stops the sign-in, and one that comes later waits for the session and then ends it.
+   */
+  private SignIn complete(UUID operatorId) {
+    Optional<SignIn> signIn =
+        transactions.execute(status -> {
+          lockOperator(operatorId);
+          if (!mayStillSignIn(operatorId) || !authenticators.isEnrolled(operatorId)) {
+            return Optional.empty();
+          }
+          lockouts.clear(operatorId);
+          operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
+          return Optional.of(
+              new SignIn(
+                  accessTokens.issueForOperator(operatorId, ROLES),
+                  sessions.startSession(operatorId)));
+        });
+    SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));
+    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
+    return started;
+  }
+
+  private DomainException wrongCode(String action, Operator operator) {
+    countFailure(operator.getEmail());
+    auditOperator(action, Outcome.FAILURE, operator.getId(), operator.getId());
+    return new DomainException(
+        IdentityErrorCode.INVALID_SECOND_FACTOR_CODE, "The code is incorrect or was used already.");
+  }
+
+  /**
+   * Records a second step taken out of order, such as a code before set-up, in the platform audit
+   * log. It runs after the transaction that refused the step has rolled back, so the entry stays.
+   */
+  private DomainException outOfOrder(UUID operatorId, DomainException refusal) {
+    String action =
+        refusal.code() == IdentityErrorCode.SECOND_FACTOR_ALREADY_SET_UP
+            ? "OPERATOR_SECOND_FACTOR_ALREADY_SET_UP"
+            : "OPERATOR_SECOND_FACTOR_NOT_SET_UP";
+    auditOperator(action, Outcome.DENIED, operatorId, operatorId);
+    return refusal;
+  }
+
+  private static DomainException alreadySetUp() {
+    return new DomainException(
+        IdentityErrorCode.SECOND_FACTOR_ALREADY_SET_UP,
+        "An authenticator is already set up; enter its code instead.");
+  }
+
+  private static DomainException notSetUp() {
+    return new DomainException(
+        IdentityErrorCode.SECOND_FACTOR_NOT_SET_UP, "Set up an authenticator app first.");
+  }
+
+  private void auditOperator(String action, Outcome outcome, UUID actorId, UUID operatorId) {
+    audit(action, outcome, "operator", operatorId.toString(), actorId);
   }
 
   private DomainException refused(String action, String email) {
@@ -191,4 +422,52 @@ public class OperatorSignInService {
     return new DomainException(
         IdentityErrorCode.INVALID_REFRESH_TOKEN, "Sign in again to continue.");
   }
+
+  /** What an operator does after a right password. */
+  public enum NextStep {
+    /** Set up an authenticator app; the operator has none yet. */
+    SET_UP_AUTHENTICATOR,
+    /** Enter the code from the authenticator app, or a recovery code. */
+    ENTER_CODE
+  }
+
+  /**
+   * The answer to a right password.
+   *
+   * @param accessToken the token for the second step only
+   * @param nextStep what the operator does next
+   */
+  public record PasswordStep(IssuedAccessToken accessToken, NextStep nextStep) {}
+
+  /**
+   * A sign-in finished by confirming a new authenticator.
+   *
+   * @param signIn the session
+   * @param recoveryCodes the new recovery codes, shown only now
+   */
+  public record ConfirmedSignIn(SignIn signIn, List<String> recoveryCodes) {
+
+    /**
+     * Copies the codes.
+     *
+     * @param signIn the session
+     * @param recoveryCodes the codes
+     */
+    public ConfirmedSignIn {
+      recoveryCodes = List.copyOf(recoveryCodes);
+    }
+
+    @Override
+    public String toString() {
+      return "ConfirmedSignIn[recoveryCodes=hidden]";
+    }
+  }
+
+  /**
+   * A sign-in finished with a recovery code.
+   *
+   * @param signIn the session
+   * @param recoveryCodesLeft how many unused recovery codes remain
+   */
+  public record RecoveredSignIn(SignIn signIn, int recoveryCodesLeft) {}
 }

@@ -36,6 +36,20 @@ public final class AccessTokenIssuer {
   /** The claim that holds the caller's roles. */
   public static final String ROLES_CLAIM = "roles";
 
+  /**
+   * The claim that lists how an operator proved who they are (RFC 8176 method names): the password
+   * alone, or the password and an authenticator app code (KAN-199).
+   */
+  public static final String FACTORS_CLAIM = "amr";
+
+  /** The {@link #FACTORS_CLAIM} value for a password. */
+  public static final String AMR_PWD = "pwd";
+
+  /** The {@link #FACTORS_CLAIM} value for an authenticator app code. */
+  public static final String AMR_OTP = "otp";
+
+  private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
+
   private final AccessTokenProperties properties;
   private final Clock clock;
   private final Map<TokenAudience, JwtEncoder> encoders = new EnumMap<>(TokenAudience.class);
@@ -71,7 +85,7 @@ public final class AccessTokenIssuer {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles);
+    return issue(audience, userId, tenantId, roles, List.of());
   }
 
   /**
@@ -83,7 +97,19 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperator(UUID operatorId, Collection<String> roles) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, roles);
+    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS);
+  }
+
+  /**
+   * Issues the token an operator gets after the password and before the second sign-in step
+   * (KAN-199). It has no roles and lists only the password, so it is accepted only by the second
+   * step's own endpoints.
+   *
+   * @param operatorId the operator whose password was right
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId) {
+    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD));
   }
 
   /**
@@ -93,10 +119,15 @@ public final class AccessTokenIssuer {
    * @param subject the signed-in user or operator
    * @param tenantId the tenant, or {@code null} for an operator
    * @param roles the roles
+   * @param factors how the caller proved who they are, or none for a tenant token
    * @return the signed token
    */
   private IssuedAccessToken issue(
-      TokenAudience audience, UUID subject, UUID tenantId, Collection<String> roles) {
+      TokenAudience audience,
+      UUID subject,
+      UUID tenantId,
+      Collection<String> roles,
+      List<String> factors) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
     Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
@@ -110,6 +141,9 @@ public final class AccessTokenIssuer {
             .claim(ROLES_CLAIM, List.copyOf(roles));
     if (tenantId != null) {
       claims.claim(TENANT_CLAIM, tenantId.toString());
+    }
+    if (!factors.isEmpty()) {
+      claims.claim(FACTORS_CLAIM, factors);
     }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =
