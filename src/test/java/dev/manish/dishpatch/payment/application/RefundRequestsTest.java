@@ -19,6 +19,7 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.payment.infrastructure.RefundAccounting;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.pricing.RefundErrorCode;
 import dev.manish.dishpatch.pricing.RefundPricing;
@@ -57,6 +58,7 @@ class RefundRequestsTest {
   private final PayableOrders orders = mock(PayableOrders.class);
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final RefundRepository refunds = mock(RefundRepository.class);
+  private final RefundAccounting accounting = mock(RefundAccounting.class);
   private final IdempotentRequests idempotent = mock(IdempotentRequests.class);
   private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
@@ -87,6 +89,18 @@ class RefundRequestsTest {
                     Money.of("0.00", "USD"),
                     List.of(new RefundableOrder.Line(lineId, Money.of("4.00", "USD"), 2, 0)))));
     when(refunds.findByOrderIdOrderByCreatedAtAscIdAsc(any(), any(Limit.class))).thenReturn(stored);
+    when(accounting.pendingForOrder(any(), any()))
+        .thenAnswer(call -> {
+          Money pending = Money.zero(java.util.Currency.getInstance("USD"));
+          java.util.Map<UUID, Integer> units = new java.util.HashMap<>();
+          for (Refund refund : stored) {
+            if (refund.getStatus() == dev.manish.dishpatch.payment.domain.RefundStatus.PENDING) {
+              pending = pending.plus(refund.getAmount());
+              refund.getUnits().forEach((line, count) -> units.merge(line, count, Integer::sum));
+            }
+          }
+          return new RefundAccounting.PendingTotals(pending, units);
+        });
     when(refunds.saveAndFlush(any()))
         .thenAnswer(call -> {
           Refund refund = call.getArgument(0);
@@ -179,6 +193,30 @@ class RefundRequestsTest {
   }
 
   @Test
+  void pendingTotalsPastTwoHundredRefunds_stillCountInFull() {
+    // 201 pending refunds of 0.01 are aggregated in SQL (KAN-259); the service must use the
+    // aggregate, not a truncated list, for what is left.
+    when(accounting.pendingForOrder(any(), any()))
+        .thenReturn(
+            new RefundAccounting.PendingTotals(
+                Money.of("2.01", "USD"), java.util.Map.of(lineId, 1)));
+    RefundRequests service = service(null);
+
+    RefundSummary summary = service.summary(orderId, manager);
+    assertThat(summary.pending()).isEqualTo(Money.of("2.01", "USD"));
+    assertThat(summary.remaining()).isEqualTo(Money.of("7.99", "USD"));
+    // One of the two units is already pending, so asking for both is refused.
+    assertRefused(
+        () ->
+            service.quote(
+                orderId,
+                new RefundAsk(
+                    RefundKind.ITEMS, null, List.of(new RefundPricing.Selection(lineId, 2))),
+                manager),
+        RefundErrorCode.REFUND_MORE_THAN_LEFT);
+  }
+
+  @Test
   void managersElsewhere_andMissingOrders_seeNoOrder() {
     StaffMember elsewhere = StaffMember.at(UUID.randomUUID(), Set.of(UUID.randomUUID()));
 
@@ -224,6 +262,7 @@ class RefundRequestsTest {
         orders,
         payments,
         refunds,
+        accounting,
         new RefundPricing(),
         new RefundProperties(limit),
         idempotent,

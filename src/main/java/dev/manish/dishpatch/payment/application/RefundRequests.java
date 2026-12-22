@@ -8,14 +8,13 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
-import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
+import dev.manish.dishpatch.payment.infrastructure.RefundAccounting;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.pricing.RefundErrorCode;
 import dev.manish.dishpatch.pricing.RefundPricing;
 import dev.manish.dishpatch.pricing.RefundQuote;
 import dev.manish.dishpatch.pricing.RefundableOrder;
-import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentOperation;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
@@ -24,9 +23,7 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Clock;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
@@ -46,12 +43,13 @@ import org.springframework.transaction.annotation.Transactional;
 @EnableConfigurationProperties(RefundProperties.class)
 public class RefundRequests {
 
-  /** No order has anywhere near this many refunds. */
+  /** The most refunds a summary lists; totals are aggregated in SQL and never truncated. */
   static final int MAX_REFUNDS = 200;
 
   private final PayableOrders orders;
   private final PaymentRepository payments;
   private final RefundRepository refunds;
+  private final RefundAccounting accounting;
   private final RefundPricing pricing;
   private final RefundProperties properties;
   private final IdempotentRequests idempotentRequests;
@@ -65,6 +63,7 @@ public class RefundRequests {
    * @param orders reads orders
    * @param payments reads the order's payment
    * @param refunds reads and saves refunds
+   * @param accounting aggregates pending refund totals in SQL
    * @param pricing works out refund amounts
    * @param properties the managers' limit
    * @param idempotentRequests answers retried requests
@@ -77,6 +76,7 @@ public class RefundRequests {
       PayableOrders orders,
       PaymentRepository payments,
       RefundRepository refunds,
+      RefundAccounting accounting,
       RefundPricing pricing,
       RefundProperties properties,
       IdempotentRequests idempotentRequests,
@@ -86,6 +86,7 @@ public class RefundRequests {
     this.orders = orders;
     this.payments = payments;
     this.refunds = refunds;
+    this.accounting = accounting;
     this.pricing = pricing;
     this.properties = properties;
     this.idempotentRequests = idempotentRequests;
@@ -149,20 +150,16 @@ public class RefundRequests {
   public RefundSummary summary(UUID orderId, StaffMember staff) {
     PayableOrder order = order(orderId, staff);
     RefundableOrder stored = orders.refundable(orderId).orElseThrow(RefundRequests::notFound);
-    List<Refund> all =
+    List<Refund> listed =
         refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, Limit.of(MAX_REFUNDS));
-    Money pending = Money.zero(order.total().currency());
-    for (Refund refund : all) {
-      if (refund.getStatus() == RefundStatus.PENDING) {
-        pending = pending.plus(refund.getAmount());
-      }
-    }
+    RefundAccounting.PendingTotals pending =
+        accounting.pendingForOrder(orderId, order.total().currency());
     return new RefundSummary(
         stored.total(),
         stored.refunded(),
-        pending,
-        withPending(stored, all).remaining(),
-        all.stream().map(RefundView::of).toList());
+        pending.amount(),
+        withPending(stored, pending).remaining(),
+        listed.stream().map(RefundView::of).toList());
   }
 
   private RefundView record(UUID orderId, RefundAsk ask, String reason, StaffMember staff) {
@@ -225,35 +222,30 @@ public class RefundRequests {
     return payment;
   }
 
-  /** The order as stored, with refunds still waiting on the provider counted as given back. */
+  /**
+   * The order as stored, with refunds still waiting on the provider counted as given back. The
+   * pending totals are aggregated in SQL (KAN-259), so they stay exact past any list size.
+   */
   private RefundableOrder refundable(UUID orderId) {
     RefundableOrder stored = orders.refundable(orderId).orElseThrow(RefundRequests::notFound);
-    return withPending(
-        stored, refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, Limit.of(MAX_REFUNDS)));
+    return withPending(stored, accounting.pendingForOrder(orderId, stored.total().currency()));
   }
 
-  private static RefundableOrder withPending(RefundableOrder stored, List<Refund> all) {
-    Money refunded = stored.refunded();
-    Map<UUID, Integer> units = new HashMap<>();
-    for (Refund refund : all) {
-      if (refund.getStatus() == RefundStatus.PENDING) {
-        refunded = refunded.plus(refund.getAmount());
-        refund.getUnits().forEach((line, count) -> units.merge(line, count, Integer::sum));
-      }
-    }
+  private static RefundableOrder withPending(
+      RefundableOrder stored, RefundAccounting.PendingTotals pending) {
     return new RefundableOrder(
         stored.subtotal(),
         stored.tax(),
         stored.discount(),
         stored.total(),
-        refunded,
+        stored.refunded().plus(pending.amount()),
         stored.lines().stream()
             .map(line ->
                 new RefundableOrder.Line(
                     line.lineId(),
                     line.unitPrice(),
                     line.quantity(),
-                    line.refundedUnits() + units.getOrDefault(line.lineId(), 0)))
+                    line.refundedUnits() + pending.units().getOrDefault(line.lineId(), 0)))
             .toList());
   }
 

@@ -230,6 +230,120 @@ class RefundE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void moreThanTwoHundredPendingRefunds_stillCountAgainstWhatIsLeft() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    String email = newEmail();
+    UUID ownerId = saveUser(tenant, email, Role.OWNER).getId();
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    UUID paymentId =
+        jdbc.sql("select id from payments where order_id = ?")
+            .param(order)
+            .query(UUID.class)
+            .single();
+    UUID locationId =
+        jdbc.sql("select location_id from orders where id = ?")
+            .param(order)
+            .query(UUID.class)
+            .single();
+    // 201 pending refunds of 0.01 against a 2.50 order (KAN-259).
+    for (int i = 0; i < 201; i++) {
+      jdbc.sql(
+              """
+              insert into refunds (id, tenant_id, order_id, payment_id, location_id, kind, amount,
+                currency, paid_back_in_full, reason, status, requested_by)
+              values (?, ?, ?, ?, ?, 'AMOUNT', 0.01, 'USD', false, 'Split', 'PENDING', ?)
+              """)
+          .params(UUID.randomUUID(), tenant.getId(), order, paymentId, locationId, ownerId)
+          .update();
+    }
+
+    owner
+        .get(path(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.pending")
+        .isEqualTo("2.01")
+        .jsonPath("$.remaining")
+        .isEqualTo("0.49");
+    owner
+        .post(quotePath(order), Map.of("kind", "AMOUNT", "amount", "0.50"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_EXCEEDS_REMAINING");
+  }
+
+  @Test
+  void twoRestaurantsSharingOneStripeAccount_canHoldTheSameExternalIdentifiers() {
+    // The same PaymentIntent and refund ids under two tenants (KAN-273): neither insert clashes,
+    // and each restaurant sees only its own refund.
+    String intent = "pi_shared_%s".formatted(TestData.hex(16));
+    String externalRefund = "re_shared_%s".formatted(TestData.hex(16));
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    for (int restaurant = 0; restaurant < 2; restaurant++) {
+      Tenant tenant = newTenant();
+      UUID location = stripeAccounts.saveLocation(tenant);
+      UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+      UUID order =
+          stripeOrders.save(
+              tenant,
+              cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+      stripeOrders.paid(tenant, order, intent);
+      String email = newEmail();
+      UUID ownerId = saveUser(tenant, email, Role.OWNER).getId();
+      UUID paymentId =
+          jdbc.sql("select id from payments where order_id = ?")
+              .param(order)
+              .query(UUID.class)
+              .single();
+      jdbc.sql(
+              """
+              insert into refunds (id, tenant_id, order_id, payment_id, location_id, kind, amount,
+                currency, paid_back_in_full, reason, status, external_id, requested_by)
+              values (?, ?, ?, ?, ?, 'AMOUNT', 0.01, 'USD', false, 'Shared', 'PENDING', ?, ?)
+              """)
+          .params(
+              UUID.randomUUID(),
+              tenant.getId(),
+              order,
+              paymentId,
+              location,
+              externalRefund,
+              ownerId)
+          .update();
+
+      ApiSession owner = browser(tenant);
+      owner.signIn(email, PASSWORD);
+      owner
+          .get(path(order))
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.refunds.length()")
+          .isEqualTo(1)
+          .jsonPath("$.pending")
+          .isEqualTo("0.01");
+    }
+    assertThat(
+            jdbc.sql("select count(*) from payments where external_id = ?")
+                .param(intent)
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
+    assertThat(
+            jdbc.sql("select count(*) from refunds where external_id = ?")
+                .param(externalRefund)
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
+  }
+
+  @Test
   void requests_needReasonsAndKeys() {
     Tenant tenant = newTenant();
     UUID order = paidOrder(tenant);
