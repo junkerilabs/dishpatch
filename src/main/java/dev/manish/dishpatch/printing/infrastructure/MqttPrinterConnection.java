@@ -240,7 +240,9 @@ public final class MqttPrinterConnection implements SmartLifecycle {
           .qos(MqttQos.AT_MOST_ONCE)
           .applySubscription()
           .send();
+      subscribed = true;
     } catch (Mqtt3SubAckException | MqttClientStateException e) {
+      subscribed = false;
       log.warn("Subscribing to printer replies failed: {}", e.getMessage());
     }
   }

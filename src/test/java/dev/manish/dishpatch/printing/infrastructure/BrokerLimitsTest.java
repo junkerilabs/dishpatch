@@ -32,4 +32,32 @@ class BrokerLimitsTest {
         .contains("max_queued_bytes 1048576")
         .contains("max_connections 200");
   }
+
+  /**
+   * {@code max_connections} is a per-listener option: placed before any listener, Mosquitto creates
+   * a default plain 1883 listener for it, which then collides with the real 1883 listener (or, in
+   * the deploy configuration, opens the plain port that must stay closed). Every listener therefore
+   * carries its own cap, after its {@code listener} line.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "docker/mosquitto/mosquitto.conf",
+        "docker/mosquitto/mosquitto-tls.conf",
+        "deploy/mosquitto/mosquitto.conf",
+        "deploy/mosquitto/printer-plain.conf"
+      })
+  void brokerConfig_capsConnectionsOnEveryListener(String file) throws IOException {
+    var lines = Files.readAllLines(Path.of(file));
+
+    long listeners = lines.stream().filter(line -> line.startsWith("listener ")).count();
+    long caps = lines.stream().filter(line -> line.equals("max_connections 200")).count();
+    int firstListener =
+        lines.indexOf(
+            lines.stream().filter(l -> l.startsWith("listener ")).findFirst().orElseThrow());
+    int firstCap = lines.indexOf("max_connections 200");
+
+    assertThat(caps).isEqualTo(listeners);
+    assertThat(firstCap).isGreaterThan(firstListener);
+  }
 }
