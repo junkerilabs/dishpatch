@@ -250,6 +250,7 @@ class RefundRequestsTest {
     RefundRequests service = service(null);
 
     // Not cancelled.
+    order(OrderStatus.CONFIRMED, true, false);
     assertThat(service.refundCancelled(orderId)).isEmpty();
     // Paid in cash.
     order(OrderStatus.CANCELLED, false, false);

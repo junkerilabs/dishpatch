@@ -7,10 +7,13 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -35,6 +38,13 @@ public class CancelledOrderPayments {
   /** No order has anywhere near this many payment attempts. */
   static final int MAX_ATTEMPTS = 100;
 
+  /** The flag on an attempt of a cancelled order that Stripe no longer has. */
+  static final String MISSING_AT_STRIPE =
+      """
+      The order was cancelled, but Stripe no longer has this payment, so whether the customer \
+      paid is unknown; check the restaurant's Stripe account.\
+      """;
+
   private static final Logger LOG = LoggerFactory.getLogger(CancelledOrderPayments.class);
 
   private final PayableOrders orders;
@@ -42,6 +52,8 @@ public class CancelledOrderPayments {
   private final StripePaymentIntents stripe;
   private final PaymentSettlement settlement;
   private final RefundRequests refunds;
+  private final ApplicationEventPublisher events;
+  private final Clock clock;
   private final TransactionTemplate transactions;
 
   /**
@@ -52,20 +64,27 @@ public class CancelledOrderPayments {
    * @param stripe reads and cancels intents
    * @param settlement records what Stripe says about each intent
    * @param refunds gives back a payment that arrived
-   * @param transactionManager runs the refund in its own transaction
+   * @param events publishes audit events
+   * @param clock dates the flags it raises
+   * @param transactionManager runs the refund and each flag in its own transaction
    */
+  @SuppressWarnings("checkstyle:ParameterNumber") // each collaborator is a separate concern
   CancelledOrderPayments(
       PayableOrders orders,
       PaymentRepository payments,
       StripePaymentIntents stripe,
       PaymentSettlement settlement,
       RefundRequests refunds,
+      ApplicationEventPublisher events,
+      Clock clock,
       PlatformTransactionManager transactionManager) {
     this.orders = orders;
     this.payments = payments;
     this.stripe = stripe;
     this.settlement = settlement;
     this.refunds = refunds;
+    this.events = events;
+    this.clock = clock;
     this.transactions = new TransactionTemplate(transactionManager);
   }
 
@@ -101,9 +120,10 @@ public class CancelledOrderPayments {
     Optional<Intent> found = stripe.retrieve(order.locationId(), payment.getExternalId());
     if (found.isEmpty()) {
       LOG.warn(
-          "Stripe has no payment {} of cancelled order {}; left for staff",
+          "Stripe has no payment {} of cancelled order {}; flagged for staff",
           payment.getExternalId(),
           order.id());
+      flagMissing(payment.getId());
       return;
     }
     Intent intent = found.get();
@@ -113,5 +133,27 @@ public class CancelledOrderPayments {
       return;
     }
     settlement.settle(stripe.cancel(order.locationId(), payment.getExternalId()).payment());
+  }
+
+  /**
+   * Flags an attempt the location's Stripe account no longer has, such as after the location moved
+   * to another account, so staff see that whether the customer paid is unknown. A repeat changes
+   * nothing.
+   */
+  private void flagMissing(UUID paymentId) {
+    transactions.executeWithoutResult(status ->
+        payments
+            .findById(paymentId)
+            .filter(payment -> payment.flag(MISSING_AT_STRIPE, clock.instant()))
+            .ifPresent(payment -> {
+              payments.saveAndFlush(payment);
+              events.publishEvent(
+                  new AuditEvent(
+                      "PAYMENT_FLAGGED",
+                      AuditEvent.Outcome.FAILURE,
+                      null,
+                      "payment",
+                      payment.getId().toString()));
+            }));
   }
 }
