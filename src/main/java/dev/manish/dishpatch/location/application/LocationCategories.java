@@ -84,13 +84,13 @@ public class LocationCategories {
   @Transactional
   @CacheEvict(cacheNames = CACHE, allEntries = true)
   public LocationCategory create(String name) {
-    long count = categories.count();
+    int count = categories.findAllForChangeByOrderByPositionAscNameAsc().size();
     if (count >= LocationCategory.MAX_CATEGORIES) {
       throw new DomainException(
           LocationErrorCode.LOCATION_CATEGORY_LIMIT_REACHED,
           "The platform may have %d categories".formatted(LocationCategory.MAX_CATEGORIES));
     }
-    LocationCategory saved = save(new LocationCategory(name, (int) count));
+    LocationCategory saved = save(new LocationCategory(name, count));
     audit("LOCATION_CATEGORY_CREATED", saved);
     return saved;
   }
@@ -126,6 +126,7 @@ public class LocationCategories {
   @Transactional
   @CacheEvict(cacheNames = CACHE, allEntries = true)
   public List<LocationCategory> reorder(List<UUID> ids) {
+    List<LocationCategory> all = categories.findAllForChangeByOrderByPositionAscNameAsc();
     Map<UUID, LocationCategory> inUse =
         categories.findByArchivedAtIsNullOrderByPositionAscNameAsc().stream()
             .collect(Collectors.toMap(LocationCategory::getId, Function.identity()));
@@ -138,7 +139,7 @@ public class LocationCategories {
       inUse.get(ids.get(position)).moveTo(position);
     }
     int next = ids.size();
-    for (LocationCategory category : categories.findAllByOrderByPositionAscNameAsc()) {
+    for (LocationCategory category : all) {
       if (category.getArchivedAt().isPresent()) {
         category.moveTo(next++);
       }

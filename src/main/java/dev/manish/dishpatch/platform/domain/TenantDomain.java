@@ -46,7 +46,10 @@ public class TenantDomain extends AuditedEntity {
   private static final Pattern HOST_NAME =
       Pattern.compile("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$");
   private static final Pattern WHITESPACE_AND_QUOTES = Pattern.compile("[\\s\"]");
-  private static final int MAX_LENGTH = 253;
+
+  /** The longest domain whose verification record name still fits DNS's 253-character limit. */
+  private static final int MAX_LENGTH = 253 - RECORD_PREFIX.length();
+
   private static final SecureRandom RANDOM = new SecureRandom();
 
   @Column(nullable = false, updatable = false)
