@@ -32,8 +32,11 @@ create and checks separately that the application login can read `spatial_ref_sy
 
 ## How a run works
 
-1. A small first job picks the server from the pull request number (or the run number for merges
-   and manual runs), so runs spread evenly; a server whose secret is missing is left out. The
+1. A small first job picks the server with the fewest unfinished runs, waiting or running, so a run
+   doesn't queue behind others while another server is free; ties go by pull request (or run)
+   number. Each run records its server as a one-day artifact, `test-database-<server>`, for later
+   runs to count. If the other runs can't be read, the number alone picks. A server whose secret
+   is missing is left out. The
    secret (`DATABASE_URL`, `NEON_URL` or `SUPABASE_URL`) holds that server's admin connection URI,
    copied from the provider's console. The workflow turns it into the JDBC settings the application
    reads and masks the password and host.

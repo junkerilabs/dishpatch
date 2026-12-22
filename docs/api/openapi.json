@@ -1679,6 +1679,142 @@
         "tags" : [ "location-maps-controller" ]
       }
     },
+    "/api/v1/admin/locations/{locationId}/payments/account" : {
+      "get" : {
+        "operationId" : "getPaymentAccount",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentAccountResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get a location's Stripe account status",
+        "tags" : [ "payment-account-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/payments/onboarding" : {
+      "post" : {
+        "operationId" : "startPaymentOnboarding",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OnboardingLinkResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Start or continue a location's Stripe onboarding",
+        "tags" : [ "payment-account-controller" ]
+      }
+    },
     "/api/v1/admin/locations/{locationId}/special-hours/{date}" : {
       "delete" : {
         "operationId" : "removeSpecialHours",
@@ -5874,7 +6010,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -6549,7 +6685,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -8069,7 +8205,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -8220,7 +8356,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+              "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
             },
             "uniqueItems" : true
           }
@@ -14266,7 +14402,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
           }
         }
       },
@@ -14475,7 +14611,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "ADJUSTMENT", "EXPIRY" ]
+            "enum" : [ "EARN", "CAMPAIGN_BONUS", "SIGNUP_BONUS", "BIRTHDAY_BONUS", "REDEEM", "REDEEM_REVERSAL", "EARN_REVERSAL", "SIGNUP_BONUS_REVERSAL", "ADJUSTMENT", "EXPIRY", "OWED_RECOVERY" ]
           }
         }
       },
@@ -14913,6 +15049,10 @@
           "name" : {
             "type" : "string"
           },
+          "pointsOwed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "tierId" : {
             "type" : "string",
             "format" : "uuid"
@@ -15077,6 +15217,10 @@
           "nextTier" : {
             "$ref" : "#/components/schemas/NextTier"
           },
+          "pointsOwed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "programEnabled" : {
             "type" : "boolean"
           },
@@ -15176,6 +15320,19 @@
           }
         },
         "required" : [ "groupIds" ]
+      },
+      "OnboardingLinkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "url" : {
+            "type" : "string",
+            "format" : "uri"
+          }
+        }
       },
       "OpeningWindow" : {
         "type" : "object",
@@ -15458,6 +15615,37 @@
           }
         },
         "required" : [ "content", "page" ]
+      },
+      "PaymentAccountResponse" : {
+        "type" : "object",
+        "properties" : {
+          "accountId" : {
+            "type" : "string"
+          },
+          "chargesEnabled" : {
+            "type" : "boolean"
+          },
+          "detailsSubmitted" : {
+            "type" : "boolean"
+          },
+          "disconnectedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "payoutsEnabled" : {
+            "type" : "boolean"
+          },
+          "requirementsDue" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NOT_STARTED", "ONBOARDING", "RESTRICTED", "ACTIVE", "DISCONNECTED" ]
+          }
+        }
       },
       "PaymentMethods" : {
         "type" : "object",

@@ -26,9 +26,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Works out every member's tier again from their qualifying points, in batches of {@value #BATCH}
  * members, each batch in its own transaction, and records each change of the tier in force.
  *
- * <p>Runs after the tiers or the tier settings change ({@link RetierTask}). A run is safe to
- * repeat: a member whose tier is already right is left alone. While tiers are off nothing is
- * changed; the rules ignore tiers then, and turning them on schedules a run.
+ * <p>Runs after the tiers or the tier settings change ({@link RetierTask}), and for one member
+ * after an order earns or is reversed ({@link #refreshMember}). A run is safe to repeat: a member
+ * whose tier is already right is left alone. While tiers are off nothing is changed; the rules
+ * ignore tiers then, and turning them on schedules a run.
  */
 @Service
 public class TierRefresh {
@@ -78,10 +79,7 @@ public class TierRefresh {
       return 0;
     }
     Instant now = clock.instant();
-    Map<UUID, Tier> reachable =
-        tiers.findByArchivedAtIsNullAndActiveTrue().stream()
-            .map(LoyaltyTier::toTier)
-            .collect(Collectors.toUnmodifiableMap(Tier::id, Function.identity()));
+    Map<UUID, Tier> reachable = reachable();
     Instant since = terms.qualifyingSince(now).orElse(Instant.EPOCH);
     int changed = 0;
     UUID after = null;
@@ -96,18 +94,9 @@ public class TierRefresh {
                         .map(member -> plan(member, reachable, now))
                         .flatMap(Optional::stream)
                         .toList();
-                // One statement each for the moves and the changes, so the batch holds its row
-                // locks for a few round trips rather than two per member.
-                members.moveAll(
-                    plans.stream()
-                        .filter(Plan::moves)
-                        .map(plan -> new MemberTiers.Move(plan.memberId(), plan.reachedId()))
-                        .toList());
-                List<MemberTiers.Change> changes =
-                    plans.stream().map(Plan::change).flatMap(Optional::stream).toList();
-                members.recordChanges(changes);
+                int changes = apply(plans);
                 return new Batch(
-                    page.isEmpty() ? null : page.getLast().memberId(), page.size(), changes.size());
+                    page.isEmpty() ? null : page.getLast().memberId(), page.size(), changes);
               }));
       changed += batch.changed();
       if (batch.size() < BATCH) {
@@ -117,6 +106,51 @@ public class TierRefresh {
     }
     LOG.atInfo().setMessage("Loyalty tiers refreshed").addKeyValue("items", changed).log();
     return changed;
+  }
+
+  /**
+   * Refreshes one member whose qualifying points just moved, such as after an order earned or was
+   * reversed, in the caller's transaction, so the points and the tier commit together.
+   *
+   * @param memberId the member
+   * @return whether their tier in force changed
+   */
+  boolean refreshMember(UUID memberId) {
+    ProgramTerms terms =
+        settings.findCurrent().map(LoyaltySettings::terms).orElse(ProgramTerms.DEFAULTS);
+    if (!terms.tiersEnabled()) {
+      return false;
+    }
+    Instant now = clock.instant();
+    return members
+        .one(memberId, terms.qualifyingSince(now).orElse(Instant.EPOCH))
+        .flatMap(member -> plan(member, reachable(), now))
+        .map(plan -> apply(List.of(plan)) > 0)
+        .orElse(false);
+  }
+
+  /**
+   * Writes the plans: one statement each for the moves and the changes, so a batch holds its row
+   * locks for a few round trips rather than two per member.
+   *
+   * @return how many tiers in force changed
+   */
+  private int apply(List<Plan> plans) {
+    members.moveAll(
+        plans.stream()
+            .filter(Plan::moves)
+            .map(plan -> new MemberTiers.Move(plan.memberId(), plan.reachedId()))
+            .toList());
+    List<MemberTiers.Change> changes =
+        plans.stream().map(Plan::change).flatMap(Optional::stream).toList();
+    members.recordChanges(changes);
+    return changes.size();
+  }
+
+  private Map<UUID, Tier> reachable() {
+    return tiers.findByArchivedAtIsNullAndActiveTrue().stream()
+        .map(LoyaltyTier::toTier)
+        .collect(Collectors.toUnmodifiableMap(Tier::id, Function.identity()));
   }
 
   /** One batch's outcome: its last member, its size and how many tiers in force changed. */
