@@ -68,6 +68,7 @@ public class UserManagementController {
    * @param role only users with this role
    * @param status only users in this status
    * @param q only users whose name or email contains this text
+   * @param invited only users whose invitation is pending, or only those without one
    * @param pageable the page; {@code name}, {@code email} or {@code createdAt} may be sorted on
    * @return a page of users
    */
@@ -80,10 +81,16 @@ public class UserManagementController {
       @RequestParam(required = false) UserStatus status,
       @Parameter(description = "Text in the name or email") @RequestParam(required = false)
           String q,
+      @Parameter(description = "Only people whose invitation is pending, or only those without one")
+          @RequestParam(required = false)
+          Boolean invited,
       @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
     return new PagedModel<>(
         staff
-            .list(callerId(accessToken), new UserSearch(role, status, q), SORTABLE.apply(pageable))
+            .list(
+                callerId(accessToken),
+                new UserSearch(role, status, q, invited),
+                SORTABLE.apply(pageable))
             .map(AdminUserResponse::of));
   }
 

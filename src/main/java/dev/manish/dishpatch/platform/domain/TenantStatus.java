@@ -7,5 +7,8 @@ public enum TenantStatus {
   ACTIVE,
 
   /** Requests for the tenant are refused with 403; its data is kept. */
-  SUSPENDED
+  SUSPENDED,
+
+  /** Closed for good; its records are kept, and no request reaches it. */
+  ARCHIVED
 }
