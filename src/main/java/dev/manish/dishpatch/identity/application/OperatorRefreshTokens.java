@@ -123,6 +123,17 @@ public class OperatorRefreshTokens {
   }
 
   /**
+   * When a session started, which is when its operator entered their authenticator code.
+   *
+   * @param familyId the session
+   * @return the start, or empty for an unknown session
+   */
+  @Transactional(readOnly = true)
+  public Optional<Instant> startedAt(UUID familyId) {
+    return tokens.findStartOfFamily(familyId);
+  }
+
+  /**
    * Ends the session a token belongs to; an unknown token is ignored.
    *
    * @param value the token value from the cookie

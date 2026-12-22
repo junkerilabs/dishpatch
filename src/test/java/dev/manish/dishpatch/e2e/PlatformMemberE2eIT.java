@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.Mailbox;
@@ -26,7 +27,11 @@ class PlatformMemberE2eIT extends ApiE2eTest {
   void operator_invitesFirstOwner_whoJoinsAndSignsIn() {
     String operatorEmail = newEmail();
     operators.saveAndFlush(
-        new Operator(operatorEmail, passwordEncoder.encode(PASSWORD), TestData.fullName()));
+        new Operator(
+            operatorEmail,
+            passwordEncoder.encode(PASSWORD),
+            TestData.fullName(),
+            OperatorRole.ADMIN));
     Tenant tenant = newTenant();
     ApiSession operator = browser(tenant);
     operator.signInAsOperator(operatorEmail, PASSWORD);

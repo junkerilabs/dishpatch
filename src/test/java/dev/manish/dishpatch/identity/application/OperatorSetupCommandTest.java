@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.support.TestData;
 import java.io.Console;
 import java.io.UncheckedIOException;
@@ -31,13 +32,13 @@ class OperatorSetupCommandTest {
     String name = TestData.fullName();
     String password = TestData.password();
     Path secret = Files.writeString(dir.resolve("password"), "%s%n".formatted(password));
-    given(setup.create(email, name, password, true))
-        .willReturn(new Operator(email, "{noop}x", name));
+    given(setup.create(email, name, password, true, OperatorRole.BILLING))
+        .willReturn(new Operator(email, "{noop}x", name, OperatorRole.ADMIN));
 
-    command(new OperatorSetupProperties(email, name, secret, true), null)
+    command(new OperatorSetupProperties(email, name, secret, true, OperatorRole.BILLING), null)
         .run(new DefaultApplicationArguments());
 
-    verify(setup).create(email, name, password, true);
+    verify(setup).create(email, name, password, true, OperatorRole.BILLING);
     verify(context).close();
   }
 
@@ -95,6 +96,6 @@ class OperatorSetupCommandTest {
   }
 
   private static OperatorSetupProperties properties(Path file) {
-    return new OperatorSetupProperties(TestData.email(), TestData.fullName(), file, false);
+    return new OperatorSetupProperties(TestData.email(), TestData.fullName(), file, false, null);
   }
 }

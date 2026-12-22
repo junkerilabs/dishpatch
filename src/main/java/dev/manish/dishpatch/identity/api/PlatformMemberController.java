@@ -102,6 +102,7 @@ public class PlatformMemberController {
    * @return the invited person
    */
   @PostMapping("/invitations")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "inviteTenantMember", summary = "Invite a person to a tenant")
   @ApiResponse(
       responseCode = "201",
@@ -136,6 +137,7 @@ public class PlatformMemberController {
    * @return the person
    */
   @PostMapping("/{userId}/invitation")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "resendTenantInvitation", summary = "Send an invitation again")
   @ApiResponse(
       responseCode = "200",
@@ -155,6 +157,7 @@ public class PlatformMemberController {
    * @return no content
    */
   @DeleteMapping("/{userId}/invitation")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "revokeTenantInvitation", summary = "Withdraw an invitation")
   @ApiResponse(responseCode = "204", description = "No Content")
   @InvitationNotPendingResponse
@@ -178,6 +181,7 @@ public class PlatformMemberController {
    * @return the person
    */
   @PutMapping("/{userId}/role")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "changeTenantMemberRole", summary = "Change a person's role")
   @ApiResponse(
       responseCode = "200",

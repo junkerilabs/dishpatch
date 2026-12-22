@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
@@ -22,6 +23,8 @@ import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -84,7 +87,11 @@ class OperatorSignInIT {
     jdbc = JdbcClient.create(dataSource);
     operator =
         operators.saveAndFlush(
-            new Operator(TestData.email(), passwordEncoder.encode(OPERATOR_PASSWORD), "Olga"));
+            new Operator(
+                TestData.email(),
+                passwordEncoder.encode(OPERATOR_PASSWORD),
+                "Olga",
+                OperatorRole.ADMIN));
   }
 
   @AfterEach
@@ -129,7 +136,7 @@ class OperatorSignInIT {
     Map<?, ?> claims = claims(accessToken);
     assertThat(claims.get("aud")).isEqualTo("operator");
     assertThat(claims.get("sub")).isEqualTo(operator.getId().toString());
-    assertThat(claims.get("roles")).isEqualTo(List.of("OPERATOR"));
+    assertThat(claims.get("roles")).isEqualTo(List.of("OPERATOR", "OPERATOR_ADMIN"));
     assertThat(claims.get("amr")).isEqualTo(List.of("pwd", "otp"));
     assertThat(claims.containsKey("tenant")).isFalse();
     assertThat(((Number) claims.get("exp")).longValue() - ((Number) claims.get("iat")).longValue())
@@ -356,7 +363,8 @@ class OperatorSignInIT {
         refreshCookie(
             secondStep("/enrolment/confirm", passwordStep, enrol(passwordStep).nextCode()));
     UUID colleague = UUID.randomUUID();
-    String colleagueToken = tokens.issueForOperator(colleague, List.of("OPERATOR")).value();
+    String colleagueToken =
+        tokens.issueForOperator(colleague, List.of("OPERATOR", "OPERATOR_ADMIN")).value();
 
     mvc.perform(
             delete("/api/v1/platform/operators/{id}/totp", operator.getId())
@@ -387,7 +395,8 @@ class OperatorSignInIT {
 
   @Test
   void reset_ofOwnAuthenticator_isRefused() throws Exception {
-    String own = tokens.issueForOperator(operator.getId(), List.of("OPERATOR")).value();
+    String own =
+        tokens.issueForOperator(operator.getId(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
 
     mvc.perform(
             delete("/api/v1/platform/operators/{id}/totp", operator.getId())
@@ -584,6 +593,93 @@ class OperatorSignInIT {
                 .query(Boolean.class)
                 .single())
         .isTrue();
+  }
+
+  @Test
+  void stepUp_freshCodeOpensSensitiveActionsWithoutTouchingTheSession() throws Exception {
+    AuthenticatorApp app = signInFirstTime();
+    String oldCode =
+        tokens
+            .issueForOperator(
+                operator.getId(),
+                OperatorRole.ADMIN.tokenRoles(),
+                Instant.now().minus(Duration.ofMinutes(6)))
+            .value();
+
+    resetSomeone(oldCode)
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("STEP_UP_REQUIRED"));
+
+    MvcResult stepped =
+        secondStep("/step-up", oldCode, app.nextCode()).andExpect(status().isOk()).andReturn();
+    assertThat(stepped.getResponse().getHeader("Set-Cookie")).isNull();
+    String fresh = accessToken(stepped);
+    assertThat(((Number) claims(fresh).get("auth_time")).longValue())
+        .isGreaterThan(Instant.now().minus(Duration.ofMinutes(1)).getEpochSecond());
+    // Past the security rules: the operator to reset does not exist.
+    resetSomeone(fresh).andExpect(status().isNotFound());
+    assertThat(actions()).contains("OPERATOR_STEPPED_UP");
+    refresh(lastSession).andExpect(status().isOk());
+  }
+
+  @Test
+  void stepUp_wrongCodeCounts_andPasswordStepTokenIsRefused() throws Exception {
+    signInFirstTime();
+    String signedIn =
+        tokens.issueForOperator(operator.getId(), OperatorRole.ADMIN.tokenRoles()).value();
+
+    secondStep("/step-up", signedIn, TestData.digits(6))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
+    assertThat(failedLoginCount()).isOne();
+    assertThat(actions()).endsWith("OPERATOR_STEP_UP_FAILED");
+
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/step-up", passwordStep, TestData.digits(6)).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void refresh_keepsTheSessionsCodeTimeAndReadsTheRoleAgain() throws Exception {
+    signInFirstTime();
+    Instant sessionStart = Instant.now().minus(Duration.ofMinutes(10));
+    jdbc.sql("update operator_refresh_tokens set created_at = ? where operator_id = ?")
+        .param(OffsetDateTime.ofInstant(sessionStart, ZoneOffset.UTC))
+        .param(operator.getId())
+        .update();
+    jdbc.sql("update platform_operators set role = 'SUPPORT' where id = ?")
+        .param(operator.getId())
+        .update();
+
+    String refreshed = accessToken(refresh(lastSession).andExpect(status().isOk()).andReturn());
+
+    Map<?, ?> claims = claims(refreshed);
+    assertThat(((Number) claims.get("auth_time")).longValue())
+        .isEqualTo(sessionStart.getEpochSecond());
+    assertThat(claims.get("roles")).isEqualTo(List.of("OPERATOR", "OPERATOR_SUPPORT"));
+    mvc.perform(get("/api/v1/platform/plans").header("Authorization", bearer(refreshed)))
+        .andExpect(status().isOk());
+    mvc.perform(
+            post("/api/v1/platform/plans")
+                .with(csrf())
+                .header("Authorization", bearer(refreshed))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+  }
+
+  private ResultActions resetSomeone(String token) throws Exception {
+    return mvc.perform(
+        delete("/api/v1/platform/operators/{id}/totp", UUID.randomUUID())
+            .with(csrf())
+            .header("Authorization", bearer(token)));
+  }
+
+  private int failedLoginCount() {
+    return jdbc.sql("select failed_login_count from platform_operators where id = ?")
+        .param(operator.getId())
+        .query(Integer.class)
+        .single();
   }
 
   private ResultActions login(String email, String password) throws Exception {

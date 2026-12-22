@@ -47,6 +47,16 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   boolean existsByFamilyIdAndSecondStepPassedTrue(UUID familyId);
 
   /**
+   * When a family's session started: when its first token was issued, right after the operator
+   * entered their authenticator code.
+   *
+   * @param familyId the family
+   * @return the start, or empty for an unknown family
+   */
+  @Query("select min(t.createdAt) from OperatorRefreshToken t where t.familyId = :familyId")
+  Optional<Instant> findStartOfFamily(UUID familyId);
+
+  /**
    * Revokes every live token in a family.
    *
    * @param familyId the family

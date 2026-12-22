@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
@@ -95,8 +96,8 @@ class OperatorSetupIT {
     create(TestData.email(), true);
 
     assertThatIllegalStateException()
-        .isThrownBy(
-            () -> setup.create(TestData.email(), TestData.fullName(), OPERATOR_PASSWORD, false))
+        .isThrownBy(() ->
+            setup.create(TestData.email(), TestData.fullName(), OPERATOR_PASSWORD, false, null))
         .withMessageContaining("force");
   }
 
@@ -104,12 +105,26 @@ class OperatorSetupIT {
   void create_weakPassword_isRefusedByThePasswordRules() {
     String tooShort = TestData.password().substring(0, PasswordPolicy.MIN_LENGTH - 1);
 
-    assertThatThrownBy(() -> setup.create(TestData.email(), TestData.fullName(), tooShort, true))
+    assertThatThrownBy(
+            () -> setup.create(TestData.email(), TestData.fullName(), tooShort, true, null))
         .isInstanceOf(DomainException.class);
   }
 
+  @Test
+  void create_laterOperator_getsTheLeastRoleUnlessOneIsGiven() {
+    create(TestData.email(), true);
+
+    assertThat(create(TestData.email(), true).getRole()).isEqualTo(OperatorRole.SUPPORT);
+    assertThat(create(TestData.email(), true, OperatorRole.BILLING).getRole())
+        .isEqualTo(OperatorRole.BILLING);
+  }
+
   private Operator create(String email, boolean force) {
-    Operator operator = setup.create(email, TestData.fullName(), OPERATOR_PASSWORD, force);
+    return create(email, force, null);
+  }
+
+  private Operator create(String email, boolean force, OperatorRole role) {
+    Operator operator = setup.create(email, TestData.fullName(), OPERATOR_PASSWORD, force, role);
     created.add(operator.getId());
     return operator;
   }

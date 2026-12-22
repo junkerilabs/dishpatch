@@ -110,7 +110,7 @@ public class PlatformFeeController {
    * @return the tier and its {@code ETag}
    */
   @PostMapping(TIERS)
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(operationId = "addPlatformFeeTier", summary = "Add a Dishpatch fee tier")
   @ApiResponse(
       responseCode = "201",
@@ -138,7 +138,7 @@ public class PlatformFeeController {
    * @return the tier and its new {@code ETag}
    */
   @PutMapping(TIERS + "/{id}")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changePlatformFeeTier",
       summary = "Correct a Dishpatch fee tier that has not taken effect")
@@ -177,7 +177,7 @@ public class PlatformFeeController {
    * @return the rate and its {@code ETag}
    */
   @PostMapping(RATES)
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(operationId = "addProcessingRate", summary = "Add a platform processing rate")
   @ApiResponse(
       responseCode = "201",
@@ -202,7 +202,7 @@ public class PlatformFeeController {
    * @return the rate and its new {@code ETag}
    */
   @PutMapping(RATES + "/{id}")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changeProcessingRate",
       summary = "Correct a platform processing rate that has not taken effect")
@@ -224,7 +224,7 @@ public class PlatformFeeController {
    * @return the rate and its {@code ETag}
    */
   @PostMapping(LOCATION_RATES)
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "addLocationProcessingRate",
       summary = "Add a processing rate agreed for one location")
@@ -261,7 +261,7 @@ public class PlatformFeeController {
    * @return the rate and its new {@code ETag}
    */
   @PutMapping(LOCATION_RATES + "/{id}")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changeLocationProcessingRate",
       summary = "Correct a location's processing rate that has not taken effect")
