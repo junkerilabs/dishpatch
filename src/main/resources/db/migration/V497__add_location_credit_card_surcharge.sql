@@ -22,3 +22,16 @@ ALTER TABLE locations ADD COLUMN surcharge_acknowledged_by uuid;
 ALTER TABLE locations
     ADD CONSTRAINT ck_locations_cost_of_acceptance_rate
         CHECK (cost_of_acceptance_rate >= 0 AND cost_of_acceptance_rate < 1);
+
+-- Orders keep the fee payer they were placed with (KAN-230), so they take the new name too.
+ALTER TABLE orders DROP CONSTRAINT ck_orders_fee_payer;
+
+UPDATE orders
+SET fee_payer = 'CUSTOMER_SERVICE_FEE_AND_SURCHARGE'
+WHERE fee_payer = 'CUSTOMER_ALL';
+
+ALTER TABLE orders
+    ADD CONSTRAINT ck_orders_fee_payer
+        CHECK (fee_payer IN (
+            'RESTAURANT', 'CUSTOMER_PLATFORM_FEE', 'CUSTOMER_SERVICE_FEE_AND_SURCHARGE'
+        ));

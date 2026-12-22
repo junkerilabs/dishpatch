@@ -1,10 +1,12 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
@@ -36,6 +38,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -48,9 +51,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * platform switch is on, the location's state allows surcharging, the operator has recorded the
  * date the processor and card-network notice was completed, and the owner has acknowledged the gap.
  * A location on option 3 whose state stops allowing it is treated as option 2.
+ *
+ * <p>Checkout reads an order's fees here (KAN-230).
  */
 @Service
-public class LocationFees {
+public class LocationFees implements LocationOrderFees {
 
   /** The order the preview prices, as the plan compares the options. */
   static final BigDecimal PREVIEW_ORDER = new BigDecimal("40.00");
@@ -65,6 +70,7 @@ public class LocationFees {
   static final String GAP_ACKNOWLEDGED = "LOCATION_SURCHARGE_GAP_ACKNOWLEDGED";
 
   private final LocationRepository locations;
+  private final LocationSubscriptionRepository subscriptions;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
@@ -75,6 +81,7 @@ public class LocationFees {
    * Creates the service.
    *
    * @param locations the locations
+   * @param subscriptions the locations' plans
    * @param schedules the fee tiers and processing rates in effect
    * @param properties whether option 3 may be chosen, and the surcharge rules
    * @param events publishes audit events
@@ -83,12 +90,14 @@ public class LocationFees {
    */
   public LocationFees(
       LocationRepository locations,
+      LocationSubscriptionRepository subscriptions,
       FeeSchedules schedules,
       FeeProperties properties,
       ApplicationEventPublisher events,
       TransactionTemplate transactions,
       Clock clock) {
     this.locations = locations;
+    this.subscriptions = subscriptions;
     this.schedules = schedules;
     this.properties = properties;
     this.events = events;
@@ -198,6 +207,26 @@ public class LocationFees {
         tiers(location),
         surcharge(location),
         previews(location, List.of(FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE)));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public OrderFees fees(UUID locationId, Money foodSubtotal, Money baseTotal, boolean card) {
+    Location location = load(locationId);
+    UUID tenantId = TenantContext.require();
+    Instant now = clock.instant();
+    DishpatchFee fee =
+        schedules.dishpatchFee(tenantId, locationId, foodSubtotal, baseTotal, card, now);
+    ProcessingFee rate =
+        card
+            ? schedules.processingFee(
+                tenantId, locationId, FeeSchedules.CARD, baseTotal.currency(), now)
+            : new ProcessingFee(BigDecimal.ZERO, Money.zero(baseTotal.currency()));
+    return new OrderFees(
+        ServiceFees.calculate(effectiveFeePayer(location), fee, rate, baseTotal),
+        subscriptions
+            .findByLocationId(locationId)
+            .map(subscription -> subscription.getBilling().planId()));
   }
 
   private FeeSetting setting(Location location) {

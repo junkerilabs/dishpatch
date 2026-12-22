@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.application.LocationFees.FeeChange;
 import dev.manish.dishpatch.location.application.LocationFees.FeePreview;
 import dev.manish.dishpatch.location.application.LocationFees.FeeSetting;
@@ -16,9 +18,13 @@ import dev.manish.dishpatch.location.application.LocationFees.Option;
 import dev.manish.dishpatch.location.application.LocationFees.OwnerFees;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.domain.LocationSubscription;
+import dev.manish.dishpatch.location.domain.LocationSubscription.Billing;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.domain.SubscriptionStatus;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
@@ -63,6 +69,8 @@ class LocationFeesTest {
   private static final FeePayer OPTION_THREE = FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE;
 
   private final LocationRepository locations = mock(LocationRepository.class);
+  private final LocationSubscriptionRepository subscriptions =
+      mock(LocationSubscriptionRepository.class);
   private final FeeSchedules schedules = mock(FeeSchedules.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final TransactionTemplate transactions = mock(TransactionTemplate.class);
@@ -292,9 +300,51 @@ class LocationFeesTest {
         payer, setup.noticeCompletedOn().orElse(null), setup.costOfAcceptance().orElse(null));
   }
 
+  @Test
+  @SuppressWarnings("try")
+  void cardOrders_payTheLocationsFees_andKeepItsPlan() {
+    UUID plan = UUID.randomUUID();
+    LocationSubscription subscription = mock(LocationSubscription.class);
+    when(subscription.getBilling())
+        .thenReturn(new Billing(plan, SubscriptionStatus.ACTIVE, null, null, null));
+    when(subscriptions.findByLocationId(LOCATION)).thenReturn(Optional.of(subscription));
+    when(schedules.dishpatchFee(TENANT, LOCATION, usd("20.00"), usd("25.60"), true, NOW))
+        .thenReturn(DishpatchFee.of(usd("1.00")));
+
+    OrderFees orderFees;
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true);
+    }
+
+    assertThat(orderFees.breakdown().payer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+    assertThat(orderFees.breakdown().serviceFee()).isEqualTo(usd("1.00"));
+    assertThat(orderFees.breakdown().dishpatchFee()).isEqualTo(usd("1.00"));
+    assertThat(orderFees.breakdown().processing().rate()).isEqualByComparingTo("0.029");
+    assertThat(orderFees.planId()).contains(plan);
+  }
+
+  @Test
+  @SuppressWarnings("try")
+  void cashOrders_oweNoOnlineFee_andNeedNoProcessingRate() {
+    when(schedules.dishpatchFee(TENANT, LOCATION, usd("20.00"), usd("25.60"), false, NOW))
+        .thenReturn(DishpatchFee.none(DishpatchFee.NoFee.CASH, usd("0.00")));
+
+    OrderFees orderFees;
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), false);
+    }
+
+    assertThat(orderFees.breakdown().serviceFee()).isEqualTo(usd("0.00"));
+    assertThat(orderFees.breakdown().noDishpatchFee()).contains(DishpatchFee.NoFee.CASH);
+    assertThat(orderFees.breakdown().estimatedProcessingFee()).isEqualTo(usd("0.00"));
+    assertThat(orderFees.planId()).isEmpty();
+    verify(schedules, never()).processingFee(any(), any(), any(), any(), any());
+  }
+
   private LocationFees fees(boolean optionThree) {
     return new LocationFees(
         locations,
+        subscriptions,
         schedules,
         new FeeProperties(
             optionThree,
