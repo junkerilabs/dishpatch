@@ -205,6 +205,12 @@ class AuthorizationMatrixIT {
       """
           .formatted(UUID.randomUUID());
 
+  /** A loyalty member's birthday that passes validation. */
+  private static final String LOYALTY_BIRTHDAY =
+      """
+      {"month": 7, "day": 14}
+      """;
+
   /** A loyalty tier that passes validation. */
   private static final String LOYALTY_TIER =
       """
@@ -756,6 +762,7 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, LOYALTY + "/me", CUSTOMERS),
           new Endpoint(HttpMethod.POST, LOYALTY + "/me/join", CUSTOMERS),
           new Endpoint(HttpMethod.POST, LOYALTY + "/me/leave", CUSTOMERS),
+          new Endpoint(HttpMethod.PUT, LOYALTY + "/me/birthday", CUSTOMERS, LOYALTY_BIRTHDAY),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/transactions", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members", MANAGERS),

@@ -103,6 +103,19 @@ class LoyaltyMemberE2eIT extends ApiE2eTest {
         .jsonPath("$.rewards[0].unlocked")
         .isEqualTo(true);
     customer
+        .send(
+            HttpMethod.PUT,
+            "%s/me/birthday".formatted(LOYALTY),
+            Map.of("month", 7, "day", 14),
+            headers -> {})
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.birthMonth")
+        .isEqualTo(7)
+        .jsonPath("$.birthDay")
+        .isEqualTo(14);
+    customer
         .post(LOYALTY + "/me/leave", null)
         .expectStatus()
         .isOk()
