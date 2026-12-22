@@ -25,4 +25,13 @@ public interface OrderStatusChangeRepository extends Repository<OrderStatusChang
    * @return the entries
    */
   List<OrderStatusChange> findByOrderIdOrderByChangedAtAscIdAsc(UUID orderId, Limit limit);
+
+  /**
+   * An order's latest history, newest first, so a limit keeps the latest entries.
+   *
+   * @param orderId the order
+   * @param limit the most entries to return
+   * @return the entries
+   */
+  List<OrderStatusChange> findByOrderIdOrderByChangedAtDescIdDesc(UUID orderId, Limit limit);
 }

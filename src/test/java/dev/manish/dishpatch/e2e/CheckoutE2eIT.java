@@ -1,0 +1,251 @@
+package dev.manish.dishpatch.e2e;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.OpeningWindow;
+import dev.manish.dishpatch.location.domain.OrderingRules;
+import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
+import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
+import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
+import dev.manish.dishpatch.order.OrderMenu;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
+import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
+import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.Currency;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Placing orders over real HTTP (KAN-193): a guest's order is placed once whatever the retries, a
+ * signed-in customer's shows in their order list, and staff, missing keys and wrong details are
+ * refused.
+ */
+class CheckoutE2eIT extends ApiE2eTest {
+
+  @Autowired private LocationRepository locations;
+  @Autowired private MenuCategoryRepository categories;
+  @Autowired private MenuItemRepository items;
+  @Autowired private ModifierGroupRepository groups;
+  @Autowired private TransactionTemplate transactions;
+
+  private Tenant tenant;
+  private UUID location;
+  private OrderMenu menu;
+
+  @BeforeEach
+  void openLocationWithMenu() {
+    tenant = newTenant();
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              location = locations.save(openLocation()).getId();
+              menu = OrderMenu.save(categories, items, groups);
+              return null;
+            }));
+  }
+
+  @Test
+  void guest_placesOneOrder_whateverTheRetries() {
+    String email = TestData.email();
+    Map<String, Object> body = guestOrder(email);
+    ApiSession guest = browser(tenant);
+
+    byte[] first =
+        place(guest, "retry-1", body)
+            .expectStatus()
+            .isCreated()
+            .expectHeader()
+            .doesNotExist(IdempotentResponse.REPLAYED_HEADER)
+            .expectBody()
+            .jsonPath("$.orderNumber")
+            .isEqualTo("MS-1")
+            .jsonPath("$.status")
+            .isEqualTo("PENDING")
+            .jsonPath("$.guest.email")
+            .isEqualTo(email)
+            .jsonPath("$.lines.length()")
+            .isEqualTo(2)
+            .jsonPath("$.totals.total")
+            .isEqualTo("26.62")
+            .returnResult()
+            .getResponseBody();
+    String id = JsonMapper.shared().readTree(first).get("id").asString();
+
+    place(guest, "retry-1", body)
+        .expectStatus()
+        .isCreated()
+        .expectHeader()
+        .valueEquals(IdempotentResponse.REPLAYED_HEADER, "true")
+        .expectBody()
+        .jsonPath("$.id")
+        .isEqualTo(id);
+    Map<String, Object> changed = new HashMap<>(body);
+    changed.put("tip", "5.00");
+    place(guest, "retry-1", changed)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    place(guest, "retry-2", body)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.orderNumber")
+        .isEqualTo("MS-2");
+  }
+
+  @Test
+  void customer_placesOrder_andFindsItInTheirList() {
+    String email = newEmail();
+    saveUser(tenant, email, Role.CUSTOMER);
+    ApiSession customer = browser(tenant);
+    customer.signIn(email, PASSWORD);
+    Map<String, Object> body = new HashMap<>(guestOrder(email));
+    body.remove("guest");
+
+    String id =
+        JsonMapper.shared()
+            .readTree(
+                place(customer, "cust-1", body)
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+            .get("id")
+            .asString();
+
+    JsonNode list =
+        JsonMapper.shared()
+            .readTree(
+                customer
+                    .get("/api/v1/orders")
+                    .expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody());
+    assertThat(list.get("orders").get(0).get("id").asString()).isEqualTo(id);
+    place(customer, "cust-2", guestOrder(email))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("GUEST_DETAILS_INVALID");
+  }
+
+  @Test
+  void staff_missingKeys_missingGuestDetails_andUntakenPaymentMethods_areRefused() {
+    String email = newEmail();
+    saveUser(tenant, email, Role.MANAGER);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    ApiSession guest = browser(tenant);
+    String guestEmail = TestData.email();
+
+    place(manager, "staff-1", guestOrder(guestEmail)).expectStatus().isForbidden();
+    guest
+        .post(path(), guestOrder(guestEmail))
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("IDEMPOTENCY_KEY_INVALID");
+    Map<String, Object> anonymous = new HashMap<>(guestOrder(guestEmail));
+    anonymous.remove("guest");
+    place(guest, "anon-1", anonymous)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("GUEST_DETAILS_INVALID");
+    Map<String, Object> cash = new HashMap<>(guestOrder(guestEmail));
+    cash.put("paymentMethod", "CASH_ON_PICKUP");
+    place(guest, "cash-1", cash)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENT_METHOD_NOT_ACCEPTED");
+    place(browser(newTenant()), "other-1", guestOrder(guestEmail)).expectStatus().isNotFound();
+  }
+
+  private ResponseSpec place(ApiSession session, String key, Map<String, Object> body) {
+    return session.send(
+        HttpMethod.POST, path(), body, headers -> headers.set(IdempotentRequest.HEADER, key));
+  }
+
+  private String path() {
+    return "/api/v1/locations/%s/orders".formatted(location);
+  }
+
+  /** Two burgers and a cola for pickup, paid online, with a tip: 21.50, tax 1.72, fee 1.00. */
+  private Map<String, Object> guestOrder(String email) {
+    return Map.of(
+        "fulfillment", "PICKUP",
+        "paymentMethod", "ONLINE",
+        "tip", "2.40",
+        "lines",
+            List.of(
+                Map.of(
+                    "itemId", menu.burgerId(), "quantity", 2, "specialInstructions", "No onions"),
+                Map.of("itemId", menu.colaId(), "quantity", 1)),
+        "guest", Map.of("name", TestData.fullName(), "email", email, "phone", "+12125550123"));
+  }
+
+  private static Location openLocation() {
+    Location location =
+        new Location(
+            "main-street",
+            "Main Street",
+            new PostalAddress("1 Main St", null, "New York", "NY", "10001", "US"),
+            "+12125550123",
+            ZoneId.of("America/New_York"),
+            Currency.getInstance("USD"),
+            "MS-");
+    // Open every hour of every day with no last-order buffer, so the test never meets closing time.
+    location.replaceWeeklyHours(
+        Arrays.stream(DayOfWeek.values())
+            .map(day -> new OpeningWindow(day, LocalTime.MIDNIGHT, LocalTime.MIDNIGHT))
+            .toList());
+    BigDecimal zero = new BigDecimal("0.00");
+    location.changeOrderingRules(
+        new OrderingRules(
+            new BigDecimal("0.08"),
+            new BigDecimal("1.00"),
+            new BigDecimal("4.00"),
+            zero,
+            null,
+            null,
+            30,
+            null,
+            null,
+            0,
+            true,
+            true));
+    return location;
+  }
+}
