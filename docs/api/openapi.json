@@ -2657,7 +2657,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/OperatorChangePasswordRequest"
+                "$ref" : "#/components/schemas/ChangePasswordRequest"
               }
             }
           },
