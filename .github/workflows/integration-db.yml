@@ -177,7 +177,9 @@ jobs:
         || format('integration-db-{0}', needs.pick.outputs.database) }}
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # A run usually takes 15 to 25 minutes, but at busy times a free server answers slowly and the
+    # same tests have taken over 40 minutes while passing. The limit only stops a run that hangs.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -283,8 +285,9 @@ jobs:
       # so only one context is kept open at a time: otherwise a cached context's background-task
       # scheduler picks up tasks another context queued and sends their mail to its own mail server.
       # One small pool at a time also keeps the run within the free plan's connection limit.
-      # Over the network the first start migrates from empty in about 10 seconds, so the app the
-      # OpenAPI export starts gets two minutes (240 checks, 500 ms apart) instead of the default 30s.
+      # Over the network the first start migrates from empty, which usually takes 30 to 60 seconds
+      # but took 174 on a slow free server (Dec 22), so the app the OpenAPI export starts gets five
+      # minutes (600 checks, 500 ms apart) instead of the default 30s.
       # That app stays up while the integration tests run and uses the same database, so its
       # scheduler polls once at startup and then not again for a day; otherwise it claims the tests'
       # queued mail and fails to send it to a mail server that isn't there.
@@ -295,7 +298,7 @@ jobs:
         run: >-
           ./mvnw -B -ntp verify
           -Dspring.test.context.cache.maxSize=1
-          -Dspring-boot.start.maxAttempts=240
+          -Dspring-boot.start.maxAttempts=600
           -Dspring-boot.run.jvmArguments=-Ddb-scheduler.polling-interval=1d
 
       # Masking covers logs, not artifact files: take the host out of the reports before upload.
