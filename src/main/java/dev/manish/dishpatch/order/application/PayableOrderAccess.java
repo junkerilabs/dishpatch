@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.order.domain.Order;
@@ -7,8 +9,17 @@ import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.pricing.RefundableOrder;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Instant;
+import java.util.Currency;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,9 +49,87 @@ class PayableOrderAccess implements PayableOrders {
   }
 
   @Override
+  @Transactional(readOnly = true)
+  public Optional<RefundableOrder> refundable(UUID orderId) {
+    return orders.findById(orderId).map(PayableOrderAccess::refundableFrom);
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaid(UUID orderId) {
     statuses.recordPaymentReceived(orderId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<PayableOrder> awaitingPaymentSince(Instant placedBefore, int limit) {
+    return orders.findAwaitingPaymentPlacedBefore(placedBefore, Limit.of(limit)).stream()
+        .map(PayableOrderAccess::payable)
+        .toList();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean cancelUnpaid(UUID orderId, String reason) {
+    PayableOrder order =
+        orders
+            .findById(orderId)
+            .map(PayableOrderAccess::payable)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    if (order.status() != OrderStatus.PENDING || !order.awaitingPayment()) {
+      return false;
+    }
+    statuses.changeBySystem(orderId, OrderStatus.CANCELLED, reason);
+    return true;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean startPreparingPaid(UUID orderId, String reason) {
+    Order order =
+        orders
+            .findById(orderId)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    if (order.getStatus() != OrderStatus.PENDING
+        || order.getPaymentStatus() != PaymentStatus.PAID) {
+      return false;
+    }
+    statuses.changeBySystem(orderId, OrderStatus.PREPARING, reason);
+    return true;
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void recordRefund(
+      UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
+    Order order =
+        orders
+            .findById(orderId)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    order.recordRefund(amount, units, paidBackInFull);
+    orders.saveAndFlush(order);
+  }
+
+  private static RefundableOrder refundableFrom(Order order) {
+    PriceBreakdown parts = order.getBreakdown();
+    Currency currency = order.getTotal().currency();
+    return new RefundableOrder(
+        parts.subtotal(),
+        parts.tax(),
+        parts.discount(),
+        order.getTotal(),
+        order.getRefundedAmount(),
+        order.getLines().stream()
+            .map(line ->
+                new RefundableOrder.Line(
+                    line.getId(),
+                    new Money(line.getUnitPrice(), currency),
+                    line.getQuantity(),
+                    line.getRefundedQuantity()))
+            .toList());
   }
 
   private static PayableOrder payable(Order order) {

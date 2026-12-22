@@ -1,0 +1,13 @@
+# Adds the broker's plain 1883 listener for printers that can't use TLS (KAN-205). Use it only
+# after the owner has signed off the risk, and only with the host's firewall limiting port 1883
+# to the restaurants' addresses:
+#   docker compose -f compose.yaml -f compose.plain-printers.yaml up -d
+# See docs/operations/environments.md, "Plain port for printers without TLS".
+services:
+  mosquitto:
+    environment:
+      MQTT_PLAIN_PRINTER_LISTENER: "true"
+    ports:
+      - "${MQTT_PLAIN_PRINTER_PORT:-1883}:1883"
+    volumes:
+      - ./mosquitto/printer-plain.conf:/mosquitto/config/printer-plain.conf:ro

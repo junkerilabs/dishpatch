@@ -1,0 +1,191 @@
+package dev.manish.dishpatch.e2e;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.OrderPaid;
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderStatusChanged;
+import dev.manish.dishpatch.payment.application.AbandonedOrderSweep;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.ScenarioColumns;
+import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TwoTenants;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
+import org.junit.jupiter.params.provider.CsvFileSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+
+/**
+ * The golden abandoned-order scenarios (KAN-108) against the database and a stubbed Stripe: the
+ * sweep picks unpaid online orders past the 12-hour limit and cancels them, marks paid and starts
+ * preparing the ones Stripe says succeeded, and leaves alone payments still going through.
+ */
+@RecordApplicationEvents
+class AbandonedOrderE2eIT extends ApiE2eTest {
+
+  private static final String ROWS = "/scenarios/order-states/abandoned-orders.csv";
+  // A row's age is set this much short of its minutes, so a row at exactly the limit is
+  // younger than it and a row one minute past is older. The sweep runs as at the same instant,
+  // so the time the test takes doesn't move a row across the limit.
+  private static final Duration SLACK = Duration.ofSeconds(30);
+
+  @Autowired private WireMockServer stripeApi;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private StripeStub.Orders stripeOrders;
+  @Autowired private AbandonedOrderSweep sweep;
+  @Autowired private DataSource dataSource;
+  @Autowired private ApplicationEvents events;
+
+  @AfterEach
+  void resetStripe() {
+    stripeApi.resetAll();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @CsvFileSource(resources = ROWS, numLinesToSkip = 1)
+  void abandonedOrders(ArgumentsAccessor row) {
+    ScenarioColumns columns = ScenarioColumns.of(ROWS);
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String status = upper(columns, row, "status");
+    String paymentStatus = upper(columns, row, "payment_status");
+    Instant now = Instant.now();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql(
+            """
+            update orders set payment_method = ?, status = ?, payment_status = ?, placed_at = ?
+            where id = ?
+            """)
+        .params(
+            upper(columns, row, "payment_method"),
+            status,
+            paymentStatus,
+            Timestamp.from(
+                now.minus(Duration.ofMinutes(Long.parseLong(columns.get(row, "age_minutes"))))
+                    .plus(SLACK)),
+            order)
+        .update();
+    String provider = columns.get(row, "provider_payment_status");
+    String intent = "pi_%s".formatted(TestData.hex(24));
+    if (!"none".equals(provider)) {
+      stripeOrders.started(
+          tenant,
+          order,
+          intent,
+          "PAID".equals(paymentStatus)
+              ? PaymentStatus.SUCCEEDED
+              : PaymentStatus.REQUIRES_PAYMENT_METHOD);
+      stubIntent(tenant, location, order, intent, provider);
+    }
+
+    TwoTenants.as(tenant, () -> sweep.sweep(now));
+
+    Map<String, Object> after =
+        jdbc.sql("select status, payment_status from orders where id = ?")
+            .param(order)
+            .query()
+            .singleRow();
+    String outcome = columns.get(row, "outcome");
+    if (!"PAID_AND_PREPARING".equals(outcome)) {
+      // No payment, so no card confirmation.
+      assertThat(paidEvents(order)).isZero();
+    }
+    switch (outcome) {
+      case "CANCELLED" -> {
+        assertThat(after).containsEntry("status", "CANCELLED");
+        stripeApi.verify(
+            "none".equals(provider) ? 0 : 1, postRequestedFor(urlPathEqualTo(cancelPath(intent))));
+      }
+      // The payment is verified with Stripe and recorded, and the order goes straight to
+      // preparing (product owner, Dec 20), as in the legacy job. The card confirmation waits for
+      // OrderPaid, published once; a second run changes nothing.
+      case "PAID_AND_PREPARING" -> {
+        assertThat(after)
+            .containsEntry("payment_status", "PAID")
+            .containsEntry("status", "PREPARING");
+        assertThat(paidEvents(order)).isOne();
+        TwoTenants.as(tenant, () -> sweep.sweep(now));
+        assertThat(
+                jdbc.sql("select status from orders where id = ?")
+                    .param(order)
+                    .query()
+                    .singleValue())
+            .isEqualTo("PREPARING");
+        assertThat(paidEvents(order)).isOne();
+        assertThat(
+                events.stream(OrderStatusChanged.class)
+                    .filter(change -> change.orderId().equals(order)))
+            .singleElement()
+            .extracting(OrderStatusChanged::to)
+            .isEqualTo(OrderStatus.PREPARING);
+      }
+      default -> {
+        assertThat(after)
+            .containsEntry("status", status)
+            .containsEntry("payment_status", paymentStatus);
+        stripeApi.verify(0, postRequestedFor(urlPathEqualTo(cancelPath(intent))));
+      }
+    }
+  }
+
+  private long paidEvents(UUID order) {
+    return events.stream(OrderPaid.class).filter(paid -> paid.orderId().equals(order)).count();
+  }
+
+  private void stubIntent(Tenant tenant, UUID location, UUID order, String intent, String status) {
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/payment_intents/%s".formatted(intent)))
+            .willReturn(json(intentBody(tenant, location, order, intent, status))));
+    stripeApi.stubFor(
+        post(urlPathEqualTo(cancelPath(intent)))
+            .willReturn(json(intentBody(tenant, location, order, intent, "canceled"))));
+  }
+
+  private static String intentBody(
+      Tenant tenant, UUID location, UUID order, String intent, String status) {
+    String body =
+        """
+        {"id":"%s","object":"payment_intent","amount":250,"currency":"usd","status":"%s",\
+        "metadata":{"tenantId":"%s","orderId":"%s","locationId":"%s"}}\
+        """;
+    return body.formatted(intent, status, tenant.getId(), order, location);
+  }
+
+  private static ResponseDefinitionBuilder json(String body) {
+    return aResponse().withHeader("Content-Type", "application/json").withBody(body);
+  }
+
+  private static String cancelPath(String intent) {
+    return "/v1/payment_intents/%s/cancel".formatted(intent);
+  }
+
+  private static String upper(ScenarioColumns columns, ArgumentsAccessor row, String column) {
+    return columns.get(row, column).toUpperCase(Locale.ROOT);
+  }
+}

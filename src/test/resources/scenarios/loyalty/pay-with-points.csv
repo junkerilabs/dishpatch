@@ -1,0 +1,8 @@
+scenario,description,verdict,after_coupon,balance,redeem_points,redeem_value,min_redeem_points,max_redeem_percent,expected_max_points,expected_max_value,source
+points-01,the percent cap limits the points to whole blocks,keep,40.00,1000,100,5.00,100,50,400,20.00,legacy code services/loyalty.service.ts maxRedeemable L166-245 and L452-466
+points-02,the balance limits the points to whole blocks,keep,40.00,250,100,5.00,100,50,200,10.00,legacy code services/loyalty.service.ts maxRedeemable L166-245 and L452-466
+points-03,less than one block of balance pays nothing,keep,40.00,99,100,5.00,100,50,0,0.00,legacy code services/loyalty.service.ts maxRedeemable L166-245 and L452-466
+points-04,a cap below one block's value pays nothing,keep,9.00,1000,100,5.00,100,50,0,0.00,legacy code services/loyalty.service.ts maxRedeemable L166-245 and L452-466
+points-05,a result below the minimum pays nothing,keep,40.00,250,100,5.00,300,50,0,0.00,legacy code services/loyalty.service.ts maxRedeemable L166-245 and L452-466
+points-06,small blocks round the cap down to whole blocks,keep,12.34,5000,100,0.50,100,100,2400,12.00,legacy code services/loyalty.service.ts maxRedeemable L166-245 and L452-466
+points-07,at 100 percent points can pay the whole subtotal,keep,15.00,1000,100,5.00,100,100,300,15.00,legacy code services/loyalty.service.ts maxRedeemable L166-245 and L452-466
