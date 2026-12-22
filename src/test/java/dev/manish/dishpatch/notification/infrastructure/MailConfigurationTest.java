@@ -46,11 +46,35 @@ class MailConfigurationTest {
   }
 
   @Test
+  void prod_starttlsRequiredButNotEnabled_failsToStart() {
+    MailProperties mail = starttls("smtp.example.com", "true");
+    mail.getProperties().put("mail.smtp.starttls.enable", "false");
+
+    assertThatIllegalStateException()
+        .isThrownBy(() -> configuration.smtpSenders(mail, safe(), prod()));
+  }
+
+  @Test
   void prod_stagingMailpitWithoutLogin_starts() {
     assertThat(
             configuration.smtpSenders(
-                starttls(MailConfiguration.STAGING_MAILPIT_HOST, "false"), safe(), prod()))
+                starttls(MailConfiguration.STAGING_MAILPIT_HOST, "false"), safe(), staging()))
         .isNotNull();
+  }
+
+  @Test
+  void prod_mailpitNameOutsideStaging_failsToStart() {
+    MockEnvironment production = prod();
+    production.setProperty(MailConfiguration.DEPLOY_ENVIRONMENT_PROPERTY, "production");
+
+    assertThatIllegalStateException()
+        .isThrownBy(() ->
+            configuration.smtpSenders(
+                starttls(MailConfiguration.STAGING_MAILPIT_HOST, "false"), safe(), production));
+    assertThatIllegalStateException()
+        .isThrownBy(() ->
+            configuration.smtpSenders(
+                starttls(MailConfiguration.STAGING_MAILPIT_HOST, "false"), safe(), prod()));
   }
 
   @Test
@@ -60,7 +84,7 @@ class MailConfigurationTest {
     mail.setPassword(TestData.password());
 
     assertThatIllegalStateException()
-        .isThrownBy(() -> configuration.smtpSenders(mail, safe(), prod()));
+        .isThrownBy(() -> configuration.smtpSenders(mail, safe(), staging()));
   }
 
   @Test
@@ -88,6 +112,12 @@ class MailConfigurationTest {
   private static MockEnvironment prod() {
     MockEnvironment environment = new MockEnvironment();
     environment.setActiveProfiles("prod");
+    return environment;
+  }
+
+  private static MockEnvironment staging() {
+    MockEnvironment environment = prod();
+    environment.setProperty(MailConfiguration.DEPLOY_ENVIRONMENT_PROPERTY, "staging");
     return environment;
   }
 }

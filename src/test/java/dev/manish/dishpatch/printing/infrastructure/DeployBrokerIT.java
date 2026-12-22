@@ -45,8 +45,9 @@ class DeployBrokerIT {
   private static final String PRINTER = "DEPLOYPRINTER1";
   private static final String OTHER_PRINTER = "DEPLOYPRINTER2";
   private static final String PRINTER_PASSWORD = TestData.password();
-  // The plain port's own password for the same printers (KAN-270).
+  // The plain port's own passwords for the same printers, one each (KAN-270).
   private static final String PLAIN_PASSWORD = TestData.password();
+  private static final String OTHER_PLAIN_PASSWORD = TestData.password();
   private static final char[] STORE_PASSWORD = TestData.password().toCharArray();
   private static final Duration QUIET = Duration.ofSeconds(1);
 
@@ -66,10 +67,18 @@ class DeployBrokerIT {
     Key key = keyStore.getKey("broker", STORE_PASSWORD);
     Files.writeString(privkey, pem("PRIVATE KEY", key.getEncoded()));
 
-    broker = brokerContainer(fullchain, privkey, false, PLAIN_PASSWORD);
+    broker = brokerContainer(fullchain, privkey, false, plainAccounts(PLAIN_PASSWORD));
     broker.start();
-    plainBroker = brokerContainer(fullchain, privkey, true, PLAIN_PASSWORD);
+    plainBroker = brokerContainer(fullchain, privkey, true, plainAccounts(PLAIN_PASSWORD));
     plainBroker.start();
+  }
+
+  /**
+   * Both printers' plain-port accounts: {@code printerPassword} for the first, its own for the
+   * other.
+   */
+  private static String plainAccounts(String printerPassword) {
+    return "%s:%s %s:%s".formatted(PRINTER, printerPassword, OTHER_PRINTER, OTHER_PLAIN_PASSWORD);
   }
 
   /**
@@ -77,7 +86,7 @@ class DeployBrokerIT {
    * deploy/compose.plain-printers.yaml adds the plain 1883 listener for printers.
    */
   private static GenericContainer<?> brokerContainer(
-      Path fullchain, Path privkey, boolean plainPrinters, String plainPassword) {
+      Path fullchain, Path privkey, boolean plainPrinters, String plainAccounts) {
     GenericContainer<?> container =
         new GenericContainer<>(MosquittoContainer.IMAGE)
             .withEnv("MQTT_WORKER_USERNAME", WORKER)
@@ -85,9 +94,7 @@ class DeployBrokerIT {
             .withEnv(
                 "MQTT_PRINTER_ACCOUNTS",
                 "%s:%s %s:%s".formatted(PRINTER, PRINTER_PASSWORD, OTHER_PRINTER, PRINTER_PASSWORD))
-            .withEnv(
-                "MQTT_PLAIN_PRINTER_ACCOUNTS",
-                "%s:%s %s:%s".formatted(PRINTER, plainPassword, OTHER_PRINTER, plainPassword))
+            .withEnv("MQTT_PLAIN_PRINTER_ACCOUNTS", plainAccounts)
             .withEnv("MQTT_PLAIN_PRINTER_LISTENER", String.valueOf(plainPrinters))
             .withCopyFileToContainer(
                 MountableFile.forHostPath("deploy/mosquitto/mosquitto.conf"),
@@ -214,8 +221,30 @@ class DeployBrokerIT {
   void plainAccount_reusingTlsPassword_stopsTheBroker() {
     Path fullchain = certificates.resolve("fullchain.pem");
     Path privkey = certificates.resolve("privkey.pem");
-    try (GenericContainer<?> reused = brokerContainer(fullchain, privkey, true, PRINTER_PASSWORD)) {
+    try (GenericContainer<?> reused =
+        brokerContainer(fullchain, privkey, true, plainAccounts(PRINTER_PASSWORD))) {
       assertThatThrownBy(reused::start).isInstanceOf(RuntimeException.class);
+    }
+  }
+
+  @Test
+  void plainAccounts_sharingOnePassword_stopTheBroker() {
+    Path fullchain = certificates.resolve("fullchain.pem");
+    Path privkey = certificates.resolve("privkey.pem");
+    try (GenericContainer<?> shared =
+        brokerContainer(fullchain, privkey, true, plainAccounts(OTHER_PLAIN_PASSWORD))) {
+      assertThatThrownBy(shared::start).isInstanceOf(RuntimeException.class);
+    }
+  }
+
+  @Test
+  void plainAccount_withTheWorkersName_stopsTheBroker() {
+    Path fullchain = certificates.resolve("fullchain.pem");
+    Path privkey = certificates.resolve("privkey.pem");
+    String accounts =
+        "%s %s:%s".formatted(plainAccounts(PLAIN_PASSWORD), WORKER, TestData.password());
+    try (GenericContainer<?> worker = brokerContainer(fullchain, privkey, true, accounts)) {
+      assertThatThrownBy(worker::start).isInstanceOf(RuntimeException.class);
     }
   }
 
@@ -225,7 +254,7 @@ class DeployBrokerIT {
     Mqtt3BlockingClient printer = plainClient(plainBroker, PRINTER);
     Mqtt3BlockingClient other = plainClient(plainBroker, OTHER_PRINTER);
     signIn(printer, PRINTER, PLAIN_PASSWORD);
-    signIn(other, OTHER_PRINTER, PLAIN_PASSWORD);
+    signIn(other, OTHER_PRINTER, OTHER_PLAIN_PASSWORD);
     try (Mqtt3Publishes workerInbox = worker.publishes(MqttGlobalPublishFilter.ALL);
         Mqtt3Publishes printerInbox = printer.publishes(MqttGlobalPublishFilter.ALL);
         Mqtt3Publishes otherInbox = other.publishes(MqttGlobalPublishFilter.ALL)) {

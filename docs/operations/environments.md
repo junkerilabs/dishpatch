@@ -214,8 +214,9 @@ can't connect on 8883, the broker can also listen for printers on plain MQTT, po
 - **Printers only, with their own passwords.** The plain listener has its own password file, built
   from `MQTT_PLAIN_PRINTER_ACCOUNTS` alone (KAN-270), so the worker can't sign in there and keeps
   using TLS. A password read off the plain port doesn't open the TLS port either: a printer on
-  the plain port gets a password no TLS account uses, and the broker refuses to start if a plain
-  password repeats a TLS or worker password. The topic rules are the same as on 8883, so a
+  the plain port gets a password no other account uses, and the broker refuses to start if a plain
+  password repeats a TLS, worker or other plain password, or a plain account takes the worker's
+  name. The topic rules are the same as on 8883, so a
   printer still reads only its own command topic.
 - **The risk.** On this port the printer's password and every kitchen ticket, including customer
   names, phone numbers and delivery addresses, cross the internet unencrypted. Someone who can

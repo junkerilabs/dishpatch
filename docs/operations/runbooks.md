@@ -129,7 +129,7 @@ shows ([environments](environments.md#printer-broker)).
    and the password from step 1. A printer that can't use TLS goes on the plain port only if it
    is already turned on and the restaurant's address is in the firewall rule
    ([environments](environments.md#plain-port-for-printers-without-tls)). Such a printer's pair
-   goes in `MQTT_PLAIN_PRINTER_ACCOUNTS` instead, with a password no TLS account uses (KAN-270).
+   goes in `MQTT_PLAIN_PRINTER_ACCOUNTS` instead, with a password no other account uses (KAN-270).
 3. **Signed in.** `dc logs --tail 50 mosquitto` shows the CPU id as a new client, and a heartbeat
    arrives about every 30 seconds.
 4. **The app.** Add the printer to the location by its CPU id (`POST
