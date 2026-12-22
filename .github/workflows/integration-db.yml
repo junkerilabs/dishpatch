@@ -110,17 +110,32 @@ jobs:
           count=${#servers[@]}
           declare -A load=()
           for server in "${servers[@]}"; do load[$server]=0; done
+          # Which server each recent run took, from its artifact; a re-run that picked again keeps
+          # only its newest choice. If the artifacts can't be read, runs count where the old rule
+          # put them.
+          declare -A picked=()
+          for server in "${servers[@]}"; do
+            ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=test-database-${server}&per_page=100" \
+              --jq '.artifacts[] | "\(.id) \(.workflow_run.id)"')" || continue
+            while read -r artifact run; do
+              [ -n "$run" ] || continue
+              if [ -z "${picked[$run]+set}" ] || [ "$artifact" -gt "${picked[$run]%% *}" ]; then
+                picked[$run]="$artifact $server"
+              fi
+            done <<< "$ids"
+          done
           # If the other runs can't be read, every server counts as empty and the number decides.
           runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/integration-db.yml/runs?per_page=100" \
             --jq ".workflow_runs[] | select(.status != \"completed\" and .id != ${GITHUB_RUN_ID})
-              | \"\(.id) \(.pull_requests[0].number // .run_number)\"")" \
+              | \"\\(.id) \\(.pull_requests[0].number // .run_number)\"")" \
             || { echo "::warning::Couldn't read the other runs, so the number picks the server."; runs=""; }
           while read -r id number; do
             [ -n "$id" ] || continue
-            server="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/artifacts" \
-              --jq '[.artifacts[].name | select(startswith("test-database-"))][0] // "" | ltrimstr("test-database-")' \
-              || true)"
-            [ -n "$server" ] || server="${servers[number % count]}"
+            if [ -n "${picked[$id]+set}" ]; then
+              server="${picked[$id]#* }"
+            else
+              server="${servers[number % count]}"
+            fi
             if [ -n "${load[$server]+set}" ]; then load[$server]=$(( load[$server] + 1 )); fi
           done <<< "$runs"
           database=""
@@ -138,13 +153,16 @@ jobs:
             for server in "${servers[@]}"; do echo "- ${server}: ${load[$server]} other runs unfinished"; done
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Only bookkeeping for later picks, so it can never fail the run. A re-run replaces it.
       - name: Record the server for later runs
         if: steps.pick.outputs.database != ''
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-database-${{ steps.pick.outputs.database }}
           path: ${{ runner.temp }}/test-database/server
           retention-days: 1
+          overwrite: true
 
   integration:
     # Still named for Aiven because the main ruleset requires this check by name
