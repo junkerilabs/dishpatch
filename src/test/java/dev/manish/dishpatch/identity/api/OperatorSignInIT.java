@@ -444,7 +444,31 @@ class OperatorSignInIT {
     Operator after = operators.findById(operator.getId()).orElseThrow();
     assertThat(after.getLockedUntil()).isEqualTo(locked.getLockedUntil());
     assertThat(after.getFailedLoginCount()).isEqualTo(locked.getFailedLoginCount());
-    assertThat(actions()).contains("OPERATOR_SIGN_IN_WHILE_LOCKED");
+    // The password is checked first, like any other attempt, so the wrong one is a plain failure
+    // and starts no new lock (KAN-240).
+    assertThat(actions()).endsWith("OPERATOR_SIGN_IN_FAILED");
+    assertThat(actions()).containsOnlyOnce("OPERATOR_LOCKED");
+  }
+
+  @Test
+  void wrongPasswordAfterTheLockRunsOut_locksAgainForTwiceAsLong() throws Exception {
+    for (int attempt = 0; attempt < 3; attempt++) {
+      login(operator.getEmail(), TestData.password()).andExpect(status().isUnauthorized());
+    }
+    jdbc.sql("update platform_operators set locked_until = ? where id = ?")
+        .params(OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(1), operator.getId())
+        .update();
+    // The time is taken before the request, so a slow run cannot make the check fail.
+    OffsetDateTime beforeWrongPassword = OffsetDateTime.now(ZoneOffset.UTC);
+
+    login(operator.getEmail(), TestData.password()).andExpect(status().isUnauthorized());
+
+    Operator after = operators.findById(operator.getId()).orElseThrow();
+    assertThat(after.getFailedLoginCount()).isEqualTo(4);
+    // The first lock lasts five minutes, so the second lasts ten.
+    assertThat(after.getLockedUntil())
+        .hasValueSatisfying(
+            until -> assertThat(until).isAfter(beforeWrongPassword.plusMinutes(9).toInstant()));
   }
 
   @Test
