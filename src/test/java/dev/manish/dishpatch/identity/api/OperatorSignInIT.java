@@ -522,18 +522,7 @@ class OperatorSignInIT {
     // rollback: the mark column is left out (KAN-244).
     UUID family = UUID.randomUUID();
     String value = TestData.secret("", 43);
-    jdbc.sql(
-            """
-            insert into operator_refresh_tokens (id, operator_id, family_id, token_hash, expires_at)
-            values (?, ?, ?, ?, ?)
-            """)
-        .params(
-            UUID.randomUUID(),
-            operator.getId(),
-            family,
-            sha256(value),
-            OffsetDateTime.now(ZoneOffset.UTC).plusHours(1))
-        .update();
+    insertUnmarkedToken(family, value);
 
     refresh(new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, value))
         .andExpect(status().isUnauthorized())
@@ -555,15 +544,69 @@ class OperatorSignInIT {
   }
 
   @Test
-  void refresh_afterOlderCodeRotatedTheSession_stillWorks() throws Exception {
+  void refresh_ofTokenOlderCodeRotated_endsTheWholeSession() throws Exception {
     signInFirstTime();
-    UUID family =
-        jdbc.sql("select family_id from operator_refresh_tokens where token_hash = ?")
-            .param(sha256(lastSession.getValue()))
-            .query(UUID.class)
-            .single();
+    UUID family = familyOf(lastSession);
     // Older code rotating a session started after both steps writes a row without the mark.
     String value = TestData.secret("", 43);
+    insertUnmarkedToken(family, value);
+
+    refresh(new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, value))
+        .andExpect(status().isUnauthorized());
+
+    assertThat(actions()).endsWith("OPERATOR_REFRESH_WITHOUT_SECOND_STEP");
+    refresh(lastSession).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void refresh_afterTheSessionsFirstTokensAreCleanedUp_stillWorks() throws Exception {
+    signInFirstTime();
+    Cookie first = lastSession;
+    Cookie second = refreshCookie(refresh(first).andExpect(status().isOk()));
+    // The nightly cleanup removes the session's first token once it expires.
+    jdbc.sql("delete from operator_refresh_tokens where token_hash = ?")
+        .param(sha256(first.getValue()))
+        .update();
+
+    ResultActions refreshed = refresh(second).andExpect(status().isOk());
+
+    assertThat(claims(accessToken(refreshed.andReturn())).get("amr"))
+        .isEqualTo(List.of("pwd", "otp"));
+  }
+
+  @Test
+  void refresh_withoutConfirmedAuthenticator_isRefusedAndEnded() throws Exception {
+    signInFirstTime();
+    jdbc.sql("delete from operator_totp_enrolments where operator_id = ?")
+        .param(operator.getId())
+        .update();
+
+    refresh(lastSession)
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+    assertThat(actions()).endsWith("OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR");
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from operator_refresh_tokens
+                    where family_id = ? and revoked_at is null
+                    """)
+                .param(familyOf(lastSession))
+                .query(Integer.class)
+                .single())
+        .isZero();
+  }
+
+  private UUID familyOf(Cookie session) throws Exception {
+    return jdbc.sql("select family_id from operator_refresh_tokens where token_hash = ?")
+        .param(sha256(session.getValue()))
+        .query(UUID.class)
+        .single();
+  }
+
+  /** Writes a token the way code from before the second step does: without the mark column. */
+  private void insertUnmarkedToken(UUID family, String value) throws Exception {
     jdbc.sql(
             """
             insert into operator_refresh_tokens (id, operator_id, family_id, token_hash, expires_at)
@@ -576,23 +619,6 @@ class OperatorSignInIT {
             sha256(value),
             OffsetDateTime.now(ZoneOffset.UTC).plusHours(1))
         .update();
-
-    ResultActions refreshed =
-        refresh(new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, value))
-            .andExpect(status().isOk());
-
-    assertThat(claims(accessToken(refreshed.andReturn())).get("amr"))
-        .isEqualTo(List.of("pwd", "otp"));
-    assertThat(
-            jdbc.sql(
-                    """
-                    select second_step_passed from operator_refresh_tokens
-                    where token_hash = ?
-                    """)
-                .param(sha256(refreshCookie(refreshed).getValue()))
-                .query(Boolean.class)
-                .single())
-        .isTrue();
   }
 
   @Test

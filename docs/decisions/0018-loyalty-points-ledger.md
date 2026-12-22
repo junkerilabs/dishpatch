@@ -297,6 +297,29 @@ order table needs no loyalty columns.
 - **Signup bonus.** Paid once per member, with their first order that earns points (key: the
   member), and taken back with that order. A bonus taken back is not paid again.
 
+### Nightly job (KAN-132)
+
+- At 10:00 UTC, as legacy, the db-scheduler task `loyalty-nightly` schedules one
+  `loyalty-nightly-tenant` task per active tenant, keyed by tenant and day, so one tenant's
+  failure is retried (with backoff, then kept) without running the others again.
+- While the program is on: (1) expire each whole balance with no activity in the expiry period,
+  one `EXPIRY` row keyed by member and day; the period is added in calendar months in UTC in the
+  query, the same rule as the member's `expiresAt`, and checked again under the member's lock;
+  (2) work out every tier again, then clear overrides that have ended and record
+  `OVERRIDE_CLEARED` with the note "Override ended" when the tier in force changes; (3) pay each
+  live birthday campaign's bonus to members in the program whose birthday is the run's UTC day,
+  keyed by campaign, member and year, and only when the member meets the campaign's tier.
+  Always: (4) compare every cached balance with the ledger and log any difference as an error.
+- Each member is changed in a transaction of its own; failures are counted and logged, the run
+  goes on, then fails so the task is retried. Every write is keyed, so a retry changes nothing
+  twice.
+- Birthdays: users have no birthday, so a member sets month and day on
+  `PUT /api/v1/loyalty/me/birthday` (V471), as Toast Loyalty asks guests for month and date only.
+  A birthday set less than a day before the run is skipped (Toast also waits a day before a
+  birthday reward can be used), February 29 is paid on February 28 in other years, and moving
+  the birthday cannot pay a campaign twice in one year. Legacy's nightly order reconcile is not
+  carried over: orders call `LoyaltyOrders` when they change (KAN-123/124 wiring).
+
 ### Legacy mistakes fixed
 
 | Legacy behaviour | Here | Where |
@@ -305,6 +328,7 @@ order table needs no loyalty columns.
 | Tier name and threshold unique in code only, open to races | Unique indexes among tiers that are not archived | V400, this change |
 | A tier override pointing at a deactivated tier showed the member no tier | Falls back to the tier the member's points reach | `Tier.inForce`, this change |
 | A birthday bonus, signup bonus or adjustment did not count as activity, so it expired the next night | Every bonus and adjustment restarts the expiry clock | `LedgerEntry.Type`, this change |
+| A birthday could be set or changed to today and paid at once | A birthday set in the last day is skipped, and each campaign pays once a year | `LoyaltyNightly` (KAN-132) |
 | Deleting a tier nulled members' references and wrote two audit rows | Tiers are archived, never deleted; one audit row per change | V400, `TierRefresh` (KAN-130) |
 | The tier refresh after a tier change was fire-and-forget | A db-scheduler task, retried and kept on failure | `RetierTask` (KAN-130) |
 | Stats counted UTC days and dropped the `to` day | Local days in the caller's time zone, `to` inclusive | `LoyaltyStats` (KAN-126) |

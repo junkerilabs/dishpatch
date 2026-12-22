@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.time.MonthDay;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,6 +46,11 @@ public class LoyaltyMember extends TenantOwnedEntity {
   private UUID tierOverrideId;
   private Instant tierOverrideUntil;
   private Instant leftAt;
+
+  // Set by the member (KAN-132); month and day only.
+  private Short birthMonth;
+  private Short birthDay;
+  private Instant birthdaySetAt;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -205,6 +211,43 @@ public class LoyaltyMember extends TenantOwnedEntity {
       return false;
     }
     leftAt = null;
+    return true;
+  }
+
+  /**
+   * The member's birthday, for birthday campaigns.
+   *
+   * @return the month and day, or empty when the member has not given one
+   */
+  public Optional<MonthDay> getBirthday() {
+    return birthMonth == null ? Optional.empty() : Optional.of(MonthDay.of(birthMonth, birthDay));
+  }
+
+  /**
+   * When the member last changed their birthday.
+   *
+   * @return the time, or empty when they have not given one
+   */
+  public Optional<Instant> getBirthdaySetAt() {
+    return Optional.ofNullable(birthdaySetAt);
+  }
+
+  /**
+   * Sets the member's birthday. The time it was set moves only when it changes, so the nightly job
+   * can skip a birthday set in the last day.
+   *
+   * @param monthDay the month and day
+   * @param now the time of the change
+   * @return true when the birthday changed
+   */
+  public boolean setBirthday(MonthDay monthDay, Instant now) {
+    Objects.requireNonNull(monthDay, "monthDay");
+    if (getBirthday().filter(monthDay::equals).isPresent()) {
+      return false;
+    }
+    birthMonth = (short) monthDay.getMonthValue();
+    birthDay = (short) monthDay.getDayOfMonth();
+    birthdaySetAt = Objects.requireNonNull(now, "now");
     return true;
   }
 }
