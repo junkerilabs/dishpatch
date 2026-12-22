@@ -69,3 +69,29 @@ CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_decided_by
     ON loyalty_pending_adjustments (tenant_id, decided_by);
 CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_entry_id
     ON loyalty_pending_adjustments (tenant_id, entry_id);
+
+-- One row per member of staff who has adjusted points, locked while each of their adjustments is
+-- checked, so two at once can't both fit under the daily total or both miss the volume alert.
+CREATE TABLE loyalty_adjusters (
+    id         uuid        NOT NULL,
+    tenant_id  uuid        NOT NULL,
+    staff_id   uuid        NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    version    bigint      NOT NULL DEFAULT 0,
+    CONSTRAINT pk_loyalty_adjusters PRIMARY KEY (id),
+    CONSTRAINT fk_loyalty_adjusters_tenant_id FOREIGN KEY (tenant_id)
+        REFERENCES tenants (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_loyalty_adjusters_tenant_id_staff_id FOREIGN KEY (tenant_id, staff_id)
+        REFERENCES users (tenant_id, id) ON DELETE RESTRICT,
+    CONSTRAINT uq_loyalty_adjusters_tenant_id_staff_id UNIQUE (tenant_id, staff_id),
+    CONSTRAINT ck_loyalty_adjusters_version CHECK (version >= 0)
+);
+
+CREATE TRIGGER trg_loyalty_adjusters_set_updated_at
+    BEFORE UPDATE ON loyalty_adjusters
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- Adds up what a member of staff adjusted in the last 24 hours on every adjustment.
+CREATE INDEX ix_loyalty_ledger_entries_tenant_id_created_by_created_at
+    ON loyalty_ledger_entries (tenant_id, created_by, created_at);

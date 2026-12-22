@@ -32,10 +32,15 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -447,6 +452,35 @@ class LoyaltyMemberAdminIT {
   }
 
   @Test
+  void adjust_atTheSameTime_byOneManager_stillStopsAtTheDailyTotal() throws Exception {
+    UUID user = member(0);
+    int each = AdjustmentLimit.MANAGER_POINTS;
+    ExecutorService pool = Executors.newFixedThreadPool(3);
+    try {
+      List<Future<Integer>> results = new ArrayList<>();
+      for (int i = 0; i < 3; i++) {
+        results.add(
+            pool.submit(() ->
+                staff(
+                        "MANAGER",
+                        post("%s/%s/adjustments".formatted(MEMBERS, user))
+                            .content(adjustment(each, "Rush")))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus()));
+      }
+      List<Integer> statuses = new ArrayList<>();
+      for (Future<Integer> result : results) {
+        statuses.add(result.get(60, TimeUnit.SECONDS));
+      }
+      assertThat(statuses).containsExactlyInAnyOrder(200, 200, 202);
+    } finally {
+      pool.shutdownNow();
+    }
+    assertThat(balanceOf(user)).isEqualTo(AdjustmentLimit.MANAGER_DAILY_POINTS);
+  }
+
+  @Test
   void adjust_ownPoints_isRefusedForEveryone() throws Exception {
     TwoTenants.as(tenant, () -> ledger.memberFor(manager));
 
@@ -539,8 +573,16 @@ class LoyaltyMemberAdminIT {
     }
     assertThat(alerts()).containsExactly(manager.toString());
 
-    request(user, 600, "Big");
+    UUID big = request(user, 600, "Big");
     assertThat(alerts()).containsExactly(manager.toString(), manager.toString());
+
+    // An owner's approvals count toward their own adjustments in the day.
+    for (int i = 1; i < AdjustmentLimit.ALERT_EVERY; i++) {
+      owner(post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(1, "Hi")))
+          .andExpect(status().isOk());
+    }
+    owner(post("%s/%s/approve".formatted(PENDING, big))).andExpect(status().isOk());
+    assertThat(alerts()).containsExactly(manager.toString(), manager.toString(), owner.toString());
   }
 
   private UUID request(UUID user, int points, String reason) throws Exception {

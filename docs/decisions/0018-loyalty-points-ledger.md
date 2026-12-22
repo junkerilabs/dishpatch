@@ -175,10 +175,12 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   approved row is posted by the owner, so it is counted once, through the request); a declined or
   expired request stops counting. So asking for a large adjustment never leaves room for more small
   ones. A request nobody decided within 7 days expires in the nightly run (`EXPIRED`, audited as
-  `LOYALTY_ADJUSTMENT_EXPIRED`), whether or not the program is on. The day total is checked with the
-  restaurant's `loyalty_settings` row locked, so two adjustments at once can't both fit under it.
+  `LOYALTY_ADJUSTMENT_EXPIRED`), whether or not the program is on. Each member of staff's
+  adjustments are checked one at a time under a lock on their row in `loyalty_adjusters` (saved on
+  their first adjustment), so two at once can't both fit under the day total or both miss the
+  alert.
   Removals don't count toward it, since they mint nothing. A request for an owner, and every tenth adjustment by
-  one member of staff in 24 hours, raise an alert: a `LOYALTY_ADJUSTMENT_ALERT` audit row on the
+  one member of staff in 24 hours (an owner's approvals count as theirs), raise an alert: a `LOYALTY_ADJUSTMENT_ALERT` audit row on the
   staff member, a warning in the log and the `dishpatch.loyalty.adjustment.alerts` meter by kind.
   Requests, approvals and declines are audited too.
 - **Tier overrides** (`PUT` and `DELETE /members/{userId}/tier-override`, owners only). The tier

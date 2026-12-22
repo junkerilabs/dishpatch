@@ -4,11 +4,12 @@ import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
 import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
+import dev.manish.dishpatch.loyalty.domain.LoyaltyAdjuster;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyMember;
 import dev.manish.dishpatch.loyalty.domain.PendingAdjustment;
 import dev.manish.dishpatch.loyalty.infrastructure.LedgerEntryRepository;
+import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyAdjusterRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.LoyaltyMemberRepository;
-import dev.manish.dishpatch.loyalty.infrastructure.LoyaltySettingsRepository;
 import dev.manish.dishpatch.loyalty.infrastructure.PendingAdjustmentRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -22,9 +23,13 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Manual point adjustments by staff (KAN-127, KAN-261).
@@ -49,14 +54,16 @@ public class LoyaltyAdjustments {
   private static final Duration DAY = Duration.ofHours(24);
   private static final String MEMBER_TARGET = "loyalty_member";
   private static final String STAFF_TARGET = "loyalty_staff";
+  private static final String ADJUSTER_UNIQUE = "uq_loyalty_adjusters_tenant_id_staff_id";
 
   private final LoyaltyLedger ledger;
   private final LedgerEntryRepository entries;
   private final LoyaltyMemberRepository members;
-  private final LoyaltySettingsRepository settings;
+  private final LoyaltyAdjusterRepository adjusters;
   private final PendingAdjustmentRepository pending;
   private final ApplicationEventPublisher events;
   private final MeterRegistry meters;
+  private final TransactionTemplate ownTransaction;
   private final Clock clock;
 
   /**
@@ -65,28 +72,32 @@ public class LoyaltyAdjustments {
    * @param ledger posts adjustments and makes users members
    * @param entries adds up what a member of staff adjusted in the last 24 hours
    * @param members finds the user behind a member
-   * @param settings locks the restaurant's program while a manager's day total is checked
+   * @param adjusters locks a member of staff while their day total and adjustment count are read
    * @param pending keeps adjustments that wait for an owner
    * @param events records adjustments, requests, decisions and alerts in the audit log
    * @param meters counts alerts
+   * @param transactionManager saves a member of staff's first lock row on its own
    * @param clock the time
    */
   public LoyaltyAdjustments(
       LoyaltyLedger ledger,
       LedgerEntryRepository entries,
       LoyaltyMemberRepository members,
-      LoyaltySettingsRepository settings,
+      LoyaltyAdjusterRepository adjusters,
       PendingAdjustmentRepository pending,
       ApplicationEventPublisher events,
       MeterRegistry meters,
+      PlatformTransactionManager transactionManager,
       Clock clock) {
     this.ledger = ledger;
     this.entries = entries;
     this.members = members;
-    this.settings = settings;
+    this.adjusters = adjusters;
     this.pending = pending;
     this.events = events;
     this.meters = meters;
+    this.ownTransaction = new TransactionTemplate(transactionManager);
+    this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.clock = clock;
   }
 
@@ -109,6 +120,7 @@ public class LoyaltyAdjustments {
     if (userId.equals(staffId)) {
       throw self();
     }
+    lockStaff(staffId);
     int points = adjustment.points();
     // Nobody, an owner approving a manager's request included, moves more than an owner may.
     if (!AdjustmentLimit.OWNER.allows(points)) {
@@ -163,6 +175,7 @@ public class LoyaltyAdjustments {
       throw self();
     }
     checkBalance(member, request.getPoints());
+    lockStaff(ownerId);
     Adjustment adjustment =
         new Adjustment(
             request.getPoints(), request.getReason(), request.getInternalNote().orElse(null));
@@ -170,6 +183,7 @@ public class LoyaltyAdjustments {
     request.approve(ownerId, posted.id(), clock.instant());
     pending.saveAndFlush(request);
     audit("LOYALTY_ADJUSTMENT_APPROVED", MEMBER_TARGET, member.getId());
+    watchVolume(ownerId);
     return view(request);
   }
 
@@ -225,12 +239,33 @@ public class LoyaltyAdjustments {
     if (points < 0) {
       return null;
     }
-    settings.findLockedCurrent();
     Instant since = clock.instant().minus(DAY);
     long added = entries.addedBySince(staffId, since) + pending.reservedSince(staffId, since);
     return added + points > AdjustmentLimit.MANAGER_DAILY_POINTS
         ? PendingAdjustment.Why.OVER_DAILY_TOTAL
         : null;
+  }
+
+  /**
+   * Locks a member of staff's row until the transaction ends, so their adjustments are checked
+   * against the day total and counted for the alert one at a time. Their first adjustment saves the
+   * row in a transaction of its own; when two first adjustments race, the loser finds the winner's.
+   */
+  private void lockStaff(UUID staffId) {
+    if (adjusters.findLockedByStaffId(staffId).isPresent()) {
+      return;
+    }
+    try {
+      ownTransaction.executeWithoutResult(
+          status -> adjusters.saveAndFlush(LoyaltyAdjuster.of(staffId)));
+    } catch (DataIntegrityViolationException e) {
+      if (!String.valueOf(e.getMessage()).contains(ADJUSTER_UNIQUE)) {
+        throw e;
+      }
+    }
+    if (adjusters.findLockedByStaffId(staffId).isEmpty()) {
+      throw new IllegalStateException("The staff member's lock row was not saved");
+    }
   }
 
   private Pending request(
