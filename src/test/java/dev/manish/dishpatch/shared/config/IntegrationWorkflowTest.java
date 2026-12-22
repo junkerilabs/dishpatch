@@ -53,7 +53,8 @@ class IntegrationWorkflowTest {
         integrationSteps.stream().filter(step -> step.toString().contains("secrets.")).toList();
 
     assertThat(readingSecrets).isNotEmpty();
-    assertThat(readingSecrets).allSatisfy(step -> assertThat(step.get("if")).isEqualTo(HOSTED_ONLY));
+    assertThat(readingSecrets)
+        .allSatisfy(step -> assertThat(step.get("if")).isEqualTo(HOSTED_ONLY));
   }
 
   @Test
