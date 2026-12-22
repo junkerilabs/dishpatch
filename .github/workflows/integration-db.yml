@@ -32,14 +32,14 @@ concurrency:
     || format('run-{0}', github.run_id) }}
   cancel-in-progress: true
 
-# Each run takes one server, picked from the pull request number (or the run number for merges and
-# manual runs) so runs spread evenly. Runs on the same server take turns, because each free plan has
-# too few connections for two runs at once; runs on different servers go at the same time. Within a
-# server's queue, another pull request's run never cancels a run, and waiting runs queue in order
-# (up to 100) instead of the newest replacing the one before it, because this check is required and
-# a replaced run would leave its pull request blocked. Only the same pull request's newer commit
-# cancels a run (the concurrency setting above). Aiven's queue keeps the name it had before, so no run overlaps one still on
-# the old setting.
+# Each run takes one server, the one with the fewest unfinished runs (see the pick step below).
+# Runs on the same server take turns, because each free plan has too few connections for two runs
+# at once; runs on different servers go at the same time. Within a server's queue, another pull
+# request's run never cancels a run, and waiting runs queue in order (up to 100) instead of the
+# newest replacing the one before it, because this check is required and a replaced run would leave
+# its pull request blocked. Only the same pull request's newer commit cancels a run (the
+# concurrency setting above). Aiven's queue keeps the name it had before, so no run overlaps one
+# still on the old setting.
 #
 # To run it again for a pull request without pushing, start it by hand on the pull request's branch
 # (Actions tab, Aiven integration, Run workflow; or gh workflow run integration-db.yml --ref BRANCH).
@@ -56,6 +56,7 @@ jobs:
     timeout-minutes: 2
     permissions:
       pull-requests: read # lists the pull request's changed files
+      actions: read # counts the runs waiting on each server
     outputs:
       database: ${{ steps.pick.outputs.database }}
     steps:
@@ -83,6 +84,12 @@ jobs:
             echo "Only Markdown files changed, so no test database is needed." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # Each run takes the server with the fewest unfinished runs, so a run doesn't wait behind
+      # others while another server is free. Each run records its server as a small artifact
+      # (test-database-<server>) for later runs to count. A run without one started before this
+      # rule and is counted where the old rule put it: by pull request (or run) number. Ties go
+      # by number, so runs still spread evenly. Two runs picking at the same moment can choose the
+      # same server; each server's queue below still keeps them from running together.
       - id: pick
         if: steps.changes.outputs.markdown-only != 'true'
         env:
@@ -90,6 +97,7 @@ jobs:
           HAS_NEON: ${{ secrets.NEON_URL != '' }}
           HAS_NEON_2: ${{ secrets.SUPABASE_URL != '' }}
           NUMBER: ${{ github.event.pull_request.number || github.run_number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           servers=()
           if [ "$HAS_AIVEN" = true ]; then servers+=(aiven); fi
@@ -99,9 +107,62 @@ jobs:
             echo "::error::None of DATABASE_URL, NEON_URL or SUPABASE_URL is set. Dependabot pull requests need them as Dependabot secrets too."
             exit 1
           fi
-          database="${servers[NUMBER % ${#servers[@]}]}"
+          count=${#servers[@]}
+          declare -A load=()
+          for server in "${servers[@]}"; do load[$server]=0; done
+          # Which server each recent run took, from its artifact; a re-run that picked again keeps
+          # only its newest choice. If the artifacts can't be read, runs count where the old rule
+          # put them.
+          declare -A picked=()
+          for server in "${servers[@]}"; do
+            ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=test-database-${server}&per_page=100" \
+              --jq '.artifacts[] | "\(.id) \(.workflow_run.id)"')" || continue
+            while read -r artifact run; do
+              [ -n "$run" ] || continue
+              if [ -z "${picked[$run]+set}" ] || [ "$artifact" -gt "${picked[$run]%% *}" ]; then
+                picked[$run]="$artifact $server"
+              fi
+            done <<< "$ids"
+          done
+          # If the other runs can't be read, every server counts as empty and the number decides.
+          runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/integration-db.yml/runs?per_page=100" \
+            --jq ".workflow_runs[] | select(.status != \"completed\" and .id != ${GITHUB_RUN_ID})
+              | \"\\(.id) \\(.pull_requests[0].number // .run_number)\"")" \
+            || { echo "::warning::Couldn't read the other runs, so the number picks the server."; runs=""; }
+          while read -r id number; do
+            [ -n "$id" ] || continue
+            if [ -n "${picked[$id]+set}" ]; then
+              server="${picked[$id]#* }"
+            else
+              server="${servers[number % count]}"
+            fi
+            if [ -n "${load[$server]+set}" ]; then load[$server]=$(( load[$server] + 1 )); fi
+          done <<< "$runs"
+          database=""
+          for offset in $(seq 0 $(( count - 1 ))); do
+            server="${servers[(NUMBER + offset) % count]}"
+            if [ -z "$database" ] || [ "${load[$server]}" -lt "${load[$database]}" ]; then
+              database="$server"
+            fi
+          done
           echo "database=${database}" >> "$GITHUB_OUTPUT"
-          echo "Test database: ${database}" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "${RUNNER_TEMP}/test-database"
+          echo "$database" > "${RUNNER_TEMP}/test-database/server"
+          {
+            echo "Test database: ${database}"
+            for server in "${servers[@]}"; do echo "- ${server}: ${load[$server]} other runs unfinished"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Only bookkeeping for later picks, so it can never fail the run. A re-run replaces it.
+      - name: Record the server for later runs
+        if: steps.pick.outputs.database != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-database-${{ steps.pick.outputs.database }}
+          path: ${{ runner.temp }}/test-database/server
+          retention-days: 1
+          overwrite: true
 
   integration:
     # Still named for Aiven because the main ruleset requires this check by name
@@ -116,7 +177,9 @@ jobs:
         || format('integration-db-{0}', needs.pick.outputs.database) }}
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # A run usually takes 15 to 25 minutes, but at busy times a free server answers slowly and the
+    # same tests have taken over 40 minutes while passing. The limit only stops a run that hangs.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -222,8 +285,9 @@ jobs:
       # so only one context is kept open at a time: otherwise a cached context's background-task
       # scheduler picks up tasks another context queued and sends their mail to its own mail server.
       # One small pool at a time also keeps the run within the free plan's connection limit.
-      # Over the network the first start migrates from empty in about 10 seconds, so the app the
-      # OpenAPI export starts gets two minutes (240 checks, 500 ms apart) instead of the default 30s.
+      # Over the network the first start migrates from empty, which usually takes 30 to 60 seconds
+      # but took 174 on a slow free server (Dec 22), so the app the OpenAPI export starts gets five
+      # minutes (600 checks, 500 ms apart) instead of the default 30s.
       # That app stays up while the integration tests run and uses the same database, so its
       # scheduler polls once at startup and then not again for a day; otherwise it claims the tests'
       # queued mail and fails to send it to a mail server that isn't there.
@@ -234,7 +298,7 @@ jobs:
         run: >-
           ./mvnw -B -ntp verify
           -Dspring.test.context.cache.maxSize=1
-          -Dspring-boot.start.maxAttempts=240
+          -Dspring-boot.start.maxAttempts=600
           -Dspring-boot.run.jvmArguments=-Ddb-scheduler.polling-interval=1d
 
       # Masking covers logs, not artifact files: take the host out of the reports before upload.

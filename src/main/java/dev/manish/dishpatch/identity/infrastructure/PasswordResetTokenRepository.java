@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Reads and saves password reset tokens. */
 public interface PasswordResetTokenRepository extends Repository<PasswordResetToken, UUID> {
@@ -28,6 +29,17 @@ public interface PasswordResetTokenRepository extends Repository<PasswordResetTo
    * @return the token, or empty when no token has that hash
    */
   Optional<PasswordResetToken> findByTokenHash(String tokenHash);
+
+  /**
+   * Finds whose token a user presented, without loading the token. A reset reads this before it
+   * locks the user, so the locked read that follows loads the token fresh rather than returning a
+   * copy that another transaction may have spent while this one waited.
+   *
+   * @param tokenHash the SHA-256 hash of the presented value
+   * @return the token's user, or empty when no token has that hash
+   */
+  @Query("select t.userId from PasswordResetToken t where t.tokenHash = :tokenHash")
+  Optional<UUID> findUserIdByTokenHash(@Param("tokenHash") String tokenHash);
 
   /**
    * Finds the token a user presented and locks its row until the transaction ends, so two resets

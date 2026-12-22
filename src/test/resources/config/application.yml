@@ -39,6 +39,9 @@ dishpatch:
         period: 1m
   # Placeholder Stripe platform values for tests only; tests answer Stripe from a stub.
   stripe:
+    # A name that never resolves, so a test without the stub can never reach Stripe's real API.
+    # StripeStub points it at its own server.
+    api-base: http://stripe.test.invalid
     platform:
       secret-key: sk_test_stub
       publishable-key: pk_test_stub
@@ -47,3 +50,7 @@ dishpatch:
   # Throwaway Tink key set for tests only; it protects nothing outside a test run.
   secrets:
     keyset: '{"primaryKeyId":2054698522,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":"GiB1UPEQCTfoxgA/SGrKQKH3IWro7D5+1+Il6Xz2ZJov2w==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":2054698522,"outputPrefixType":"TINK"}]}'
+  # The abandoned order job would sweep every restaurant in the test database while other tests
+  # count their queries. AbandonedOrderE2eIT and AbandonedOrderSweepTest run the sweep themselves.
+  abandoned-orders:
+    enabled: false

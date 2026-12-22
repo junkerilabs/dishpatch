@@ -118,7 +118,7 @@ public class Payment extends TenantOwnedEntity {
    */
   public boolean update(PaymentStatus latest) {
     Objects.requireNonNull(latest, "latest");
-    if (status == latest || status == PaymentStatus.SUCCEEDED || status == PaymentStatus.CANCELED) {
+    if (status == latest || status.isTerminal()) {
       return false;
     }
     status = latest;

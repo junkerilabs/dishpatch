@@ -46,12 +46,15 @@ class SchemaConventionsIT {
   /**
    * Tables that belong to no tenant. Every other table must carry {@code tenant_id}, so adding a
    * table here is a reviewed decision rather than something a migration can do by leaving the
-   * column out. Plans are the platform's offer to every tenant (KAN-162).
+   * column out. Plans are the platform's offer to every tenant (KAN-162). A global table may still
+   * name a tenant on some rows, such as a processing rate agreed for one location; its {@code
+   * tenant_id} is then optional but still a foreign key with a leading index.
    */
   private static final String GLOBAL_TABLES =
       """
       ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
-      'platform_audit_events', 'location_categories')\
+      'platform_audit_events', 'platform_fee_tiers', 'processing_rates',
+      'operator_totp_enrolments', 'operator_recovery_codes', 'location_categories')\
       """;
 
   /**
@@ -269,7 +272,7 @@ class SchemaConventionsIT {
               from own
               join pg_attribute a
                 on a.attrelid = own.oid and a.attname = 'tenant_id' and not a.attisdropped
-             where not a.attnotnull
+             where (not a.attnotnull and own.relname not in %s)
                 or not exists (
                    select 1
                      from pg_constraint k
@@ -285,7 +288,7 @@ class SchemaConventionsIT {
                       and x.indpred is null
                       and x.indkey[0] = a.attnum)
             """
-                .formatted(GLOBAL_TABLES));
+                .formatted(GLOBAL_TABLES, GLOBAL_TABLES));
 
     assertThat(violations).isEmpty();
   }

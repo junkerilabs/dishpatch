@@ -50,7 +50,19 @@ public enum IdentityErrorCode implements ErrorCode {
       HttpStatus.UNPROCESSABLE_CONTENT, "Email change link expired or can no longer be used"),
 
   /** Only staff members and managers are given locations; owners act at every location. */
-  NOT_LOCATION_STAFF(HttpStatus.UNPROCESSABLE_CONTENT, "User is not staff or a manager");
+  NOT_LOCATION_STAFF(HttpStatus.UNPROCESSABLE_CONTENT, "User is not staff or a manager"),
+
+  /** An operator's authenticator code or recovery code is wrong or was used already (KAN-199). */
+  INVALID_SECOND_FACTOR_CODE(HttpStatus.UNPROCESSABLE_CONTENT, "Code is incorrect"),
+
+  /** An operator tried to set up an authenticator while one is already confirmed. */
+  SECOND_FACTOR_ALREADY_SET_UP(HttpStatus.CONFLICT, "Authenticator already set up"),
+
+  /** An operator tried the second sign-in step without a confirmed authenticator. */
+  SECOND_FACTOR_NOT_SET_UP(HttpStatus.CONFLICT, "Authenticator not set up"),
+
+  /** An operator tried to reset their own authenticator; another operator has to. */
+  OWN_SECOND_FACTOR_RESET(HttpStatus.FORBIDDEN, "Another operator must reset it");
 
   private final HttpStatus status;
   private final String title;

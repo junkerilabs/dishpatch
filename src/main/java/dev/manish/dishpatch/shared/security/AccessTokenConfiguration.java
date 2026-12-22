@@ -19,6 +19,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -55,6 +57,9 @@ public class AccessTokenConfiguration {
 
   /** The routes for platform operators (ADR 0012). */
   static final String PLATFORM_PATHS = "/api/v1/platform/**";
+
+  /** The factor authority for an authenticator app code, the operators' second step (KAN-199). */
+  public static final String TOTP_AUTHORITY = "FACTOR_TOTP";
 
   /**
    * Signs access tokens for the sign-in flows.
@@ -105,8 +110,40 @@ public class AccessTokenConfiguration {
     roles.setAuthoritiesClaimName(AccessTokenIssuer.ROLES_CLAIM);
     roles.setAuthorityPrefix("ROLE_");
     JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-    converter.setJwtGrantedAuthoritiesConverter(roles);
+    converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+      Collection<GrantedAuthority> authorities = new ArrayList<>(roles.convert(jwt));
+      authorities.addAll(factors(jwt));
+      return authorities;
+    });
     return converter;
+  }
+
+  /**
+   * Turns an operator token's {@code amr} claim into Spring Security's factor authorities, which
+   * the platform routes require (KAN-199). A token without the claim proves no factor.
+   *
+   * @param jwt the verified token
+   * @return the factors the token proves
+   */
+  static List<GrantedAuthority> factors(Jwt jwt) {
+    List<String> methods = jwt.getClaimAsStringList(AccessTokenIssuer.FACTORS_CLAIM);
+    if (methods == null) {
+      return List.of();
+    }
+    List<GrantedAuthority> factors = new ArrayList<>();
+    for (String method : methods) {
+      String authority =
+          switch (method) {
+            case AccessTokenIssuer.AMR_PWD -> FactorGrantedAuthority.PASSWORD_AUTHORITY;
+            case AccessTokenIssuer.AMR_OTP -> TOTP_AUTHORITY;
+            default -> null;
+          };
+      if (authority != null) {
+        factors.add(
+            FactorGrantedAuthority.withAuthority(authority).issuedAt(jwt.getIssuedAt()).build());
+      }
+    }
+    return List.copyOf(factors);
   }
 
   /**

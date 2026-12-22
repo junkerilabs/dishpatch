@@ -21,22 +21,26 @@ import org.springframework.stereotype.Component;
 @Component
 public class LoyaltyStatsQueries {
 
+  // Standard SQL apart from AT TIME ZONE, which buckets rows by the restaurant's calendar day.
   private static final String DAILY =
       """
-      SELECT (created_at AT TIME ZONE :zone)::date AS day,
-             COALESCE(SUM(points) FILTER (WHERE entry_type IN
+      SELECT d.day,
+             COALESCE(SUM(CASE WHEN d.entry_type IN
                  ('EARN', 'CAMPAIGN_BONUS', 'SIGNUP_BONUS', 'BIRTHDAY_BONUS')
-                 OR (entry_type = 'ADJUSTMENT' AND points > 0)), 0) AS issued,
-             COALESCE(-SUM(points) FILTER (WHERE entry_type IN ('REDEEM', 'REDEEM_REVERSAL')), 0)
-                 AS redeemed,
-             COALESCE(-SUM(points) FILTER (WHERE entry_type = 'EARN_REVERSAL'), 0) AS reversed,
-             COALESCE(-SUM(points) FILTER (WHERE entry_type = 'EXPIRY'), 0) AS expired,
-             COALESCE(-SUM(points) FILTER (WHERE entry_type = 'ADJUSTMENT' AND points < 0), 0)
-                 AS adjusted_out
-        FROM loyalty_ledger_entries
-       WHERE tenant_id = :tenantId AND created_at >= :start AND created_at < :end
-       GROUP BY day
-       ORDER BY day
+                 OR (d.entry_type = 'ADJUSTMENT' AND d.points > 0) THEN d.points END), 0) AS issued,
+             COALESCE(-SUM(CASE WHEN d.entry_type IN ('REDEEM', 'REDEEM_REVERSAL')
+                 THEN d.points END), 0) AS redeemed,
+             COALESCE(-SUM(CASE WHEN d.entry_type IN
+                 ('EARN_REVERSAL', 'SIGNUP_BONUS_REVERSAL', 'OWED_RECOVERY')
+                 THEN d.points END), 0) AS reversed,
+             COALESCE(-SUM(CASE WHEN d.entry_type = 'EXPIRY' THEN d.points END), 0) AS expired,
+             COALESCE(-SUM(CASE WHEN d.entry_type = 'ADJUSTMENT' AND d.points < 0
+                 THEN d.points END), 0) AS adjusted_out
+        FROM (SELECT CAST(created_at AT TIME ZONE :zone AS DATE) AS day, entry_type, points
+                FROM loyalty_ledger_entries
+               WHERE tenant_id = :tenantId AND created_at >= :start AND created_at < :end) d
+       GROUP BY d.day
+       ORDER BY d.day
       """;
 
   private static final String ACTIVE_MEMBERS =

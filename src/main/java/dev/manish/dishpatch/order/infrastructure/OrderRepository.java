@@ -1,13 +1,17 @@
 package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.domain.Order;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves the current tenant's orders. Orders are never deleted. */
-public interface OrderRepository extends Repository<Order, UUID> {
+public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRepository {
 
   /**
    * Saves a new or changed order with its lines.
@@ -26,6 +30,14 @@ public interface OrderRepository extends Repository<Order, UUID> {
   Order saveAndFlush(Order order);
 
   /**
+   * Whether a customer has placed any order before, which first-order coupons depend on.
+   *
+   * @param customerId the signed-in customer
+   * @return true when the customer has an order
+   */
+  boolean existsByCustomerId(UUID customerId);
+
+  /**
    * Finds an order with its lines in the same query.
    *
    * @param id the order id
@@ -42,4 +54,25 @@ public interface OrderRepository extends Repository<Order, UUID> {
    * @return the order, or empty when there is none
    */
   Optional<Order> findByLocationIdAndOrderNumber(UUID locationId, String orderNumber);
+
+  /**
+   * Online orders still waiting for their payment that were placed before a time, oldest first
+   * (KAN-108). Uses the partial index on unpaid online orders.
+   *
+   * @param placedBefore only orders placed before this
+   * @param limit the most to return
+   * @return the orders, without their lines
+   */
+  @Query(
+      """
+      select o from CustomerOrder o
+      where o.status = dev.manish.dishpatch.order.OrderStatus.PENDING
+        and o.paymentMethod = dev.manish.dishpatch.order.domain.PaymentMethod.ONLINE
+        and o.paymentStatus in (
+          dev.manish.dishpatch.order.domain.PaymentStatus.PENDING,
+          dev.manish.dishpatch.order.domain.PaymentStatus.FAILED)
+        and o.placedAt < :placedBefore
+      order by o.placedAt, o.id
+      """)
+  List<Order> findAwaitingPaymentPlacedBefore(Instant placedBefore, Limit limit);
 }

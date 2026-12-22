@@ -120,6 +120,16 @@ public class LoyaltyQuoteService implements LoyaltyQuotes {
                 Optional.ofNullable(standing == null ? null : standing.tier()),
                 reads.campaigns(program),
                 standing != null && firstOrder));
+    return earn(breakdown);
+  }
+
+  /**
+   * What an order earns, as a quote and a placed order show it.
+   *
+   * @param breakdown the rules engine's breakdown
+   * @return the same rows for the public API
+   */
+  static Earn earn(EarnBreakdown breakdown) {
     return new Earn(
         breakdown.total(),
         breakdown.rows().stream()

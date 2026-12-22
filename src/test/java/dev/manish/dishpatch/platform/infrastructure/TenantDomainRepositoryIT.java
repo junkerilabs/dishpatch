@@ -135,7 +135,11 @@ class TenantDomainRepositoryIT {
     jdbc.sql("delete from tenants where id = :id").param("id", tenant.getId()).update();
 
     assertThat(
-            jdbc.sql("select count(*) from tenant_domains").query(Long.class).single().longValue())
+            jdbc.sql("select count(*) from tenant_domains where tenant_id = :id")
+                .param("id", tenant.getId())
+                .query(Long.class)
+                .single()
+                .longValue())
         .isZero();
   }
 }
