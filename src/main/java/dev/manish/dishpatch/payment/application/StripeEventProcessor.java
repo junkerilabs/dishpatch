@@ -1,14 +1,13 @@
 package dev.manish.dishpatch.payment.application;
 
-import com.github.kagkarlsson.scheduler.SchedulerClient;
+import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
+import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeEvents;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
-import java.time.Duration;
-import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,27 +21,16 @@ import org.springframework.transaction.annotation.Transactional;
  * order counts as paid, so late, repeated or out-of-order events are harmless. A new dispute flags
  * the payment for staff. Refund events go through {@link RefundSettlement} (KAN-118).
  *
- * <p>An event naming a payment or refund this application has not stored yet is not ignored
- * (KAN-255): the payment may have been made before its record committed, so the event stays
- * received and is retried with backoff. Only after the last retry is it dead-lettered as failed,
- * logged at error and counted, for staff to reconcile. Settlement is idempotent, so a retry after
- * the record appears settles exactly once. Event types with no handler are still ignored.
+ * <p>An event naming a payment or refund this application has not stored yet is not ignored when it
+ * is this restaurant's own (KAN-255): a payment event carrying the id of an order of this tenant,
+ * or a refund event carrying a refund id. The record may not have committed when the webhook
+ * arrived, so processing throws and the task's retry policy runs it again with backoff; settlement
+ * is idempotent, so a retry after the record appears settles exactly once. An unknown event with no
+ * such id, or naming another restaurant's order, can never match anything here and is ignored at
+ * once instead of being retried. Event types with no handler are still ignored.
  */
 @Service
 public class StripeEventProcessor {
-
-  /** The meter counting dead-lettered events for unknown payments, for alerting. */
-  static final String DEAD_LETTER_METER = "dishpatch.stripe.events.unknown";
-
-  /** Waits before each retry of an unknown-payment event; the last wait ends in dead-letter. */
-  static final List<Duration> RETRY_DELAYS =
-      List.of(
-          Duration.ofMinutes(1),
-          Duration.ofMinutes(5),
-          Duration.ofMinutes(15),
-          Duration.ofHours(1),
-          Duration.ofHours(4),
-          Duration.ofHours(12));
 
   private static final Logger LOG = LoggerFactory.getLogger(StripeEventProcessor.class);
 
@@ -50,8 +38,7 @@ public class StripeEventProcessor {
   private final StripeEvents stripeEvents;
   private final PaymentSettlement settlement;
   private final RefundSettlement refunds;
-  private final SchedulerClient scheduler;
-  private final MeterRegistry meters;
+  private final PayableOrders orders;
   private final Clock clock;
 
   /**
@@ -61,24 +48,21 @@ public class StripeEventProcessor {
    * @param stripeEvents reads what a stored event reports
    * @param settlement applies payment reports and disputes
    * @param refunds applies refund reports
-   * @param scheduler schedules retries of unknown-payment events
-   * @param meters counts dead-lettered unknown-payment events
-   * @param clock when an event finished or a retry is due
+   * @param orders tells whether a payment event's order belongs to this tenant
+   * @param clock when an event finished
    */
   public StripeEventProcessor(
       IntegrationEventRepository events,
       StripeEvents stripeEvents,
       PaymentSettlement settlement,
       RefundSettlement refunds,
-      SchedulerClient scheduler,
-      MeterRegistry meters,
+      PayableOrders orders,
       Clock clock) {
     this.events = events;
     this.stripeEvents = stripeEvents;
     this.settlement = settlement;
     this.refunds = refunds;
-    this.scheduler = scheduler;
-    this.meters = meters;
+    this.orders = orders;
     this.clock = clock;
   }
 
@@ -86,6 +70,8 @@ public class StripeEventProcessor {
    * Processes a stored event of the current tenant.
    *
    * @param eventId the stored event
+   * @throws IllegalStateException when the event is this restaurant's own but names a payment or
+   *     refund not stored yet, so the task retries it with backoff
    */
   @Transactional
   public void process(UUID eventId) {
@@ -108,15 +94,15 @@ public class StripeEventProcessor {
         switch (data) {
           case StripeEvents.Data.PaymentUpdate update ->
               settlement.settle(update.payment()) == Settlement.UNKNOWN
-                  ? Outcome.UNKNOWN
+                  ? unknownPayment(update)
                   : Outcome.HANDLED;
           case StripeEvents.Data.DisputeOpened dispute ->
               settlement.dispute(dispute.paymentIntentId(), dispute.reason()) == Settlement.UNKNOWN
-                  ? Outcome.UNKNOWN
+                  ? Outcome.NEVER_MATCHES
                   : Outcome.HANDLED;
           case StripeEvents.Data.RefundUpdate update ->
               refunds.settle(update.refund()) == RefundSettlement.Outcome.UNKNOWN
-                  ? Outcome.UNKNOWN
+                  ? update.refund().refundId().isPresent() ? Outcome.RETRY : Outcome.NEVER_MATCHES
                   : Outcome.HANDLED;
           case StripeEvents.Data.Other other -> Outcome.OTHER;
         };
@@ -129,49 +115,49 @@ public class StripeEventProcessor {
             event.getEventType());
         event.markIgnored(clock.instant());
       }
-      case UNKNOWN -> retryOrDeadLetter(event);
+      case NEVER_MATCHES -> {
+        LOG.info(
+            "Stripe event {} of type {} names no payment or refund of this restaurant; ignored",
+            event.getId(),
+            event.getEventType());
+        event.markIgnored(clock.instant());
+      }
+      case RETRY ->
+          throw new IllegalStateException(
+              "Stripe event %s of type %s names a payment or refund of this restaurant that is"
+                      .formatted(event.getId(), event.getEventType())
+                  + " not stored yet; the task will retry it");
       default -> throw new IllegalStateException("Unhandled outcome " + outcome);
     }
   }
 
   /**
-   * Keeps an unknown-payment event received and schedules its next try, or dead-letters it once the
-   * retries run out. The retry task instance carries the attempt number, so scheduling the same
-   * retry twice is a no-op, and it is scheduled in this transaction (ADR 0013).
+   * Whether an unknown payment event is this restaurant's own: it carries the id of an order this
+   * tenant has, so only its payment record is missing and a retry can settle it. No order id, an
+   * unreadable one, or another restaurant's order can never match here.
    */
-  private void retryOrDeadLetter(IntegrationEvent event) {
-    int attempt = event.getAttempts();
-    if (attempt >= RETRY_DELAYS.size()) {
-      LOG.atError()
-          .setMessage("Stripe event names a payment or refund that was never stored; giving up")
-          .addKeyValue("eventId", event.getId())
-          .addKeyValue("eventType", event.getEventType())
-          .addKeyValue("attempts", attempt)
-          .log();
-      meters.counter(DEAD_LETTER_METER, "outcome", "dead_letter").increment();
-      event.markFailed(
-          "No payment or refund is stored for this event after %d retries".formatted(attempt),
-          clock.instant());
-      return;
+  private Outcome unknownPayment(StripeEvents.Data.PaymentUpdate update) {
+    Optional<UUID> orderId =
+        Optional.ofNullable(update.payment().metadata().get(PaymentVerification.ORDER_ID))
+            .flatMap(StripeEventProcessor::uuid);
+    return orderId.filter(id -> orders.find(id).isPresent()).isPresent()
+        ? Outcome.RETRY
+        : Outcome.NEVER_MATCHES;
+  }
+
+  private static Optional<UUID> uuid(String text) {
+    try {
+      return Optional.of(UUID.fromString(text));
+    } catch (IllegalArgumentException notOurs) {
+      return Optional.empty();
     }
-    event.recordFailedAttempt("No payment or refund is stored for this event yet");
-    LOG.info(
-        "Stripe event {} of type {} names nothing stored yet; retry {} in {}",
-        event.getId(),
-        event.getEventType(),
-        attempt + 1,
-        RETRY_DELAYS.get(attempt));
-    scheduler.scheduleIfNotExists(
-        StripeEventTask.TASK
-            .instance("%s-retry-%d".formatted(event.getId(), attempt + 1))
-            .data(StripeEventTask.of(event.getId()))
-            .scheduledTo(clock.instant().plus(RETRY_DELAYS.get(attempt))));
   }
 
   /** What handling an event found. */
   private enum Outcome {
     HANDLED,
     OTHER,
-    UNKNOWN
+    NEVER_MATCHES,
+    RETRY
   }
 }

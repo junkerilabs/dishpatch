@@ -122,9 +122,14 @@ class PaymentE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void unknownPaymentWebhook_isRetriedNotIgnored_andStoredWithoutPii() {
+  void unknownPaymentWebhookForOwnOrder_isRetriedNotIgnored_andStoredWithoutPii() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
     String eventId = "evt_%s".formatted(TestData.hex(24));
     String body =
         """
@@ -132,9 +137,9 @@ class PaymentE2eIT extends ApiE2eTest {
         {"id":"pi_unknown_%s","object":"payment_intent","status":"succeeded","amount":250,\
         "currency":"usd","receipt_email":"ana@example.com",\
         "payment_method_details":{"card":{"brand":"visa","last4":"4242"}},\
-        "metadata":{}}}}\
+        "metadata":{"orderId":"%s"}}}}\
         """
-            .formatted(eventId, TestData.hex(16));
+            .formatted(eventId, TestData.hex(16), order);
 
     StripeStub.deliver(browser(tenant), location, body, StripeStub.signed(body))
         .expectStatus()
@@ -144,20 +149,15 @@ class PaymentE2eIT extends ApiE2eTest {
     await()
         .atMost(Duration.ofSeconds(30))
         .untilAsserted(() -> {
-          // Retried with backoff, not ignored (KAN-255), and no billing or card details were
-          // stored (KAN-260).
+          // This restaurant's order but no payment stored yet, so the task keeps retrying it
+          // rather than ignoring it (KAN-255), and no billing or card details were stored
+          // (KAN-260).
           assertThat(
                   jdbc.sql("select status from integration_events where external_event_id = ?")
                       .param(eventId)
                       .query(String.class)
                       .single())
               .isEqualTo("RECEIVED");
-          assertThat(
-                  jdbc.sql("select attempts from integration_events where external_event_id = ?")
-                      .param(eventId)
-                      .query(Integer.class)
-                      .single())
-              .isGreaterThanOrEqualTo(1);
           assertThat(
                   jdbc.sql(
                           "select payload::text from integration_events"
@@ -252,24 +252,17 @@ class PaymentE2eIT extends ApiE2eTest {
         .expectStatus()
         .isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
-    // Unknown to the other restaurant, so it is kept for retry rather than ignored (KAN-255);
-    // it still changes nothing there.
+    // Another restaurant's order, so it can never match there and is ignored at once rather
+    // than retried (KAN-255); it changes nothing there.
     await()
         .atMost(Duration.ofSeconds(60))
-        .untilAsserted(() -> {
-          assertThat(
-                  jdbc.sql("select status from integration_events where tenant_id = ?")
-                      .param(otherRestaurant.getId())
-                      .query(String.class)
-                      .single())
-              .isEqualTo("RECEIVED");
-          assertThat(
-                  jdbc.sql("select attempts from integration_events where tenant_id = ?")
-                      .param(otherRestaurant.getId())
-                      .query(Integer.class)
-                      .single())
-              .isGreaterThanOrEqualTo(1);
-        });
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql("select status from integration_events where tenant_id = ?")
+                        .param(otherRestaurant.getId())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("IGNORED"));
     assertThat(paymentStatus(jdbc, order)).isEqualTo("PENDING");
 
     String lateFailure = failed(intent);

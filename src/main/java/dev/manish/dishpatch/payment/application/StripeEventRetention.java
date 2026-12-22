@@ -4,6 +4,7 @@ import com.github.kagkarlsson.scheduler.task.helper.RecurringTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import com.github.kagkarlsson.scheduler.task.schedule.Schedules;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -12,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.SqlParameterValue;
 
 /**
  * Empties the stored payload of Stripe events that finished long ago (KAN-260), once a night.
@@ -65,12 +67,14 @@ public class StripeEventRetention {
       int emptied =
           jdbc.acrossTenants(
                   """
-                  update integration_events set payload = '{}'::jsonb
-                  where id in (
-                    select id from integration_events
-                    where processed_at < :cutoff and payload <> '{}'::jsonb
-                    order by processed_at limit :batchSize)
+                  UPDATE integration_events SET payload = :empty
+                  WHERE id IN (
+                    SELECT id FROM integration_events
+                    WHERE processed_at < :cutoff AND payload <> :empty
+                    ORDER BY processed_at
+                    FETCH FIRST (:batchSize) ROWS ONLY)
                   """)
+              .param("empty", new SqlParameterValue(Types.OTHER, "{}"))
               .param("cutoff", cutoff)
               .param("batchSize", BATCH_SIZE)
               .update();
