@@ -19,13 +19,25 @@ sed "s/\${MQTT_WORKER_USERNAME}/$MQTT_WORKER_USERNAME/" /mosquitto/config/acl > 
 
 # The staging and production config loads any listener placed in /mosquitto/conf.d. The plain
 # printer listener (deploy/mosquitto/printer-plain.conf) goes there only when it is turned on, with
-# a password file that holds the printer accounts and not the worker's.
+# a password file of its own (KAN-270): MQTT_PLAIN_PRINTER_ACCOUNTS, never the TLS accounts or the
+# worker's. A password sent over the plain port can be read on the way, so it must not also open
+# the TLS port; the broker refuses to start when a plain account repeats a TLS one.
 mkdir -p /mosquitto/conf.d
 rm -f /mosquitto/conf.d/printer-plain.conf /mosquitto/auth/printers-passwd
 if [ "${MQTT_PLAIN_PRINTER_LISTENER:-false}" = "true" ]; then
-  : "${MQTT_PRINTER_ACCOUNTS:?MQTT_PRINTER_ACCOUNTS is required for the plain printer listener}"
+  : "${MQTT_PLAIN_PRINTER_ACCOUNTS:?MQTT_PLAIN_PRINTER_ACCOUNTS is required for the plain printer listener}"
   touch /mosquitto/auth/printers-passwd
-  for account in $MQTT_PRINTER_ACCOUNTS; do
+  for account in $MQTT_PLAIN_PRINTER_ACCOUNTS; do
+    for tls_account in ${MQTT_PRINTER_ACCOUNTS:-}; do
+      if [ "${account#*:}" = "${tls_account#*:}" ]; then
+        echo "A plain-port printer password is also used on the TLS port; give it its own." >&2
+        exit 1
+      fi
+    done
+    if [ "${account#*:}" = "$MQTT_WORKER_PASSWORD" ]; then
+      echo "A plain-port printer password is the worker's; give it its own." >&2
+      exit 1
+    fi
     mosquitto_passwd -b /mosquitto/auth/printers-passwd "${account%%:*}" "${account#*:}"
   done
   cp /mosquitto/config/printer-plain.conf /mosquitto/conf.d/printer-plain.conf
