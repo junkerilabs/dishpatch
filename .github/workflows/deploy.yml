@@ -93,7 +93,9 @@ jobs:
     runs-on: [self-hosted, linux, dishpatch-staging]
     environment: staging
     timeout-minutes: 20
-    # Deploys run one at a time; a newer commit waits for the one being deployed.
+    # Deploys run one at a time; a newer commit waits for the one being deployed. When several
+    # wait, GitHub keeps only the newest, which holds every earlier change, so staging always ends
+    # on the latest commit without deploying each one in between.
     concurrency:
       group: deploy-staging
       cancel-in-progress: false

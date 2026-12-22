@@ -22,10 +22,22 @@ STARTED_BY="${3:-$(id -un)}"
 cd "$(dirname "$0")"
 
 # The deploy pipeline copies the new commit's deploy files over the old ones before this script
-# runs, and keeps the old ones in PREVIOUS_FILES. A rollback puts them back too, so the previous
-# image starts with the Compose file it was deployed with. .env, deploys.log and this script stay.
+# runs, and keeps the old ones in PREVIOUS_FILES, with the list of files the new commit added. A
+# rollback removes those and puts the old ones back, so the previous image starts with exactly the
+# files it was deployed with. .env, deploys.log and this script stay.
 restore_previous_files() {
   [ -n "${PREVIOUS_FILES:-}" ] && [ -d "$PREVIOUS_FILES/deploy" ] || return 0
+  if [ -f "$PREVIOUS_FILES/added-files" ]; then
+    # Paths relative to the deploy directory, under deploy/ or docker/mosquitto/ only.
+    while IFS= read -r added; do
+      case "$added" in
+        deploy/* | docker/mosquitto/*) ;;
+        *) continue ;;
+      esac
+      case "$added" in *..*) continue ;; esac
+      rm -f -- "../$added"
+    done < "$PREVIOUS_FILES/added-files"
+  fi
   find "$PREVIOUS_FILES/deploy" -mindepth 1 -maxdepth 1 ! -name deploy.sh ! -name .env \
     ! -name deploys.log -exec cp -R {} . \;
   if [ -d "$PREVIOUS_FILES/docker/mosquitto" ]; then
@@ -130,6 +142,22 @@ if [ ! -t 0 ] && token="$(cat)" && [ -n "$token" ]; then
   fi
 fi
 
+# Stopped part way, by a cancelled job or a timeout: puts back the previous deploy files and image,
+# so the next start runs what ran before. Compose may have been mid-change, so the app is not
+# restarted here.
+interrupted() {
+  trap - INT TERM HUP
+  record interrupted "$IMAGE"
+  restore_previous_files
+  if [ -n "$previous" ]; then
+    set_image "$previous" || true
+  fi
+  echo "Stopped part way; the previous files and image are back in .env." >&2
+  echo "Start them with: docker compose -f compose.yaml up -d app" >&2
+  exit 130
+}
+trap interrupted INT TERM HUP
+
 if start "$IMAGE"; then
   record deployed "$IMAGE"
   echo "Deployed $IMAGE"
@@ -137,7 +165,9 @@ if start "$IMAGE"; then
 fi
 
 echo "The new image failed its health check or smoke test." >&2
-if [ -n "$previous" ] && [ "$previous" != "$IMAGE" ]; then
+# Also when the image didn't change: a commit that changed only the deploy files still needs those
+# put back, and the same image started again with them.
+if [ -n "$previous" ]; then
   echo "Rolling back to $previous" >&2
   restore_previous_files
   if start "$previous"; then

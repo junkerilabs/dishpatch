@@ -33,15 +33,27 @@ runs:
           echo "::error::No $DEPLOY_DIR/deploy/.env on this host; see docs/operations/environments.md"
           exit 1
         }
+        # Files that only the host has never come from the repository: a commit that holds one is
+        # refused rather than copied over the host's own.
+        for host_only in deploy/.env deploy/deploys.log deploy/mosquitto/certs; do
+          if [ -e "$host_only" ]; then
+            echo "::error::$host_only is in the commit; it belongs to the host and is never deployed."
+            exit 1
+          fi
+        done
         mkdir -p "$DEPLOY_DIR/docker/mosquitto"
-        # Keeps the files that are about to be replaced, without .env and deploys.log, so a
-        # rollback can start the previous image with the Compose file it was deployed with.
+        # Keeps the files that are about to be replaced, without .env and deploys.log, and lists the
+        # files this commit adds, so a rollback can put back exactly the files the previous image
+        # was deployed with.
         previous="$DEPLOY_DIR/.previous-deploy-files"
         rm -rf "$previous"
         mkdir -p "$previous/docker"
         cp -R "$DEPLOY_DIR/deploy" "$previous/deploy"
         rm -f "$previous/deploy/.env" "$previous/deploy/deploys.log"
         cp -R "$DEPLOY_DIR/docker/mosquitto" "$previous/docker/mosquitto"
+        find deploy docker/mosquitto -type f | while IFS= read -r file; do
+          [ -e "$DEPLOY_DIR/$file" ] || printf '%s\n' "$file"
+        done > "$previous/added-files"
         cp -R deploy/. "$DEPLOY_DIR/deploy/"
         cp -R docker/mosquitto/. "$DEPLOY_DIR/docker/mosquitto/"
 
