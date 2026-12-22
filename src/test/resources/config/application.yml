@@ -54,6 +54,7 @@ dishpatch:
       publishable-key: pk_test_stub
       webhook-secret: whsec_stub
       connect-webhook-secret: whsec_stub2
+      connect-client-id: ca_test_stub
   # Throwaway Tink key set for tests only; it protects nothing outside a test run.
   secrets:
     keyset: '{"primaryKeyId":2054698522,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":"GiB1UPEQCTfoxgA/SGrKQKH3IWro7D5+1+Il6Xz2ZJov2w==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":2054698522,"outputPrefixType":"TINK"}]}'

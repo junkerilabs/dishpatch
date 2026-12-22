@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantDomain;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import jakarta.persistence.EntityManager;
+import java.time.Instant;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.hibernate.Hibernate;
@@ -46,8 +48,13 @@ class TenantDomainRepositoryIT {
   }
 
   private void insertDomain(String domain) {
-    jdbc.sql("insert into tenant_domains (id, tenant_id, domain) values (:id, :tenantId, :domain)")
+    jdbc.sql(
+            """
+            insert into tenant_domains (id, tenant_id, domain, verification_token, verified_at) \
+            values (:id, :tenantId, :domain, :token, CURRENT_TIMESTAMP)\
+            """)
         .param("id", UUID.randomUUID())
+        .param("token", TestData.hex(32))
         .param("tenantId", tenant.getId())
         .param("domain", domain)
         .update();
@@ -55,12 +62,16 @@ class TenantDomainRepositoryIT {
 
   @Test
   void findByDomain_savedInMixedCase_returnsDomainWithItsTenant() {
-    domains.save(new TenantDomain(tenant, "  Order.PastaPlace.com "));
+    TenantDomain domain = new TenantDomain(tenant, "  Order.PastaPlace.com ");
+    domain.markVerified(Instant.now());
+    domains.save(domain);
     entityManager.flush();
     entityManager.clear();
 
     TenantDomain found =
-        domains.findByDomain(TenantDomain.normalize("ORDER.pastaplace.COM")).orElseThrow();
+        domains
+            .findByDomainAndVerifiedAtIsNotNull(TenantDomain.normalize("ORDER.pastaplace.COM"))
+            .orElseThrow();
 
     assertThat(found.getDomain()).isEqualTo("order.pastaplace.com");
     assertThat(found.getId().version()).isEqualTo(7);
@@ -71,7 +82,15 @@ class TenantDomainRepositoryIT {
 
   @Test
   void findByDomain_unknownHost_isEmpty() {
-    assertThat(domains.findByDomain("unknown.example.com")).isEmpty();
+    assertThat(domains.findByDomainAndVerifiedAtIsNotNull("unknown.example.com")).isEmpty();
+  }
+
+  @Test
+  void findByDomain_unverified_isEmpty() {
+    domains.save(new TenantDomain(tenant, "order.pastaplace.com"));
+    entityManager.flush();
+
+    assertThat(domains.findByDomainAndVerifiedAtIsNotNull("order.pastaplace.com")).isEmpty();
   }
 
   @Test
@@ -106,7 +125,7 @@ class TenantDomainRepositoryIT {
   void insert_validDomain_isAccepted(String domain) {
     insertDomain(domain);
 
-    assertThat(domains.findByDomain(domain)).isPresent();
+    assertThat(domains.findByDomainAndVerifiedAtIsNotNull(domain)).isPresent();
   }
 
   @Test
@@ -116,7 +135,11 @@ class TenantDomainRepositoryIT {
     jdbc.sql("delete from tenants where id = :id").param("id", tenant.getId()).update();
 
     assertThat(
-            jdbc.sql("select count(*) from tenant_domains").query(Long.class).single().longValue())
+            jdbc.sql("select count(*) from tenant_domains where tenant_id = :id")
+                .param("id", tenant.getId())
+                .query(Long.class)
+                .single()
+                .longValue())
         .isZero();
   }
 }
