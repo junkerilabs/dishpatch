@@ -75,7 +75,7 @@ jobs:
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
           docker buildx build --provenance=false --sbom=false --metadata-file pushed.json \
-            --output "type=image,name=$repository:sha-$COMMIT,push=true,rewrite-timestamp=true" .
+            --output "type=image,name=$repository:sha-$COMMIT,push=true,oci-mediatypes=true,rewrite-timestamp=true" .
           docker logout ghcr.io
           scanned="$(jq -r '.manifests[0].digest' image-oci/index.json)"
           pushed="$(jq -r '."containerimage.digest"' pushed.json)"

@@ -21,6 +21,26 @@ COMMIT="${2:-unknown}"
 STARTED_BY="${3:-$(id -un)}"
 cd "$(dirname "$0")"
 
+# The deploy pipeline copies the new commit's deploy files over the old ones before this script
+# runs, and keeps the old ones in PREVIOUS_FILES. A rollback puts them back too, so the previous
+# image starts with the Compose file it was deployed with. .env, deploys.log and this script stay.
+restore_previous_files() {
+  [ -n "${PREVIOUS_FILES:-}" ] && [ -d "$PREVIOUS_FILES/deploy" ] || return 0
+  find "$PREVIOUS_FILES/deploy" -mindepth 1 -maxdepth 1 ! -name deploy.sh ! -name .env \
+    ! -name deploys.log -exec cp -R {} . \;
+  if [ -d "$PREVIOUS_FILES/docker/mosquitto" ]; then
+    cp -R "$PREVIOUS_FILES/docker/mosquitto/." ../docker/mosquitto/
+  fi
+  echo "Restored the deploy files from before this deploy" >&2
+}
+
+# Stops before anything was switched: puts back any deploy files the pipeline already replaced.
+refuse() {
+  echo "$1" >&2
+  restore_previous_files
+  exit 2
+}
+
 # Only an image pinned by digest is deployed, so what runs is exactly what was scanned and tested.
 # The whole reference is kept to the characters an image name can have, with one "@", because it is
 # written into .env: anything else could break that line or add lines of its own.
@@ -33,15 +53,12 @@ pinned_image() {
   digest="${1##*@sha256:}"
   [ "${#digest}" -eq 64 ] && [ -z "$(printf '%s' "$digest" | tr -d '0-9a-f')" ]
 }
-if ! pinned_image "$IMAGE"; then
-  echo "The image must be NAME@sha256:<64 hex digits>, in lower case: $IMAGE" >&2
-  exit 2
-fi
+pinned_image "$IMAGE" || refuse "The image must be NAME@sha256:<64 hex digits>, in lower case: $IMAGE"
 # The commit and the name go into deploys.log, so they are kept to plain characters.
 case "$COMMIT$STARTED_BY" in
-  *[!0-9A-Za-z._-]*) echo "The commit and the name may hold only letters, digits, . _ and -" >&2; exit 2 ;;
+  *[!0-9A-Za-z._-]*) refuse "The commit and the name may hold only letters, digits, . _ and -" ;;
 esac
-[ -f .env ] || { echo "No .env in $(pwd); see docs/operations/environments.md" >&2; exit 2; }
+[ -f .env ] || refuse "No .env in $(pwd); see docs/operations/environments.md"
 
 compose() { docker compose -f compose.yaml "$@"; }
 app_port="$(sed -n 's/^APP_PORT=//p' .env | tail -n 1)"
@@ -55,19 +72,26 @@ record() {
     >> deploys.log
 }
 
-set_image() {
-  # Rewrites only the APP_IMAGE line, through a temporary file in the same directory, so .env is
-  # never left half written and keeps its owner-only permissions.
-  tmp="$(mktemp .env.XXXXXX)"
-  chmod 600 "$tmp"
+# .env with APP_IMAGE set to the given image, written to standard output.
+env_with_image() {
   if grep -q '^APP_IMAGE=' .env; then
-    sed "s|^APP_IMAGE=.*|APP_IMAGE=$1|" .env > "$tmp"
+    sed "s|^APP_IMAGE=.*|APP_IMAGE=$1|" .env
   else
-    cat .env > "$tmp"
     # A leading newline, in case the file's last line has none.
-    printf '\nAPP_IMAGE=%s\n' "$1" >> "$tmp"
+    cat .env && printf '\nAPP_IMAGE=%s\n' "$1"
   fi
-  mv "$tmp" .env
+}
+
+set_image() {
+  # Rewrites only the APP_IMAGE line, through a temporary file in the same directory (mktemp
+  # makes it owner-only), so .env is never left half written. Each step is checked, because set -e
+  # does not apply inside "start", which runs in an "if": a failure leaves .env as it was.
+  tmp="$(mktemp .env.XXXXXX)" || return 1
+  if env_with_image "$1" > "$tmp" && chmod 600 "$tmp" && mv "$tmp" .env; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
 }
 
 smoke_test() {
@@ -79,19 +103,6 @@ smoke_test() {
       return 1
     fi
   done
-}
-
-# The deploy pipeline copies the new commit's deploy files over the old ones before this script
-# runs, and keeps the old ones in PREVIOUS_FILES. A rollback puts them back too, so the previous
-# image starts with the Compose file it was deployed with. .env, deploys.log and this script stay.
-restore_previous_files() {
-  [ -n "${PREVIOUS_FILES:-}" ] && [ -d "$PREVIOUS_FILES/deploy" ] || return 0
-  find "$PREVIOUS_FILES/deploy" -mindepth 1 -maxdepth 1 ! -name deploy.sh ! -name .env \
-    ! -name deploys.log -exec cp -R {} . \;
-  if [ -d "$PREVIOUS_FILES/docker/mosquitto" ]; then
-    cp -R "$PREVIOUS_FILES/docker/mosquitto/." ../docker/mosquitto/
-  fi
-  echo "Restored the deploy files from before this deploy" >&2
 }
 
 start() {
@@ -114,6 +125,7 @@ if [ ! -t 0 ] && token="$(cat)" && [ -n "$token" ]; then
   if [ "$pulled" != 1 ]; then
     record failed "$IMAGE"
     echo "Could not pull $IMAGE" >&2
+    restore_previous_files
     exit 1
   fi
 fi
