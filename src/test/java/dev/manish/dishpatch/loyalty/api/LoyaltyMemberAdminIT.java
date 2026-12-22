@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedger;
 import dev.manish.dishpatch.loyalty.application.TierRefresh;
 import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
@@ -28,6 +29,7 @@ import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -80,6 +82,7 @@ class LoyaltyMemberAdminIT {
   @Autowired private TierRefresh refresh;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private LoyaltyAdjustments adjustments;
 
   private JdbcClient jdbc;
   private TwoTenants tenants;
@@ -382,6 +385,65 @@ class LoyaltyMemberAdminIT {
         .andExpect(status().isOk());
 
     assertThat(balanceOf(first)).isEqualTo(half + 1);
+  }
+
+  @Test
+  void pending_requestsReserveTheManagersDailyTotal_untilDeclined_andApprovalCountsOnce()
+      throws Exception {
+    UUID user = member(0);
+
+    UUID big = request(user, 600, "Big apology");
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(500, "More")))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.why").value("OVER_DAILY_TOTAL"));
+    owner(post("%s/%s/decline".formatted(PENDING, big))).andExpect(status().isOk());
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(400, "Now")))
+        .andExpect(status().isOk());
+
+    UUID approved = request(user, 600, "Second apology");
+    owner(post("%s/%s/approve".formatted(PENDING, approved))).andExpect(status().isOk());
+    // 400 posted by the manager and 600 approved: the day total is full, counted once each.
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(1, "One")))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.why").value("OVER_DAILY_TOTAL"));
+    assertThat(balanceOf(user)).isEqualTo(1000);
+  }
+
+  @Test
+  void pending_expiresAfterSevenDays_releasingTheManagersDailyTotal() throws Exception {
+    UUID user = member(1000);
+    UUID stale = request(user, 600, "Old");
+    // A removal waits for an owner too, but reserves nothing of the day total.
+    UUID fresh = request(user, -600, "New");
+    jdbc.sql(
+            """
+            update loyalty_pending_adjustments set created_at = :at
+             where tenant_id = :tenantId and id = :id
+            """)
+        .param("at", OffsetDateTime.now(ZoneOffset.UTC).minusDays(8))
+        .param("tenantId", tenant.getId())
+        .param("id", stale)
+        .update();
+
+    assertThat(TwoTenants.as(tenant, () -> adjustments.expireStale(100))).isEqualTo(1);
+
+    owner(post("%s/%s/approve".formatted(PENDING, stale)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LOYALTY_PENDING_ADJUSTMENT_DECIDED"));
+    owner(get(PENDING))
+        .andExpect(jsonPath("$", hasSize(1)))
+        .andExpect(jsonPath("$[0].id").value(fresh.toString()));
+    staff(
+            "MANAGER",
+            post("%s/%s/adjustments".formatted(MEMBERS, user)).content(adjustment(500, "Ok")))
+        .andExpect(status().isOk());
+    assertThat(auditActions()).contains("LOYALTY_ADJUSTMENT_EXPIRED");
   }
 
   @Test

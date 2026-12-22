@@ -170,9 +170,14 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   nothing. Anything larger is not refused but kept in `loyalty_pending_adjustments` (V473) and
   answered with 202; owners list what waits (`GET /pending-adjustments`, oldest first) and approve
   it, which posts the row with the owner as `created_by`, or decline it, each once
-  (`LOYALTY_PENDING_ADJUSTMENT_DECIDED`, 409). The day total is checked with the restaurant's
-  `loyalty_settings` row locked, so two adjustments at once can't both fit under it. Removals don't
-  count toward it, since they mint nothing. A request for an owner, and every tenth adjustment by
+  (`LOYALTY_PENDING_ADJUSTMENT_DECIDED`, 409). The points a manager's requests add count toward
+  that manager's day total, by when the request was made, while it waits and once approved (the
+  approved row is posted by the owner, so it is counted once, through the request); a declined or
+  expired request stops counting. So asking for a large adjustment never leaves room for more small
+  ones. A request nobody decided within 7 days expires in the nightly run (`EXPIRED`, audited as
+  `LOYALTY_ADJUSTMENT_EXPIRED`), whether or not the program is on. The day total is checked with the
+  restaurant's `loyalty_settings` row locked, so two adjustments at once can't both fit under it.
+  Removals don't count toward it, since they mint nothing. A request for an owner, and every tenth adjustment by
   one member of staff in 24 hours, raise an alert: a `LOYALTY_ADJUSTMENT_ALERT` audit row on the
   staff member, a warning in the log and the `dishpatch.loyalty.adjustment.alerts` meter by kind.
   Requests, approvals and declines are audited too.

@@ -315,7 +315,12 @@ public class LoyaltyMemberAdminController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "422",
-      description = "The caller's own points, over a million points, or more than the balance",
+      description =
+          """
+          One of three codes. LOYALTY_ADJUSTMENT_SELF: the user is the caller; nobody adjusts \
+          their own points. LOYALTY_ADJUSTMENT_OVER_LIMIT: more than a million points either \
+          way. LOYALTY_INSUFFICIENT_POINTS: removing more than the balance.\
+          """,
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

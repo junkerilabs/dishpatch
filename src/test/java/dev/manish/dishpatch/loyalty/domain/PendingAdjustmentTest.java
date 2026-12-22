@@ -39,6 +39,19 @@ class PendingAdjustmentTest {
   }
 
   @Test
+  void expire_needsNoOwner_andEndsTheRequest() {
+    PendingAdjustment request = request(600);
+
+    request.expire(NOW);
+
+    assertThat(request.getStatus()).isEqualTo(PendingAdjustment.Status.EXPIRED);
+    assertThat(request.getDecidedBy()).isEmpty();
+    assertThat(request.getDecidedAt()).contains(NOW);
+    assertThatThrownBy(() -> request.approve(UUID.randomUUID(), UUID.randomUUID(), NOW))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
   void request_ofZeroPoints_isRefused() {
     assertThatThrownBy(() -> request(0)).isInstanceOf(IllegalArgumentException.class);
   }

@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,13 +16,17 @@ import java.util.UUID;
 /**
  * A manager's point adjustment that waits for an owner (KAN-261): larger than one adjustment may
  * be, or more than the manager may add in a day. An owner approves it, which posts the ledger row,
- * or declines it; either happens once.
+ * or declines it; either happens once. One nobody decided within {@link #EXPIRES_AFTER} expires.
+ * While it waits, and once approved, the points it adds count toward its manager's daily total.
  *
  * <p>Not final: Hibernate subclasses it for lazy references.
  */
 @Entity
 @Table(name = "loyalty_pending_adjustments")
 public class PendingAdjustment extends TenantOwnedEntity {
+
+  /** How long a request waits for an owner before the nightly run expires it. */
+  public static final Duration EXPIRES_AFTER = Duration.ofDays(7);
 
   @Column(nullable = false, updatable = false)
   private UUID memberId;
@@ -111,12 +116,22 @@ public class PendingAdjustment extends TenantOwnedEntity {
     decide(Status.DECLINED, ownerId, at);
   }
 
+  /**
+   * Records that nobody decided in time.
+   *
+   * @param at when
+   * @throws IllegalStateException unless it is {@link Status#PENDING}
+   */
+  public void expire(Instant at) {
+    decide(Status.EXPIRED, null, at);
+  }
+
   private void decide(Status outcome, UUID ownerId, Instant at) {
     if (status != Status.PENDING) {
       throw new IllegalStateException("Already %s".formatted(status));
     }
     this.status = outcome;
-    this.decidedBy = Objects.requireNonNull(ownerId);
+    this.decidedBy = outcome == Status.EXPIRED ? null : Objects.requireNonNull(ownerId);
     this.decidedAt = Objects.requireNonNull(at);
   }
 
@@ -186,7 +201,7 @@ public class PendingAdjustment extends TenantOwnedEntity {
   /**
    * The owner who decided.
    *
-   * @return the user id, once decided
+   * @return the user id, once approved or declined
    */
   public Optional<UUID> getDecidedBy() {
     return Optional.ofNullable(decidedBy);
@@ -225,6 +240,8 @@ public class PendingAdjustment extends TenantOwnedEntity {
     /** An owner approved it and the points were posted. */
     APPROVED,
     /** An owner declined it; nothing was posted. */
-    DECLINED
+    DECLINED,
+    /** Nobody decided within {@link #EXPIRES_AFTER}; nothing was posted. */
+    EXPIRED
   }
 }

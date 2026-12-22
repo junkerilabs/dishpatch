@@ -35,6 +35,17 @@ public enum AdjustmentLimit {
   }
 
   /**
+   * Whether owners are alerted after a member of staff's adjustment: at each {@value
+   * #ALERT_EVERY}th in 24 hours, and never when they have made none.
+   *
+   * @param dailyAdjustments how many adjustments the member of staff made in the last 24 hours
+   * @return true at 10, 20, 30 and so on
+   */
+  public static boolean alertsAt(long dailyAdjustments) {
+    return dailyAdjustments > 0 && dailyAdjustments % ALERT_EVERY == 0;
+  }
+
+  /**
    * The most points one adjustment may add or remove.
    *
    * @return the limit, the same either way

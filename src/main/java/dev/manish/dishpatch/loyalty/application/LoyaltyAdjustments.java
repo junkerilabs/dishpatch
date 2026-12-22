@@ -192,6 +192,29 @@ public class LoyaltyAdjustments {
   }
 
   /**
+   * Expires requests nobody decided within {@link PendingAdjustment#EXPIRES_AFTER}, oldest first,
+   * which releases what they reserved of their manager's daily total. Each is audited.
+   *
+   * @param limit the most to expire in this call
+   * @return how many expired
+   */
+  @Transactional
+  public int expireStale(int limit) {
+    Instant now = clock.instant();
+    List<PendingAdjustment> stale =
+        pending.findByStatusAndCreatedAtBeforeOrderByCreatedAtAscIdAsc(
+            PendingAdjustment.Status.PENDING,
+            now.minus(PendingAdjustment.EXPIRES_AFTER),
+            Limit.of(limit));
+    for (PendingAdjustment request : stale) {
+      request.expire(now);
+      pending.saveAndFlush(request);
+      audit("LOYALTY_ADJUSTMENT_EXPIRED", MEMBER_TARGET, request.getMemberId());
+    }
+    return stale.size();
+  }
+
+  /**
    * Which of a manager's limits an adjustment is over, checked with the restaurant's program locked
    * so two adjustments at once can't both fit under the day total.
    */
@@ -203,7 +226,8 @@ public class LoyaltyAdjustments {
       return null;
     }
     settings.findLockedCurrent();
-    long added = entries.addedBySince(staffId, clock.instant().minus(DAY));
+    Instant since = clock.instant().minus(DAY);
+    long added = entries.addedBySince(staffId, since) + pending.reservedSince(staffId, since);
     return added + points > AdjustmentLimit.MANAGER_DAILY_POINTS
         ? PendingAdjustment.Why.OVER_DAILY_TOTAL
         : null;
@@ -248,8 +272,7 @@ public class LoyaltyAdjustments {
 
   /** Alerts at each {@value AdjustmentLimit#ALERT_EVERY}th adjustment in 24 hours. */
   private void watchVolume(UUID staffId) {
-    long count = entries.adjustmentsBySince(staffId, clock.instant().minus(DAY));
-    if (count % AdjustmentLimit.ALERT_EVERY == 0) {
+    if (AdjustmentLimit.alertsAt(entries.adjustmentsBySince(staffId, clock.instant().minus(DAY)))) {
       alert("VOLUME", staffId);
     }
   }

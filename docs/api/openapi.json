@@ -6580,7 +6580,7 @@
                 }
               }
             },
-            "description" : "The caller's own points, over a million points, or more than the balance"
+            "description" : "One of three codes. LOYALTY_ADJUSTMENT_SELF: the user is the caller; nobody adjusts their own points. LOYALTY_ADJUSTMENT_OVER_LIMIT: more than a million points either way. LOYALTY_INSUFFICIENT_POINTS: removing more than the balance."
           },
           "500" : {
             "content" : {
@@ -17583,7 +17583,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "PENDING", "APPROVED", "DECLINED" ]
+            "enum" : [ "PENDING", "APPROVED", "DECLINED", "EXPIRED" ]
           },
           "userId" : {
             "type" : "string",

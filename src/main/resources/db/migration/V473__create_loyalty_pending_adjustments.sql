@@ -2,7 +2,9 @@
 -- adjustment may be, or one that would take the points they added in the last 24 hours over their
 -- daily total, is kept here instead of posted. An owner approves it, which posts the ledger row, or
 -- declines it. why: OVER_ONE_ADJUSTMENT or OVER_DAILY_TOTAL. status: PENDING until an owner decides,
--- then APPROVED (with the ledger row it posted) or DECLINED.
+-- then APPROVED (with the ledger row it posted) or DECLINED; EXPIRED when nobody decided within 7
+-- days. Points a request adds count toward its manager's daily total while it is PENDING or
+-- APPROVED, by its created_at.
 CREATE TABLE loyalty_pending_adjustments (
     id            uuid        NOT NULL,
     tenant_id     uuid        NOT NULL,
@@ -36,11 +38,13 @@ CREATE TABLE loyalty_pending_adjustments (
     CONSTRAINT ck_loyalty_pending_adjustments_why
         CHECK (why IN ('OVER_ONE_ADJUSTMENT', 'OVER_DAILY_TOTAL')),
     CONSTRAINT ck_loyalty_pending_adjustments_status
-        CHECK (status IN ('PENDING', 'APPROVED', 'DECLINED')),
-    -- Decided once, by someone, at a time; only an approval posts a ledger row.
+        CHECK (status IN ('PENDING', 'APPROVED', 'DECLINED', 'EXPIRED')),
+    -- Decided once, at a time: by an owner, or by the nightly run when it expired. Only an
+    -- approval posts a ledger row.
     CONSTRAINT ck_loyalty_pending_adjustments_decided CHECK (
         CASE
             WHEN status = 'PENDING' THEN decided_by IS NULL AND decided_at IS NULL
+            WHEN status = 'EXPIRED' THEN decided_by IS NULL AND decided_at IS NOT NULL
             ELSE decided_by IS NOT NULL AND decided_at IS NOT NULL
         END
     ),
@@ -53,13 +57,14 @@ CREATE TRIGGER trg_loyalty_pending_adjustments_set_updated_at
     BEFORE UPDATE ON loyalty_pending_adjustments
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- Owners list what waits for them, oldest first.
+-- Owners list what waits for them, oldest first; the nightly run finds what has waited too long.
 CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_status_created_at
     ON loyalty_pending_adjustments (tenant_id, status, created_at);
 CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_member_id
     ON loyalty_pending_adjustments (tenant_id, member_id);
-CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_requested_by
-    ON loyalty_pending_adjustments (tenant_id, requested_by);
+-- Also adds up what a manager's requests reserve of their daily total.
+CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_requested_by_created_at
+    ON loyalty_pending_adjustments (tenant_id, requested_by, created_at);
 CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_decided_by
     ON loyalty_pending_adjustments (tenant_id, decided_by);
 CREATE INDEX ix_loyalty_pending_adjustments_tenant_id_entry_id
