@@ -217,8 +217,9 @@ class LoyaltyLedgerIT {
             jdbc.sql(
                     """
                     select coalesce(sum(points), 0) from loyalty_ledger_entries
-                     where member_id = :member
+                     where tenant_id = :tenant and member_id = :member
                     """)
+                .param("tenant", tenants.owner().getId())
                 .param("member", memberId)
                 .query(Integer.class)
                 .single())
