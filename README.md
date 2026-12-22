@@ -56,6 +56,18 @@ listens on <http://localhost:8080>.
 All ports are bound to localhost. `docker compose down` stops the services; add `-v` to delete
 their data.
 
+### Demo data
+
+The `seed` profile adds a demo restaurant on startup and keeps the service running: tenant `demo`
+(send `X-Tenant: demo`), location `main` with a two-category menu, and one user per role:
+`owner@demo.example`, `manager@demo.example` and `staff@demo.example` (both at `main`), and
+`customer@demo.example`. They all sign in with `DISHPATCH_SEED_PASSWORD` from `.env`. Data already
+there is kept, so the profile can stay on; it refuses to run with `prod`.
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local,seed
+```
+
 ### Moving a local database from PostgreSQL 17
 
 Local PostgreSQL moved from 17 to 18 on Dec 19, 2026. Version 18 can't open a 17 data directory, so
