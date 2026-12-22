@@ -98,6 +98,15 @@ class OperatorSetupIT {
         .isThrownBy(
             () -> setup.create(TestData.email(), TestData.fullName(), OPERATOR_PASSWORD, false))
         .withMessageContaining("force");
+    assertThat(create(TestData.email(), true).getId()).isNotNull();
+  }
+
+  @Test
+  void create_firstOperator_needsNoForce() {
+    // Operators left by other tests would make this not the first.
+    JdbcClient.create(dataSource).sql("delete from platform_operators").update();
+
+    assertThat(create(TestData.email(), false).getId()).isNotNull();
   }
 
   @Test
