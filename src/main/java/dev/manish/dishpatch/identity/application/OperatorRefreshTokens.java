@@ -21,6 +21,8 @@ public class OperatorRefreshTokens {
   private static final Logger LOG = LoggerFactory.getLogger(OperatorRefreshTokens.class);
 
   private final TokenFamilies families;
+  private final OperatorRefreshTokenRepository tokens;
+  private final Clock clock;
 
   /**
    * Operator sessions.
@@ -37,6 +39,8 @@ public class OperatorRefreshTokens {
       OperatorSignInProperties properties,
       SignInProperties signIn,
       Clock clock) {
+    this.tokens = tokens;
+    this.clock = clock;
     this.families =
         new TokenFamilies(
             new TokenFamilies.Store() {
@@ -117,5 +121,15 @@ public class OperatorRefreshTokens {
   @Transactional
   public void endSession(UUID familyId) {
     families.end(familyId);
+  }
+
+  /**
+   * Ends every session of an operator, such as when their authenticator is reset.
+   *
+   * @param operatorId the operator
+   */
+  @Transactional
+  public void endAllSessions(UUID operatorId) {
+    tokens.revokeAllForOperator(operatorId, clock.instant());
   }
 }
