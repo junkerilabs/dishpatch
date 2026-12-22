@@ -944,9 +944,14 @@ class AuthorizationMatrixIT {
               json("state", "matrix-state", "code", "ac_matrix")),
           new Endpoint(
               HttpMethod.POST,
-              "/webhooks/stripe/{locationId}",
+              "/webhooks/stripe/connect",
               PUBLIC,
               json("id", "evt_test", "type", "payment_intent.succeeded")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/webhooks/stripe/platform",
+              PUBLIC,
+              json("id", "evt_test", "type", "application_fee.created")),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.POST, "/api/v1/coupons", EnumSet.of(Caller.OWNER), SAMPLE_COUPON),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}", EnumSet.of(Caller.OWNER)),
@@ -982,7 +987,13 @@ class AuthorizationMatrixIT {
               BILLING_OPERATORS,
               json("feePayer", "RESTAURANT")),
           new Endpoint(
-              HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)));
+              HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup",
+              PUBLIC,
+              json("orderNumber", "MS-1", "email", TestData.email())),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

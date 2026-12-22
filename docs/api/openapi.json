@@ -11605,6 +11605,169 @@
         "tags" : [ "order-controller" ]
       }
     },
+    "/api/v1/orders/lookup" : {
+      "post" : {
+        "operationId" : "lookUpGuestOrder",
+        "parameters" : [ {
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one",
+          "in" : "header",
+          "name" : "X-Turnstile-Token",
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 2048
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GuestOrderLookupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request failed validation, or needs a valid Turnstile token (TURNSTILE_REQUIRED or TURNSTILE_FAILED)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The bot check could not reach Cloudflare. Try again shortly."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Find a guest's order by its number and the guest's email",
+        "tags" : [ "guest-order-controller" ]
+      }
+    },
+    "/api/v1/orders/lookup/{token}" : {
+      "get" : {
+        "operationId" : "getGuestOrderByLink",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Open a guest's order by the link in their confirmation email",
+        "tags" : [ "guest-order-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}" : {
       "get" : {
         "operationId" : "getOrder",
@@ -15875,18 +16038,10 @@
         "tags" : [ "staff-location-controller" ]
       }
     },
-    "/webhooks/stripe/{locationId}" : {
+    "/webhooks/stripe/connect" : {
       "post" : {
-        "operationId" : "receiveStripeWebhook",
+        "operationId" : "receiveStripeConnectWebhook",
         "parameters" : [ {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
           "in" : "header",
           "name" : "Stripe-Signature",
           "required" : false,
@@ -15906,7 +16061,7 @@
         },
         "responses" : {
           "200" : {
-            "description" : "Stored, or already stored"
+            "description" : "Stored, already stored, or kept aside"
           },
           "500" : {
             "content" : {
@@ -15929,7 +16084,57 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Take a Stripe webhook for a location's account",
+        "summary" : "Take a Stripe webhook about a connected account",
+        "tags" : [ "stripe-webhook-controller" ]
+      }
+    },
+    "/webhooks/stripe/platform" : {
+      "post" : {
+        "operationId" : "receiveStripePlatformWebhook",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Stripe-Signature",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "*/*" : {
+              "schema" : {
+                "type" : "string",
+                "format" : "byte"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Stored, already stored, or kept aside"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take a Stripe webhook about the platform's account",
         "tags" : [ "stripe-webhook-controller" ]
       }
     }
@@ -17902,6 +18107,23 @@
         },
         "required" : [ "email", "name", "phone" ]
       },
+      "GuestOrderLookupRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "orderNumber" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "email", "orderNumber" ]
+      },
       "HistoryEntry" : {
         "type" : "object",
         "properties" : {
@@ -19691,11 +19913,15 @@
           },
           "publishableKey" : {
             "type" : "string",
-            "description" : "The location's Stripe.js key; empty when the location saved none"
+            "description" : "Dishpatch's Stripe.js key"
           },
           "status" : {
             "type" : "string",
             "enum" : [ "REQUIRES_PAYMENT_METHOD", "REQUIRES_CONFIRMATION", "REQUIRES_ACTION", "PROCESSING", "REQUIRES_CAPTURE", "CANCELED", "SUCCEEDED" ]
+          },
+          "stripeAccount" : {
+            "type" : "string",
+            "description" : "The restaurant's connected account, passed to Stripe.js as stripeAccount"
           }
         }
       },
