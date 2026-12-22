@@ -52,6 +52,9 @@ public class FlaggedPayments {
    */
   @Transactional(readOnly = true)
   public Page<FlaggedPayment> list(StaffMember staff, Pageable pageable) {
+    if (!staff.everyLocation() && staff.locationIds().isEmpty()) {
+      return Page.empty(pageable);
+    }
     Page<Payment> page =
         staff.everyLocation()
             ? payments.findByFlagReasonIsNotNullAndFlagResolvedAtIsNull(pageable)

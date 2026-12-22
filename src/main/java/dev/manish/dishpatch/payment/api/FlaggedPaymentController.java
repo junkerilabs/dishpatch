@@ -4,8 +4,11 @@ import dev.manish.dishpatch.payment.application.FlaggedPayments;
 import dev.manish.dishpatch.payment.application.FlaggedPayments.FlaggedPayment;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
 import dev.manish.dishpatch.shared.web.SortAllowlist;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -18,6 +21,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -81,7 +85,13 @@ public class FlaggedPaymentController {
   @PostMapping("/api/v1/payments/{paymentId}/flag-resolution")
   @Operation(operationId = "resolvePaymentFlag", summary = "Resolve a payment's flag")
   @ApiResponse(responseCode = "200", description = "OK")
-  @ApiResponse(responseCode = "404", description = "No such flagged payment")
+  @ApiResponse(
+      responseCode = "404",
+      description = "No such flagged payment",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public FlaggedPaymentResponse resolvePaymentFlag(
       @PathVariable UUID paymentId,
       @Valid @RequestBody ResolutionBody body,

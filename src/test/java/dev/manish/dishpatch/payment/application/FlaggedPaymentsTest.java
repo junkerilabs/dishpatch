@@ -55,6 +55,13 @@ class FlaggedPaymentsTest {
   }
 
   @Test
+  void list_managerWithNoLocations_seesAnEmptyQueue() {
+    StaffMember nowhere = StaffMember.at(UUID.randomUUID(), Set.of());
+
+    assertThat(queue.list(nowhere, PageRequest.of(0, 50)).getContent()).isEmpty();
+  }
+
+  @Test
   void resolve_recordsWhoAndHow_andAudits() {
     Payment payment = flagged(locationId);
     when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));

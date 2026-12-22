@@ -11289,45 +11289,42 @@
       }
     },
     "/api/v1/payments/flagged" : {
-        "get" : {
-          "operationId" : "listFlaggedPayments",
-          "parameters" : [
-            {
-              "description" : "Zero-based page index (0..N)",
-              "in" : "query",
-              "name" : "page",
-              "required" : false,
-              "schema" : {
-                "type" : "integer",
-                "format" : "int32",
-                "default" : 0
-              }
-            },
-            {
-              "description" : "The size of the page to be returned",
-              "in" : "query",
-              "name" : "size",
-              "required" : false,
-              "schema" : {
-                "type" : "integer",
-                "format" : "int32",
-                "default" : 50
-              }
-            },
-            {
-              "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
-              "in" : "query",
-              "name" : "sort",
-              "required" : false,
-              "schema" : {
-                "type" : "array",
-                "items" : {
-                  "type" : "string"
-                }
-              }
+      "get" : {
+        "operationId" : "listFlaggedPayments",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 10,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "flaggedAt,ASC" ],
+            "items" : {
+              "type" : "string"
             }
-          ],
-          "responses" : {
+          }
+        } ],
+        "responses" : {
             "200" : {
               "content" : {
                 "*/*" : {
@@ -11358,38 +11355,34 @@
               },
               "description" : "Any other error, as a problem document. The code member names the error."
             }
-          },
-          "summary" : "List payments flagged for staff",
-          "tags" : [
-            "flagged-payment-controller"
-          ]
-        }
-      },
+        },
+        "summary" : "List payments flagged for staff",
+        "tags" : [ "flagged-payment-controller" ]
+      }
+    },
     "/api/v1/payments/{paymentId}/flag-resolution" : {
-        "post" : {
-          "operationId" : "resolvePaymentFlag",
-          "parameters" : [
-            {
-              "in" : "path",
-              "name" : "paymentId",
-              "required" : true,
+      "post" : {
+        "operationId" : "resolvePaymentFlag",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
               "schema" : {
-                "type" : "string",
-                "format" : "uuid"
+                "$ref" : "#/components/schemas/ResolutionBody"
               }
             }
-          ],
-          "requestBody" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ResolutionBody"
-                }
-              }
-            },
-            "required" : true
           },
-          "responses" : {
+          "required" : true
+        },
+        "responses" : {
             "200" : {
               "content" : {
                 "*/*" : {
@@ -11430,13 +11423,11 @@
               },
               "description" : "Any other error, as a problem document. The code member names the error."
             }
-          },
-          "summary" : "Resolve a payment's flag",
-          "tags" : [
-            "flagged-payment-controller"
-          ]
-        }
-      },
+        },
+        "summary" : "Resolve a payment's flag",
+        "tags" : [ "flagged-payment-controller" ]
+      }
+    },
     "/api/v1/platform/auth/csrf" : {
       "get" : {
         "operationId" : "getOperatorCsrf",
@@ -15692,42 +15683,42 @@
         }
       },
       "FlaggedPaymentResponse" : {
-          "type" : "object",
-          "properties" : {
-            "ageSeconds" : {
-              "type" : "integer",
-              "format" : "int64"
-            },
-            "amount" : {
-              "type" : "string"
-            },
-            "currency" : {
-              "type" : "string"
-            },
-            "flagReason" : {
-              "type" : "string"
-            },
-            "flaggedAt" : {
-              "type" : "string",
-              "format" : "date-time"
-            },
-            "locationId" : {
-              "type" : "string",
-              "format" : "uuid"
-            },
-            "orderId" : {
-              "type" : "string",
-              "format" : "uuid"
-            },
-            "paymentId" : {
-              "type" : "string",
-              "format" : "uuid"
-            },
-            "status" : {
-              "type" : "string"
-            }
+        "type" : "object",
+        "properties" : {
+          "ageSeconds" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "amount" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "flagReason" : {
+            "type" : "string"
+          },
+          "flaggedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "paymentId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "status" : {
+            "type" : "string"
           }
-        },
+        }
+      },
       "ForgotPasswordRequest" : {
         "type" : "object",
         "properties" : {
@@ -17281,37 +17272,20 @@
         "required" : [ "content", "page" ]
       },
       "PagedModelFlaggedPaymentResponse" : {
-          "type" : "object",
-          "properties" : {
-            "content" : {
-              "type" : "array",
-              "items" : {
-                "$ref" : "#/components/schemas/FlaggedPaymentResponse"
-              }
-            },
-            "page" : {
-              "type" : "object",
-              "properties" : {
-                "number" : {
-                  "type" : "integer",
-                  "format" : "int64"
-                },
-                "size" : {
-                  "type" : "integer",
-                  "format" : "int64"
-                },
-                "totalElements" : {
-                  "type" : "integer",
-                  "format" : "int64"
-                },
-                "totalPages" : {
-                  "type" : "integer",
-                  "format" : "int64"
-                }
-              }
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FlaggedPaymentResponse"
             }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
           }
         },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelLocationPlanStatus" : {
         "type" : "object",
         "properties" : {
@@ -18483,19 +18457,6 @@
           }
         }
       },
-      "ResolutionBody" : {
-          "type" : "object",
-          "properties" : {
-            "resolution" : {
-              "type" : "string",
-              "maxLength" : 500,
-              "minLength" : 1
-            }
-          },
-          "required" : [
-            "resolution"
-          ]
-        },
       "RegisterRequest" : {
         "type" : "object",
         "properties" : {
@@ -18581,6 +18542,17 @@
           }
         },
         "required" : [ "password", "token" ]
+      },
+      "ResolutionBody" : {
+        "type" : "object",
+        "properties" : {
+          "resolution" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "resolution" ]
       },
       "ReviewChanges" : {
         "type" : "object",
