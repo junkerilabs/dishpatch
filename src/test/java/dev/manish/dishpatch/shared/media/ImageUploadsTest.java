@@ -13,6 +13,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.FakeImageStore;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -29,7 +30,13 @@ class ImageUploadsTest {
   private final FakeImageStore store = new FakeImageStore();
   private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final MediaProperties properties =
-      new MediaProperties(null, "root", List.of("jpg", "png"), DataSize.ofKilobytes(10), 500);
+      new MediaProperties(
+          null,
+          "root",
+          List.of("jpg", "png"),
+          DataSize.ofKilobytes(10),
+          500,
+          Duration.ofSeconds(10));
   private final ImageUploads uploads =
       new ImageUploads(store, properties, scheduler, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
 

@@ -17,6 +17,7 @@ import java.util.UUID;
  * @param status whether they may sign in
  * @param emailVerified whether they proved they own the email; false for an invitation not yet
  *     accepted
+ * @param invitedAt when they were invited, while they have not yet chosen a password
  * @param createdAt when the account was created
  */
 public record AdminUserResponse(
@@ -26,6 +27,7 @@ public record AdminUserResponse(
     List<Role> roles,
     UserStatus status,
     boolean emailVerified,
+    Instant invitedAt,
     Instant createdAt) {
 
   static AdminUserResponse of(User user) {
@@ -36,6 +38,7 @@ public record AdminUserResponse(
         user.getRoles().stream().sorted().toList(),
         user.getStatus(),
         user.getEmailVerifiedAt().isPresent(),
+        user.getInvitedAt().orElse(null),
         user.getCreatedAt());
   }
 }

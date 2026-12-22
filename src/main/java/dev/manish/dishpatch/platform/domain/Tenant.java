@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.domain;
 
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.persistence.AuditedEntity;
 import dev.manish.dishpatch.shared.persistence.GlobalEntity;
 import jakarta.persistence.Column;
@@ -8,6 +9,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -94,9 +96,49 @@ public class Tenant extends AuditedEntity {
     return version;
   }
 
-  /** Stops serving the tenant's requests while keeping its data. */
+  /**
+   * Changes the name people read.
+   *
+   * @param newName the new name
+   */
+  public void rename(String newName) {
+    name = Objects.requireNonNull(newName, "newName").strip();
+  }
+
+  /**
+   * Stops serving the tenant's requests while keeping its data.
+   *
+   * @throws DomainException with {@code TENANT_STATUS_CONFLICT} unless the tenant is active
+   */
   public void suspend() {
-    status = TenantStatus.SUSPENDED;
+    move(TenantStatus.SUSPENDED, TenantStatus.ACTIVE);
+  }
+
+  /**
+   * Serves a suspended or archived tenant's requests again.
+   *
+   * @throws DomainException with {@code TENANT_STATUS_CONFLICT} when the tenant is already active
+   */
+  public void reactivate() {
+    move(TenantStatus.ACTIVE, TenantStatus.SUSPENDED, TenantStatus.ARCHIVED);
+  }
+
+  /**
+   * Closes the tenant for good while keeping its records.
+   *
+   * @throws DomainException with {@code TENANT_STATUS_CONFLICT} when it is already archived
+   */
+  public void archive() {
+    move(TenantStatus.ARCHIVED, TenantStatus.ACTIVE, TenantStatus.SUSPENDED);
+  }
+
+  private void move(TenantStatus to, TenantStatus... from) {
+    if (!List.of(from).contains(status)) {
+      throw new DomainException(
+          TenantErrorCode.TENANT_STATUS_CONFLICT,
+          "A tenant that is %s cannot become %s".formatted(status, to));
+    }
+    status = to;
   }
 
   /**
