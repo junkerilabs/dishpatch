@@ -26,15 +26,33 @@ final class SessionResponses {
    * @return the response
    */
   static ResponseEntity<TokenResponse> session(SignIn signIn, String cookie, String path) {
+    return session(
+        signIn,
+        cookie,
+        path,
+        new TokenResponse(
+            signIn.accessToken().value(), "Bearer", signIn.accessToken().expiresAt()));
+  }
+
+  /**
+   * The answer that starts a session with a body of its own, such as an operator's new recovery
+   * codes alongside the access token.
+   *
+   * @param signIn the new tokens
+   * @param cookie the refresh cookie's name
+   * @param path the path the cookie is sent to
+   * @param body the response body
+   * @param <T> the body's type
+   * @return the response
+   */
+  static <T> ResponseEntity<T> session(SignIn signIn, String cookie, String path, T body) {
     Duration maxAge = Duration.between(Instant.now(), signIn.refreshToken().expiresAt());
     return ResponseEntity.ok()
         .header(
             HttpHeaders.SET_COOKIE,
             refreshCookie(cookie, path, signIn.refreshToken().value(), maxAge).toString())
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
-        .body(
-            new TokenResponse(
-                signIn.accessToken().value(), "Bearer", signIn.accessToken().expiresAt()));
+        .body(body);
   }
 
   /**
