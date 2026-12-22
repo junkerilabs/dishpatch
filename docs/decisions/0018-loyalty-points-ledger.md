@@ -2,7 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-21
-- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131
+- **Story:** KAN-120, KAN-121; administration KAN-126, KAN-129, KAN-130, KAN-131; public program
+  and quotes KAN-122; member self-service KAN-125; members, adjustments and ledger lists KAN-127,
+  KAN-128
 
 ## Context
 
@@ -131,6 +133,105 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
   nightly job, once per campaign per year. Start and end are instants, which the UI works out from
   the restaurant's local dates (tenants have no time zone of their own); days of the week are
   matched in the time zone of the order's location.
+- **Members** (`/api/v1/loyalty/members`, KAN-127). Members are named by their user id. Owners
+  and managers read the list and a member's page and history; the list is read by keyset on the
+  sort asked for (`balance` by default, `lifetimePoints`, `lastActivityAt`, `name` or `joinedAt`,
+  each `asc` or `desc`) and the member's id, and its cursor names the sort, so a cursor made for
+  one sort is refused for another. Searches match the name or email with `%`, `_` and `\`
+  matched literally. The tier the list shows and filters on is the tier in force as of the last
+  tier refresh (an override in force, otherwise the stored tier), worked out in the list's SQL;
+  a member's page works it out from their points at the time of the read, as self-service does.
+  A member's name, email and whether their account is active come from the identity module's
+  published view, `identity_user_directory` (ADR 0002), read in plain SQL bound to the tenant
+  (`MemberDirectory`, `LedgerReports`, `MemberBalances`), never from the `users` table. A
+  disabled account stays in the list with `accountActive` false, since its points are still
+  owed; a member's user can't be deleted (the foreign key restricts it), and a renamed or
+  anonymized user shows as the view does.
+- **Manual adjustments** (`POST /members/{userId}/adjustments`). One `ADJUSTMENT` ledger row
+  posted through `LoyaltyLedger.post`, never an edit of the balance, with a required reason the
+  member sees (1 to 255 characters), an optional note only staff see and the staff member as
+  `created_by`. Owners may move up to 1,000,000 points at once and managers up to 500
+  (`AdjustmentLimit`); more is refused with `LOYALTY_ADJUSTMENT_OVER_LIMIT` (422). Removing more
+  than the balance is refused with `LOYALTY_INSUFFICIENT_POINTS` (422) and says the balance; the
+  ledger's conditional update stays the guard against a race. A user who is not a member yet
+  becomes one with their first adjustment. Each adjustment is audited
+  (`LOYALTY_POINTS_ADJUSTED`). As in legacy, adjustments move lifetime points but not qualifying
+  points; unlike legacy they restart the expiry clock.
+- **Tier overrides** (`PUT` and `DELETE /members/{userId}/tier-override`, owners only). The tier
+  must be switched on and not archived (`LOYALTY_TIER_UNKNOWN`) and the end, if any, in the
+  future (`LOYALTY_OVERRIDE_END_PAST`). Both need the member's `ETag` (their version, which the
+  tier refresh moves too) in `If-Match`, write one `loyalty_tier_changes` row (`OVERRIDE_SET` or
+  `OVERRIDE_CLEARED`, from and to the tier in force, with the note and the staff member) and are
+  audited. Clearing a member with no override changes nothing.
+- **Ledger and redemption lists and exports** (`GET /transactions`, `/redemptions`, each with
+  `/export`, and `GET /members/export`, owners and managers, KAN-128). The lists read every
+  member's rows newest first by keyset on `(created_at, id)`, with the cursor shape of the member
+  history, filtered by local days in a named time zone (`to` inclusive), type, campaign, reward,
+  member and the member's name or email. A redemption is a `REDEEM` row, on a reward or as pay
+  with points, given back when a row reverses it (the rule the reward caps count by); those given
+  back are left out unless asked for. Loyalty may not read orders (ADR 0002), so a redemption
+  names its order by id and shows no order number, total or discount, and cannot be filtered by
+  location. The lists are plain SQL (`LedgerReports`, `MemberDirectory`) rather than Spring Data
+  `Window` queries, because every row needs names from other tables, the member's from the
+  identity module's `identity_user_directory` view; only the filters in use reach the SQL, so the
+  planner can match them to an index. V424 adds
+  `(tenant_id, created_at DESC, id DESC)` on the ledger and the same on `REDEEM` rows only; one
+  member's rows use the member's index. `LedgerQueryPlansIT` seeds 6,000 rows, gathers statistics
+  and checks that PostgreSQL reads each list from its index without sorting.
+- **CSV.** Apache Commons CSV (1.14.1, not managed by the Spring Boot parent) writes RFC 4180 rows
+  through a `StreamingResponseBody`, so rows go to the client as the database returns them, in the
+  request's tenant, on Spring MVC's async thread. An export holds at most 50,000 rows, the first
+  in the list's order, as legacy; narrow the filters for more. A text cell that starts with `=`,
+  `+`, `-`, `@`, a tab or a carriage return gets a leading single quote, so a spreadsheet shows it
+  as text rather than running a formula; numbers stay numbers. The filters are checked and the
+  export audited (`LOYALTY_MEMBERS_EXPORTED`, `LOYALTY_TRANSACTIONS_EXPORTED`,
+  `LOYALTY_REDEMPTIONS_EXPORTED`) before the first row is written, so a bad filter is a 400, not a
+  broken file. Files are `loyalty-<name>-<UTC date>.csv`, sent with `Cache-Control: no-store`.
+
+### Public program, quotes and member self-service
+
+- **One read of the program.** `ProgramReads` loads the settings (or the defaults, off), the tiers
+  members can reach, a customer's standing and the live catalog for the public program, checkout
+  quotes and member self-service alike, so the three never disagree. A member's tier is worked out
+  from their qualifying points at the time of the read (`Tier.reachedWith`, then `Tier.inForce`
+  with any override), not taken from the tier the last refresh stored, so a member who just earned
+  sees the tier those points reach. Reward caps, overall and per member, count only redemptions
+  that were not given back, in one query per catalog rather than one per reward.
+- **Public program** (`GET /api/v1/loyalty/program`, anyone, KAN-122). The terms, the tiers (while
+  tiers are on), the rewards on offer and the campaigns running now; empty lists while the program
+  is off. Rewards that are paused, outside their dates or sold out are left out; a reward for a
+  tier or limited to some locations is listed with that limit. Cached per tenant in the
+  `loyalty-programs` Caffeine cache (ADR 0006); every change to the settings, tiers, rewards or
+  campaigns evicts it, and the cache's expiry covers a reward or campaign that starts, ends or
+  sells out on its own. Browsers may reuse a response for a minute. Known shortcut, as for the
+  public locations: the eviction is in-process and may run just before the change commits, so
+  another instance, or a read racing the commit, can serve the old program until the expiry.
+- **Quotes** (`LoyaltyQuotes`, the module's public API, KAN-122). Loyalty may not read menus, carts
+  or prices, so the order and cart module prices the cart and calls `LoyaltyQuotes.quote` from its
+  own checkout quote (a later card); loyalty has no HTTP quote endpoint. The caller passes the
+  location and its time zone, the priced lines, the subtotal after the coupon, the customer if
+  signed in, their choice (one reward or a number of points, never both) and whether this is
+  their first order. The quote returns the member's balance and tier, the rewards they may see
+  with whether each fits this cart and what it takes off, the pay-with-points limits, what the
+  choice takes off, and the earn breakdown on what would be paid. It has no side effects: it makes
+  no member and counts nothing. A choice that cannot be used is reported in the selection's
+  `error`, and the cart is priced without it; nothing is thrown. Guests earn with no tier, no
+  first-order bonus and no campaign that needs a tier, and cannot spend. A member who left earns
+  and spends nothing. A program that is off, or limited to other locations, gives nothing. The
+  signup bonus is not shown in a quote; it is posted with the member's first earning order
+  (KAN-123).
+- **Member self-service** (`/api/v1/loyalty/me`, customers only, KAN-125). The balance, its value
+  at the block value while paying with points is on, lifetime points, last activity, when the
+  balance expires, the tier in force and the next tier with the points still needed; joining and
+  leaving; the history; and the catalog with what is unlocked. Membership still starts by itself
+  on a customer's first earn or redemption. Leaving sets `left_at`: the balance and history stay,
+  but nothing is earned or redeemed until the customer joins again (the order hooks of KAN-123
+  check it). A customer may join, or leave, before they ever earn, which makes their member row.
+  Joining and leaving are audited. The history is read newest first with Spring Data keyset
+  scrolling (`Window`, `ScrollPosition`) on the member's `(created_at, id)` index; the web cursor
+  is the last row's time and id in URL-safe Base64, the same shape as the order list's (KAN-97),
+  passed back as `cursor` with a `size` of 1 to 100 (20 by default). Staff notes and who made a
+  change are never shown.
 
 ### Legacy mistakes fixed
 
@@ -145,7 +246,9 @@ never apply to orders. Rewards (`Reward`), pay with points and expiry (`ProgramT
 | Stats counted UTC days and dropped the `to` day | Local days in the caller's time zone, `to` inclusive | `LoyaltyStats` (KAN-126) |
 | Active members counted members who only lost points | Only earning, bonuses, adjustments and spending count | `LoyaltyStatsQueries` (KAN-126) |
 | A balance could be changed by a stale save of the user row | Balance columns are read-only to JPA; one conditional statement moves them | `LoyaltyMember`, `MemberBalances`, this change |
-| Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; the count comes with KAN-122 and KAN-123 |
+| Reward caps counted reversed redemptions | `Reward.Check` takes only redemptions that were not reversed | Rule here; counted in `ProgramReads` (KAN-122); placement KAN-123 |
+| Without a location, the member catalog hid every reward limited to some locations | Listed and marked as limited to some locations; hidden only at a location it is not offered at | `Reward.refusal`, `LoyaltyMembership` (KAN-125) |
+| The quote and the member catalog counted redemptions with one query per reward | One query per catalog | `ProgramReads` (KAN-122) |
 | First-order bonus counted before the order existed and outside any lock, so two orders could both get it | Decided under the member's row lock | Lock here; the order hook comes with KAN-123 |
 | The signup bonus stayed when the order that paid it was cancelled | Posted with the order, reversed with it | KAN-124 |
 | Searches did not escape `%` and `_`; a date-only `to` filter dropped that day | Escaped (rewards and campaigns, KAN-129, KAN-131; members, KAN-127); `to` is an inclusive date | KAN-126, KAN-127 |

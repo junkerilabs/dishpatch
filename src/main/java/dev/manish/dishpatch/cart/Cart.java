@@ -1,0 +1,80 @@
+package dev.manish.dishpatch.cart;
+
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * What a customer wants to order, before it is checked.
+ *
+ * @param locationId the location
+ * @param fulfillment pickup or delivery
+ * @param delivery where to deliver, for delivery; {@code null} for pickup
+ * @param lines what to order, at least one line
+ */
+public record Cart(UUID locationId, Fulfillment fulfillment, Delivery delivery, List<Line> lines) {
+
+  /** The most lines a cart may hold. */
+  public static final int MAX_LINES = 50;
+
+  /** The most units of one line, as the order tables allow. */
+  public static final int MAX_QUANTITY = 50;
+
+  /** The longest note for the kitchen, as the order tables allow. */
+  public static final int MAX_INSTRUCTIONS = 500;
+
+  /** Checks the parts are present and copies the lines. */
+  public Cart {
+    Objects.requireNonNull(locationId, "locationId");
+    Objects.requireNonNull(fulfillment, "fulfillment");
+    lines = List.copyOf(lines);
+  }
+
+  /**
+   * One line: an item, how many, and the choices made for it.
+   *
+   * @param itemId the menu item
+   * @param quantity how many units
+   * @param choiceIds the modifier choices picked, each once
+   * @param specialInstructions the customer's note for the kitchen, saved as typed (BR-012); empty
+   *     for none
+   */
+  public record Line(UUID itemId, int quantity, List<UUID> choiceIds, String specialInstructions) {
+
+    /**
+     * Checks the parts are present and copies the choices.
+     *
+     * @throws IllegalArgumentException if the quantity is outside 1 to {@link #MAX_QUANTITY}
+     */
+    public Line {
+      Objects.requireNonNull(itemId, "itemId");
+      if (quantity < 1 || quantity > MAX_QUANTITY) {
+        throw new IllegalArgumentException("Quantity must be 1 to %d".formatted(MAX_QUANTITY));
+      }
+      choiceIds = List.copyOf(choiceIds);
+      Objects.requireNonNull(specialInstructions, "specialInstructions");
+    }
+  }
+
+  /**
+   * Where to deliver: a point, an address, or both. A point is checked as it is; an address alone
+   * is looked up once and the answer stored by the location module.
+   *
+   * @param address the street address, or {@code null}
+   * @param latitude degrees north, or {@code null}
+   * @param longitude degrees east, or {@code null}
+   */
+  public record Delivery(LocationProfiles.Address address, Double latitude, Double longitude) {
+
+    /**
+     * Whether a point was given.
+     *
+     * @return true when both coordinates are present
+     */
+    public boolean hasPoint() {
+      return latitude != null && longitude != null;
+    }
+  }
+}

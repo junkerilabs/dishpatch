@@ -33,6 +33,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -96,7 +97,12 @@ class PlatformTenantDomainIT {
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("TENANT_DOMAIN_NOT_VERIFIED"));
 
-    given(dns.lookUp(recordName)).willReturn(List.of("v=spf1 -all", recordValue));
+    given(dns.lookUp(recordName))
+        .willAnswer(lookup -> {
+          // A slow resolver must not hold a database connection.
+          assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+          return List.of("v=spf1 -all", recordValue);
+        });
     asOperator(post("%s/%s/verification".formatted(domains(), id)))
         .andExpect(status().isOk())
         .andExpect(matchesContract())

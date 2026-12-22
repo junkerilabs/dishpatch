@@ -10,6 +10,7 @@ import java.util.List;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Wires the platform's use cases: the storefront's client configuration, branding and plans. */
 @Configuration(proxyBeanMethods = false)
@@ -35,12 +36,11 @@ class PlatformConfiguration {
    * The platform's plans, also read by other modules as the {@code PlanCatalog}.
    *
    * @param plans the plan table
-   * @param events where audit events are published
    * @return the use cases
    */
   @Bean
-  Plans plans(PlanRepository plans, ApplicationEventPublisher events) {
-    return new Plans(plans, events);
+  Plans plans(PlanRepository plans) {
+    return new Plans(plans);
   }
 
   /**
@@ -90,6 +90,7 @@ class PlatformConfiguration {
    * @param domains the domain table
    * @param dns reads TXT records
    * @param events where audit events are published
+   * @param transactions runs the reads and the write around the DNS lookup
    * @return the use cases
    */
   @Bean
@@ -97,7 +98,8 @@ class PlatformConfiguration {
       TenantLifecycle lifecycle,
       TenantDomainRepository domains,
       DnsTxtRecords dns,
-      ApplicationEventPublisher events) {
-    return new TenantDomains(lifecycle, domains, dns, events, Clock.systemUTC());
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
+    return new TenantDomains(lifecycle, domains, dns, events, transactions, Clock.systemUTC());
   }
 }

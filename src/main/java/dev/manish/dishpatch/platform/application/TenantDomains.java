@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Operators attach storefront domains to tenants (KAN-158). A new domain routes nothing until the
@@ -30,6 +31,7 @@ public class TenantDomains {
   private final TenantDomainRepository domains;
   private final DnsTxtRecords dns;
   private final ApplicationEventPublisher events;
+  private final TransactionTemplate transactions;
   private final Clock clock;
 
   /**
@@ -39,6 +41,7 @@ public class TenantDomains {
    * @param domains the domain table
    * @param dns reads TXT records
    * @param events where audit events are published
+   * @param transactions runs the reads and the write around the DNS lookup
    * @param clock when a domain was verified
    */
   public TenantDomains(
@@ -46,11 +49,13 @@ public class TenantDomains {
       TenantDomainRepository domains,
       DnsTxtRecords dns,
       ApplicationEventPublisher events,
+      TransactionTemplate transactions,
       Clock clock) {
     this.tenants = tenants;
     this.domains = domains;
     this.dns = dns;
     this.events = events;
+    this.transactions = transactions;
     this.clock = clock;
   }
 
@@ -112,21 +117,28 @@ public class TenantDomains {
    * @throws DomainException with {@code TENANT_DOMAIN_NOT_VERIFIED} when no record holds the token,
    *     or {@code SERVICE_UNAVAILABLE} when DNS cannot be asked
    */
-  @Transactional
   public TenantDomain verify(UUID tenantId, UUID domainId) {
-    TenantDomain domain = load(tenantId, domainId);
+    TenantDomain domain = transactions.execute(status -> load(tenantId, domainId));
     if (domain.getVerifiedAt().isPresent()) {
       return domain;
     }
-    if (dns.lookUp(domain.getRecordName()).stream().noneMatch(domain::isProvedBy)) {
-      throw new DomainException(
-          TenantErrorCode.TENANT_DOMAIN_NOT_VERIFIED,
-          "No TXT record at %s holds the verification token".formatted(domain.getRecordName()));
-    }
-    domain.markVerified(clock.instant());
-    TenantDomain saved = domains.saveAndFlush(domain);
-    audit("TENANT_DOMAIN_VERIFIED", saved);
-    return saved;
+    // The DNS round trip runs outside any transaction, so a slow resolver holds no connection.
+    List<String> records = dns.lookUp(domain.getRecordName());
+    return transactions.execute(status -> {
+      TenantDomain current = load(tenantId, domainId);
+      if (current.getVerifiedAt().isPresent()) {
+        return current;
+      }
+      if (records.stream().noneMatch(current::isProvedBy)) {
+        throw new DomainException(
+            TenantErrorCode.TENANT_DOMAIN_NOT_VERIFIED,
+            "No TXT record at %s holds the verification token".formatted(current.getRecordName()));
+      }
+      current.markVerified(clock.instant());
+      TenantDomain saved = domains.saveAndFlush(current);
+      audit("TENANT_DOMAIN_VERIFIED", saved);
+      return saved;
+    });
   }
 
   /**

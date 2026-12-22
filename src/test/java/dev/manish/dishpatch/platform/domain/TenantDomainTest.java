@@ -30,6 +30,17 @@ class TenantDomainTest {
   }
 
   @Test
+  void canonical_tooLongForItsVerificationRecord_isEmpty() {
+    String label = "a".repeat(56);
+    String tooLong = String.join(".", label, label, label, label, "example.com");
+    String fits = String.join(".", label, label, label, "example.com");
+
+    assertThat(tooLong).hasSizeBetween(TenantDomain.RECORD_PREFIX.length() + 206, 253);
+    assertThat(TenantDomain.canonical(tooLong)).isEmpty();
+    assertThat(TenantDomain.canonical(fits)).isPresent();
+  }
+
+  @Test
   void canonical_tooLong_isEmpty() {
     String label = "a".repeat(63);
     String name = String.join(".", label, label, label, label, "com");

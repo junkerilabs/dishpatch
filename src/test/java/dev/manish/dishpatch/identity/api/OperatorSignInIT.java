@@ -130,6 +130,23 @@ class OperatorSignInIT {
   }
 
   @Test
+  void wrongPasswordWhileLocked_isNotCountedAndKeepsTheLock() throws Exception {
+    for (int attempt = 0; attempt < 3; attempt++) {
+      login(operator.getEmail(), TestData.password()).andExpect(status().isUnauthorized());
+    }
+    Operator locked = operators.findById(operator.getId()).orElseThrow();
+
+    login(operator.getEmail(), TestData.password())
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+
+    Operator after = operators.findById(operator.getId()).orElseThrow();
+    assertThat(after.getLockedUntil()).isEqualTo(locked.getLockedUntil());
+    assertThat(after.getFailedLoginCount()).isEqualTo(locked.getFailedLoginCount());
+    assertThat(actions()).contains("OPERATOR_SIGN_IN_WHILE_LOCKED");
+  }
+
+  @Test
   void disabledOperator_cannotSignInOrRefresh() throws Exception {
     Cookie cookie = refreshCookie(login(operator.getEmail(), OPERATOR_PASSWORD));
     transactions.executeWithoutResult(

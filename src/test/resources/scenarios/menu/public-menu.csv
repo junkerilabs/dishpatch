@@ -1,0 +1,11 @@
+scenario,description,verdict,item_scope,item_price,item_availability,item_sold_out_minutes,override_price,override_availability,override_sold_out_minutes,shown_at_a,price_at_a,availability_at_a,shown_at_b,price_at_b,availability_at_b,source
+menu-01,a shared item shows at every location at its brand price,keep,brand,9.50,AVAILABLE,,,,,true,9.50,AVAILABLE,true,9.50,AVAILABLE,product owner Dec 19: menus support shared items with location overrides
+menu-02,a location's own price replaces the brand price there only,keep,brand,9.50,AVAILABLE,,11.00,,,true,11.00,AVAILABLE,true,9.50,AVAILABLE,product owner Dec 19: location-specific price overrides
+menu-03,a shared item hidden at one location shows at the others,keep,brand,9.50,AVAILABLE,,,HIDDEN,,false,,,true,9.50,AVAILABLE,product owner Dec 19: location visibility controls
+menu-04,a shared item hidden brand-wide shows only where a location turns it on,keep,brand,9.50,HIDDEN,,,AVAILABLE,,true,9.50,AVAILABLE,false,,,product owner Dec 19: location visibility controls
+menu-05,an item sold out until a time that has passed is available,keep,brand,9.50,SOLD_OUT,-60,,,,true,9.50,AVAILABLE,true,9.50,AVAILABLE,legacy code services/menu.service.ts sold out until
+menu-06,an item sold out until a time to come stays sold out,keep,brand,9.50,SOLD_OUT,60,,,,true,9.50,SOLD_OUT,true,9.50,SOLD_OUT,legacy code services/menu.service.ts sold out until
+menu-07,a location can sell out a shared item for itself,keep,brand,9.50,AVAILABLE,,,SOLD_OUT,60,true,9.50,SOLD_OUT,true,9.50,AVAILABLE,product owner Dec 19: location visibility controls
+menu-08,a location price keeps the brand availability,keep,brand,9.50,SOLD_OUT,60,11.00,,,true,11.00,SOLD_OUT,true,9.50,SOLD_OUT,product owner Dec 19: location-specific price overrides
+menu-09,a location's own item shows only at that location,keep,location_a,8.00,AVAILABLE,,,,,true,8.00,AVAILABLE,false,,,product owner Dec 19: items assigned to individual locations
+menu-10,a location's own hidden item shows nowhere,keep,location_a,8.00,HIDDEN,,,,,false,,,false,,,legacy code services/menu.service.ts hidden items

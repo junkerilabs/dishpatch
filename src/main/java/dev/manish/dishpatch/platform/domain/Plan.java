@@ -142,7 +142,7 @@ public class Plan extends AuditedEntity {
       if (price == null || price.signum() < 0) {
         throw new IllegalArgumentException("A plan's price is zero or more");
       }
-      int scale = Math.max(currency.getDefaultFractionDigits(), 0);
+      int scale = CurrencyPolicy.priceScale(currency);
       if (price.stripTrailingZeros().scale() > scale) {
         throw new IllegalArgumentException(
             "The price has more decimals than %s has".formatted(currency));
