@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantDomain;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -34,6 +35,7 @@ class TenantDomainRepositoryIT {
   @Autowired private TenantDomainRepository domains;
   @Autowired private EntityManager entityManager;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private Tenant tenant;
   private JdbcClient jdbc;
@@ -113,7 +115,11 @@ class TenantDomainRepositoryIT {
   void deleteTenant_withDomains_removesTheDomains() {
     insertDomain("order.pastaplace.com");
 
-    jdbc.sql("delete from tenants where id = :id").param("id", tenant.getId()).update();
+    schemaOwner
+        .jdbc()
+        .sql("delete from tenants where id = :id")
+        .param("id", tenant.getId())
+        .update();
 
     assertThat(
             jdbc.sql("select count(*) from tenant_domains").query(Long.class).single().longValue())

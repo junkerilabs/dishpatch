@@ -13,6 +13,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,6 +52,7 @@ class IdentityRepositoriesIT {
   @Autowired private EmailChangeRepository emailChanges;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private ExpiredTokenCleanup.ExpiredTokens expiredTokens;
 
   private JdbcClient jdbc;
@@ -68,8 +70,12 @@ class IdentityRepositoriesIT {
   @AfterEach
   void removeTenants() {
     List<UUID> ids = List.of(tenantId, otherTenantId);
-    jdbc.sql("delete from users where tenant_id in (:ids)").param("ids", ids).update();
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner
+        .jdbc()
+        .sql("delete from users where tenant_id in (:ids)")
+        .param("ids", ids)
+        .update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @Test
@@ -354,8 +360,12 @@ class IdentityRepositoriesIT {
   void deleteTenant_withUsers_isRestricted() {
     saveUser(tenantId, email, Role.CUSTOMER);
 
-    assertThatThrownBy(
-            () -> jdbc.sql("delete from tenants where id = :id").param("id", tenantId).update())
+    assertThatThrownBy(() ->
+            schemaOwner
+                .jdbc()
+                .sql("delete from tenants where id = :id")
+                .param("id", tenantId)
+                .update())
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("fk_users_tenant_id");
   }

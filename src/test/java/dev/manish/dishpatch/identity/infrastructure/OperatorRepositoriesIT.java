@@ -12,6 +12,7 @@ import dev.manish.dishpatch.identity.domain.PlatformAuditEntry;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -47,6 +48,7 @@ class OperatorRepositoriesIT {
   @Autowired private PlatformAuditEntryRepository platformAudit;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private ExpiredTokenCleanup.ExpiredTokens expiredTokens;
 
   private final List<UUID> created = new ArrayList<>();
@@ -60,7 +62,11 @@ class OperatorRepositoriesIT {
   @AfterEach
   void removeOperators() {
     if (!created.isEmpty()) {
-      jdbc.sql("delete from platform_operators where id in (:ids)").param("ids", created).update();
+      schemaOwner
+          .jdbc()
+          .sql("delete from platform_operators where id in (:ids)")
+          .param("ids", created)
+          .update();
     }
   }
 
@@ -208,12 +214,12 @@ class OperatorRepositoriesIT {
             jdbc.sql("update platform_audit_events set action = 'X_CHANGED' where id = ?")
                 .param(saved.getId())
                 .update())
-        .hasMessageContaining("platform_audit_events is append-only");
+        .hasMessageContaining("permission denied for table platform_audit_events");
     assertThatThrownBy(() ->
             jdbc.sql("delete from platform_audit_events where id = ?")
                 .param(saved.getId())
                 .update())
-        .hasMessageContaining("append-only");
+        .hasMessageContaining("permission denied for table platform_audit_events");
   }
 
   private Operator save(Operator operator) {

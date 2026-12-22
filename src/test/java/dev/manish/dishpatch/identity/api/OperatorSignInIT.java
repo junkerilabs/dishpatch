@@ -17,6 +17,7 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.AuthenticatorApp;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
 import java.time.OffsetDateTime;
@@ -69,6 +70,7 @@ class OperatorSignInIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private JsonMapper json;
 
   private JdbcClient jdbc;
@@ -85,7 +87,11 @@ class OperatorSignInIT {
 
   @AfterEach
   void removeOperator() {
-    jdbc.sql("delete from platform_operators where id = ?").param(operator.getId()).update();
+    schemaOwner
+        .jdbc()
+        .sql("delete from platform_operators where id = ?")
+        .param(operator.getId())
+        .update();
   }
 
   @Test

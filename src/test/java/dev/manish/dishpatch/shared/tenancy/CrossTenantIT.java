@@ -17,6 +17,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
@@ -25,7 +26,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,7 +36,6 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -77,7 +76,7 @@ class CrossTenantIT {
   @Autowired private LocationRepository locations;
   @Autowired private UserRepository users;
   @Autowired private TransactionTemplate transaction;
-  @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private MockMvc mvc;
   private TwoTenants tenants;
@@ -236,10 +235,17 @@ class CrossTenantIT {
     // Deleting a tenant cascades to its probes; locations and users are never cascaded, so they go
     // first.
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
-    JdbcClient jdbc = JdbcClient.create(dataSource);
-    jdbc.sql("delete from locations where tenant_id in (:ids)").param("ids", ids).update();
-    jdbc.sql("delete from users where tenant_id in (:ids)").param("ids", ids).update();
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner
+        .jdbc()
+        .sql("delete from locations where tenant_id in (:ids)")
+        .param("ids", ids)
+        .update();
+    schemaOwner
+        .jdbc()
+        .sql("delete from users where tenant_id in (:ids)")
+        .param("ids", ids)
+        .update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @ParameterizedTest(name = "{0}")
