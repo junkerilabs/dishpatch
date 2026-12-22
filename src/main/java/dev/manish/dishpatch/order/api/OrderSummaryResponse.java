@@ -1,0 +1,50 @@
+package dev.manish.dishpatch.order.api;
+
+import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.order.application.OrderQueries.Summary;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * One order in a list (KAN-97).
+ *
+ * @param id the order
+ * @param locationId its location
+ * @param orderNumber the number staff and the customer see
+ * @param status where it stands
+ * @param fulfillment pickup or delivery
+ * @param payment where its payment stands
+ * @param total what the customer pays
+ * @param currency the ISO 4217 code of the amounts
+ * @param guestName the guest's name; absent for a signed-in customer
+ * @param placedAt when it was placed
+ */
+public record OrderSummaryResponse(
+    UUID id,
+    UUID locationId,
+    String orderNumber,
+    OrderStatus status,
+    Fulfillment fulfillment,
+    OrderView.Payment payment,
+    BigDecimal total,
+    String currency,
+    String guestName,
+    Instant placedAt) {
+
+  static OrderSummaryResponse of(Summary order) {
+    return new OrderSummaryResponse(
+        order.id(),
+        order.locationId(),
+        order.orderNumber(),
+        order.status(),
+        order.fulfillment(),
+        order.payment(),
+        order.total().amount(),
+        order.total().currency().getCurrencyCode(),
+        order.guestName().orElse(null),
+        order.placedAt());
+  }
+}

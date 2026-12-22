@@ -24,10 +24,12 @@ class LocationProfilesConfiguration {
    *
    * @param locations the cached public location data
    * @param zones the delivery-zone checks
+   * @param locationRows the locations themselves
    * @return the read API
    */
   @Bean
-  LocationOrderingService locationOrdering(PublicLocationCache locations, DeliveryZones zones) {
-    return new LocationOrderingService(locations, zones);
+  LocationOrderingService locationOrdering(
+      PublicLocationCache locations, DeliveryZones zones, LocationRepository locationRows) {
+    return new LocationOrderingService(locations, zones, locationRows);
   }
 }

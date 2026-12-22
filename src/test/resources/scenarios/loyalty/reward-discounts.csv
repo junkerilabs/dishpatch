@@ -1,0 +1,8 @@
+scenario,description,verdict,type,after_coupon,amount_off,percent_off,max_discount,item_in_cart,item_price,expected_discount,source
+reward-01,an amount off takes off the amount,keep,AMOUNT_OFF,30.00,5.00,,,false,,5.00,legacy code services/loyaltyRules.ts rewardDiscount L310-485
+reward-02,an amount off is capped at the subtotal after the coupon,keep,AMOUNT_OFF,3.00,5.00,,,false,,3.00,legacy code services/loyaltyRules.ts rewardDiscount L310-485
+reward-03,a percent off rounds down to the cent,keep,PERCENT_OFF,33.33,,10,,false,,3.33,legacy code services/loyaltyRules.ts rewardDiscount L310-485
+reward-04,a percent off is capped by its maximum,keep,PERCENT_OFF,40.00,,50,10.00,false,,10.00,legacy code services/loyaltyRules.ts rewardDiscount L310-485
+reward-05,a free item takes off one unit at its base price,keep,FREE_ITEM,25.00,,,,true,9.50,9.50,legacy code services/loyaltyRules.ts rewardDiscount L310-485
+reward-06,a free item takes off nothing when it is not in the cart,keep,FREE_ITEM,25.00,,,,false,,0.00,legacy code services/loyaltyRules.ts rewardDiscount L310-485
+reward-07,a free item is capped at the subtotal after the coupon,keep,FREE_ITEM,4.00,,,,true,9.50,4.00,legacy code services/loyaltyRules.ts rewardDiscount L310-485
