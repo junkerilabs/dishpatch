@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location;
 
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -100,4 +101,33 @@ public interface LocationOrdering {
     /** The place is in none of the location's delivery zones. */
     OUTSIDE_DELIVERY_ZONES
   }
+
+  /**
+   * What the location adds to every order (its tax rate and service fee), the prefix of its order
+   * numbers, and the ways it takes payment.
+   *
+   * @param locationId the location
+   * @return the charges
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  Charges charges(UUID locationId);
+
+  /**
+   * What a location adds to every order.
+   *
+   * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
+   * @param serviceFee the fee added to every order, in the location's currency
+   * @param orderPrefix what the location's order numbers start with, such as {@code MS-}
+   * @param acceptsOnline whether customers may pay online
+   * @param acceptsCashOnPickup whether customers may pay cash at the counter
+   * @param acceptsCashOnDelivery whether customers may pay cash to the driver
+   */
+  record Charges(
+      BigDecimal taxRate,
+      Money serviceFee,
+      String orderPrefix,
+      boolean acceptsOnline,
+      boolean acceptsCashOnPickup,
+      boolean acceptsCashOnDelivery) {}
 }

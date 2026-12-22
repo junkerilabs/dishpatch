@@ -11,7 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves the current tenant's orders. Orders are never deleted. */
-public interface OrderRepository extends Repository<Order, UUID> {
+public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRepository {
 
   /**
    * Saves a new or changed order with its lines.
@@ -28,6 +28,14 @@ public interface OrderRepository extends Repository<Order, UUID> {
    * @return the saved order
    */
   Order saveAndFlush(Order order);
+
+  /**
+   * Whether a customer has placed any order before, which first-order coupons depend on.
+   *
+   * @param customerId the signed-in customer
+   * @return true when the customer has an order
+   */
+  boolean existsByCustomerId(UUID customerId);
 
   /**
    * Finds an order with its lines in the same query.
