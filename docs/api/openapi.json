@@ -4118,6 +4118,54 @@
         "tags" : [ "location-fee-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/fees/surcharge-acknowledgement" : {
+      "post" : {
+        "operationId" : "acknowledgeSurchargeGap",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OwnerFeeResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Acknowledge what the credit card surcharge option leaves the restaurant to cover",
+        "tags" : [ "location-fee-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/menu" : {
       "get" : {
         "operationId" : "getLocationMenu",
@@ -14820,7 +14868,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/FeePayerRequest"
+                "$ref" : "#/components/schemas/FeeSettingRequest"
               }
             }
           },
@@ -17546,12 +17594,19 @@
           }
         }
       },
-      "FeePayerRequest" : {
+      "FeeSettingRequest" : {
         "type" : "object",
         "properties" : {
+          "costOfAcceptanceRate" : {
+            "type" : "string"
+          },
           "feePayer" : {
             "type" : "string",
-            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
+          },
+          "surchargeNoticeCompletedOn" : {
+            "type" : "string",
+            "format" : "date"
           }
         },
         "required" : [ "feePayer" ]
@@ -17562,9 +17617,13 @@
           "dishpatchFeeTiers" : {
             "$ref" : "#/components/schemas/TiersResponse"
           },
+          "effectiveFeePayer" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
+          },
           "feePayer" : {
             "type" : "string",
-            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
           },
           "options" : {
             "type" : "array",
@@ -17577,6 +17636,9 @@
             "items" : {
               "$ref" : "#/components/schemas/Preview"
             }
+          },
+          "surcharge" : {
+            "$ref" : "#/components/schemas/SurchargeResponse"
           },
           "version" : {
             "type" : "integer",
@@ -18817,7 +18879,10 @@
           },
           "feePayer" : {
             "type" : "string",
-            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
+          },
+          "unavailableReason" : {
+            "type" : "string"
           }
         }
       },
@@ -19172,9 +19237,22 @@
           "dishpatchFeeTiers" : {
             "$ref" : "#/components/schemas/TiersResponse"
           },
+          "effectiveFeePayer" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
+          },
           "feePayer" : {
             "type" : "string",
-            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
+          },
+          "surcharge" : {
+            "$ref" : "#/components/schemas/SurchargeResponse"
+          },
+          "surchargeGap" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Preview"
+            }
           }
         }
       },
@@ -19684,6 +19762,18 @@
       "Preview" : {
         "type" : "object",
         "properties" : {
+          "card" : {
+            "type" : "string",
+            "enum" : [ "CREDIT", "DEBIT", "PREPAID", "UNKNOWN" ]
+          },
+          "creditCardSurcharge" : {
+            "type" : "string",
+            "example" : "0.00"
+          },
+          "creditCardSurchargeRate" : {
+            "type" : "string",
+            "example" : "0"
+          },
           "customerPays" : {
             "type" : "string",
             "example" : "41.00"
@@ -19698,7 +19788,7 @@
           },
           "feePayer" : {
             "type" : "string",
-            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE" ]
           },
           "restaurantKeeps" : {
             "type" : "string",
@@ -21268,6 +21358,30 @@
           },
           "total" : {
             "type" : "string"
+          }
+        }
+      },
+      "SurchargeResponse" : {
+        "type" : "object",
+        "properties" : {
+          "acknowledgedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "allowedHere" : {
+            "type" : "boolean"
+          },
+          "costOfAcceptanceRate" : {
+            "type" : "string",
+            "example" : "0.0275"
+          },
+          "creditCardRate" : {
+            "type" : "string",
+            "example" : "0.029"
+          },
+          "noticeCompletedOn" : {
+            "type" : "string",
+            "format" : "date"
           }
         }
       },

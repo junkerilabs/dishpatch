@@ -341,7 +341,10 @@ public class Order extends TenantOwnedEntity {
         new ProcessingFee(processingRate.stripTrailingZeros(), money(processingFixedFee)),
         // The base is what the order cost before the online ordering fee, so it is not stored.
         money(total.subtract(onlineOrderingFee)),
-        money(estimatedProcessingFee));
+        money(estimatedProcessingFee),
+        // Orders keep no credit card surcharge until checkout adds it for credit cards (KAN-238).
+        money(BigDecimal.ZERO),
+        Optional.empty());
   }
 
   /**

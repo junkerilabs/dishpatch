@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Currency;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Works out an order's service fee and the Dishpatch fee sent to Stripe as the application fee
@@ -18,9 +19,8 @@ import java.util.Objects;
  * <ol>
  *   <li>{@link FeePayer#RESTAURANT}: no service fee.
  *   <li>{@link FeePayer#CUSTOMER_PLATFORM_FEE}: the service fee is the Dishpatch fee.
- *   <li>{@link FeePayer#CUSTOMER_ALL}: the service fee is the smallest whole-cent amount that,
- *       after the processor's fee on the whole charge and the Dishpatch fee, leaves the restaurant
- *       the base total ($2.53 on a $40.00 order with a $1.00 fee at 2.9% + 30 cents).
+ *   <li>{@link FeePayer#CUSTOMER_SERVICE_FEE_AND_SURCHARGE}: the service fee is the Dishpatch fee,
+ *       and a credit card adds its {@link CreditCardSurcharge} as a separate line (KAN-238).
  * </ol>
  *
  * <p>The Dishpatch fee is capped so the restaurant's estimated share never goes below zero, and it
@@ -44,6 +44,28 @@ public final class ServiceFees {
    */
   public static FeeBreakdown calculate(
       FeePayer payer, DishpatchFee dishpatchFee, ProcessingFee processing, Money baseTotal) {
+    return calculate(payer, dishpatchFee, processing, baseTotal, null);
+  }
+
+  /**
+   * Works out the fees for one order paid by card, with the card's credit card surcharge.
+   *
+   * @param payer who pays the fees at the order's location
+   * @param dishpatchFee the Dishpatch fee the location's policy answers, which may be zero
+   * @param processing the processing rate and fixed fee in effect
+   * @param baseTotal food after discounts plus tax, tip, delivery and the location's service fee,
+   *     before the service fee
+   * @param surcharge the card's surcharge, which only option 3 adds to the charge; null for none
+   * @return the fees and the values the order keeps as its snapshot
+   * @throws IllegalArgumentException if the amounts are in different currencies or the base total
+   *     is negative
+   */
+  public static FeeBreakdown calculate(
+      FeePayer payer,
+      DishpatchFee dishpatchFee,
+      ProcessingFee processing,
+      Money baseTotal,
+      CreditCardSurcharge surcharge) {
     Objects.requireNonNull(payer, "payer");
     Currency currency = baseTotal.currency();
     if (!dishpatchFee.amount().currency().equals(currency)
@@ -54,53 +76,31 @@ public final class ServiceFees {
       throw new IllegalArgumentException("The base total cannot be negative");
     }
     long base = cents(baseTotal);
+    Money zero = Money.zero(currency);
+    CreditCardSurcharge applied =
+        payer == FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE && surcharge != null && base > 0
+            ? surcharge
+            : null;
+    if (applied != null && !applied.amount().currency().equals(currency)) {
+      throw new IllegalArgumentException("Fees must be in the order's currency");
+    }
+    long added = applied == null ? 0 : cents(applied.amount());
     boolean charged =
         base > 0 && dishpatchFee.noFee().map(DishpatchFee.NoFee::charged).orElse(true);
     if (!charged) {
-      return breakdown(payer, dishpatchFee, processing, baseTotal, 0, 0, 0);
+      return breakdown(payer, dishpatchFee, processing, baseTotal, applied, zero, 0, 0, 0);
     }
     Rate rate = new Rate(processing.rate(), cents(processing.fixedFee()));
     long fee = cents(dishpatchFee.amount());
-    long online = onlineFee(payer, fee, base, rate);
-    while (fee > 0 && restaurantShare(base + online, fee, rate) < 0) {
-      fee = Math.max(0, fee + restaurantShare(base + online, fee, rate));
-      online = onlineFee(payer, fee, base, rate);
+    long online = payer == FeePayer.RESTAURANT ? 0 : fee;
+    while (fee > 0 && restaurantShare(base + online + added, fee, rate) < 0) {
+      fee = Math.max(0, fee + restaurantShare(base + online + added, fee, rate));
+      online = payer == FeePayer.RESTAURANT ? 0 : fee;
     }
-    long charge = base + online;
+    long charge = base + online + added;
     fee = Math.min(fee, Math.max(0, charge - 1));
-    return breakdown(payer, dishpatchFee, processing, baseTotal, online, fee, rate.on(charge));
-  }
-
-  private static long onlineFee(FeePayer payer, long fee, long base, Rate rate) {
-    return switch (payer) {
-      case RESTAURANT -> 0;
-      case CUSTOMER_PLATFORM_FEE -> fee;
-      case CUSTOMER_ALL -> grossUp(fee, base, rate);
-    };
-  }
-
-  /**
-   * The smallest fee that covers the Dishpatch fee and the processor's fee on the whole charge. The
-   * real-number answer, rounded up, always covers; the processor rounds half up, so at most a step
-   * or two down can still cover.
-   */
-  private static long grossUp(long fee, long base, Rate rate) {
-    BigDecimal exact =
-        BigDecimal.valueOf(fee + rate.fixed())
-            .add(rate.percent().multiply(BigDecimal.valueOf(base)))
-            .divide(BigDecimal.ONE.subtract(rate.percent()), 0, RoundingMode.CEILING);
-    long online = exact.longValueExact();
-    while (!covers(online, fee, base, rate)) {
-      online++;
-    }
-    while (online > 0 && covers(online - 1, fee, base, rate)) {
-      online--;
-    }
-    return online;
-  }
-
-  private static boolean covers(long online, long fee, long base, Rate rate) {
-    return online - rate.on(base + online) >= fee;
+    return breakdown(
+        payer, dishpatchFee, processing, baseTotal, applied, zero, online, fee, rate.on(charge));
   }
 
   private static long restaurantShare(long charge, long fee, Rate rate) {
@@ -112,6 +112,8 @@ public final class ServiceFees {
       DishpatchFee policy,
       ProcessingFee processing,
       Money baseTotal,
+      CreditCardSurcharge surcharge,
+      Money zero,
       long online,
       long fee,
       long processorFee) {
@@ -123,7 +125,9 @@ public final class ServiceFees {
         policy.noFee(),
         processing,
         baseTotal,
-        money(processorFee, currency));
+        money(processorFee, currency),
+        surcharge == null ? zero : surcharge.amount(),
+        Optional.ofNullable(surcharge));
   }
 
   private static long cents(Money money) {

@@ -47,3 +47,27 @@ id is kept from Stripe's answer.
 ## Going live
 
 Repeat the steps with test mode off and the live values. Live and test values must never be mixed.
+
+## Credit card surcharge (fee-payer option 3)
+
+Option 3 is "customer pays service fee + credit card surcharge" (KAN-238). The customer pays the
+Dishpatch service fee and, on credit cards only, a separate "Credit card surcharge (X%)" line. It
+follows the rules Toast and Clover apply to their restaurants (checked Dec 21, 2026).
+
+- **Switch:** `FEES_CREDIT_CARD_SURCHARGE_ENABLED` (off by default) lets operators choose option 3
+  at all.
+- **Rate:** the lowest of the location's processing rate, the card networks' cap, the state's cap
+  and the restaurant's documented cost of acceptance. Applied to the food subtotal after discounts,
+  without tax, tip, delivery or the service fee, rounded half up to the cent.
+- **Cards:** credit only. Debit, prepaid and unknown cards pay no surcharge, so the restaurant covers
+  the whole processing fee on them.
+- **Rules in configuration** (`dishpatch.location.fees.surcharge` in `application.yml`):
+  `network-cap` (0.03), `blocked-regions` (CT, ME, MA, CO, KS, NY, PR) and `region-caps` (OK:
+  0.02). Change them there when a rule changes.
+- **Before an operator can set it:** the location's state must allow surcharging, the operator
+  records the date the processor and card-network notice or registration was completed (at least 30
+  days before surcharging, as Stripe advises), and the owner acknowledges the gap on
+  `POST /api/v1/locations/{locationId}/fees/surcharge-acknowledgement`. The fee settings show the gap
+  on a $40.00 order paid by credit and by debit card.
+- **Moving state:** a location on option 3 whose state stops allowing surcharging is treated as
+  option 2 for new orders (`effectiveFeePayer`).

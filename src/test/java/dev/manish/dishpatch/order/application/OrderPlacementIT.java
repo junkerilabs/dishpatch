@@ -149,12 +149,11 @@ class OrderPlacementIT {
         .isEqualTo(
             switch (payer) {
               case RESTAURANT -> Money.of("0.00", "USD");
-              case CUSTOMER_PLATFORM_FEE -> Money.of("1.00", "USD");
-              case CUSTOMER_ALL -> expected.serviceFee();
+              // Option 3's service fee is the Dishpatch fee too; its credit card surcharge is
+              // added only for a credit card (KAN-238), which an order placed here has none of.
+              case CUSTOMER_PLATFORM_FEE, CUSTOMER_SERVICE_FEE_AND_SURCHARGE ->
+                  Money.of("1.00", "USD");
             });
-    if (payer == FeePayer.CUSTOMER_ALL) {
-      assertThat(expected.restaurantKeeps()).isEqualTo(placed[0].breakdown().total());
-    }
   }
 
   private static Location location() {
