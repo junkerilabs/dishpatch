@@ -227,23 +227,21 @@ class CheckoutE2eIT extends ApiE2eTest {
         .jsonPath("$.totals.total")
         .isEqualTo("26.62");
 
-    // Option 3: the service fee stays the Dishpatch fee and card processing is its own line.
-    changeLocation(location -> location.changeFeePayer(FeePayer.CUSTOMER_ALL));
-    JsonNode totals =
-        JsonMapper.shared()
-            .readTree(
-                place(guest, "fee-3", guestOrder(TestData.email()))
-                    .expectStatus()
-                    .isCreated()
-                    .expectBody()
-                    .returnResult()
-                    .getResponseBody())
-            .get("totals");
-    BigDecimal surcharge = new BigDecimal(totals.get("creditCardSurcharge").asString());
-    assertThat(totals.get("serviceFee").asString()).isEqualTo("1.00");
-    assertThat(surcharge).isPositive();
-    assertThat(new BigDecimal(totals.get("total").asString()))
-        .isEqualByComparingTo(new BigDecimal("27.62").add(surcharge));
+    // Option 3: the service fee stays the Dishpatch fee, and the credit card surcharge is its own
+    // line. Checkout can't know the card's funding yet, so the line is zero until the payment adds
+    // it for a credit card (KAN-238).
+    changeLocation(
+        location -> location.changeFeePayer(FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE));
+    place(guest, "fee-3", guestOrder(TestData.email()))
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.totals.serviceFee")
+        .isEqualTo("1.00")
+        .jsonPath("$.totals.creditCardSurcharge")
+        .isEqualTo("0.00")
+        .jsonPath("$.totals.total")
+        .isEqualTo("27.62");
   }
 
   @Test
