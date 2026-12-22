@@ -53,7 +53,7 @@ that passes CI:
 
 1. **Publish:** on a GitHub-hosted runner, builds the image the same reproducible way as CI's image
    job, runs the same Trivy gate (high or critical vulnerabilities with a fix stop the deploy),
-   pushes it to `ghcr.io/manishshres/dishpatch:sha-<commit>` and checks the registry holds exactly
+   pushes it to `ghcr.io/junkerilabs/dishpatch:sha-<commit>` and checks the registry holds exactly
    the scanned manifest. From here on the image is named only by its digest.
 2. **Staging:** on the staging host's own runner (see "Deploy runner"), copies the commit's
    `deploy/` and `docker/mosquitto/` files into the deploy directory and runs `deploy/deploy.sh`
@@ -73,7 +73,7 @@ keeps each environment's deployments, with who approved production.
 
 Going back to the previous digest is safe because migrations are expand-then-contract (ADR 0009):
 the older version still works on the migrated schema. To deploy a digest by hand, for example an
-older one, run on the host: `sh deploy.sh ghcr.io/manishshres/dishpatch@sha256:<digest>`.
+older one, run on the host: `sh deploy.sh ghcr.io/junkerilabs/dishpatch@sha256:<digest>`.
 
 ## Deploy runner
 
@@ -92,13 +92,13 @@ Setting up the staging host, once:
    `deploy/.env.example` to `/opt/dishpatch/deploy/.env`, fill it in and `chmod 600` it. On staging set
    `COMPOSE_PROFILES=printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
    orders never email anyone real, and give test restaurants no SMTP account of their own.
-4. The repository belongs to a GitHub organization, so the runner is registered in a runner group
-   that only the deploy workflow can use. In the organization's Settings, Actions, Runner groups,
+4. The repository belongs to the `junkerilabs` organization, so the runner is registered in a
+   runner group that only the deploy workflow can use. In the organization's Settings, Actions, Runner groups,
    New runner group:
    - **Name:** `dishpatch-deploy`.
    - **Repository access:** Selected repositories, `dishpatch` only, and tick "Allow public
      repositories" (the group refuses public repositories otherwise).
-   - **Workflow access:** Selected workflows, `<org>/dishpatch/.github/workflows/deploy.yml@refs/heads/main`.
+   - **Workflow access:** Selected workflows, `junkerilabs/dishpatch/.github/workflows/deploy.yml@refs/heads/main`.
      A workflow in a pull request, or `deploy.yml` from any other branch, then can't get this
      runner, so pull request code never runs on the machine that holds staging's `.env`.
 

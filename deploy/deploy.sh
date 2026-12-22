@@ -2,7 +2,7 @@
 # Deploys one application image to this host and checks it (KAN-197). The deploy pipeline runs it
 # on the host's own GitHub Actions runner; it can also be run by hand in the deploy directory:
 #
-#   sh deploy.sh ghcr.io/manishshres/dishpatch@sha256:<digest> [commit] [started-by]
+#   sh deploy.sh ghcr.io/junkerilabs/dishpatch@sha256:<digest> [commit] [started-by]
 #
 # Standard input may carry a registry token for pulling the image, which is used for this pull
 # only and never written to disk beyond Docker's login file, which is removed again.

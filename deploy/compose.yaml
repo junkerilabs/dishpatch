@@ -15,7 +15,7 @@ x-logging: &logging
 services:
   app:
     # The image built and scanned in CI, referenced by digest so a deploy is exactly what was
-    # tested: ghcr.io/manishshres/dishpatch@sha256:...
+    # tested: ghcr.io/junkerilabs/dishpatch@sha256:...
     image: ${APP_IMAGE:?Set APP_IMAGE in deploy/.env}
     restart: unless-stopped
     # Shutdown gives in-flight requests up to SHUTDOWN_TIMEOUT (30s by default) and then running
