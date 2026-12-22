@@ -70,33 +70,6 @@ public record AccessTokenProperties(
   }
 
   /**
-   * Properties with the default password-step lifetime, for callers that do not set it.
-   *
-   * @param issuer the issuer the tokens name
-   * @param timeToLive how long a tenant user's access token is valid
-   * @param customerKeys signing secrets for customer tokens, newest first
-   * @param staffKeys signing secrets for staff tokens, newest first
-   * @param operatorKeys signing secrets for platform operator tokens, newest first
-   * @param operatorTimeToLive how long a platform operator's access token is valid
-   */
-  public AccessTokenProperties(
-      String issuer,
-      Duration timeToLive,
-      List<String> customerKeys,
-      List<String> staffKeys,
-      List<String> operatorKeys,
-      Duration operatorTimeToLive) {
-    this(
-        issuer,
-        timeToLive,
-        customerKeys,
-        staffKeys,
-        operatorKeys,
-        operatorTimeToLive,
-        Duration.ofMinutes(2));
-  }
-
-  /**
    * How long an access token for an audience is valid.
    *
    * @param audience the audience
