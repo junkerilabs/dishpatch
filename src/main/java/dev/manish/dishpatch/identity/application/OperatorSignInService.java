@@ -276,6 +276,13 @@ public class OperatorSignInService {
     if (refreshToken == null || refreshToken.isBlank()) {
       throw invalidRefreshToken();
     }
+    // A token written by code from before the authenticator step (a rolling deploy or a rollback)
+    // never refreshes into a token that claims both steps (KAN-244).
+    Optional<UUID> unmarked = sessions.operatorWithoutSecondStep(refreshToken);
+    if (unmarked.isPresent()) {
+      sessions.endSession(refreshToken);
+      throw refusedRefresh("OPERATOR_REFRESH_WITHOUT_SECOND_STEP", unmarked.get());
+    }
     RefreshTokens.Rotation rotation =
         sessions.rotate(refreshToken).orElseThrow(OperatorSignInService::invalidRefreshToken);
     boolean allowed =
@@ -288,18 +295,11 @@ public class OperatorSignInService {
       sessions.endSession(rotation.familyId());
       throw invalidRefreshToken();
     }
-    // A session started by code from before the second step (a rolling deploy or a rollback),
-    // or one whose authenticator has since been reset, never refreshes into a token that claims
-    // both steps (KAN-244).
-    if (!sessions.passedSecondStep(rotation.familyId())
-        || !authenticators.isEnrolled(rotation.subjectId())) {
+    // An operator without a confirmed authenticator, such as one reset while the reset's own end
+    // of their sessions was still on its way, never refreshes into a token that claims both steps.
+    if (!authenticators.isEnrolled(rotation.subjectId())) {
       sessions.endSession(rotation.familyId());
-      auditOperator(
-          "OPERATOR_REFRESH_WITHOUT_SECOND_STEP",
-          Outcome.DENIED,
-          rotation.subjectId(),
-          rotation.subjectId());
-      throw invalidRefreshToken();
+      throw refusedRefresh("OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR", rotation.subjectId());
     }
     return new SignIn(accessTokens.issueForOperator(rotation.subjectId(), ROLES), rotation.next());
   }
@@ -430,6 +430,12 @@ public class OperatorSignInService {
     events.publishEvent(
         new OperatorAuditEvent(
             new AuditEvent(action, outcome, operatorId, targetType, targetId), operatorId));
+  }
+
+  /** Refuses a refresh for a missing second step, recording why in the platform audit log. */
+  private DomainException refusedRefresh(String action, UUID operatorId) {
+    auditOperator(action, Outcome.DENIED, operatorId, operatorId);
+    return invalidRefreshToken();
   }
 
   private static DomainException invalidRefreshToken() {

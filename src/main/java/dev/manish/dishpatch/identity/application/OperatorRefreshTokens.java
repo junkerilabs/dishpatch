@@ -52,15 +52,11 @@ public class OperatorRefreshTokens {
               @Override
               public void save(
                   UUID operatorId, UUID familyId, String tokenHash, Instant expiresAt) {
-                // Only this code starts sessions, and only after both steps, so a family's first
-                // token passed them. Later tokens keep what the family started with: a family
-                // started by older code, which writes no mark, never gains one (KAN-244).
-                boolean secondStepPassed =
-                    !tokens.existsByFamilyId(familyId)
-                        || tokens.existsByFamilyIdAndSecondStepPassedTrue(familyId);
+                // This code starts a session only after both steps, and rotates only a token that
+                // carries the mark (the refresh checks it first), so every token it writes carries
+                // it. Older code writes none, and its tokens are refused (KAN-244).
                 tokens.save(
-                    new OperatorRefreshToken(
-                        operatorId, familyId, tokenHash, expiresAt, secondStepPassed));
+                    new OperatorRefreshToken(operatorId, familyId, tokenHash, expiresAt, true));
               }
 
               @Override
@@ -112,14 +108,16 @@ public class OperatorRefreshTokens {
   }
 
   /**
-   * Whether a session was started after both sign-in steps (KAN-244).
+   * The operator of a token written by code from before the authenticator step, during a rolling
+   * deploy or after a rollback, so its session may never have passed that step (KAN-244). The token
+   * itself says so, which a nightly cleanup of other tokens in its session cannot change.
    *
-   * @param familyId the session
-   * @return false for sessions started by code from before the second step
+   * @param value the token value from the cookie
+   * @return the operator, or empty for a marked or unknown token
    */
   @Transactional(readOnly = true)
-  public boolean passedSecondStep(UUID familyId) {
-    return tokens.existsByFamilyIdAndSecondStepPassedTrue(familyId);
+  public Optional<UUID> operatorWithoutSecondStep(String value) {
+    return tokens.findOperatorIdOfUnmarkedToken(OpaqueTokens.hash(value));
   }
 
   /**
