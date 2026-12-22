@@ -88,6 +88,37 @@ class OrderAnalyticsTest {
   }
 
   @Test
+  void defaultRange_endsOnTheLatestTodayAmongTheLocations() {
+    ZoneId tokyo = ZoneId.of("Asia/Tokyo");
+    // 03:00 UTC on March 2 is March 2 in Tokyo, while New York and Los Angeles are on March 1.
+    when(queries.locationsWithOrders(any(), any())).thenReturn(List.of(east, west));
+    when(locations.find(east)).thenReturn(Optional.of(profile(east, tokyo)));
+    when(locations.find(west)).thenReturn(Optional.of(profile(west, LOS_ANGELES)));
+
+    analytics.daily(
+        StaffMember.owner(UUID.randomUUID()), Optional.empty(), Optional.empty(), Optional.empty());
+
+    verify(queries).daily(east, tokyo, LocalDate.parse("2027-02-01"), MARCH_2);
+    verify(queries).daily(west, LOS_ANGELES, LocalDate.parse("2027-02-01"), MARCH_2);
+    // The candidates are read over a window that holds every zone's today.
+    verify(queries)
+        .locationsWithOrders(
+            Instant.parse("2027-01-30T00:00:00Z"), Instant.parse("2027-03-04T00:00:00Z"));
+  }
+
+  @Test
+  void ownerWithNoOrdersYet_getsNothing() {
+    assertThat(
+            analytics.daily(
+                StaffMember.owner(UUID.randomUUID()),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty()))
+        .isEmpty();
+    verify(queries, never()).daily(any(), any(), any(), any());
+  }
+
+  @Test
   void rangeDefaultsToThirtyDaysUpToTodayInNewYork_andIsCheckedForOrderAndLength() {
     StaffMember owner = StaffMember.owner(UUID.randomUUID());
     when(locations.find(east)).thenReturn(Optional.empty());

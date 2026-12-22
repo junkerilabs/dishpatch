@@ -18,7 +18,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,9 @@ public class OrderAnalytics {
 
   /** The zone for a location whose own zone is unknown, such as an archived one (BR-008). */
   static final ZoneId DEFAULT_ZONE = ZoneId.of("America/New_York");
+
+  /** The zone whose local day starts first, so its today is never behind a location's. */
+  private static final ZoneId LATEST_ZONE = ZoneOffset.ofHours(14);
 
   private final OrderAnalyticsQueries queries;
   private final LocationProfiles locations;
@@ -62,7 +67,7 @@ public class OrderAnalytics {
    *
    * @param staff the signed-in owner or manager
    * @param firstDay the first day, or empty for {@value #DEFAULT_DAYS} days up to the last
-   * @param lastDay the last day, or empty for today
+   * @param lastDay the last day, or empty for the latest today among the locations reported
    * @param locationId only this location, or empty for all the caller's locations
    * @return a row per location, day and fulfillment that had orders, by day then location
    * @throws DomainException with {@link OrderErrorCode#REPORT_RANGE_INVALID} for a range that ends
@@ -76,17 +81,25 @@ public class OrderAnalytics {
       Optional<LocalDate> firstDay,
       Optional<LocalDate> lastDay,
       Optional<UUID> locationId) {
-    LocalDate to = lastDay.orElseGet(() -> LocalDate.now(clock.withZone(DEFAULT_ZONE)));
-    LocalDate from = firstDay.orElse(to.minusDays(DEFAULT_DAYS - 1L));
-    if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
-      throw new DomainException(
-          OrderErrorCode.REPORT_RANGE_INVALID,
-          "The range must end on or after its start and cover at most %d days".formatted(MAX_DAYS));
+    if (firstDay.isPresent() && lastDay.isPresent()) {
+      checkRange(firstDay.get(), lastDay.get());
     }
     locationId.ifPresent(staff::requireWorksAt);
+    // No local today is later than the one at UTC+14, so this window holds every location's.
+    LocalDate latest = lastDay.orElseGet(() -> LocalDate.now(clock.withZone(LATEST_ZONE)));
+    Map<UUID, ZoneId> zones = new LinkedHashMap<>();
+    for (UUID location :
+        locationsFor(staff, firstDay.orElse(latest.minusDays(DEFAULT_DAYS)), latest, locationId)) {
+      zones.put(
+          location, locations.find(location).map(LocationProfile::timeZone).orElse(DEFAULT_ZONE));
+    }
+    LocalDate to = lastDay.orElseGet(() -> latestToday(zones.values()));
+    LocalDate from = firstDay.orElse(to.minusDays(DEFAULT_DAYS - 1L));
+    checkRange(from, to);
     List<LocationDay> days = new ArrayList<>();
-    for (UUID location : locationsFor(staff, from, to, locationId)) {
-      ZoneId zone = locations.find(location).map(LocationProfile::timeZone).orElse(DEFAULT_ZONE);
+    for (Map.Entry<UUID, ZoneId> entry : zones.entrySet()) {
+      UUID location = entry.getKey();
+      ZoneId zone = entry.getValue();
       for (DayRow row : queries.daily(location, zone, from, to)) {
         days.add(
             new LocationDay(
@@ -106,6 +119,25 @@ public class OrderAnalytics {
             .thenComparing(day -> day.locationId().toString())
             .thenComparing(LocationDay::fulfillment));
     return days;
+  }
+
+  /**
+   * The latest of the locations' own todays, so a default range ends on the newest local day any of
+   * them has reached; New York's today when there are none.
+   */
+  private LocalDate latestToday(Collection<ZoneId> zones) {
+    return zones.stream()
+        .map(zone -> LocalDate.now(clock.withZone(zone)))
+        .max(Comparator.naturalOrder())
+        .orElseGet(() -> LocalDate.now(clock.withZone(DEFAULT_ZONE)));
+  }
+
+  private static void checkRange(LocalDate from, LocalDate to) {
+    if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
+      throw new DomainException(
+          OrderErrorCode.REPORT_RANGE_INVALID,
+          "The range must end on or after its start and cover at most %d days".formatted(MAX_DAYS));
+    }
   }
 
   private Collection<UUID> locationsFor(

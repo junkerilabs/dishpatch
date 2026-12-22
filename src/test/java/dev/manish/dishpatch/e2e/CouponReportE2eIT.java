@@ -19,6 +19,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -81,7 +82,7 @@ class CouponReportE2eIT extends ApiE2eTest {
         .jsonPath("$.discounts[0].currency")
         .isEqualTo("USD")
         .jsonPath("$.discounts[0].amount")
-        .isEqualTo(2.0);
+        .isEqualTo("2.00");
 
     JsonNode first = json(owner, "%s/uses?size=2".formatted(reports));
     assertThat(first.get("content")).hasSize(2);
@@ -139,6 +140,34 @@ class CouponReportE2eIT extends ApiE2eTest {
 
     manager.get("/api/v1/coupons/%s/stats".formatted(coupon)).expectStatus().isForbidden();
     manager.get("/api/v1/coupons/%s/uses/export".formatted(coupon)).expectStatus().isForbidden();
+  }
+
+  @Test
+  void anotherRestaurantsOwner_seesNoCoupon_andNoneOfItsUses() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant);
+    UUID coupon = OrderFixtures.saveCoupon(JdbcClient.create(dataSource), tenant.getId());
+    OrderMenu menu =
+        TwoTenants.as(
+            tenant,
+            () -> transactions.execute(status -> OrderMenu.save(categories, items, groups)));
+    use(tenant, location, menu, coupon, "MS-1");
+    ApiSession stranger = signedIn(newTenant(), Role.OWNER);
+    String reports = "/api/v1/coupons/%s".formatted(coupon);
+
+    for (String path :
+        List.of(
+            "%s/stats".formatted(reports),
+            "%s/uses".formatted(reports),
+            "%s/uses/export".formatted(reports))) {
+      stranger
+          .get(path)
+          .expectStatus()
+          .isNotFound()
+          .expectBody()
+          .jsonPath("$.code")
+          .isEqualTo("NOT_FOUND");
+    }
   }
 
   private UUID use(Tenant tenant, UUID location, OrderMenu menu, UUID coupon, String number) {

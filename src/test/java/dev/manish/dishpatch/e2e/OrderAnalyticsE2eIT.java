@@ -7,7 +7,9 @@ import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
+import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -18,6 +20,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -121,6 +124,53 @@ class OrderAnalyticsE2eIT extends ApiE2eTest {
         .get("days")
         .forEach(day ->
             assertThat(day.get("locationId").asString()).isNotIn(east.toString(), west.toString()));
+  }
+
+  @Test
+  void cardOrdersCountOnlyOncePaid_whileCashOrdersCountAtOnce() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant, "main", "America/New_York");
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID cash = order(tenant, location, customer, "M-1", "2027-03-20T16:00:00Z");
+    UUID unpaid =
+        order(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "M-2"),
+            "2027-03-20T17:00:00Z");
+    UUID paid =
+        order(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "M-3"),
+            "2027-03-20T18:00:00Z");
+    stripeOrders.paid(tenant, paid, "pi_%s".formatted(TestData.hex(24)));
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    BigDecimal expected =
+        jdbc.sql("select sum(total) from orders where id in (:ids)")
+            .param("ids", List.of(cash, paid))
+            .query(BigDecimal.class)
+            .single();
+
+    JsonNode days =
+        read(signedIn(tenant, Role.OWNER), range("2027-03-20", "2027-03-20")).get("days");
+
+    int orders = 0;
+    BigDecimal sales = BigDecimal.ZERO;
+    for (JsonNode day : days) {
+      orders += day.get("orders").asInt();
+      sales = sales.add(new BigDecimal(day.get("sales").asString()));
+    }
+    assertThat(orders).as("the cash order and the paid card order, not %s", unpaid).isEqualTo(2);
+    assertThat(sales).isEqualByComparingTo(expected);
+  }
+
+  private UUID order(Tenant tenant, Function<UUID, NewOrder> order, String at) {
+    UUID id = stripeOrders.save(tenant, order);
+    JdbcClient.create(dataSource)
+        .sql("update orders set placed_at = :at where id = :id")
+        .param("at", Timestamp.from(Instant.parse(at)))
+        .param("id", id)
+        .update();
+    return id;
   }
 
   private UUID order(Tenant tenant, UUID location, UUID customer, String number, String at) {
