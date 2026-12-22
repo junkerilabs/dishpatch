@@ -12,6 +12,7 @@ import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -113,17 +114,25 @@ public class PasswordResets {
   @Transactional
   public void reset(String token, String newPassword) {
     Instant now = clock.instant();
-    PasswordResetToken found =
+    String tokenHash = OpaqueTokens.hash(token);
+    // The user's row before the token's: revoking an invitation deletes the user and then its
+    // tokens, so locking the token first could deadlock with it.
+    UUID userId =
         tokens
-            .findLockedByTokenHash(OpaqueTokens.hash(token))
+            .findUserIdByTokenHash(tokenHash)
+            .flatMap(users::lockById)
+            .orElseThrow(PasswordResets::invalidToken);
+    final PasswordResetToken found =
+        tokens
+            .findLockedByTokenHash(tokenHash)
             .filter(t -> t.getUsedAt().isEmpty() && t.getExpiresAt().isAfter(now))
             .orElseThrow(PasswordResets::invalidToken);
     passwordPolicy.check(newPassword);
     // Cleared before the user is loaded, so saving the user does not write the old lock back.
-    lockouts.clear(found.getUserId());
+    lockouts.clear(userId);
     User user =
         users
-            .findByIdAndStatus(found.getUserId(), UserStatus.ACTIVE)
+            .findByIdAndStatus(userId, UserStatus.ACTIVE)
             .orElseThrow(PasswordResets::invalidToken);
     user.changePassword(passwordEncoder.encode(newPassword));
     // The link reached the inbox, which proves the address; an invited user's first password

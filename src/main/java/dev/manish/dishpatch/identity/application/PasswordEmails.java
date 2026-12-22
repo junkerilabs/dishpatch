@@ -58,7 +58,7 @@ public class PasswordEmails {
   @Transactional
   public Optional<PasswordResetMail> issueReset(UUID userId) {
     Instant now = clock.instant();
-    return activeUser(userId)
+    return lockedActiveUser(userId)
         .map(user -> {
           tokens.spendUnusedForUser(userId, now);
           String value = OpaqueTokens.generate();
@@ -83,7 +83,7 @@ public class PasswordEmails {
   @Transactional
   public Optional<InvitationMail> issueInvitation(UUID userId, InvitationProperties invitations) {
     Instant now = clock.instant();
-    return activeUser(userId)
+    return lockedActiveUser(userId)
         .flatMap(user -> user.getStaffRole().map(role -> invitation(user, role, invitations, now)));
   }
 
@@ -121,5 +121,17 @@ public class PasswordEmails {
    */
   private Optional<User> activeUser(UUID userId) {
     return users.findByIdAndStatus(userId, UserStatus.ACTIVE);
+  }
+
+  /**
+   * Locks and loads a user who may still sign in, before their tokens change. Revoking an
+   * invitation deletes the user and then its tokens, so taking the locks in the other order could
+   * deadlock with it.
+   *
+   * @param userId the user
+   * @return the user, or empty when gone or disabled
+   */
+  private Optional<User> lockedActiveUser(UUID userId) {
+    return users.lockById(userId).flatMap(this::activeUser);
   }
 }
