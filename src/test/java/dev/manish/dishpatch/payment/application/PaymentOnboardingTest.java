@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.Address;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.OnboardingLink;
 import dev.manish.dishpatch.payment.domain.PaymentAccount;
 import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
@@ -155,14 +156,56 @@ class PaymentOnboardingTest {
   }
 
   @Test
-  void account_whenAnotherWriteWonTheRace_returnsTheStoredRow() {
+  void account_whenAnotherWriteWonTheRace_appliesStripesAnswerToTheNewRow() {
+    PaymentAccount account = new PaymentAccount(locationId, "acct_1");
+    when(accounts.findByLocationId(locationId)).thenReturn(Optional.of(account));
+    when(stripe.status("acct_1")).thenReturn(new AccountStatus(true, true, true, List.of()));
+    when(accounts.saveAndFlush(any(PaymentAccount.class)))
+        .thenThrow(new ObjectOptimisticLockingFailureException(PaymentAccount.class, locationId))
+        .thenAnswer(call -> call.getArgument(0));
+
+    assertThat(onboarding.account(locationId))
+        .hasValueSatisfying(read -> assertThat(read.canCharge()).isTrue());
+    verify(accounts, times(2)).saveAndFlush(account);
+  }
+
+  @Test
+  void account_whenEveryWriteLosesTheRace_givesUp() {
     PaymentAccount account = new PaymentAccount(locationId, "acct_1");
     when(accounts.findByLocationId(locationId)).thenReturn(Optional.of(account));
     when(stripe.status("acct_1")).thenReturn(new AccountStatus(true, true, true, List.of()));
     when(accounts.saveAndFlush(any(PaymentAccount.class)))
         .thenThrow(new ObjectOptimisticLockingFailureException(PaymentAccount.class, locationId));
 
-    assertThat(onboarding.account(locationId)).containsSame(account);
+    assertThatThrownBy(() -> onboarding.account(locationId))
+        .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+    verify(accounts, times(PaymentOnboarding.WRITE_ATTEMPTS)).saveAndFlush(account);
+  }
+
+  @Test
+  void start_whenStripeCannotCreateTheAccount_savesAndAuditsNothing() {
+    when(accounts.findByLocationId(locationId)).thenReturn(Optional.empty());
+    DomainException down =
+        new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "Stripe is down.");
+    when(stripe.create(any(NewAccount.class))).thenThrow(down);
+
+    assertThatThrownBy(() -> onboarding.start(locationId)).isSameAs(down);
+    verify(accounts, never()).saveAndFlush(any());
+    verify(events, never()).publishEvent(any());
+  }
+
+  @Test
+  void account_whenStripeCannotBeRead_leavesTheStoredStatus() {
+    PaymentAccount account = new PaymentAccount(locationId, "acct_1");
+    account.report(new AccountStatus(true, true, true, List.of()), NOW.minusSeconds(60));
+    when(accounts.findByLocationId(locationId)).thenReturn(Optional.of(account));
+    DomainException down =
+        new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "Stripe is down.");
+    when(stripe.status("acct_1")).thenThrow(down);
+
+    assertThatThrownBy(() -> onboarding.account(locationId)).isSameAs(down);
+    verify(accounts, never()).saveAndFlush(any());
+    assertThat(account.statusAsOf()).contains(NOW.minusSeconds(60));
   }
 
   @Test

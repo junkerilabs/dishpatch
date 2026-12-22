@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.tenancy;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -33,6 +34,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -41,6 +44,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -57,7 +61,8 @@ import org.springframework.web.context.WebApplicationContext;
  * tenant-owned resource by id. The probe cases below cover the two ways data is read: JPA through
  * Hibernate's tenant filter and raw SQL through {@link TenantJdbc}. MockMvc runs with the tenant
  * filter only, so sign-in rules do not hide the answers. Requests run outside a test transaction,
- * as real ones do, and the tenants are removed afterwards.
+ * as real ones do, and the tenants are removed afterwards. Endpoints that change or act on a
+ * location are listed in {@link #writes()}, where the other tenant's request must answer 404.
  */
 @SpringBootTest
 @Import({PostgresContainerConfiguration.class, CrossTenantIT.ProbeController.class})
@@ -118,7 +123,72 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/maps-config"),
         new CrossTenantCase(
+            "public reviews of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/reviews"),
+        new CrossTenantCase(
             "staff user read", CrossTenantIT::seedUser, "/api/v1/admin/users/{id}"));
+  }
+
+  /**
+   * One endpoint that changes or acts on a tenant's location. The other tenant's request must
+   * answer 404 before it reaches the location or any outside provider, as for a location that does
+   * not exist; each endpoint's own tests cover the owner's successful request.
+   *
+   * @param name what the endpoint does, shown in the test name
+   * @param method the HTTP method
+   * @param path the endpoint's path as a URI template with one {@code {id}} variable, the location
+   * @param body a JSON body that passes validation, or {@code null} for none
+   */
+  record CrossTenantWrite(String name, HttpMethod method, String path, String body) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  static Stream<CrossTenantWrite> writes() {
+    return Stream.of(
+        new CrossTenantWrite(
+            "geocode a location", HttpMethod.POST, "/api/v1/admin/locations/{id}/geocode", null),
+        new CrossTenantWrite(
+            "add a delivery zone",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/delivery-zones",
+            """
+            {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
+             "minOrderAmount": "15.00"}
+            """),
+        new CrossTenantWrite(
+            "check a delivery address",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/delivery-check",
+            """
+            {"point": {"latitude": 40.758, "longitude": -73.9855}}
+            """),
+        new CrossTenantWrite(
+            "start an image upload",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/image-uploads",
+            null),
+        new CrossTenantWrite(
+            "attach an uploaded image",
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/{id}/image",
+            """
+            {"publicId": "dishpatch/cross-tenant/locations/missing"}
+            """),
+        new CrossTenantWrite(
+            "remove the image", HttpMethod.DELETE, "/api/v1/admin/locations/{id}/image", null),
+        new CrossTenantWrite(
+            "add a review",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/reviews",
+            """
+            {"reviewerName": "Ana", "rating": 5, "body": "Great momo.",
+             "reviewedAt": "2026-11-01T12:00:00Z", "source": "GOOGLE"}
+            """));
   }
 
   /** Reads probes the two ways module code reads tenant-owned data. */
@@ -196,6 +266,25 @@ class CrossTenantIT {
                 .header(TenantFilter.HEADER, tenants.other().getSlug()))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("writes")
+  void otherTenantsLocation_isNotFound_forChanges(CrossTenantWrite endpoint) throws Exception {
+    UUID[] owners = tenants.seedBoth(this::seedOwner);
+    UUID ownersLocation = tenants.seedBoth(this::seedLocation)[0];
+
+    for (UUID locationId : List.of(ownersLocation, UUID.randomUUID())) {
+      MockHttpServletRequestBuilder change =
+          request(endpoint.method(), endpoint.path(), locationId)
+              .header(TenantFilter.HEADER, tenants.other().getSlug());
+      if (endpoint.body() != null) {
+        change.contentType(MediaType.APPLICATION_JSON).content(endpoint.body());
+      }
+      asOwner(owners[1], change)
+          .andExpect(status().isNotFound())
+          .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
   }
 
   /** Signs the owner in for one request; the test has no filter chain to read a bearer token. */

@@ -88,6 +88,18 @@ class PaymentAccountE2eIT extends ApiE2eTest {
                         "http://localhost:5173/settings/payments?location=%s"
                             .formatted(location)))));
 
+    // Right after the first link, the owner has not submitted anything yet.
+    stubAccount(accountId, false, false, "[\"business_profile.url\"]");
+    owner
+        .get(accountPath(location))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.state")
+        .isEqualTo("ONBOARDING")
+        .jsonPath("$.detailsSubmitted")
+        .isEqualTo(false);
+
     // Coming back from onboarding proves nothing; Stripe still needs the bank account.
     stubAccount(accountId, false, true, "[\"external_account\"]");
     owner
@@ -118,7 +130,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
         .isEqualTo(true)
         .jsonPath("$.requirementsDue")
         .isEmpty();
-    stripeApi.verify(2, getRequestedFor(urlPathEqualTo("/v1/accounts/%s".formatted(accountId))));
+    stripeApi.verify(3, getRequestedFor(urlPathEqualTo("/v1/accounts/%s".formatted(accountId))));
   }
 
   @Test

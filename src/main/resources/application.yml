@@ -133,6 +133,7 @@ dishpatch:
     cloudinary-url: ${CLOUDINARY_URL:}
     max-size: ${MEDIA_MAX_SIZE:5MB}
     max-dimension: ${MEDIA_MAX_DIMENSION:6000}
+    cloudinary-timeout: ${MEDIA_CLOUDINARY_TIMEOUT:10s}
   location:
     maps:
       # Google Maps keys. The server key geocodes addresses and never leaves the server; without
@@ -471,6 +472,16 @@ springdoc:
     # Relative to wherever the API is served, so the document is the same in every environment.
     servers:
       - url: /
+
+---
+# The first-operator command (KAN-164): no web server, and the command stops the application once
+# the operator exists. See OperatorSetupConfiguration for how to run it.
+spring:
+  config:
+    activate:
+      on-profile: create-operator
+  main:
+    web-application-type: none
 
 ---
 # Local development: `./mvnw spring-boot:run -Dspring-boot.run.profiles=local` reads the same

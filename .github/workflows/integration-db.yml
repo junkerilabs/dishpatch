@@ -22,12 +22,23 @@ on:
 
 permissions: {}
 
+# A newer commit on the same pull request cancels that pull request's older run, waiting or
+# running: only the newest commit's result counts for the required check, so an older run only
+# holds up its server. Merges to main and runs started by hand are never cancelled this way.
+concurrency:
+  group: >-
+    integration-db-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 # Each run takes one server, picked from the pull request number (or the run number for merges and
 # manual runs) so runs spread evenly. Runs on the same server take turns, because each free plan has
-# too few connections for two runs at once; runs on different servers go at the same time. A
-# running one is never cancelled, and waiting runs queue in order (up to 100) instead of the newest
-# replacing the one before it, because this check is required and a replaced run would leave its
-# pull request blocked. Aiven's queue keeps the name it had before, so no run overlaps one still on
+# too few connections for two runs at once; runs on different servers go at the same time. Within a
+# server's queue, another pull request's run never cancels a run, and waiting runs queue in order
+# (up to 100) instead of the newest replacing the one before it, because this check is required and
+# a replaced run would leave its pull request blocked. Only the same pull request's newer commit
+# cancels a run (the concurrency setting above). Aiven's queue keeps the name it had before, so no run overlaps one still on
 # the old setting.
 #
 # To run it again for a pull request without pushing, start it by hand on the pull request's branch
@@ -43,11 +54,37 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      pull-requests: read # lists the pull request's changed files
     outputs:
       database: ${{ steps.pick.outputs.database }}
     steps:
+      # A pull request that changes only Markdown files outside src/ can't change what the
+      # integration tests check, so it takes no server: the test job is skipped, which counts as
+      # passed for the required check, and the server stays free for pull requests that change code.
+      - id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          # If the list can't be read, or holds fewer files than the pull request changes, the tests
+          # run as usual.
+          if ! files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}/files?per_page=100" --jq '.[].filename')"; then
+            echo "::warning::Couldn't list the changed files, so the tests run."
+            files=""
+          fi
+          # Markdown under src/ can be test data, so only Markdown outside it counts.
+          code="$(printf '%s\n' "$files" | awk '!/\.md$/ || /^src\//')"
+          listed="$(printf '%s\n' "$files" | grep -c . || true)"
+          if [ -n "$files" ] && [ "$listed" = "$CHANGED_FILES" ] && [ -z "$code" ]; then
+            echo "markdown-only=true" >> "$GITHUB_OUTPUT"
+            echo "Only Markdown files changed, so no test database is needed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - id: pick
+        if: steps.changes.outputs.markdown-only != 'true'
         env:
           HAS_AIVEN: ${{ secrets.DATABASE_URL != '' }}
           HAS_NEON: ${{ secrets.NEON_URL != '' }}
@@ -71,6 +108,7 @@ jobs:
     # (docs/operations/branch-protection.md, Changing the check names).
     name: Aiven integration tests
     needs: pick
+    if: needs.pick.outputs.database != ''
     concurrency:
       group: >-
         ${{ needs.pick.outputs.database == 'aiven'
