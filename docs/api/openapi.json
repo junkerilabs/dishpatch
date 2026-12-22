@@ -16890,7 +16890,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -16901,22 +16902,26 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
@@ -17021,7 +17026,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "itemId" ]
@@ -18097,7 +18103,8 @@
           "name" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "phone" : {
             "type" : "string",
@@ -19244,7 +19251,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -19255,22 +19263,26 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
@@ -19284,7 +19296,8 @@
           "instructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           },
           "latitude" : {
             "type" : "number",
@@ -19405,7 +19418,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "itemId" ]
@@ -19982,7 +19996,8 @@
           "couponCode" : {
             "type" : "string",
             "maxLength" : 50,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "delivery" : {
             "$ref" : "#/components/schemas/OrderDeliveryRequest"
@@ -20009,7 +20024,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           },
           "tip" : {
             "type" : "string"
