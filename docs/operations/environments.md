@@ -87,8 +87,9 @@ Setting up the staging host, once:
 2. Create a user for the runner, for example `dishpatch`, and add it to the `docker` group. Docker
    access is root access on that machine, so use a machine or VM that holds nothing else
    important.
-3. Make the deploy directory, `/opt/dishpatch/deploy/`, owned by that user. Copy
-   `deploy/.env.example` there as `.env`, fill it in and `chmod 600 .env`. On staging set
+3. Make the deploy directory, `/opt/dishpatch/`, owned by that user: the pipeline writes
+   `deploy/`, `docker/mosquitto/` and `.previous-deploy-files/` inside it. Copy
+   `deploy/.env.example` to `/opt/dishpatch/deploy/.env`, fill it in and `chmod 600` it. On staging set
    `COMPOSE_PROFILES=printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
    orders never email anyone real, and give test restaurants no SMTP account of their own.
 4. In the repository, Settings, Actions, Runners, New self-hosted runner, pick Linux x64 and follow
@@ -96,8 +97,13 @@ Setting up the staging host, once:
    a service with `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start`.
 5. In Settings, Environments, create `staging` and `production`. On `production`, add yourself as
    a required reviewer and allow only the `main` branch.
-6. In Settings, Actions, General, keep "Require approval for all external contributors" for
-   workflows from forks, so nobody else's pull request can run on this runner.
+6. In Settings, Actions, General, set "Require approval for all external contributors" for
+   workflows from forks. This repository is public and a personal account can't limit a runner to
+   one workflow (runner groups need an organization), so a workflow in a pull request could ask
+   for this runner and run with Docker access on the machine, where `.env` holds staging's secrets.
+   Approve a fork's workflows only after reading the pull request, and never one that changes
+   `.github/` or names `self-hosted`. Moving the repository to an organization would allow a runner
+   group limited to `deploy.yml`.
 7. If the deploy directory isn't `/opt/dishpatch`, set the repository variable `DEPLOY_DIR`.
 
 No repository secrets are needed for deploys. The application's own secrets stay in the host's

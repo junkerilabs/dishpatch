@@ -64,7 +64,8 @@ set_image() {
     sed "s|^APP_IMAGE=.*|APP_IMAGE=$1|" .env > "$tmp"
   else
     cat .env > "$tmp"
-    printf 'APP_IMAGE=%s\n' "$1" >> "$tmp"
+    # A leading newline, in case the file's last line has none.
+    printf '\nAPP_IMAGE=%s\n' "$1" >> "$tmp"
   fi
   mv "$tmp" .env
 }
@@ -94,7 +95,8 @@ restore_previous_files() {
 }
 
 start() {
-  set_image "$1"
+  # Called from an "if", where set -e does not apply, so each step's failure is passed on.
+  set_image "$1" || return 1
   compose up -d --wait --wait-timeout 300 app && smoke_test
 }
 
@@ -103,12 +105,17 @@ start() {
 if [ ! -t 0 ] && token="$(cat)" && [ -n "$token" ]; then
   registry="${IMAGE%%/*}"
   trap 'docker logout "$registry" > /dev/null 2>&1 || true' EXIT INT TERM HUP
-  printf '%s' "$token" | docker login "$registry" -u deploy --password-stdin > /dev/null
   pulled=0
-  APP_IMAGE="$IMAGE" compose pull --quiet app && pulled=1
-  docker logout "$registry" > /dev/null
+  if printf '%s' "$token" | docker login "$registry" -u deploy --password-stdin > /dev/null; then
+    APP_IMAGE="$IMAGE" compose pull --quiet app && pulled=1
+    docker logout "$registry" > /dev/null
+  fi
   trap - EXIT INT TERM HUP
-  [ "$pulled" = 1 ] || { echo "Could not pull $IMAGE" >&2; exit 1; }
+  if [ "$pulled" != 1 ]; then
+    record failed "$IMAGE"
+    echo "Could not pull $IMAGE" >&2
+    exit 1
+  fi
 fi
 
 if start "$IMAGE"; then
