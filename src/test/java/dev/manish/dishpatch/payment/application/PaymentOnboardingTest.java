@@ -88,7 +88,8 @@ class PaymentOnboardingTest {
                     new Address("1 Main St", "", "New York", "NY", "10001", "US"),
                     "+12125550123",
                     ZoneId.of("America/New_York"),
-                    Currency.getInstance("USD"))));
+                    Currency.getInstance("USD"),
+                    true)));
     when(accounts.saveAndFlush(any(PaymentAccount.class))).thenAnswer(call -> call.getArgument(0));
     when(stripe.onboardingLink(anyString(), any(URI.class), any(URI.class))).thenReturn(LINK);
   }

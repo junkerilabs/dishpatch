@@ -144,7 +144,8 @@ class AutoPrintIT {
         new LocationProfiles.Address("12 Main St", "", "Springfield", "IL", "62704", "US"),
         "+12175550100",
         ZoneId.of("America/Chicago"),
-        Currency.getInstance("USD"));
+        Currency.getInstance("USD"),
+        true);
   }
 
   private static OrderView order() {

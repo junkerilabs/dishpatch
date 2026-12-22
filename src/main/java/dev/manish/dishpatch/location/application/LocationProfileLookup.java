@@ -50,6 +50,7 @@ public class LocationProfileLookup implements LocationProfiles {
             address.countryCode()),
         location.getPhone(),
         location.getTimeZone(),
-        location.getCurrency());
+        location.getCurrency(),
+        location.getSettings().sendOrderEmails());
   }
 }

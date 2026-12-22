@@ -315,6 +315,11 @@ dishpatch:
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
 
+  order-emails:
+    # The web app page where a guest opens their order; a guest's confirmation email links to it
+    # with ?token=... (KAN-105, KAN-208).
+    guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
+
   abandoned-orders:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
     # the legacy system. Each run checks at most batch-size orders per restaurant.
