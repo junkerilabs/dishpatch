@@ -229,6 +229,11 @@ class DeployBrokerIT {
   }
 
   @Test
+  void plainAccount_reusingTheWorkersPassword_stopsTheBroker() {
+    assertThat(startupRefusal(plainAccounts(WORKER_PASSWORD))).contains("is the worker's");
+  }
+
+  @Test
   void plainAccount_withTheWorkersName_stopsTheBroker() {
     String accounts =
         "%s %s:%s".formatted(plainAccounts(PLAIN_PASSWORD), WORKER, TestData.password());

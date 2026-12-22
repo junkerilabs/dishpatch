@@ -46,6 +46,15 @@ class MailConfigurationTest {
   }
 
   @Test
+  void prod_starttlsEnabledButNotRequired_failsToStart() {
+    MailProperties mail = starttls("smtp.example.com", "true");
+    mail.getProperties().put("mail.smtp.starttls.required", "false");
+
+    assertThatIllegalStateException()
+        .isThrownBy(() -> configuration.smtpSenders(mail, safe(), prod()));
+  }
+
+  @Test
   void prod_starttlsRequiredButNotEnabled_failsToStart() {
     MailProperties mail = starttls("smtp.example.com", "true");
     mail.getProperties().put("mail.smtp.starttls.enable", "false");
