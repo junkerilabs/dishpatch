@@ -13,7 +13,7 @@ job.
 | User | `65532` (distroless `nonroot`); the image needs no root privileges or Linux capabilities |
 | Filesystem | Only `/tmp` is written to, so the root filesystem can be read-only |
 | Port | `8080` (`SERVER_PORT` overrides it) |
-| JVM memory | `-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError`, set through `JAVA_TOOL_OPTIONS` so a host can override it |
+| JVM memory | `-XX:MaxRAMPercentage=35 -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m -XX:+ExitOnOutOfMemoryError`, set through `JAVA_TOOL_OPTIONS` so a host can override it |
 
 Base images are pinned by digest. Dependabot proposes digest updates, and each one goes through
 the same build and scan as any other pull request.
@@ -46,8 +46,16 @@ docker run --rm -p 8080:8080 \
   dishpatch:local
 ```
 
-Checked on a 512 MB, half-CPU container: the JVM picks the serial collector and a heap of about
-310 MB, starts in under 20 seconds and stays around 240 MB of memory after 3,000 requests.
+Checked on a 512 MB, half-CPU container with `deploy/compose.yaml` (December 22, all modules up to
+KAN-208): the JVM picks the serial collector and a heap of about 175 MB. It starts in 60 to 80
+seconds, inside the health check's 90-second start period. After 12,000 requests the live heap is
+about 90 MB after each collection, the process holds about 445 MB, and the container peaks at about
+490 MB while the health check's JVM runs.
+
+Outside the heap, the application needs about 230 MB: roughly 135 MB of class metadata, 40 to 60
+MB of compiled code and 45 MB of symbols. The earlier heap share of 60% (about 310 MB) would let
+the process reach about 590 MB, so the kernel would kill it under load. When more modules make the
+headroom too small, raise the container's `mem_limit` before raising the heap share.
 
 ## Reproducible builds
 

@@ -156,6 +156,16 @@ fake those headers.
   restaurants' SMTP passwords. Use a different key set per environment and keep it in the secret
   store; a missing or unreadable key set stops the application at startup. How to make and rotate
   it is in [secret encryption](secret-encryption.md).
+- `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY` are the site's Cloudflare Turnstile keys; the
+  prod profile has no default for either, so a missing one stops the application at startup.
+- `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and
+  `STRIPE_CONNECT_WEBHOOK_SECRET` are the platform's Stripe account; the application refuses to
+  start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,
+  `STRIPE_ONBOARDING_REFRESH_URL` and `STRIPE_OAUTH_REDIRECT_URL` are the admin app's pages Stripe
+  sends owners back to. Where each value comes from is in [Stripe Connect setup](stripe-connect.md).
+- `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
+  allows any address. `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_BROWSER_KEY` and `CLOUDINARY_URL` are
+  optional; without them address lookups and image uploads answer 503.
 - `PRINTING_ENABLED` turns printing on. `MQTT_HOST`, `MQTT_PORT` (8883 by default) and
   `MQTT_TLS` (on by default) point at the printers' broker, and `MQTT_WORKER_USERNAME` and
   `MQTT_WORKER_PASSWORD` are the application's account there. With printing on, a missing host or
