@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -104,6 +105,7 @@ class AnnouncementIT {
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=60, public"))
+        .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
         .andExpect(jsonPath("$.length()").value(2))
         .andExpect(jsonPath("$[0].title").value("High"))
         .andExpect(jsonPath("$[1].title").value("Low"));

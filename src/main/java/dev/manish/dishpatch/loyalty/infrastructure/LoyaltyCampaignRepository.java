@@ -101,8 +101,7 @@ public interface LoyaltyCampaignRepository extends Repository<LoyaltyCampaign, U
   @BoundedResult("one row per campaign of the page asked for")
   @Query(
       """
-      select new dev.manish.dishpatch.loyalty.infrastructure.LoyaltyCampaignRepository$Reach(
-             e.campaignId, sum(e.points), count(distinct e.memberId))
+      select e.campaignId, sum(e.points), count(distinct e.memberId)
         from LedgerEntry e
        where e.campaignId in :campaignIds
        group by e.campaignId

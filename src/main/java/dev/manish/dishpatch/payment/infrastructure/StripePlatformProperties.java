@@ -23,27 +23,45 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("dishpatch.stripe.platform")
 public record StripePlatformProperties(
-    @NotBlank @Pattern(regexp = SK_FORMAT, message = SK_ERROR) String secretKey,
+    @NotBlank String secretKey,
     @NotBlank @Pattern(regexp = PK_FORMAT, message = PK_ERROR) String publishableKey,
-    @NotBlank @Pattern(regexp = WHSEC_FORMAT, message = WHSEC_ERROR) String webhookSecret,
-    @NotBlank @Pattern(regexp = WHSEC_FORMAT, message = WHSEC_ERROR) String connectWebhookSecret,
+    @NotBlank String webhookSecret,
+    @NotBlank String connectWebhookSecret,
     String connectClientId) {
 
-  static final String SK_FORMAT = "(sk|rk)_(test|live)_\\w+";
-  static final String SK_ERROR = "must be a Stripe secret or restricted key";
   static final String PK_FORMAT = "pk_(test|live)_\\w+";
   static final String PK_ERROR = "must be a Stripe publishable key";
-  static final String WHSEC_FORMAT = "whsec_\\w+";
-  static final String WHSEC_ERROR = "must be a Stripe webhook signing secret";
+  private static final String SK_FORMAT = "(sk|rk)_(test|live)_\\w+";
+  // Signing secrets are opaque to Dishpatch: only the prefix is checked.
+  private static final String WHSEC_FORMAT = "whsec_\\S+";
+  private static final String SECRET_KEY_ERROR =
+      "dishpatch.stripe.platform.secretKey must be a Stripe secret or restricted key";
+  private static final String WEBHOOK_SECRET_ERROR =
+      "dishpatch.stripe.platform.%s must be a Stripe webhook signing secret";
   private static final String ONE_MODE_MESSAGE =
       "the secret and publishable keys must both be test keys or both live keys";
   private static final String MASKED = "****";
   private static final String LIVE = "_live_";
 
-  /** Refuses a live key beside a test key, so a live charge never starts from a test page. */
+  /**
+   * Checks the secrets' format here rather than with Bean Validation, whose failure report would
+   * print the rejected value; these messages name the setting only. Blank values are left to
+   * {@code @NotBlank}. Refuses a live key beside a test key, so a live charge never starts from a
+   * test page.
+   */
   public StripePlatformProperties {
-    if (secretKey != null
-        && publishableKey != null
+    connectClientId = connectClientId == null ? "" : connectClientId;
+    if (present(secretKey) && !secretKey.matches(SK_FORMAT)) {
+      throw new IllegalArgumentException(SECRET_KEY_ERROR);
+    }
+    if (present(webhookSecret) && !webhookSecret.matches(WHSEC_FORMAT)) {
+      throw new IllegalArgumentException(WEBHOOK_SECRET_ERROR.formatted("webhookSecret"));
+    }
+    if (present(connectWebhookSecret) && !connectWebhookSecret.matches(WHSEC_FORMAT)) {
+      throw new IllegalArgumentException(WEBHOOK_SECRET_ERROR.formatted("connectWebhookSecret"));
+    }
+    if (present(secretKey)
+        && present(publishableKey)
         && secretKey.contains(LIVE) != publishableKey.contains(LIVE)) {
       throw new IllegalArgumentException(ONE_MODE_MESSAGE);
     }
@@ -63,5 +81,9 @@ public record StripePlatformProperties(
     // The secret key and both signing secrets never reach a log line.
     return "StripePlatformProperties[live=%s, publishableKey=%s, connectClientId=%s, secrets=%s]"
         .formatted(live(), publishableKey, connectClientId, MASKED);
+  }
+
+  private static boolean present(String value) {
+    return value != null && !value.isBlank();
   }
 }

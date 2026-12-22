@@ -110,6 +110,13 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> OPERATORS = EnumSet.of(Caller.PLATFORM_OPERATOR);
 
+  /**
+   * Operator sign-in: open to no one signed in, and to operators. A tenant token sent there is
+   * checked against the operators' keys, fails, and is refused.
+   */
+  private static final Set<Caller> OPERATOR_SIGN_IN =
+      EnumSet.of(Caller.ANONYMOUS, Caller.PLATFORM_OPERATOR);
+
   /** A coupon that passes validation. */
   private static final String SAMPLE_COUPON =
       """
@@ -329,7 +336,56 @@ class AuthorizationMatrixIT {
               OWNERS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/login",
+              OPERATOR_SIGN_IN,
+              json("email", TestData.email(), "password", PASSWORD)),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/refresh", OPERATOR_SIGN_IN),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/auth/logout", OPERATOR_SIGN_IN),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants",
+              OPERATORS,
+              json("slug", "matrix-%d".formatted(System.nanoTime()), "name", "Matrix Bistro")),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}", OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}",
+              OPERATORS,
+              json("name", "Matrix Bistro")),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/suspend", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/reactivate", OPERATORS),
+          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/archive", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/members/invitations",
+              OPERATORS,
+              json("email", TestData.email(), "name", TestData.fullName(), "role", "OWNER")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
+              OPERATORS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/members/{userId}/role",
+              OPERATORS,
+              json("role", "STAFF")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/branding",
+              OPERATORS,
+              json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/plans",
