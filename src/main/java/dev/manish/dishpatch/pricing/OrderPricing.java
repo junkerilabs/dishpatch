@@ -19,7 +19,8 @@ import org.springframework.stereotype.Component;
  *   <li>A line total is the item price plus its modifiers, times the quantity; no rounding.
  *   <li>Tax is the subtotal less the store coupon's discount (BR-017), times the location's rate,
  *       rounded once to the cent, half up (BR-013). Prices never include tax (BR-018).
- *   <li>The service fee, delivery fee and tip are not taxed, and the discount never reduces them.
+ *   <li>The restaurant fee, delivery fee and tip are not taxed, and the discount never reduces
+ *       them.
  *   <li>The total is added up from the rounded parts.
  * </ul>
  */
@@ -38,7 +39,7 @@ public final class OrderPricing {
    */
   public PricedOrder price(PricingRequest request) {
     LocationCharges charges = request.charges();
-    Currency currency = charges.serviceFee().currency();
+    Currency currency = charges.restaurantFee().currency();
     List<Money> lineTotals = request.lines().stream().map(PriceLine::lineTotal).toList();
     Money subtotal = Money.zero(currency);
     for (Money lineTotal : lineTotals) {
@@ -55,7 +56,7 @@ public final class OrderPricing {
             subtotal,
             discount,
             tax,
-            charges.serviceFee(),
+            charges.restaurantFee(),
             deliveryFee(request.fulfillment(), charges),
             inCurrency(request.tip(), currency));
 

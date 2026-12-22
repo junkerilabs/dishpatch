@@ -52,7 +52,9 @@ public final class OrderDocuments {
         new PrintableOrder.Totals(
             amount(totals.subtotal()),
             amount(totals.deliveryFee()),
+            amount(totals.restaurantFee()),
             amount(totals.serviceFee()),
+            amount(totals.creditCardSurcharge()),
             amount(totals.tax()),
             amount(totals.discount()),
             amount(totals.tip()),

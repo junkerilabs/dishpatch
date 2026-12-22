@@ -154,7 +154,7 @@ class CheckoutTest {
     // 2 x 10.00 = 20.00; tax 1.60; service fee 1.00; tip 3.00.
     assertThat(written.breakdown().subtotal()).isEqualTo(usd("20.00"));
     assertThat(written.breakdown().tax()).isEqualTo(usd("1.60"));
-    assertThat(written.breakdown().serviceFee()).isEqualTo(usd("1.00"));
+    assertThat(written.breakdown().restaurantFee()).isEqualTo(usd("1.00"));
     assertThat(written.breakdown().deliveryFee()).isEqualTo(usd("0.00"));
     assertThat(written.breakdown().total()).isEqualTo(usd("25.60"));
     assertThat(written.lines().getFirst().itemName()).isEqualTo("Curry");

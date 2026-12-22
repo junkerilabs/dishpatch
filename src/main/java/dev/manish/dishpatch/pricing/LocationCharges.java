@@ -5,15 +5,15 @@ import java.math.BigDecimal;
 import java.util.Objects;
 
 /**
- * What a location adds to every order: its tax rate, service fee and in-house delivery terms.
+ * What a location adds to every order: its tax rate, restaurant fee and in-house delivery terms.
  *
  * @param taxRate the tax rate as a fraction, from 0 to 1 ({@code 0.08} is 8 percent)
- * @param serviceFee the service fee charged on every order
+ * @param restaurantFee the restaurant fee charged on every order
  * @param deliveryOffered whether the location delivers
  * @param deliveryFee the flat fee for a delivery order
  */
 public record LocationCharges(
-    BigDecimal taxRate, Money serviceFee, boolean deliveryOffered, Money deliveryFee) {
+    BigDecimal taxRate, Money restaurantFee, boolean deliveryOffered, Money deliveryFee) {
 
   /**
    * Checks the parts.
@@ -23,16 +23,16 @@ public record LocationCharges(
    */
   public LocationCharges {
     Objects.requireNonNull(taxRate, "taxRate");
-    Objects.requireNonNull(serviceFee, "serviceFee");
+    Objects.requireNonNull(restaurantFee, "restaurantFee");
     Objects.requireNonNull(deliveryFee, "deliveryFee");
     if (taxRate.signum() < 0 || taxRate.compareTo(BigDecimal.ONE) > 0) {
       throw new IllegalArgumentException(
           "Tax rate must be from 0 to 1, was " + taxRate.toPlainString());
     }
-    if (serviceFee.isNegative() || deliveryFee.isNegative()) {
+    if (restaurantFee.isNegative() || deliveryFee.isNegative()) {
       throw new IllegalArgumentException("Fees cannot be negative");
     }
-    if (!serviceFee.currency().equals(deliveryFee.currency())) {
+    if (!restaurantFee.currency().equals(deliveryFee.currency())) {
       throw new IllegalArgumentException("Fees must be in one currency");
     }
   }

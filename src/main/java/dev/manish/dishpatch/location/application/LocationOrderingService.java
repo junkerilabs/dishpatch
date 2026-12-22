@@ -115,7 +115,7 @@ public class LocationOrderingService implements LocationOrdering {
     LocationSettings.PaymentMethods payments = location.getSettings().paymentMethods();
     return new Charges(
         rules.taxRate(),
-        new Money(rules.serviceFee(), location.getCurrency()),
+        new Money(rules.restaurantFee(), location.getCurrency()),
         location.getOrderPrefix(),
         payments.online(),
         payments.cashOnPickup(),

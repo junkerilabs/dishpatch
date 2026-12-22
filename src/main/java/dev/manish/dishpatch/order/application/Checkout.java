@@ -171,7 +171,7 @@ public class Checkout {
                 cart.fulfillment(),
                 new LocationCharges(
                     charges.taxRate(),
-                    charges.serviceFee(),
+                    charges.restaurantFee(),
                     cart.fulfillment() == Fulfillment.DELIVERY,
                     checked.deliveryFee()),
                 coupon.map(CouponQuote::discount).orElse(Money.zero(currency)),

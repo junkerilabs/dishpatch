@@ -175,7 +175,10 @@ public record OrderResponse(
    * @param subtotal the lines before discounts
    * @param discount what the coupon took off
    * @param tax the tax
-   * @param serviceFee the location's service fee
+   * @param restaurantFee the location's own fee, shown as "Restaurant fee"
+   * @param serviceFee the Dishpatch fee the customer pays, shown as "Service fee"; zero when there
+   *     is none
+   * @param creditCardSurcharge the credit card surcharge, its own line; zero when there is none
    * @param deliveryFee the delivery fee
    * @param tip the tip
    * @param total what the customer pays
@@ -186,7 +189,9 @@ public record OrderResponse(
       BigDecimal subtotal,
       BigDecimal discount,
       BigDecimal tax,
+      BigDecimal restaurantFee,
       BigDecimal serviceFee,
+      BigDecimal creditCardSurcharge,
       BigDecimal deliveryFee,
       BigDecimal tip,
       BigDecimal total,
@@ -198,7 +203,9 @@ public record OrderResponse(
           totals.subtotal().amount(),
           totals.discount().amount(),
           totals.tax().amount(),
+          totals.restaurantFee().amount(),
           totals.serviceFee().amount(),
+          totals.creditCardSurcharge().amount(),
           totals.deliveryFee().amount(),
           totals.tip().amount(),
           totals.total().amount(),
