@@ -53,7 +53,9 @@ class PaymentAccountAlertMailerTest {
 
     alertMailer.send(task(Reason.DISCONNECTED));
 
-    assertThat(sent().variables()).containsEntry("disconnected", true);
+    MailMessage message = sent();
+    assertThat(message.subject()).isEqualTo("Stripe was disconnected at Main Street");
+    assertThat(message.variables()).containsEntry("disconnected", true);
   }
 
   @Test

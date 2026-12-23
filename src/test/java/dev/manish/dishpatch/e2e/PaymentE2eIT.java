@@ -46,6 +46,7 @@ class PaymentE2eIT extends ApiE2eTest {
   @Autowired private DataSource dataSource;
 
   private static final String PAUSED = "Card payments are paused at Main Street";
+  private static final String DISCONNECTED = "Stripe was disconnected at Main Street";
 
   @AfterEach
   void resetStripe() {
@@ -372,7 +373,7 @@ class PaymentE2eIT extends ApiE2eTest {
   private long stopEmails(String recipient) throws MessagingException {
     long count = 0;
     for (MimeMessage message : smtp.getReceivedMessages()) {
-      if (PAUSED.equals(message.getSubject())
+      if ((PAUSED.equals(message.getSubject()) || DISCONNECTED.equals(message.getSubject()))
           && recipient.equals(message.getRecipients(Message.RecipientType.TO)[0].toString())) {
         count++;
       }

@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.notification.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -59,11 +58,11 @@ class PaymentAccountAlertsTest {
         ArgumentCaptor.forClass(SchedulableInstance.class);
     verify(scheduler, times(2)).scheduleIfNotExists(captor.capture());
     List<SchedulableInstance<?>> tasks = captor.getAllValues();
-    assertThat(tasks)
-        .extracting(SchedulableInstance::getId)
-        .containsExactly(
-            "%s:%s:CHARGES_DISABLED".formatted(locationId, first),
-            "%s:%s:CHARGES_DISABLED".formatted(locationId, second));
+    assertThat(tasks.get(0).getId()).endsWith(":" + first);
+    assertThat(tasks.get(1).getId()).endsWith(":" + second);
+    // Both owners' emails belong to the same stop.
+    assertThat(tasks.get(0).getId().substring(0, 36))
+        .isEqualTo(tasks.get(1).getId().substring(0, 36));
     PaymentAccountAlertTask data =
         (PaymentAccountAlertTask) tasks.get(1).getTaskInstance().getData();
     assertThat(data.locationId()).isEqualTo(locationId);
@@ -87,18 +86,20 @@ class PaymentAccountAlertsTest {
   }
 
   @Test
-  void disconnections_areScheduledApartFromPauses() {
+  void aLaterStop_getsItsOwnEmail_evenWhileAnEarlierOneIsKept() {
     UUID owner = UUID.randomUUID();
     when(owners.activeOwnerIds()).thenReturn(List.of(owner));
 
-    alerts.onStopped(new PaymentAccountStopped(locationId, "acct_1", Reason.DISCONNECTED));
+    alerts.onStopped(new PaymentAccountStopped(locationId, "acct_1", Reason.CHARGES_DISABLED));
+    alerts.onStopped(new PaymentAccountStopped(locationId, "acct_1", Reason.CHARGES_DISABLED));
 
     @SuppressWarnings("unchecked")
     ArgumentCaptor<SchedulableInstance<?>> captor =
         ArgumentCaptor.forClass(SchedulableInstance.class);
-    verify(scheduler).scheduleIfNotExists(captor.capture());
-    assertThat(captor.getValue().getId()).endsWith(":DISCONNECTED");
-    verify(owners).activeOwnerIds();
-    verify(scheduler, times(1)).scheduleIfNotExists(any(SchedulableInstance.class));
+    verify(scheduler, times(2)).scheduleIfNotExists(captor.capture());
+    assertThat(captor.getAllValues())
+        .extracting(SchedulableInstance::getId)
+        .doesNotHaveDuplicates()
+        .allSatisfy(id -> assertThat(id).endsWith(":" + owner));
   }
 }

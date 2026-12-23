@@ -39,6 +39,13 @@ public class PaymentAccountAlertMailer {
     this.mailer = mailer;
   }
 
+  /** The subject line, which tells a pause from a disconnection before the email is opened. */
+  static String subject(Reason reason, String location) {
+    return reason == Reason.DISCONNECTED
+        ? "Stripe was disconnected at %s".formatted(location)
+        : "Card payments are paused at %s".formatted(location);
+  }
+
   /**
    * Sends the email of one task.
    *
@@ -57,7 +64,7 @@ public class PaymentAccountAlertMailer {
     mailer.send(
         new MailMessage(
             owner.get().email(),
-            "Card payments are paused at %s".formatted(place.name()),
+            subject(task.reason(), place.name()),
             "payment-account-stopped",
             Map.of(
                 "name", owner.get().name(),
