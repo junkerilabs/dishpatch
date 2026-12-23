@@ -29,7 +29,9 @@ the table below lists the current plan.
 
 ### Prerequisites
 
-- JDK 21 (Eclipse Temurin recommended)
+- JDK 21 (Eclipse Temurin recommended). The wrapper runs on the JDK that `JAVA_HOME` points to,
+  or on `java` from the `PATH`; if `java -version` shows an older release, point `JAVA_HOME` at
+  JDK 21 first (on macOS: `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`).
 - Docker with Compose v2, for the local services and for integration tests (Testcontainers)
 
 Maven does not need to be installed; the wrapper downloads the pinned version.
@@ -37,13 +39,40 @@ Maven does not need to be installed; the wrapper downloads the pinned version.
 ### Quick start
 
 ```bash
-cp .env.example .env          # then replace every change-me value
+cp .env.example .env          # then replace every change-me value and SECRETS_KEYSET (below)
 docker compose up -d --wait   # PostgreSQL 18 + PostGIS, Mailpit, Mosquitto 2
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 The `local` profile reads `.env`, Flyway migrates the database on startup, and the service
 listens on <http://localhost:8080>.
+
+`SECRETS_KEYSET` is the key that encrypts stored secrets, and the app does not start without a
+real one. Make a local key with the Python 3 one-liner in
+[secret encryption](docs/operations/secret-encryption.md#make-a-key-set) and paste the printed
+line after `SECRETS_KEYSET=` in `.env`, without quotes. Never reuse it for another environment.
+
+If an image download fails while `docker compose up` runs (for example a timeout pulling
+Mailpit), run `docker compose pull` and start again; it is a local Docker network problem, not a
+setting in this repository.
+
+#### A second copy on the same machine
+
+The Compose project is named `dishpatch`, so `docker compose up` from a second clone would
+replace the first clone's containers, and its ports would clash. Give the second clone its own
+project name, ports and database address in its `.env` before starting it:
+
+```bash
+COMPOSE_PROJECT_NAME=dishpatch2
+POSTGRES_PORT=5433
+DATABASE_URL=jdbc:postgresql://localhost:5433/dishpatch
+MAIL_SMTP_PORT=1026
+MAIL_UI_PORT=8026
+MQTT_PORT=1884
+```
+
+Then start the app on another port:
+`./mvnw spring-boot:run -Dspring-boot.run.profiles=local -Dspring-boot.run.arguments=--server.port=8081`.
 
 | Service | Address | Notes |
 | --- | --- | --- |
