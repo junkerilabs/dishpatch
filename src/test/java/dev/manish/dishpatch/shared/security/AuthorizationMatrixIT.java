@@ -929,8 +929,17 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/payment",
               EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment/confirmation",
+              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER),
+              "{\"confirmationToken\":\"ctoken_matrix\"}"),
+          new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/refunds",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}/disputes",
               EnumSet.of(Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
@@ -1020,6 +1029,11 @@ class AuthorizationMatrixIT {
               json("orderNumber", "MS-1", "email", TestData.email())),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/orders/lookup/{token}/payment", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup/{token}/payment/confirmation",
+              PUBLIC,
+              "{\"confirmationToken\":\"ctoken_matrix\"}"),
           new Endpoint(
               HttpMethod.GET, "/api/v1/coupons/{couponId}/stats", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}/uses", EnumSet.of(Caller.OWNER)),

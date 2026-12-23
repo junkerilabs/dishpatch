@@ -5,9 +5,8 @@ CI sends analysis to SonarCloud with the `SONAR_TOKEN` repository secret: the bu
 request's build finishes and works only from that build's compiled classes, libraries and reports,
 so the token never sits in an environment where the pull request's own code runs (KAN-268). It
 reads its scanner settings from `sonar-project.properties` on `main`, which must match the `sonar.*`
-properties in `pom.xml` (`SonarPropertiesTest` checks this). Until the second KAN-268 change
-merges, the build also still analyses pull requests itself, because a `workflow_run` workflow only
-runs once it is on `main`. If that token
+properties in `pom.xml` (`SonarPropertiesTest` checks this). The build itself analyses only
+`main`, so no pull request's build holds `SONAR_TOKEN` or `DEEPSOURCE_DSN`. If that token
 stops working, the **SonarCloud analysis** step fails with an authorization error and the
 build on `main` turns red. This page explains how to replace the token before that happens.
 

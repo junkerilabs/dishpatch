@@ -110,7 +110,7 @@ public class PasswordConfiguration {
    *
    * @return the request factory
    */
-  private static JdkClientHttpRequestFactory requestFactory() {
+  static JdkClientHttpRequestFactory requestFactory() {
     JdkClientHttpRequestFactory factory =
         new JdkClientHttpRequestFactory(
             HttpClient.newBuilder().connectTimeout(HIBP_TIMEOUT).build());

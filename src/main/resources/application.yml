@@ -285,6 +285,12 @@ dishpatch:
         path: /api/v1/orders/lookup/*/payment
         capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
         period: 1m
+      # A guest paying for their order with the card they entered (KAN-229, KAN-238).
+      - name: guest-order-payment-confirmation
+        method: POST
+        path: /api/v1/orders/lookup/*/payment/confirmation
+        capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login

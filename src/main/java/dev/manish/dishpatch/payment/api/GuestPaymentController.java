@@ -9,12 +9,14 @@ import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.annotation.security.PermitAll;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -33,7 +35,7 @@ public class GuestPaymentController {
    * Creates the controller.
    *
    * @param links finds the guest's order a link opens
-   * @param intents starts payments
+   * @param intents starts and confirms payments
    */
   public GuestPaymentController(GuestOrderLinks links, PaymentIntents intents) {
     this.links = links;
@@ -55,13 +57,41 @@ public class GuestPaymentController {
   @RateLimitedResponse
   public ResponseEntity<PaymentResponse> startGuestOrderPayment(
       @PathVariable @Size(max = 100) String token) {
-    UUID orderId =
-        links
-            .orderFor(token)
-            .orElseThrow(
-                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order."));
+    UUID orderId = orderFor(token);
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(PaymentResponse.of(intents.start(orderId, new Payer.Guest(orderId))));
+  }
+
+  /**
+   * Pays for a guest's order with the card the guest entered, confirmed on the server like a
+   * signed-in customer's payment (KAN-238). A credit card adds the surcharge the checkout
+   * disclosed; any other card adds none. The amount in the answer is the total charged.
+   *
+   * @param token the token from the order's link
+   * @param body the confirmation token Stripe.js made
+   * @return the payment after the confirmation
+   */
+  @PostMapping("/api/v1/orders/lookup/{token}/payment/confirmation")
+  @Operation(
+      operationId = "confirmGuestOrderPayment",
+      summary = "Pay for a guest's order with the card the guest entered, by the order's link")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @RateLimitedResponse
+  public ResponseEntity<PaymentResponse> confirmGuestOrderPayment(
+      @PathVariable @Size(max = 100) String token,
+      @Valid @RequestBody PaymentConfirmationBody body) {
+    UUID orderId = orderFor(token);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .body(
+            PaymentResponse.of(
+                intents.confirm(orderId, new Payer.Guest(orderId), body.confirmationToken())));
+  }
+
+  private UUID orderFor(String token) {
+    return links
+        .orderFor(token)
+        .orElseThrow(() -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order."));
   }
 }

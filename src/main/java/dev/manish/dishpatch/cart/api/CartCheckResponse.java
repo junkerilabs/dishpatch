@@ -1,10 +1,13 @@
 package dev.manish.dishpatch.cart.api;
 
 import dev.manish.dishpatch.cart.CheckedCart;
+import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -15,6 +18,8 @@ import java.util.UUID;
  * @param subtotal the lines' total, before tax, fees, tip and coupon
  * @param deliveryFee the delivery fee; zero for pickup
  * @param deliveryZoneId the delivery zone the place is in, left out for pickup
+ * @param creditCardSurcharge the surcharge a credit card payment adds, left out when the location
+ *     adds none
  */
 @Schema(name = "CartCheckResponse")
 record CartCheckResponse(
@@ -22,16 +27,33 @@ record CartCheckResponse(
     List<Line> lines,
     Money subtotal,
     Money deliveryFee,
-    UUID deliveryZoneId) {
+    UUID deliveryZoneId,
+    CreditCardSurchargeNotice creditCardSurcharge) {
 
-  static CartCheckResponse from(CheckedCart cart) {
+  static CartCheckResponse from(CheckedCart cart, Optional<BigDecimal> surchargeRate) {
     return new CartCheckResponse(
         cart.fulfillment(),
         cart.lines().stream().map(Line::from).toList(),
         cart.subtotal(),
         cart.deliveryFee(),
-        cart.deliveryZoneId());
+        cart.deliveryZoneId(),
+        surchargeRate
+            .map(rate -> new CreditCardSurchargeNotice(rate, CreditCardSurcharge.disclosure(rate)))
+            .orElse(null));
   }
+
+  /**
+   * The credit card surcharge, disclosed before the customer pays (KAN-238). Only a credit card
+   * pays it, on the food subtotal after discounts; debit, prepaid and cards of unknown funding pay
+   * none.
+   *
+   * @param rate the rate, such as {@code 0.029} for 2.9%
+   * @param disclosure the words to show the customer
+   */
+  @Schema(name = "CreditCardSurchargeNotice")
+  record CreditCardSurchargeNotice(
+      @Schema(description = "The rate a credit card pays, such as 0.029 for 2.9%") BigDecimal rate,
+      String disclosure) {}
 
   /**
    * A checked line.

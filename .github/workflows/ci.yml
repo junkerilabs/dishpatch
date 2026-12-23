@@ -23,7 +23,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: read # SonarCloud reads the pull request to decorate it
     steps:
       # Every action is pinned to a full commit SHA, with the release it came from in a comment.
       # Dependabot updates the SHA and the comment together.
@@ -133,16 +132,18 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # SonarCloud and DeepSource analyse pull requests and main, not merge queue commits. The queue
-      # reads their pull request results in review-gate.yml instead, so their steps are skipped here.
+      # SonarCloud and DeepSource analyse main here, after a merge. Pull requests are analysed by
+      # analysis.yml once this job finishes, so their tokens never meet a pull request's code
+      # (KAN-268). Merge queue commits are not analysed: the queue reads the pull request's results
+      # in review-gate.yml instead.
       - name: SonarCloud analysis
-        if: ${{ env.SONAR_TOKEN != '' && github.event_name != 'merge_group' }}
+        if: ${{ env.SONAR_TOKEN != '' && github.event_name == 'push' }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
 
       - name: Report coverage to DeepSource
-        if: ${{ env.DEEPSOURCE_DSN != '' && github.event_name != 'merge_group' }}
+        if: ${{ env.DEEPSOURCE_DSN != '' && github.event_name == 'push' }}
         env:
           DEEPSOURCE_DSN: ${{ secrets.DEEPSOURCE_DSN }}
         uses: deepsourcelabs/test-coverage-action@4284bb73a04adb39faaa6bfcc2d0e3dd137ffed7 # master

@@ -32,7 +32,7 @@ class RefundTest {
     assertThat(refund.isPaidBackInFull()).isFalse();
     assertThat(refund.getReason()).isEqualTo("Cold");
     assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
-    assertThat(refund.getRequestedBy()).isEqualTo(staff);
+    assertThat(refund.getRequestedBy()).contains(staff);
     assertThat(refund.getUnits()).containsExactly(Map.entry(line, 2));
     assertThat(refund.getExternalId()).isEmpty();
     assertThat(refund.getFailureReason()).isEmpty();

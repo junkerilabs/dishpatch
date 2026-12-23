@@ -33,8 +33,8 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
   migrations                 Check Flyway's history: applied, none failed, latest version
   operator EMAIL             Create the first platform operator (password typed at the prompt)
   location [CPUID...]        As the operator, create a test restaurant, invite its owner, create a
-                             location; as the owner, start Stripe onboarding, add each printer by
-                             CPU id and print a test page on it
+                             location; as the owner, add each printer by CPU id, print a test page
+                             on it, then start Stripe onboarding
   payments                   As the test owner, start Stripe onboarding again (a new link)
   smoke                      Health, access and storefront checks on the loopback port
   backup                     Take a logical export and record its row counts
@@ -47,6 +47,7 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
 Options:
   $DELETE_FLAG   Allow fresh and rollback to delete data; refused unless .env says
                              DEPLOY_ENVIRONMENT=staging and COMPOSE_PROFILES includes mailpit
+                             and local-db
   --commit SHA               The commit of IMAGE, written to deploys.log
   --expect-migration V       The latest migration version the image should have applied
   --operator-name NAME       The operator's display name (default: Platform Ops)
@@ -86,6 +87,11 @@ require_staging_delete() {
   case ",$profiles," in
     *,mailpit,*) ;;
     *) die "Refusing: COMPOSE_PROFILES in .env has no mailpit, so this does not look like staging" 2 ;;
+  esac
+  # The rehearsal resets, backs up and restores the database container, never a managed database.
+  case ",$profiles," in
+    *,local-db,*) ;;
+    *) die "Refusing: COMPOSE_PROFILES in .env has no local-db, so the database is not the container" 2 ;;
   esac
 }
 
@@ -390,7 +396,7 @@ invitation_token() {
 }
 
 # Starts the location's Stripe onboarding as the signed-in owner and shows the link on the terminal.
-# A refusal doesn't stop the rehearsal: it is recorded as manual, to fix and run "payments" again.
+# deploy/compose.yaml requires every Stripe setting, so a refusal here is a finding and fails the step.
 start_onboarding() {
   local status
   status="$(call POST "/api/v1/admin/locations/$1/payments/onboarding")"
@@ -402,9 +408,9 @@ start_onboarding() {
     } > /dev/tty
     part_done "onboarding link issued"
   else
-    echo "Stripe onboarding answered HTTP $status. Fix the Stripe settings"
-    echo "(docs/operations/launch-rehearsal.md, \"Payments\"), then run: staging-rehearsal.sh payments"
-    record "$PART_NAME" "$PART_START" "$(date +%s)" manual "HTTP $status"
+    echo "Fix the Stripe settings (docs/operations/launch-rehearsal.md, \"Payments\"), then run:"
+    echo "  staging-rehearsal.sh payments"
+    part_failed "Stripe onboarding answered HTTP $status"
   fi
 }
 
@@ -465,13 +471,21 @@ step_location() {
   grep -q "\"$location_id\"" "$WORK/body" || die "The owner does not see the new location"
   part_done
 
-  part "location: payments"
-  start_onboarding "$location_id"
-
   if [ $# -eq 0 ]; then
     echo "No printer CPU ids given: printer set-up and test pages skipped."
-    return 0
+  else
+    location_printers "$location_id" "$@"
   fi
+
+  # Last, so a Stripe refusal doesn't lose the printer results; "payments" can run again alone.
+  part "location: payments"
+  start_onboarding "$location_id"
+}
+
+# Adds each printer by CPU id to the test location, sends each a test page and waits for the jobs.
+location_printers() {
+  local location_id=$1 cpu
+  shift
 
   part "location: printers and test pages"
   local printer_id
