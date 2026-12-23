@@ -120,7 +120,7 @@ class AutoPrintIT {
 
   private OrderPrinter printerOver(Duration ackTimeout, int maxAttempts) {
     PrintingSettings broker = BROKER.settings(ackTimeout, maxAttempts);
-    connection = new MqttPrinterConnection(broker, message -> {});
+    connection = new MqttPrinterConnection(broker, message -> {}, cpuId -> true);
     connection.start();
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
     PrintJobs printJobs =

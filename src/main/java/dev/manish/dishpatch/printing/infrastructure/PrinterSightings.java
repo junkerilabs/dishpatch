@@ -68,4 +68,21 @@ public class PrinterSightings {
         .param("cpuId", cpuId)
         .update();
   }
+
+  /**
+   * Whether a CPU id belongs to a claimed printer of any tenant; the message gate caches the answer
+   * (KAN-272), so this read runs only for ids it has not seen recently.
+   *
+   * @param cpuId the printer id, as {@link Printer#cpuIdOf} normalises it
+   */
+  public boolean isClaimed(String cpuId) {
+    return jdbc.acrossTenants(
+            """
+            select exists(
+              select 1 from printers where cpu_id = :cpuId and claimed_at is not null)
+            """)
+        .param("cpuId", cpuId)
+        .query(Boolean.class)
+        .single();
+  }
 }
