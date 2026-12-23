@@ -43,7 +43,7 @@ class OrderListPlansIT {
         "every location | | ix_orders_tenant_id_placed_at_id",
         "one location | AND o.location_id = '%s' | ix_orders_tenant_id_location_id_placed_at_id",
         "a customer | AND o.customer_id = '%s' | ix_orders_tenant_id_customer_id_placed_at_id",
-        "a later page | AND o.location_id = '%s' AND o.placed_at < now()"
+        "a later page | AND o.location_id = '%s' AND o.placed_at < '2027-01-05T00:00:00Z'"
             + " | ix_orders_tenant_id_location_id_placed_at_id"
       })
   void eachListShape_readsFromItsIndex(String shape, String filter, String index) {
