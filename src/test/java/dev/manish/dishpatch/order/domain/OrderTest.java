@@ -47,9 +47,13 @@ class OrderTest {
     assertThat(order.deferSweepCheck(now, base, cap, true)).isEqualTo(3);
     assertThat(order.getSweepNextCheckAt()).contains(now.plus(Duration.ofMinutes(20)));
 
-    // A provider outage waits one base delay and keeps the count.
+    // A provider outage keeps the count and never shortens the longer wait already set...
     assertThat(order.deferSweepCheck(now, base, cap, false)).isEqualTo(3);
-    assertThat(order.getSweepNextCheckAt()).contains(now.plus(base));
+    assertThat(order.getSweepNextCheckAt()).contains(now.plus(Duration.ofMinutes(20)));
+    // ...but waits one base delay once that wait has passed.
+    Instant later = now.plus(Duration.ofHours(1));
+    assertThat(order.deferSweepCheck(later, base, cap, false)).isEqualTo(3);
+    assertThat(order.getSweepNextCheckAt()).contains(later.plus(base));
 
     for (int i = 0; i < 30; i++) {
       order.deferSweepCheck(now, base, cap, true);

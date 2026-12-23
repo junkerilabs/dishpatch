@@ -515,7 +515,8 @@ public class Order extends TenantOwnedEntity {
    * Defers the next abandoned-order check, so an order the sweep cannot close leaves the head of
    * the batch and newer orders are reached (KAN-258). An order the sweep left backs off
    * exponentially; one skipped only because its location's provider did not answer waits one base
-   * delay and keeps its attempt count, since nothing is wrong with the order itself.
+   * delay, or longer if it already waits longer, and keeps its attempt count, since nothing is
+   * wrong with the order itself.
    *
    * @param now the current time
    * @param baseDelay the first wait; each further attempt doubles it
@@ -525,7 +526,12 @@ public class Order extends TenantOwnedEntity {
    */
   public int deferSweepCheck(Instant now, Duration baseDelay, Duration maxDelay, boolean backoff) {
     if (!backoff) {
-      sweepNextCheckAt = now.plus(baseDelay);
+      // A skip never shortens a longer wait the order already has, so a stuck order that is
+      // skipped stays out of the head of the batch.
+      Instant oneDelay = now.plus(baseDelay);
+      if (sweepNextCheckAt == null || oneDelay.isAfter(sweepNextCheckAt)) {
+        sweepNextCheckAt = oneDelay;
+      }
       return sweepAttempts;
     }
     sweepAttempts++;
