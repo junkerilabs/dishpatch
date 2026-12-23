@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -16,13 +17,18 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.pricing.DishpatchFee;
+import dev.manish.dishpatch.pricing.FeePayer;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import javax.sql.DataSource;
@@ -92,7 +98,62 @@ class PaymentE2eIT extends ApiE2eTest {
             .withHeader("Idempotency-Key", equalTo("order-%s-payment-1".formatted(order)))
             .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
             .withRequestBody(containing("amount=250"))
-            .withRequestBody(containing("currency=usd")));
+            .withRequestBody(containing("currency=usd"))
+            .withRequestBody(notContaining("application_fee_amount")));
+  }
+
+  @Test
+  void theOrdersDishpatchFee_isTheApplicationFee_andStripesFeeIdIsKept() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola ->
+                OrderFixtures.withFees(
+                    OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"),
+                    FeePayer.CUSTOMER_PLATFORM_FEE,
+                    DishpatchFee.of(Money.of("1.00", "USD")),
+                    Optional.empty()));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String intentId = startPayment(ana, order);
+
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withRequestBody(containing("amount=350"))
+            .withRequestBody(containing("application_fee_amount=100")));
+    String charged =
+        event(
+            "charge.succeeded",
+            """
+            {"id":"ch_%s","object":"charge","payment_intent":"%s","amount":350,\
+            "currency":"usd","status":"succeeded","application_fee":"fee_%s"}\
+            """
+                .formatted(TestData.hex(24), intentId, TestData.hex(12)));
+    StripeStub.deliverFrom(ana, location, charged).expectStatus().isOk();
+
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql(
+                            "select coalesce(application_fee_id, '') from payments where"
+                                + " external_id = ?")
+                        .param(intentId)
+                        .query(String.class)
+                        .single())
+                .startsWith("fee_"));
+    assertThat(
+            jdbc.sql("select application_fee from payments where external_id = ?")
+                .param(intentId)
+                .query(BigDecimal.class)
+                .single())
+        .isEqualByComparingTo("1.00");
   }
 
   @Test
@@ -131,6 +192,109 @@ class PaymentE2eIT extends ApiE2eTest {
         .expectStatus()
         .is2xxSuccessful();
     boss.post(path(order), Map.of()).expectStatus().isOk();
+  }
+
+  @Test
+  void unknownPaymentWebhookForOwnOrder_isRetriedNotIgnored_andStoredWithoutPii() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String eventId = "evt_%s".formatted(TestData.hex(24));
+    String billingEmail = TestData.email();
+    String body =
+        """
+        {"id":"%s","object":"event","type":"payment_intent.succeeded","data":{"object":\
+        {"id":"pi_unknown_%s","object":"payment_intent","status":"succeeded","amount":250,\
+        "currency":"usd","receipt_email":"%s",\
+        "payment_method_details":{"card":{"brand":"visa","last4":"4242"}},\
+        "metadata":{"orderId":"%s"}}}}\
+        """
+            .formatted(eventId, TestData.hex(16), billingEmail, order);
+
+    StripeStub.deliverFrom(browser(tenant), location, body).expectStatus().isOk();
+
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    // This restaurant's order but no payment stored yet, so the task fails and is retried
+    // rather than the event being ignored (KAN-255).
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> failedRuns(jdbc, storedEventId(jdbc, eventId)) >= 1);
+    assertThat(eventStatus(jdbc, eventId)).isEqualTo("RECEIVED");
+    // No billing or card details were stored (KAN-260).
+    assertThat(
+            jdbc.sql(
+                    """
+                    select payload::text from integration_events where external_event_id = ?
+                    """)
+                .param(eventId)
+                .query(String.class)
+                .single())
+        .contains("pi_unknown_")
+        .doesNotContain(
+            billingEmail, "\"receipt_email\"", "\"payment_method_details\"", "\"last4\"");
+  }
+
+  @Test
+  void unknownRefundWebhookForAnotherRestaurantsOrder_isIgnoredAtOnce() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    Tenant other = newTenant();
+    UUID otherLocation = stripeAccounts.saveLocation(other);
+    UUID otherCustomer = saveUser(other, newEmail(), Role.CUSTOMER).getId();
+    UUID otherOrder =
+        saveOrder(
+            other,
+            cola ->
+                OrderFixtures.customerPickupPaidOnline(otherLocation, otherCustomer, cola, "MS-2"));
+    String eventId = "evt_%s".formatted(TestData.hex(24));
+    String body =
+        """
+        {"id":"%s","object":"event","type":"refund.updated","data":{"object":\
+        {"id":"re_%s","object":"refund","status":"succeeded","amount":250,"currency":"usd",\
+        "metadata":{"refundId":"%s","orderId":"%s"}}}}\
+        """
+            .formatted(eventId, TestData.hex(16), UUID.randomUUID(), otherOrder);
+
+    StripeStub.deliverFrom(browser(tenant), location, body).expectStatus().isOk();
+
+    // The refund names another restaurant's order, so this tenant can never store it: ignored
+    // at once instead of retried for hours (KAN-255).
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> "IGNORED".equals(eventStatus(jdbc, eventId)));
+    assertThat(failedRuns(jdbc, storedEventId(jdbc, eventId))).isZero();
+  }
+
+  private static String eventStatus(JdbcClient jdbc, String externalId) {
+    return jdbc.sql("select status from integration_events where external_event_id = ?")
+        .param(externalId)
+        .query(String.class)
+        .optional()
+        .orElse("");
+  }
+
+  private static String storedEventId(JdbcClient jdbc, String externalId) {
+    return jdbc.sql("select id::text from integration_events where external_event_id = ?")
+        .param(externalId)
+        .query(String.class)
+        .optional()
+        .orElse("");
+  }
+
+  private static int failedRuns(JdbcClient jdbc, String taskInstance) {
+    return jdbc.sql(
+            """
+            select coalesce(max(consecutive_failures), 0) from scheduled_tasks
+             where task_instance = ?
+            """)
+        .param(taskInstance)
+        .query(Integer.class)
+        .single();
   }
 
   @Test
@@ -301,6 +465,8 @@ class PaymentE2eIT extends ApiE2eTest {
     UUID otherLocation = stripeAccounts.saveLocation(otherRestaurant);
     StripeStub.deliverFrom(browser(otherRestaurant), otherLocation, success).expectStatus().isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
+    // Another restaurant's order, so it can never match there and is ignored at once rather
+    // than retried (KAN-255); it changes nothing there.
     await()
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() ->

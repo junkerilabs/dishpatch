@@ -239,7 +239,7 @@ class ReviewControllerIT {
     UUID elsewhere = TestStaff.assignedTo(jdbc, owner.id(), TestLocations.insert(jdbc, owner.id()));
     String token =
         tokens
-            .issueForTenant(TokenAudience.STAFF, elsewhere, owner.id(), List.of("MANAGER"))
+            .issueForTenant(TokenAudience.STAFF, elsewhere, owner.id(), List.of("MANAGER"), true)
             .value();
 
     mvc.perform(
@@ -300,7 +300,9 @@ class ReviewControllerIT {
             ? UUID.randomUUID()
             : TestStaff.assignedTo(jdbc, tenant.id(), tenant.locationId());
     String token =
-        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.id(), List.of(role)).value();
+        tokens
+            .issueForTenant(TokenAudience.STAFF, userId, tenant.id(), List.of(role), true)
+            .value();
     return request
         .header("X-Tenant", tenant.slug())
         .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token));

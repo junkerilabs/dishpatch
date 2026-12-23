@@ -14,6 +14,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorityAuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.authorization.FactorAuthorizationDecision;
 import org.springframework.security.authorization.RequiredFactorError;
@@ -80,6 +81,14 @@ final class SecurityProblems {
             "Enter a fresh code from your authenticator app, then try again.");
         return;
       }
+      if (emailNotVerified(exception)) {
+        write(
+            request,
+            response,
+            SecurityErrorCode.EMAIL_NOT_VERIFIED,
+            "Confirm your email address first; we sent you a link.");
+        return;
+      }
       write(
           request,
           response,
@@ -97,6 +106,19 @@ final class SecurityProblems {
         && denied.getAuthorizationResult() instanceof FactorAuthorizationDecision factors
         && !factors.getFactorErrors().isEmpty()
         && factors.getFactorErrors().stream().allMatch(RequiredFactorError::isExpired);
+  }
+
+  /**
+   * Whether the refusal was only for an unverified email, so the caller is told to confirm it
+   * rather than that they lack permission (KAN-241). A rule that also needs a role checks the role
+   * first, so a staff account is still told it lacks permission.
+   */
+  private static boolean emailNotVerified(AccessDeniedException exception) {
+    return exception instanceof AuthorizationDeniedException denied
+        && denied.getAuthorizationResult() instanceof AuthorityAuthorizationDecision authorities
+        && authorities.getAuthorities().stream()
+            .anyMatch(authority ->
+                AccessTokenConfiguration.EMAIL_VERIFIED_AUTHORITY.equals(authority.getAuthority()));
   }
 
   /**

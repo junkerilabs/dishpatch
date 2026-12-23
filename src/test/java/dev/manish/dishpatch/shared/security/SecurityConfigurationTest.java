@@ -33,6 +33,7 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(
@@ -108,6 +109,20 @@ class SecurityConfigurationTest {
     @DenyAll
     @GetMapping("/api/v1/guarded/closed")
     String closed() {
+      return "ok";
+    }
+
+    // A customer path: the role and a verified email are checked before the handler (KAN-241).
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @GetMapping("/api/v1/me/addresses")
+    String addresses() {
+      return "ok";
+    }
+
+    // Placing an order: guests, or signed-in callers with a verified email (KAN-241).
+    @PreAuthorize("isAnonymous() or hasRole('CUSTOMER')")
+    @PostMapping("/api/v1/locations/{locationId}/orders")
+    String order() {
       return "ok";
     }
 
@@ -296,14 +311,62 @@ class SecurityConfigurationTest {
     assertThat(result.getRequest().getSession(false)).isNull();
   }
 
+  @Test
+  void customerPath_unverifiedCustomer_isForbiddenWithEmailNotVerified() throws Exception {
+    mockMvc
+        .perform(
+            get("/api/v1/me/addresses").header("Authorization", bearer(unverifiedCustomerToken())))
+        .andExpect(status().isForbidden())
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+  }
+
+  @Test
+  void customerPath_verifiedCustomerIsAllowed_andStaffLackTheRole() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/me/addresses").header("Authorization", bearer(customerToken())))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(get("/api/v1/me/addresses").header("Authorization", bearer(staffToken("OWNER"))))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+  }
+
+  @Test
+  void placeOrder_guestOrVerifiedCustomer_isAllowed_unverifiedCustomerIsNot() throws Exception {
+    String path = "/api/v1/locations/%s/orders".formatted(UUID.randomUUID());
+    // csrf() would swap the chain's token repository for every later test, so the guest sends the
+    // token from the cookie the way the browser app does.
+    Cookie xsrf =
+        mockMvc.perform(get("/anything")).andReturn().getResponse().getCookie("XSRF-TOKEN");
+    mockMvc
+        .perform(post(path).cookie(xsrf).header("X-XSRF-TOKEN", xsrf.getValue()))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(post(path).header("Authorization", bearer(customerToken())))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(post(path).header("Authorization", bearer(unverifiedCustomerToken())))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+  }
+
   private String customerToken() {
     return accessTokens
-        .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("CUSTOMER"))
+        .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("CUSTOMER"), true)
+        .value();
+  }
+
+  private String unverifiedCustomerToken() {
+    return accessTokens
+        .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("CUSTOMER"), false)
         .value();
   }
 
   private String staffToken(String role) {
-    return accessTokens.issueForTenant(TokenAudience.STAFF, USER, TENANT, List.of(role)).value();
+    return accessTokens
+        .issueForTenant(TokenAudience.STAFF, USER, TENANT, List.of(role), true)
+        .value();
   }
 
   private String operatorToken() {

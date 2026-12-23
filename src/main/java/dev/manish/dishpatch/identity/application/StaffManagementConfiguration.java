@@ -4,6 +4,7 @@ import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.identity.AccountMail;
 import dev.manish.dishpatch.identity.application.AccountEmails.UserEmail;
+import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import java.time.Clock;
@@ -24,18 +25,23 @@ class StaffManagementConfiguration {
    * The staff management use cases.
    *
    * @param users the user table
+   * @param invitations the invitation email caps
    * @param emails schedules the invitation email
    * @param passwordEncoder hashes an invited account's random starting password
    * @param events publishes audit events
+   * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
    * @return the use cases
    */
   @Bean
   StaffManagement staffManagement(
       UserRepository users,
+      InvitationProperties invitations,
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
-      ApplicationEventPublisher events) {
-    return new StaffManagement(users, emails, passwordEncoder, events, CLOCK);
+      ApplicationEventPublisher events,
+      UnverifiedAccountRows unverifiedAccounts) {
+    return new StaffManagement(
+        users, invitations, emails, passwordEncoder, events, CLOCK, unverifiedAccounts);
   }
 
   /**

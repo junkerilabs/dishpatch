@@ -34,6 +34,7 @@ public class SignInService {
   private final AuthenticationManager authenticationManager;
   private final AccessTokenIssuer accessTokens;
   private final RefreshTokens refreshTokens;
+  private final EmailVerifications verifications;
 
   /**
    * Sign-up and sign-in.
@@ -45,7 +46,9 @@ public class SignInService {
    * @param authenticationManager checks a sign-in's password and lockout
    * @param accessTokens issues the access token
    * @param refreshTokens starts, refreshes and ends sessions
+   * @param verifications sends the verification link, or the notice to an existing account
    */
+  @SuppressWarnings("java:S107") // Each collaborator is a separate concern of sign-up and sign-in.
   public SignInService(
       UserRepository users,
       SignInAccounts accounts,
@@ -53,7 +56,8 @@ public class SignInService {
       PasswordEncoder passwordEncoder,
       AuthenticationManager authenticationManager,
       AccessTokenIssuer accessTokens,
-      RefreshTokens refreshTokens) {
+      RefreshTokens refreshTokens,
+      EmailVerifications verifications) {
     this.users = users;
     this.accounts = accounts;
     this.passwordPolicy = passwordPolicy;
@@ -61,12 +65,14 @@ public class SignInService {
     this.authenticationManager = authenticationManager;
     this.accessTokens = accessTokens;
     this.refreshTokens = refreshTokens;
+    this.verifications = verifications;
   }
 
   /**
-   * Creates a customer account in the request's tenant. A taken email changes nothing and looks the
-   * same to the caller; the password is checked and hashed either way, so the two cases take the
-   * same time.
+   * Creates a customer account in the request's tenant and emails it a link to confirm the address
+   * (KAN-241). A taken email changes nothing and looks the same to the caller; only the account's
+   * owner is told, by email, that someone tried. The password is checked and hashed either way, so
+   * the two cases take the same time.
    *
    * @param email the email to sign in with
    * @param password the chosen password
@@ -78,9 +84,12 @@ public class SignInService {
     passwordPolicy.check(password);
     String hash = passwordEncoder.encode(password);
     String normalized = User.normalizeEmail(email);
-    if (users.findByEmail(normalized).isEmpty()) {
-      users.save(new User(normalized, hash, name.strip(), Role.CUSTOMER));
+    Optional<User> existing = users.findByEmail(normalized);
+    if (existing.isPresent()) {
+      verifications.signUpAttempted(existing.get());
+      return;
     }
+    verifications.signedUp(users.save(new User(normalized, hash, name.strip(), Role.CUSTOMER)));
   }
 
   /**
@@ -196,7 +205,7 @@ public class SignInService {
   private IssuedAccessToken issueAccessToken(SignInUser user) {
     TokenAudience audience = user.isStaff() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
     return accessTokens.issueForTenant(
-        audience, user.getId(), user.getTenantId(), user.roleNames());
+        audience, user.getId(), user.getTenantId(), user.roleNames(), user.isEmailVerified());
   }
 
   /**

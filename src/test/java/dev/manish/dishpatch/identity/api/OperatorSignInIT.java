@@ -423,7 +423,7 @@ class OperatorSignInIT {
     String staff =
         tokens
             .issueForTenant(
-                TokenAudience.STAFF, UUID.randomUUID(), UUID.randomUUID(), List.of("OWNER"))
+                TokenAudience.STAFF, UUID.randomUUID(), UUID.randomUUID(), List.of("OWNER"), true)
             .value();
 
     mvc.perform(get("/api/v1/platform/plans").header("Authorization", bearer(staff)))

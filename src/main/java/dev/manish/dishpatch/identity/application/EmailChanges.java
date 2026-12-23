@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.application;
 import dev.manish.dishpatch.identity.domain.EmailChange;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.User;
+import dev.manish.dishpatch.identity.domain.UserAccessChanged;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.EmailChangeRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +60,20 @@ public class EmailChanges {
     this.passwordEncoder = passwordEncoder;
     this.properties = properties;
     this.clock = clock;
+  }
+
+  /**
+   * Cancels the user's unconfirmed email change when their password, roles or status change, or a
+   * staff invitation takes the account over (KAN-241). Whoever asked for the change may no longer
+   * hold the account, as when its real owner claims it back with a password reset, so their link
+   * must not move the account to another address. Runs in the transaction that saved the user.
+   *
+   * @param event the change
+   */
+  @EventListener
+  @Transactional
+  public void onAccessChanged(UserAccessChanged event) {
+    changes.deletePendingForUser(event.userId());
   }
 
   /**
@@ -121,7 +137,7 @@ public class EmailChanges {
             .findLockedByTokenHash(OpaqueTokens.hash(token))
             .filter(c -> c.isPendingAt(now))
             .orElseThrow(EmailChanges::invalidToken);
-    User user =
+    final User user =
         users
             .findByIdAndStatus(change.getUserId(), UserStatus.ACTIVE)
             .filter(u -> u.getEmail().equals(change.getOldEmail()))
@@ -129,10 +145,11 @@ public class EmailChanges {
     if (users.findByEmail(change.getNewEmail()).isPresent()) {
       throw invalidToken();
     }
-    user.changeEmail(change.getNewEmail(), now);
-    users.save(user);
+    // Marked used first: saving the user cancels the user's pending changes (onAccessChanged).
     change.markUsed(now);
     changes.save(change);
+    user.changeEmail(change.getNewEmail(), now);
+    users.save(user);
     changes.deletePendingForUser(user.getId());
     LOG.atInfo().setMessage("Email changed").addKeyValue("userId", user.getId()).log();
   }

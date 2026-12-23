@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -12,12 +13,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.location.application.DeliveryZones;
 import dev.manish.dishpatch.location.domain.Coordinates;
+import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestLocations;
@@ -79,6 +83,8 @@ class DeliveryZoneIT {
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
 
+  @Autowired private DeliveryZones deliveryZones;
+
   @MockitoBean private GoogleGeocoding google;
 
   private Tenant tenant;
@@ -88,10 +94,16 @@ class DeliveryZoneIT {
   static void mapsSettings(DynamicPropertyRegistry registry) {
     String serverKey = TestData.secret("AIza", 35);
     registry.add("dishpatch.location.maps.server-key", () -> serverKey);
+    // A small restaurant budget so the budget test reaches it; each test has its own restaurant.
+    registry.add("dishpatch.location.maps.daily-tenant-budget", () -> "3");
   }
 
   @BeforeEach
   void setUp() throws Exception {
+    deliveringRestaurant();
+  }
+
+  private void deliveringRestaurant() throws Exception {
     tenant = tenants.save(new Tenant("zones-%s".formatted(UUID.randomUUID()), "Zones"));
     location = createLocation();
     JdbcClient.create(dataSource)
@@ -339,6 +351,40 @@ class DeliveryZoneIT {
   }
 
   @Test
+  void check_addressesPastTheDailyBudget_areRefused_whileCheckoutAndOtherRestaurantsGoOn()
+      throws Exception {
+    create(area("Square", SQUARE, null, null));
+    given(google.lookUp(any())).willReturn(Optional.of(new Coordinates(LAT, LNG)));
+    for (String street : List.of("1501 Broadway", "1 Times Sq", "2 Times Sq")) {
+      check(address(street, "10036")).andExpect(status().isOk());
+    }
+
+    // The public check has spent the restaurant's 3 lookups for today (KAN-266).
+    check(address("3 Times Sq", "10036"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("MAPS_BUDGET_EXHAUSTED"));
+    // A stored answer and a point cost nothing and still work.
+    check(address("1501 Broadway", "10036")).andExpect(status().isOk());
+    check(point(LAT, LNG)).andExpect(status().isOk());
+    // Checkout's own address check never spends or waits on the budget.
+    try (TenantContext.Scope ignored = TenantContext.open(tenant.getId())) {
+      assertThat(
+              deliveryZones
+                  .quote(
+                      UUID.fromString(location),
+                      new PostalAddress("4 Times Sq", null, "New York", "NY", "10036", "US"))
+                  .deliverable())
+          .isTrue();
+    }
+
+    // Another restaurant still has its whole budget.
+    deliveringRestaurant();
+    create(area("Square", SQUARE, null, null));
+    check(address("5 Times Sq", "10036")).andExpect(status().isOk());
+  }
+
+  @Test
   void check_bothOrNeitherPlace_isValidationFailed() throws Exception {
     String both =
         """
@@ -428,7 +474,9 @@ class DeliveryZoneIT {
   private ResultActions as(String role, UUID userId, MockHttpServletRequestBuilder request)
       throws Exception {
     String token =
-        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role)).value();
+        tokens
+            .issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role), true)
+            .value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

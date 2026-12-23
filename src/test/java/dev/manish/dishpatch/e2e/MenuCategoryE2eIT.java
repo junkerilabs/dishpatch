@@ -4,6 +4,8 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.menu.domain.MenuCategory;
+import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
@@ -30,6 +32,7 @@ class MenuCategoryE2eIT extends ApiE2eTest {
   private static final String CATEGORIES = "/api/v1/menu/categories";
 
   @Autowired private LocationRepository locations;
+  @Autowired private MenuCategoryRepository categories;
   @Autowired private TransactionTemplate transactions;
 
   @Test
@@ -110,6 +113,32 @@ class MenuCategoryE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("CATEGORY_ORDER_MISMATCH");
+  }
+
+  @Test
+  void owner_atTheCategoryCap_isRefusedWithMenuLimitReached() {
+    Tenant tenant = newTenant();
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              for (int i = 0; i < 200; i++) {
+                categories.save(MenuCategory.brandWide("Category " + i, "", i));
+              }
+              return null;
+            }));
+
+    owner
+        .post(CATEGORIES, Map.of("name", "One too many"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("MENU_LIMIT_REACHED");
   }
 
   @Test

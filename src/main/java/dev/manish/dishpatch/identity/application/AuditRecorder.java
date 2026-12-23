@@ -57,6 +57,7 @@ public class AuditRecorder {
 
   private final AuditEntryRepository entries;
   private final PlatformAuditEntryRepository platformEntries;
+  private final AuditFloodGuard floodGuard = new AuditFloodGuard();
 
   /**
    * Creates the recorder.
@@ -124,6 +125,11 @@ public class AuditRecorder {
           default -> "SIGN_IN_FAILED";
         };
     String email = User.normalizeEmail(attempt.getName());
+    // A flood of failures for one address, locked or not, is capped (KAN-252); the first entries
+    // still show the attack.
+    if (!floodGuard.allow(action + ":" + email)) {
+      return;
+    }
     record(
         new AuditEvent(action, Outcome.FAILURE, null, "email", fit(email.isEmpty() ? "-" : email)),
         null);
@@ -139,6 +145,10 @@ public class AuditRecorder {
   public void onDenied(AuthorizationDeniedEvent<?> event) {
     Authentication caller = event.getAuthentication().get();
     if (caller == null || TRUST.isAnonymous(caller) || !caller.isAuthenticated()) {
+      return;
+    }
+    // Repeated denials by one caller are capped (KAN-252), so they cannot fill the log.
+    if (!floodGuard.allow("ACCESS_DENIED:" + caller.getName())) {
       return;
     }
     Target target = describe(event.getSource());

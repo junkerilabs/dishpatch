@@ -131,6 +131,7 @@ public class UserManagementController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @InvitationRateLimitedResponse
   public ResponseEntity<AdminUserResponse> invite(
       @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody InviteRequest request) {
     User user =

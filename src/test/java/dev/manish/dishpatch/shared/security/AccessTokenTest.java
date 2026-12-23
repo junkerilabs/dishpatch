@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtException;
 
@@ -45,7 +46,7 @@ class AccessTokenTest {
   @Test
   void issueForTenant_customer_verifiesWithItsClaims() {
     IssuedAccessToken token =
-        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer"));
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer"), true);
 
     Jwt jwt = decode(TokenAudience.CUSTOMER, token.value(), NOW);
 
@@ -64,6 +65,44 @@ class AccessTokenTest {
   }
 
   @Test
+  void issueForTenant_emailVerified_becomesTheClaimAndTheAuthority() {
+    Jwt verified =
+        decode(
+            TokenAudience.CUSTOMER,
+            issuer
+                .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("CUSTOMER"), true)
+                .value(),
+            NOW);
+    Jwt unverified =
+        decode(
+            TokenAudience.CUSTOMER,
+            issuer
+                .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("CUSTOMER"), false)
+                .value(),
+            NOW);
+
+    assertThat(verified.getClaimAsBoolean(AccessTokenIssuer.EMAIL_VERIFIED_CLAIM)).isTrue();
+    assertThat(unverified.getClaimAsBoolean(AccessTokenIssuer.EMAIL_VERIFIED_CLAIM)).isFalse();
+    assertThat(authorities(verified))
+        .contains("ROLE_CUSTOMER", AccessTokenConfiguration.EMAIL_VERIFIED_AUTHORITY);
+    assertThat(authorities(unverified))
+        .contains("ROLE_CUSTOMER")
+        .doesNotContain(AccessTokenConfiguration.EMAIL_VERIFIED_AUTHORITY);
+  }
+
+  @Test
+  void issueForOperator_anyOperator_hasNoEmailVerifiedClaim() {
+    Jwt jwt =
+        decode(
+            TokenAudience.OPERATOR,
+            issuer.issueForOperator(USER, List.of("OPERATOR")).value(),
+            NOW);
+
+    assertThat(jwt.hasClaim(AccessTokenIssuer.EMAIL_VERIFIED_CLAIM)).isFalse();
+    assertThat(authorities(jwt)).doesNotContain(AccessTokenConfiguration.EMAIL_VERIFIED_AUTHORITY);
+  }
+
+  @Test
   void issueForOperator_anyOperator_hasNoTenant() {
     IssuedAccessToken token = issuer.issueForOperator(USER, List.of("platform_operator"));
 
@@ -76,14 +115,15 @@ class AccessTokenTest {
 
   @Test
   void issueForTenant_operatorAudience_isRefused() {
-    assertThatThrownBy(() -> issuer.issueForTenant(TokenAudience.OPERATOR, USER, TENANT, List.of()))
+    assertThatThrownBy(
+            () -> issuer.issueForTenant(TokenAudience.OPERATOR, USER, TENANT, List.of(), true))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
   void decode_tokenForAnotherAudience_isRejected() {
     String customer =
-        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of()).value();
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true).value();
 
     assertRejected(TokenAudience.STAFF, customer, NOW);
     assertRejected(TokenAudience.OPERATOR, customer, NOW);
@@ -91,7 +131,8 @@ class AccessTokenTest {
 
   @Test
   void decode_expiredToken_isRejected() {
-    String token = issuer.issueForTenant(TokenAudience.STAFF, USER, TENANT, List.of()).value();
+    String token =
+        issuer.issueForTenant(TokenAudience.STAFF, USER, TENANT, List.of(), true).value();
 
     assertThatCode(() -> decode(TokenAudience.STAFF, token, NOW.plus(Duration.ofMinutes(15))))
         .doesNotThrowAnyException();
@@ -101,7 +142,9 @@ class AccessTokenTest {
   @Test
   void decode_tamperedPayload_isRejected() {
     String token =
-        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer")).value();
+        issuer
+            .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of("customer"), true)
+            .value();
     String[] parts = token.split("\\.");
     String payload =
         new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8)
@@ -218,12 +261,12 @@ class AccessTokenTest {
   void decode_afterRotation_acceptsOldTokensUntilTheOldKeyIsRemoved() {
     String newKey = TestData.secret("", 64);
     String oldToken =
-        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of()).value();
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true).value();
     AccessTokenProperties rotated = properties(List.of(newKey, CUSTOMER_KEY));
     AccessTokenProperties oldRemoved = properties(List.of(newKey));
     String newToken =
         new AccessTokenIssuer(rotated, at(NOW))
-            .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of())
+            .issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true)
             .value();
 
     assertThatCode(() -> decode(rotated, TokenAudience.CUSTOMER, oldToken, NOW))
@@ -237,9 +280,15 @@ class AccessTokenTest {
   @Test
   void issuedAccessToken_toString_hidesTheToken() {
     IssuedAccessToken token =
-        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of());
+        issuer.issueForTenant(TokenAudience.CUSTOMER, USER, TENANT, List.of(), true);
 
     assertThat(token.toString()).doesNotContain(token.value());
+  }
+
+  private static List<String> authorities(Jwt jwt) {
+    return AccessTokenConfiguration.rolesAsAuthorities().convert(jwt).getAuthorities().stream()
+        .map(GrantedAuthority::getAuthority)
+        .toList();
   }
 
   private Jwt decode(TokenAudience audience, String token, Instant at) {

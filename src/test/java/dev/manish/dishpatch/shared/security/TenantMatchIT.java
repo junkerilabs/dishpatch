@@ -90,7 +90,7 @@ class TenantMatchIT {
     return "Bearer "
         + accessTokens
             .issueForTenant(
-                TokenAudience.CUSTOMER, UUID.randomUUID(), tenantId, List.of("CUSTOMER"))
+                TokenAudience.CUSTOMER, UUID.randomUUID(), tenantId, List.of("CUSTOMER"), true)
             .value();
   }
 
