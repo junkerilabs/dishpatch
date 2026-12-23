@@ -3634,6 +3634,171 @@
         "tags" : [ "coupon-controller" ]
       }
     },
+    "/api/v1/coupons/{couponId}/stats" : {
+      "get" : {
+        "operationId" : "getCouponStats",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "couponId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StatsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Count a coupon's uses and discounts",
+        "tags" : [ "coupon-report-controller" ]
+      }
+    },
+    "/api/v1/coupons/{couponId}/uses" : {
+      "get" : {
+        "operationId" : "listCouponUses",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "couponId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The next cursor of the last page; leave out for the first page",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The most uses on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsePage"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page a coupon's uses, newest first",
+        "tags" : [ "coupon-report-controller" ]
+      }
+    },
+    "/api/v1/coupons/{couponId}/uses/export" : {
+      "get" : {
+        "operationId" : "exportCouponUses",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "couponId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            },
+            "description" : "The CSV file"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Download a coupon's newest uses as CSV, at most 10000",
+        "tags" : [ "coupon-report-controller" ]
+      }
+    },
     "/api/v1/location-categories" : {
       "get" : {
         "operationId" : "listPublicLocationCategories",
@@ -4068,6 +4233,177 @@
         },
         "summary" : "Check whether a location delivers to a place, and what it costs",
         "tags" : [ "delivery-check-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/email-settings" : {
+      "get" : {
+        "operationId" : "getLocationEmailSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LocationEmailSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The settings' version, for a change",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read which order emails a location sends",
+        "tags" : [ "order-email-settings-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeLocationEmailSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LocationEmailSettingsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LocationEmailSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The settings' version, for a change",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose which order emails a location sends and where replies go",
+        "tags" : [ "order-email-settings-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/fees" : {
+      "get" : {
+        "operationId" : "getOwnLocationFeePayer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OwnerFeeResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "See who pays your location's fees",
+        "tags" : [ "location-fee-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/menu" : {
@@ -4819,7 +5155,7 @@
                 }
               }
             },
-            "description" : "A printer with this CPU id has already been added"
+            "description" : "This restaurant has already added a printer with this CPU id"
           },
           "500" : {
             "content" : {
@@ -4842,7 +5178,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Add a printer to a location",
+        "summary" : "Add a printer to a location; it prints a code to claim it with",
         "tags" : [ "printer-controller" ]
       }
     },
@@ -4966,6 +5302,171 @@
           }
         },
         "summary" : "Read a printer and whether it can print",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers/{printerId}/claim" : {
+      "post" : {
+        "operationId" : "claimPrinter",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClaimPrinterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PrinterResponse"
+                }
+              }
+            },
+            "description" : "OK: the printer is claimed"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The printer has already been claimed"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The code is wrong, expired or tried too often, or the printer can't be claimed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Claim a printer with the code it printed",
+        "tags" : [ "printer-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/printers/{printerId}/claim-code" : {
+      "post" : {
+        "operationId" : "printClaimCode",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "printerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "description" : "Accepted: the code prints in the background"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no such printer"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The printer has already been claimed"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Print a new claim code on an unclaimed printer",
         "tags" : [ "printer-controller" ]
       }
     },
@@ -6778,7 +7279,17 @@
                 }
               }
             },
-            "description" : "OK"
+            "description" : "Posted"
+          },
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Pending"
+                }
+              }
+            },
+            "description" : "Over the manager's limits: kept for an owner to approve"
           },
           "404" : {
             "content" : {
@@ -6798,7 +7309,7 @@
                 }
               }
             },
-            "description" : "Over the caller's limit, or more than the balance"
+            "description" : "One of three codes. LOYALTY_ADJUSTMENT_SELF: the user is the caller; nobody adjusts their own points. LOYALTY_ADJUSTMENT_OVER_LIMIT: more than a million points either way. LOYALTY_INSUFFICIENT_POINTS: removing more than the balance."
           },
           "500" : {
             "content" : {
@@ -7170,6 +7681,206 @@
         },
         "summary" : "Page a loyalty member's points history, newest first",
         "tags" : [ "loyalty-member-admin-controller" ]
+      }
+    },
+    "/api/v1/loyalty/pending-adjustments" : {
+      "get" : {
+        "operationId" : "listPendingLoyaltyAdjustments",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Pending"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List manager adjustments waiting for an owner",
+        "tags" : [ "loyalty-pending-adjustment-controller" ]
+      }
+    },
+    "/api/v1/loyalty/pending-adjustments/{id}/approve" : {
+      "post" : {
+        "operationId" : "approvePendingLoyaltyAdjustment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Pending"
+                }
+              }
+            },
+            "description" : "Approved and posted"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such request"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Already approved or declined"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The owner's own points, or more than the balance now"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Approve a manager's adjustment",
+        "tags" : [ "loyalty-pending-adjustment-controller" ]
+      }
+    },
+    "/api/v1/loyalty/pending-adjustments/{id}/decline" : {
+      "post" : {
+        "operationId" : "declinePendingLoyaltyAdjustment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Pending"
+                }
+              }
+            },
+            "description" : "Declined"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such request"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Already approved or declined"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Decline a manager's adjustment",
+        "tags" : [ "loyalty-pending-adjustment-controller" ]
       }
     },
     "/api/v1/loyalty/program" : {
@@ -9347,6 +10058,92 @@
         "tags" : [ "profile-controller" ]
       }
     },
+    "/api/v1/me/email-preferences" : {
+      "get" : {
+        "operationId" : "getEmailPreferences",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether the signed-in customer gets order updates",
+        "tags" : [ "order-email-settings-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeEmailPreferences",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailPreferences"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmailPreferences"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn the signed-in customer's order updates on or off",
+        "tags" : [ "order-email-settings-controller" ]
+      }
+    },
     "/api/v1/menu/categories" : {
       "get" : {
         "operationId" : "listMenuCategories",
@@ -11245,6 +12042,236 @@
         "tags" : [ "order-controller" ]
       }
     },
+    "/api/v1/orders/analytics" : {
+      "get" : {
+        "operationId" : "getOrderAnalytics",
+        "parameters" : [ {
+          "description" : "The first day, in each location's own time zone; 30 days up to the last if left out",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last day, at most 366 days after the first; today if left out",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderAnalyticsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Count orders and sales per day at the caller's locations",
+        "tags" : [ "order-analytics-controller" ]
+      }
+    },
+    "/api/v1/orders/lookup" : {
+      "post" : {
+        "operationId" : "lookUpGuestOrder",
+        "parameters" : [ {
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one",
+          "in" : "header",
+          "name" : "X-Turnstile-Token",
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 2048
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GuestOrderLookupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The request failed validation, or needs a valid Turnstile token (TURNSTILE_REQUIRED or TURNSTILE_FAILED)"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "503" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The bot check could not reach Cloudflare. Try again shortly."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Find a guest's order by its number and the guest's email",
+        "tags" : [ "guest-order-controller" ]
+      }
+    },
+    "/api/v1/orders/lookup/{token}" : {
+      "get" : {
+        "operationId" : "getGuestOrderByLink",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Open a guest's order by the link in their confirmation email",
+        "tags" : [ "guest-order-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}" : {
       "get" : {
         "operationId" : "getOrder",
@@ -11297,6 +12324,57 @@
         },
         "summary" : "Read one order with its status history",
         "tags" : [ "order-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/disputes" : {
+      "get" : {
+        "operationId" : "listOrderDisputes",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/DisputeResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List an order's disputes",
+        "tags" : [ "dispute-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/payment" : {
@@ -11890,6 +12968,73 @@
           }
         },
         "summary" : "Finish an operator's sign-in with a recovery code",
+        "tags" : [ "operator-second-step-controller" ]
+      }
+    },
+    "/api/v1/platform/auth/totp/step-up" : {
+      "post" : {
+        "operationId" : "stepUpOperator",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Enter a fresh authenticator code before a sensitive platform action",
         "tags" : [ "operator-second-step-controller" ]
       }
     },
@@ -14336,6 +15481,339 @@
         "tags" : [ "platform-location-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fee-tiers" : {
+      "get" : {
+        "operationId" : "listLocationFeeTiers",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "currency",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "USD",
+            "pattern" : "[A-Z]{3}"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/FeeTierResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List a location's own Dishpatch fee tiers",
+        "tags" : [ "platform-fee-controller" ]
+      },
+      "put" : {
+        "operationId" : "setLocationFeeTiers",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LocationTiersRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/FeeTierResponse"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Set a location's own Dishpatch fee table from a start",
+        "tags" : [ "platform-fee-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees" : {
+      "get" : {
+        "operationId" : "getLocationFeeSetting",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeeSettingResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get who pays a location's fees",
+        "tags" : [ "location-fee-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeLocationFeeSetting",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FeePayerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeeSettingResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change who pays a location's fees",
+        "tags" : [ "location-fee-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees/history" : {
+      "get" : {
+        "operationId" : "listLocationFeePayerChanges",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/FeePayerChange"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the changes to who pays a location's fees",
+        "tags" : [ "location-fee-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/processing-rates" : {
       "post" : {
         "operationId" : "addLocationProcessingRate",
@@ -15174,18 +16652,10 @@
         "tags" : [ "staff-location-controller" ]
       }
     },
-    "/webhooks/stripe/{locationId}" : {
+    "/webhooks/stripe/connect" : {
       "post" : {
-        "operationId" : "receiveStripeWebhook",
+        "operationId" : "receiveStripeConnectWebhook",
         "parameters" : [ {
-          "in" : "path",
-          "name" : "locationId",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        }, {
           "in" : "header",
           "name" : "Stripe-Signature",
           "required" : false,
@@ -15205,7 +16675,7 @@
         },
         "responses" : {
           "200" : {
-            "description" : "Stored, or already stored"
+            "description" : "Stored, already stored, or kept aside"
           },
           "500" : {
             "content" : {
@@ -15228,7 +16698,57 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Take a Stripe webhook for a location's account",
+        "summary" : "Take a Stripe webhook about a connected account",
+        "tags" : [ "stripe-webhook-controller" ]
+      }
+    },
+    "/webhooks/stripe/platform" : {
+      "post" : {
+        "operationId" : "receiveStripePlatformWebhook",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Stripe-Signature",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "*/*" : {
+              "schema" : {
+                "type" : "string",
+                "format" : "byte"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Stored, already stored, or kept aside"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Take a Stripe webhook about the platform's account",
         "tags" : [ "stripe-webhook-controller" ]
       }
     }
@@ -15541,6 +17061,17 @@
           "status" : {
             "type" : "string",
             "enum" : [ "ACTIVE", "DISABLED" ]
+          }
+        }
+      },
+      "Amount" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
           }
         }
       },
@@ -15984,7 +17515,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -15995,22 +17527,26 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
@@ -16115,7 +17651,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "itemId" ]
@@ -16391,6 +17928,17 @@
             "type" : "string"
           }
         }
+      },
+      "ClaimPrinterRequest" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "48201937",
+            "pattern" : "[0-9]{8}"
+          }
+        },
+        "required" : [ "code" ]
       },
       "ClientBranding" : {
         "type" : "object",
@@ -17000,6 +18548,59 @@
           }
         }
       },
+      "DisputeResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "closedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "evidenceDueBy" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "feeReturned" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "openedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "outcome" : {
+            "type" : "string",
+            "enum" : [ "WON", "LOST", "CLOSED" ]
+          },
+          "providerId" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "WARNING_NEEDS_RESPONSE", "WARNING_UNDER_REVIEW", "WARNING_CLOSED", "NEEDS_RESPONSE", "UNDER_REVIEW", "WON", "LOST", "PREVENTED" ]
+          }
+        }
+      },
+      "EmailPreferences" : {
+        "type" : "object",
+        "properties" : {
+          "orderUpdates" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "orderUpdates" ]
+      },
       "EnrolmentResponse" : {
         "type" : "object",
         "properties" : {
@@ -17018,6 +18619,65 @@
           },
           "secret" : {
             "type" : "string"
+          }
+        }
+      },
+      "FeePayerChange" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "changedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "from" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+          },
+          "to" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+          }
+        }
+      },
+      "FeePayerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "feePayer" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+          }
+        },
+        "required" : [ "feePayer" ]
+      },
+      "FeeSettingResponse" : {
+        "type" : "object",
+        "properties" : {
+          "dishpatchFeeTiers" : {
+            "$ref" : "#/components/schemas/TiersResponse"
+          },
+          "feePayer" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+          },
+          "options" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OptionResponse"
+            }
+          },
+          "previews" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Preview"
+            }
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
@@ -17160,7 +18820,8 @@
           "name" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "phone" : {
             "type" : "string",
@@ -17169,6 +18830,23 @@
           }
         },
         "required" : [ "email", "name", "phone" ]
+      },
+      "GuestOrderLookupRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "orderNumber" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "email", "orderNumber" ]
       },
       "HistoryEntry" : {
         "type" : "object",
@@ -17632,6 +19310,44 @@
           }
         }
       },
+      "LocationEmailSettingsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "orderConfirmed" : {
+            "type" : "boolean"
+          },
+          "orderOutForDelivery" : {
+            "type" : "boolean"
+          },
+          "orderReady" : {
+            "type" : "boolean"
+          },
+          "replyTo" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "orderConfirmed", "orderOutForDelivery", "orderReady" ]
+      },
+      "LocationEmailSettingsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "orderConfirmed" : {
+            "type" : "boolean"
+          },
+          "orderOutForDelivery" : {
+            "type" : "boolean"
+          },
+          "orderReady" : {
+            "type" : "boolean"
+          },
+          "replyTo" : {
+            "type" : "string"
+          }
+        }
+      },
       "LocationPlanStatus" : {
         "type" : "object",
         "properties" : {
@@ -17755,6 +19471,29 @@
             "example" : "America/New_York"
           }
         }
+      },
+      "LocationTiersRequest" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "example" : "USD",
+            "pattern" : "[A-Z]{3}"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tiers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TierLineRequest"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          }
+        },
+        "required" : [ "currency", "tiers" ]
       },
       "LoginRequest" : {
         "type" : "object",
@@ -18223,6 +19962,18 @@
         },
         "required" : [ "closesAt", "day", "opensAt" ]
       },
+      "OptionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "feePayer" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+          }
+        }
+      },
       "OrderAddress" : {
         "type" : "object",
         "properties" : {
@@ -18255,7 +20006,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -18266,25 +20018,77 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "OrderAnalyticsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderDayResponse"
+            }
+          }
+        }
+      },
+      "OrderDayResponse" : {
+        "type" : "object",
+        "properties" : {
+          "cancelledAmount" : {
+            "type" : "string"
+          },
+          "cancelledOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "sales" : {
+            "type" : "string"
+          }
+        }
       },
       "OrderDeliveryRequest" : {
         "type" : "object",
@@ -18295,7 +20099,8 @@
           "instructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           },
           "latitude" : {
             "type" : "number",
@@ -18416,7 +20221,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "itemId" ]
@@ -18565,6 +20371,18 @@
           },
           "total" : {
             "type" : "string"
+          }
+        }
+      },
+      "OwnerFeeResponse" : {
+        "type" : "object",
+        "properties" : {
+          "dishpatchFeeTiers" : {
+            "$ref" : "#/components/schemas/TiersResponse"
+          },
+          "feePayer" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
           }
         }
       },
@@ -18912,11 +20730,66 @@
           },
           "publishableKey" : {
             "type" : "string",
-            "description" : "The location's Stripe.js key; empty when the location saved none"
+            "description" : "Dishpatch's Stripe.js key"
           },
           "status" : {
             "type" : "string",
             "enum" : [ "REQUIRES_PAYMENT_METHOD", "REQUIRES_CONFIRMATION", "REQUIRES_ACTION", "PROCESSING", "REQUIRES_CAPTURE", "CANCELED", "SUCCEEDED" ]
+          },
+          "stripeAccount" : {
+            "type" : "string",
+            "description" : "The restaurant's connected account, passed to Stripe.js as stripeAccount"
+          }
+        }
+      },
+      "Pending" : {
+        "type" : "object",
+        "properties" : {
+          "decidedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "decidedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "entryId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "internalNote" : {
+            "type" : "string"
+          },
+          "points" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "requestedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requestedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "APPROVED", "DECLINED", "EXPIRED" ]
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "why" : {
+            "type" : "string",
+            "enum" : [ "OVER_ONE_ADJUSTMENT", "OVER_DAILY_TOTAL" ]
           }
         }
       },
@@ -18926,7 +20799,8 @@
           "couponCode" : {
             "type" : "string",
             "maxLength" : 50,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "delivery" : {
             "$ref" : "#/components/schemas/OrderDeliveryRequest"
@@ -18950,10 +20824,21 @@
             "type" : "string",
             "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
           },
+          "redeemPoints" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 10000000,
+            "minimum" : 0
+          },
+          "rewardId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           },
           "tip" : {
             "type" : "string"
@@ -19020,6 +20905,35 @@
         },
         "required" : [ "latitude", "longitude" ]
       },
+      "Preview" : {
+        "type" : "object",
+        "properties" : {
+          "customerPays" : {
+            "type" : "string",
+            "example" : "41.00"
+          },
+          "dishpatchFee" : {
+            "type" : "string",
+            "example" : "1.00"
+          },
+          "estimatedProcessingFee" : {
+            "type" : "string",
+            "example" : "1.49"
+          },
+          "feePayer" : {
+            "type" : "string",
+            "enum" : [ "RESTAURANT", "CUSTOMER_PLATFORM_FEE", "CUSTOMER_ALL" ]
+          },
+          "restaurantKeeps" : {
+            "type" : "string",
+            "example" : "38.51"
+          },
+          "serviceFee" : {
+            "type" : "string",
+            "example" : "1.00"
+          }
+        }
+      },
       "PrintJobResponse" : {
         "type" : "object",
         "properties" : {
@@ -19059,6 +20973,9 @@
       "PrinterResponse" : {
         "type" : "object",
         "properties" : {
+          "claimed" : {
+            "type" : "boolean"
+          },
           "connection" : {
             "type" : "string",
             "enum" : [ "UNKNOWN", "ETHERNET", "WIFI", "CELLULAR" ]
@@ -19844,6 +21761,10 @@
           "requestedBy" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "DISHPATCH", "STRIPE_DASHBOARD" ]
           },
           "status" : {
             "type" : "string",
@@ -20724,6 +22645,31 @@
           }
         }
       },
+      "TierLine" : {
+        "type" : "object",
+        "properties" : {
+          "dishpatchFee" : {
+            "type" : "string",
+            "example" : "1.00"
+          },
+          "foodSubtotalFrom" : {
+            "type" : "string",
+            "example" : "25.00"
+          }
+        }
+      },
+      "TierLineRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dishpatchFee" : {
+            "type" : "string"
+          },
+          "foodSubtotalFrom" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "dishpatchFee", "foodSubtotalFrom" ]
+      },
       "TierOverride" : {
         "type" : "object",
         "properties" : {
@@ -20824,6 +22770,20 @@
           "version" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "TiersResponse" : {
+        "type" : "object",
+        "properties" : {
+          "locationOwn" : {
+            "type" : "boolean"
+          },
+          "tiers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TierLine"
+            }
           }
         }
       },
@@ -21019,6 +22979,44 @@
           },
           "uploadUrl" : {
             "type" : "string"
+          }
+        }
+      },
+      "UsePage" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/UseResponse"
+            }
+          },
+          "next" : {
+            "type" : "string"
+          }
+        }
+      },
+      "UseResponse" : {
+        "type" : "object",
+        "properties" : {
+          "customerId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "discount" : {
+            "$ref" : "#/components/schemas/Amount"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "RESERVED", "USED", "RELEASED" ]
+          },
+          "usedAt" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }
       },

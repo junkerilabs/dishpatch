@@ -6,6 +6,7 @@ import dev.manish.dishpatch.loyalty.domain.Campaign;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyMember;
+import dev.manish.dishpatch.loyalty.domain.PendingAdjustment;
 import dev.manish.dishpatch.loyalty.domain.ProgramTerms;
 import dev.manish.dishpatch.loyalty.domain.Tier;
 import dev.manish.dishpatch.loyalty.infrastructure.LedgerEntryRepository;
@@ -39,6 +40,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>works out every member's tier again, then clears tier overrides that have ended and records
  *       the change back to the tier the points reach;
  *   <li>pays each live birthday campaign's bonus to the members whose birthday is today (UTC);
+ *   <li>expires manager adjustments that waited for an owner longer than {@link
+ *       PendingAdjustment#EXPIRES_AFTER} (KAN-261);
  *   <li>checks that every cached balance matches the ledger.
  * </ol>
  *
@@ -71,6 +74,7 @@ public class LoyaltyNightly {
   private final MemberTiers memberTiers;
   private final LoyaltyMemberRepository members;
   private final LedgerEntryRepository entries;
+  private final LoyaltyAdjustments adjustments;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -84,6 +88,7 @@ public class LoyaltyNightly {
    * @param memberTiers records tier changes
    * @param members finds a member's user
    * @param entries finds a bonus already paid
+   * @param adjustments expires manager adjustments that waited too long
    * @param transactions runs each member's change in its own transaction
    * @param clock the time of the run
    */
@@ -95,6 +100,7 @@ public class LoyaltyNightly {
       MemberTiers memberTiers,
       LoyaltyMemberRepository members,
       LedgerEntryRepository entries,
+      LoyaltyAdjustments adjustments,
       TransactionTemplate transactions,
       Clock clock) {
     this.reads = reads;
@@ -104,6 +110,7 @@ public class LoyaltyNightly {
     this.memberTiers = memberTiers;
     this.members = members;
     this.entries = entries;
+    this.adjustments = adjustments;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -130,6 +137,7 @@ public class LoyaltyNightly {
       overridesEnded = endOverrides(now, failures);
       birthdayBonuses = payBirthdays(day, now, failures);
     }
+    int adjustmentsExpired = expireAdjustments();
     List<MemberBalances.Mismatch> mismatches = ledger.balanceMismatches(MISMATCH_LIMIT);
     if (!mismatches.isEmpty()) {
       LOG.atError()
@@ -146,7 +154,8 @@ public class LoyaltyNightly {
             overridesEnded,
             birthdayBonuses,
             mismatches.size(),
-            failures.count);
+            failures.count,
+            adjustmentsExpired);
     LOG.atInfo()
         .setMessage("Loyalty nightly run finished")
         .addKeyValue("expired", expired)
@@ -155,6 +164,7 @@ public class LoyaltyNightly {
         .addKeyValue("birthdayBonuses", birthdayBonuses)
         .addKeyValue("balanceMismatches", mismatches.size())
         .addKeyValue("failed", failures.count)
+        .addKeyValue("adjustmentsExpired", adjustmentsExpired)
         .log();
     if (failures.count > 0) {
       throw new IllegalStateException(
@@ -162,6 +172,17 @@ public class LoyaltyNightly {
               .formatted(failures.count));
     }
     return summary;
+  }
+
+  /** Expires waiting manager adjustments in batches, each batch in a transaction of its own. */
+  private int expireAdjustments() {
+    int total = 0;
+    int expired;
+    do {
+      expired = adjustments.expireStale(BATCH);
+      total += expired;
+    } while (expired == BATCH);
+    return total;
   }
 
   /** Expires the whole balance of each member with no activity in the expiry period. */
@@ -337,6 +358,7 @@ public class LoyaltyNightly {
    * @param balanceMismatches members whose cached balance differs from the ledger, up to {@value
    *     #MISMATCH_LIMIT}
    * @param failed members that could not be changed
+   * @param adjustmentsExpired manager adjustments that waited too long for an owner
    */
   public record Summary(
       int expired,
@@ -344,5 +366,6 @@ public class LoyaltyNightly {
       int overridesEnded,
       int birthdayBonuses,
       int balanceMismatches,
-      int failed) {}
+      int failed,
+      int adjustmentsExpired) {}
 }

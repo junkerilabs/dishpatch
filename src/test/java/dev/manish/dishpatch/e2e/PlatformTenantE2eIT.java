@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
@@ -24,7 +25,8 @@ class PlatformTenantE2eIT extends ApiE2eTest {
   void operator_opensSuspendsAndReactivatesTenant() {
     String email = newEmail();
     operators.saveAndFlush(
-        new Operator(email, passwordEncoder.encode(PASSWORD), TestData.fullName()));
+        new Operator(
+            email, passwordEncoder.encode(PASSWORD), TestData.fullName(), OperatorRole.ADMIN));
     Tenant home = newTenant();
     ApiSession operator = browser(home);
     operator.signInAsOperator(email, PASSWORD);

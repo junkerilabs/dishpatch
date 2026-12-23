@@ -7,6 +7,7 @@ import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -140,10 +141,22 @@ public class AccessTokenConfiguration {
           };
       if (authority != null) {
         factors.add(
-            FactorGrantedAuthority.withAuthority(authority).issuedAt(jwt.getIssuedAt()).build());
+            FactorGrantedAuthority.withAuthority(authority)
+                .issuedAt(TOTP_AUTHORITY.equals(authority) ? codeEnteredAt(jwt) : jwt.getIssuedAt())
+                .build());
       }
     }
     return List.copyOf(factors);
+  }
+
+  /**
+   * When the operator last entered an authenticator code: the token's {@code auth_time}, which
+   * sensitive actions need to be recent (KAN-242). A token without it counts as never having had a
+   * recent code.
+   */
+  private static Instant codeEnteredAt(Jwt jwt) {
+    Instant enteredAt = jwt.getClaimAsInstant(AccessTokenIssuer.AUTH_TIME_CLAIM);
+    return enteredAt != null ? enteredAt : Instant.EPOCH;
   }
 
   /**

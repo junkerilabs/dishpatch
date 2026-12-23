@@ -48,6 +48,12 @@ public final class AccessTokenIssuer {
   /** The {@link #FACTORS_CLAIM} value for an authenticator app code. */
   public static final String AMR_OTP = "otp";
 
+  /**
+   * The claim (OpenID Connect's name) that holds when an operator last entered an authenticator
+   * code, in seconds since the epoch. Sensitive platform actions need it to be recent (KAN-242).
+   */
+  public static final String AUTH_TIME_CLAIM = "auth_time";
+
   private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
 
   private final AccessTokenProperties properties;
@@ -85,7 +91,7 @@ public final class AccessTokenIssuer {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), null, null);
+    return issue(audience, userId, tenantId, roles, List.of(), null, null, null);
   }
 
   /**
@@ -97,7 +103,29 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperator(UUID operatorId, Collection<String> roles) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS, null, null);
+    return issueForOperator(operatorId, roles, clock.instant());
+  }
+
+  /**
+   * Issues a token for a platform operator who entered an authenticator code at a given time, such
+   * as when their session started, for a token from a refresh (KAN-242).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @param codeEnteredAt when the operator last entered an authenticator code
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, Instant codeEnteredAt) {
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        roles,
+        OPERATOR_FACTORS,
+        Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"),
+        null,
+        null);
   }
 
   /**
@@ -118,6 +146,7 @@ public final class AccessTokenIssuer {
         null,
         List.of(),
         List.of(AMR_PWD),
+        null,
         stepId,
         properties.operatorPasswordStepTimeToLive());
   }
@@ -130,16 +159,19 @@ public final class AccessTokenIssuer {
    * @param tenantId the tenant, or {@code null} for an operator
    * @param roles the roles
    * @param factors how the caller proved who they are, or none for a tenant token
+   * @param codeEnteredAt when an operator last entered an authenticator code, or {@code null}
    * @param stepId the sign-in attempt a password-step token belongs to, or {@code null}
    * @param timeToLive how long this token lasts, or {@code null} for the audience's lifetime
    * @return the signed token
    */
+  @SuppressWarnings("ParameterNumber") // skipcq: JAVA-R1000 one parameter per claim
   private IssuedAccessToken issue(
       TokenAudience audience,
       UUID subject,
       UUID tenantId,
       Collection<String> roles,
       List<String> factors,
+      Instant codeEnteredAt,
       UUID stepId,
       java.time.Duration timeToLive) {
     Objects.requireNonNull(subject, "subject");
@@ -159,6 +191,9 @@ public final class AccessTokenIssuer {
     }
     if (!factors.isEmpty()) {
       claims.claim(FACTORS_CLAIM, factors);
+    }
+    if (codeEnteredAt != null) {
+      claims.claim(AUTH_TIME_CLAIM, codeEnteredAt.getEpochSecond());
     }
     if (stepId != null) {
       claims.id(stepId.toString());

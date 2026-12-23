@@ -4,9 +4,6 @@ import dev.manish.dishpatch.loyalty.LoyaltyErrorCode;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMembership.MemberView;
 import dev.manish.dishpatch.loyalty.application.ProgramReads.Program;
 import dev.manish.dishpatch.loyalty.application.ProgramReads.Standing;
-import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
-import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
-import dev.manish.dishpatch.loyalty.domain.LedgerPosting;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyMember;
 import dev.manish.dishpatch.loyalty.domain.LoyaltyTier;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
@@ -33,15 +30,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Members for staff (KAN-127, KAN-128): the member list and its export, one member's page, manual
- * adjustments of their points, and setting or clearing the tier staff choose for them.
- *
- * <p>An adjustment is a ledger row of type {@code ADJUSTMENT} posted through {@link LoyaltyLedger},
- * never an edit of the balance, with a reason the member sees and a note only staff see. Owners may
- * adjust up to {@link AdjustmentLimit#OWNER} points at once and managers up to {@link
- * AdjustmentLimit#MANAGER}; an adjustment never takes the balance below zero. A user who is not a
- * member yet becomes one with their first adjustment, as with a first earn. Adjustments and tier
- * overrides are audited, and each override set or cleared is a row in {@code loyalty_tier_changes}.
+ * Members for staff (KAN-127, KAN-128): the member list and its export, one member's page, and
+ * setting or clearing the tier staff choose for them. Manual adjustments of points are {@link
+ * LoyaltyAdjustments}. Tier overrides are audited, and each override set or cleared is a row in
+ * {@code loyalty_tier_changes}.
  */
 @Service
 public class LoyaltyMemberAdmin {
@@ -53,7 +45,6 @@ public class LoyaltyMemberAdmin {
 
   private final ProgramReads reads;
   private final LoyaltyMembership membership;
-  private final LoyaltyLedger ledger;
   private final LoyaltyMemberRepository members;
   private final LoyaltyTierRepository tiers;
   private final MemberDirectory directory;
@@ -66,18 +57,16 @@ public class LoyaltyMemberAdmin {
    *
    * @param reads loads the program and a member's standing
    * @param membership works out a member's standing as they see it
-   * @param ledger posts adjustments and makes users members
    * @param members loads and saves members
    * @param tiers names a tier staff set, even after it was archived
    * @param directory lists members with their names
    * @param tierChanges records overrides set and cleared
    * @param ledgerReports records exports in the audit log
-   * @param events records adjustments and overrides in the audit log
+   * @param events records overrides in the audit log
    */
   public LoyaltyMemberAdmin(
       ProgramReads reads,
       LoyaltyMembership membership,
-      LoyaltyLedger ledger,
       LoyaltyMemberRepository members,
       LoyaltyTierRepository tiers,
       MemberDirectory directory,
@@ -86,7 +75,6 @@ public class LoyaltyMemberAdmin {
       ApplicationEventPublisher events) {
     this.reads = reads;
     this.membership = membership;
-    this.ledger = ledger;
     this.members = members;
     this.tiers = tiers;
     this.directory = directory;
@@ -194,52 +182,6 @@ public class LoyaltyMemberAdmin {
         directory.rewardsRedeemed(member.getId()),
         directory.tierChanges(member.getId(), TIER_CHANGES),
         member.getVersion());
-  }
-
-  /**
-   * Adds or removes points by hand, as one ledger row.
-   *
-   * @param userId the user; they become a member if they are not one yet
-   * @param adjustment the points and texts
-   * @param staffId the member of staff making it
-   * @param limit what the staff member's role allows at once
-   * @return the row posted and the balance it left
-   * @throws DomainException {@code LOYALTY_ADJUSTMENT_OVER_LIMIT} when the points are over the
-   *     limit, {@code LOYALTY_INSUFFICIENT_POINTS} when they would take the balance below zero, or
-   *     {@code LOYALTY_MEMBER_NOT_FOUND} when the tenant has no such user
-   */
-  @Transactional
-  public Adjusted adjust(UUID userId, Adjustment adjustment, UUID staffId, AdjustmentLimit limit) {
-    int points = adjustment.points();
-    if (!limit.allows(points)) {
-      throw new DomainException(
-          LoyaltyErrorCode.LOYALTY_ADJUSTMENT_OVER_LIMIT,
-          "You can add or remove up to %d points at once.".formatted(limit.points()));
-    }
-    LoyaltyMember member = ledger.memberFor(userId);
-    if (member.getBalance() + (long) points < 0) {
-      throw new DomainException(
-          LoyaltyErrorCode.LOYALTY_INSUFFICIENT_POINTS,
-          "Can't remove %d points; the balance is %d.".formatted(-points, member.getBalance()));
-    }
-    LedgerEntry entry =
-        ledger.post(
-            LedgerPosting.of(
-                    member.getId(),
-                    LedgerEntry.Type.ADJUSTMENT,
-                    points,
-                    LedgerEntry.Source.ADJUSTMENT,
-                    UUID.randomUUID())
-                .withReason(adjustment.reason().strip(), blankToNull(adjustment.internalNote()))
-                .by(staffId));
-    audit("LOYALTY_POINTS_ADJUSTED", member);
-    return new Adjusted(
-        entry.getId(),
-        entry.getPoints(),
-        entry.getBalanceAfter(),
-        entry.getReason().orElse(null),
-        entry.getInternalNote().orElse(null),
-        entry.getCreatedAt());
   }
 
   /**
@@ -451,31 +393,4 @@ public class LoyaltyMemberAdmin {
    *     on, not archived, and tiers are on
    */
   public record TierOverride(UUID tierId, String tierName, Instant until, boolean inForce) {}
-
-  /**
-   * A manual adjustment.
-   *
-   * @param points the points to add (positive) or remove (negative), never zero
-   * @param reason what the member is told, 1 to 255 characters
-   * @param internalNote what only staff see, up to 1000 characters, or {@code null}
-   */
-  public record Adjustment(int points, String reason, String internalNote) {}
-
-  /**
-   * The ledger row an adjustment posted.
-   *
-   * @param id the row
-   * @param points the points added or removed
-   * @param balanceAfter the balance it left
-   * @param reason what the member is told
-   * @param internalNote what only staff see, or {@code null}
-   * @param createdAt when it was posted
-   */
-  public record Adjusted(
-      UUID id,
-      int points,
-      int balanceAfter,
-      String reason,
-      String internalNote,
-      Instant createdAt) {}
 }

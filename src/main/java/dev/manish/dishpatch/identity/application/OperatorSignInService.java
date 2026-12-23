@@ -7,7 +7,6 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
 import dev.manish.dishpatch.identity.domain.OperatorPasswordStep;
-import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
 import dev.manish.dishpatch.identity.infrastructure.OperatorPasswordStepRepository;
@@ -29,6 +28,7 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -52,14 +52,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public class OperatorSignInService {
 
-  private static final List<String> ROLES = List.of(OperatorRole.OPERATOR.name());
-
   private final AuthenticationManager authenticationManager;
   private final OperatorAccounts accounts;
   private final OperatorRepository operators;
   private final OperatorLockouts lockouts;
   private final SignInProperties.Lockout lockout;
   private final AccessTokenIssuer accessTokens;
+  private static final String ROLE_PREFIX = "ROLE_";
+
   private final OperatorRefreshTokens sessions;
   private final OperatorAuthenticators authenticators;
   private final OperatorPasswordStepRepository steps;
@@ -166,27 +166,33 @@ public class OperatorSignInService {
     Operator operator = signingIn(operatorId);
     requireUsableStep(operatorId, stepId);
     try {
-      EnrolmentStep outcome =
+      // The attempt is spent first, in the same transaction as the new secret: a refusal rolls
+      // both back, and the audit entry is written after, so it is not rolled back with them.
+      Optional<EnrolmentStep> outcome =
           transactions.execute(status -> {
             lockOperator(operatorId);
             if (authenticators.isEnrolled(operatorId)) {
               throw alreadySetUp();
             }
-            StartedEnrolment enrolment = authenticators.start(operatorId, operator.getEmail());
             if (steps.spend(stepId, operatorId, clock.instant()) != 1) {
-              throw signInAgain(operatorId);
+              return Optional.empty();
             }
-            return new EnrolmentStep(
-                enrolment.enrolment(), newPasswordStepToken(operatorId), enrolment.restarted());
+            StartedEnrolment enrolment = authenticators.start(operatorId, operator.getEmail());
+            return Optional.of(
+                new EnrolmentStep(
+                    enrolment.enrolment(),
+                    newPasswordStepToken(operatorId),
+                    enrolment.restarted()));
           });
+      EnrolmentStep started = outcome.orElseThrow(() -> signInAgain(operatorId));
       auditOperator(
-          outcome.restarted()
+          started.restarted()
               ? "OPERATOR_TOTP_ENROLMENT_RESTARTED"
               : "OPERATOR_TOTP_ENROLMENT_STARTED",
           Outcome.SUCCESS,
           operatorId,
           operatorId);
-      return outcome;
+      return started;
     } catch (DomainException e) {
       if (e.code() == IdentityErrorCode.ENROLMENT_RESTART_LIMITED) {
         auditOperator(
@@ -212,8 +218,11 @@ public class OperatorSignInService {
   public ConfirmedSignIn confirmEnrolment(UUID operatorId, UUID stepId, String code) {
     Operator operator = signingIn(operatorId);
     requireUsableStep(operatorId, stepId);
-    Optional<List<String>> confirmed;
+    Optional<ConfirmedSignIn> confirmed;
     try {
+      // One transaction: the attempt is spent first, then the code confirms the enrolment and
+      // the session starts. A wrong code or a refusal rolls all of it back, so the code, the
+      // pending secret and the attempt are none of them wasted (KAN-245).
       confirmed =
           transactions.execute(status -> {
             lockOperator(operatorId);
@@ -225,16 +234,25 @@ public class OperatorSignInService {
             if (!authenticators.isEnrolmentStarted(operatorId)) {
               throw notSetUp();
             }
-            return authenticators.confirm(operatorId, code);
+            if (!mayStillSignIn(operatorId)
+                || steps.spend(stepId, operatorId, clock.instant()) != 1) {
+              return Optional.empty();
+            }
+            Optional<List<String>> recoveryCodes = authenticators.confirm(operatorId, code);
+            if (recoveryCodes.isEmpty()) {
+              throw new WrongCode();
+            }
+            return Optional.of(new ConfirmedSignIn(startSession(operatorId), recoveryCodes.get()));
           });
+    } catch (WrongCode e) {
+      throw wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator);
     } catch (DomainException e) {
       throw outOfOrder(operatorId, e);
     }
-    List<String> recoveryCodes =
-        confirmed.orElseThrow(() -> wrongCode("OPERATOR_TOTP_ENROLMENT_FAILED", operator));
-    SignIn signIn = complete(operatorId, stepId);
+    ConfirmedSignIn started = confirmed.orElseThrow(() -> signInAgain(operatorId));
+    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
     auditOperator("OPERATOR_TOTP_ENROLLED", Outcome.SUCCESS, operatorId, operatorId);
-    return new ConfirmedSignIn(signIn, recoveryCodes);
+    return started;
   }
 
   /**
@@ -254,10 +272,54 @@ public class OperatorSignInService {
     if (!authenticators.isEnrolled(operatorId)) {
       throw outOfOrder(operatorId, notSetUp());
     }
-    if (!authenticators.verify(operatorId, code)) {
+    Optional<SignIn> signIn;
+    try {
+      // One transaction, attempt spent before the code is checked: if the attempt expired or a
+      // newer sign-in spent it while this one waited, the code is not consumed, and a wrong code
+      // rolls the spend back so the operator can try again (KAN-245).
+      signIn =
+          transactions.execute(status -> {
+            lockOperator(operatorId);
+            if (!mayStillSignIn(operatorId)
+                || !authenticators.isEnrolled(operatorId)
+                || steps.spend(stepId, operatorId, clock.instant()) != 1) {
+              return Optional.empty();
+            }
+            if (!authenticators.verify(operatorId, code)) {
+              throw new WrongCode();
+            }
+            return Optional.of(startSession(operatorId));
+          });
+    } catch (WrongCode e) {
       throw wrongCode("OPERATOR_SECOND_STEP_FAILED", operator);
     }
-    return complete(operatorId, stepId);
+    SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));
+    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
+    return started;
+  }
+
+  /**
+   * Checks a fresh authenticator code from a signed-in operator, for a sensitive action such as
+   * inviting an owner (KAN-242). The session stays as it is; only the new access token shows the
+   * fresh code.
+   *
+   * @param operatorId the signed-in operator
+   * @param code the code from the app; each code works once
+   * @return an access token that shows the code was just entered
+   * @throws DomainException with {@code INVALID_SECOND_FACTOR_CODE} for a wrong or reused code, or
+   *     {@code INVALID_CREDENTIALS} when the operator may no longer sign in
+   */
+  public IssuedAccessToken stepUp(UUID operatorId, String code) {
+    Operator operator = signingIn(operatorId);
+    if (!authenticators.isEnrolled(operatorId)) {
+      throw outOfOrder(operatorId, notSetUp());
+    }
+    if (!authenticators.verify(operatorId, code)) {
+      throw wrongCode("OPERATOR_STEP_UP_FAILED", operator);
+    }
+    transactions.executeWithoutResult(status -> lockouts.clear(operatorId));
+    auditOperator("OPERATOR_STEPPED_UP", Outcome.SUCCESS, operatorId, operatorId);
+    return accessTokens.issueForOperator(operatorId, operator.getRole().tokenRoles());
   }
 
   /**
@@ -277,12 +339,30 @@ public class OperatorSignInService {
     if (!authenticators.isEnrolled(operatorId)) {
       throw outOfOrder(operatorId, notSetUp());
     }
-    if (!authenticators.useRecoveryCode(operatorId, code)) {
+    Optional<SignIn> signIn;
+    try {
+      // One transaction, attempt spent before the recovery code: a refused attempt never burns
+      // a recovery code, and a wrong code rolls the spend back (KAN-245).
+      signIn =
+          transactions.execute(status -> {
+            lockOperator(operatorId);
+            if (!mayStillSignIn(operatorId)
+                || !authenticators.isEnrolled(operatorId)
+                || steps.spend(stepId, operatorId, clock.instant()) != 1) {
+              return Optional.empty();
+            }
+            if (!authenticators.useRecoveryCode(operatorId, code)) {
+              throw new WrongCode();
+            }
+            return Optional.of(startSession(operatorId));
+          });
+    } catch (WrongCode e) {
       throw wrongCode("OPERATOR_RECOVERY_CODE_FAILED", operator);
     }
-    SignIn signIn = complete(operatorId, stepId);
+    SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));
+    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
     auditOperator("OPERATOR_RECOVERY_CODE_USED", Outcome.SUCCESS, operatorId, operatorId);
-    return new RecoveredSignIn(signIn, authenticators.recoveryCodesLeft(operatorId));
+    return new RecoveredSignIn(started, authenticators.recoveryCodesLeft(operatorId));
   }
 
   /**
@@ -320,25 +400,45 @@ public class OperatorSignInService {
    * @param refreshToken the token from the cookie, or {@code null}
    * @return the new access token and refresh token
    * @throws DomainException with {@code INVALID_REFRESH_TOKEN} when the token is missing, unknown,
-   *     expired, revoked or reused, or the operator was disabled or locked
+   *     expired, revoked or reused, the operator was disabled or locked, or the session did not
+   *     pass the authenticator app step
    */
   public SignIn refresh(String refreshToken) {
     if (refreshToken == null || refreshToken.isBlank()) {
       throw invalidRefreshToken();
     }
+    // A token written by code from before the authenticator step (a rolling deploy or a rollback)
+    // never refreshes into a token that claims both steps (KAN-244).
+    Optional<UUID> unmarked = sessions.operatorWithoutSecondStep(refreshToken);
+    if (unmarked.isPresent()) {
+      sessions.endSession(refreshToken);
+      throw refusedRefresh("OPERATOR_REFRESH_WITHOUT_SECOND_STEP", unmarked.get());
+    }
     RefreshTokens.Rotation rotation =
         sessions.rotate(refreshToken).orElseThrow(OperatorSignInService::invalidRefreshToken);
-    boolean allowed =
+    Optional<UserDetails> account =
         accounts
             .loadById(rotation.subjectId())
             .filter(UserDetails::isEnabled)
-            .filter(UserDetails::isAccountNonLocked)
-            .isPresent();
-    if (!allowed) {
+            .filter(UserDetails::isAccountNonLocked);
+    if (account.isEmpty()) {
       sessions.endSession(rotation.familyId());
       throw invalidRefreshToken();
     }
-    return new SignIn(accessTokens.issueForOperator(rotation.subjectId(), ROLES), rotation.next());
+    // An operator without a confirmed authenticator, such as one reset while the reset's own end
+    // of their sessions was still on its way, never refreshes into a token that claims both steps.
+    if (!authenticators.isEnrolled(rotation.subjectId())) {
+      sessions.endSession(rotation.familyId());
+      throw refusedRefresh("OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR", rotation.subjectId());
+    }
+    // The roles are read again, so a changed role applies at the next refresh, and the token
+    // keeps the time the session's code was entered, so a refresh never counts as a fresh code.
+    return new SignIn(
+        accessTokens.issueForOperator(
+            rotation.subjectId(),
+            roles(account.get()),
+            sessions.startedAt(rotation.familyId()).orElseThrow()),
+        rotation.next());
   }
 
   /**
@@ -354,10 +454,13 @@ public class OperatorSignInService {
 
   /**
    * A fresh password-step token for one new attempt, spending every earlier attempt of the operator
-   * so only the newest sign-in can finish (KAN-245).
+   * so only the newest sign-in can finish (KAN-245). The operator's row is locked first, so two
+   * sign-ins at once run one after the other and the second spends the first's attempt instead of
+   * both staying usable.
    */
   private IssuedAccessToken newPasswordStepToken(UUID operatorId) {
     return transactions.execute(status -> {
+      lockOperator(operatorId);
       steps.spendAllForOperator(operatorId, clock.instant());
       OperatorPasswordStep step =
           steps.saveAndFlush(
@@ -421,32 +524,36 @@ public class OperatorSignInService {
   }
 
   /**
-   * Finishes signing in: clears the lockout count and starts the session. The operator is checked
-   * again under the row lock, so a reset or a disable that committed after the code was checked
-   * stops the sign-in, and one that comes later waits for the session and then ends it.
+   * Starts the session at the end of a sign-in whose attempt was spent and whose code was accepted,
+   * in the same transaction and under the operator's row lock: a reset or a disable that committed
+   * first stops the sign-in, and one that comes later waits for the session and then ends it.
    */
-  private SignIn complete(UUID operatorId, UUID stepId) {
-    Optional<SignIn> signIn =
-        transactions.execute(status -> {
-          lockOperator(operatorId);
-          if (!mayStillSignIn(operatorId) || !authenticators.isEnrolled(operatorId)) {
-            return Optional.empty();
-          }
-          // Spending the attempt is part of finishing: a token that was already spent, expired or
-          // issued to another operator gets no session, however good the code was (KAN-245).
-          if (steps.spend(stepId, operatorId, clock.instant()) != 1) {
-            return Optional.empty();
-          }
-          lockouts.clear(operatorId);
-          operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
-          return Optional.of(
-              new SignIn(
-                  accessTokens.issueForOperator(operatorId, ROLES),
-                  sessions.startSession(operatorId)));
-        });
-    SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));
-    auditOperator("OPERATOR_SIGN_IN_SUCCEEDED", Outcome.SUCCESS, operatorId, operatorId);
-    return started;
+  private SignIn startSession(UUID operatorId) {
+    lockouts.clear(operatorId);
+    Operator operator =
+        operators
+            .findById(operatorId)
+            .orElseThrow(() ->
+                new DomainException(
+                    IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue."));
+    operator.signedIn(clock.instant());
+    return new SignIn(
+        accessTokens.issueForOperator(operatorId, operator.getRole().tokenRoles()),
+        sessions.startSession(operatorId));
+  }
+
+  /**
+   * Rolls back the transaction finishing a sign-in when the code was wrong, so the attempt is not
+   * spent and the operator can try again until the lockout or the expiry. The failure itself is
+   * counted and audited after the rollback.
+   */
+  private static final class WrongCode extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    private WrongCode() {
+      super(null, null, false, false);
+    }
   }
 
   private DomainException wrongCode(String action, Operator operator) {
@@ -480,12 +587,20 @@ public class OperatorSignInService {
         IdentityErrorCode.SECOND_FACTOR_NOT_SET_UP, "Set up an authenticator app first.");
   }
 
+  /** The roles an operator's token carries, read from their account. */
+  private static List<String> roles(UserDetails account) {
+    return account.getAuthorities().stream()
+        .map(GrantedAuthority::getAuthority)
+        .map(authority -> authority.substring(ROLE_PREFIX.length()))
+        .toList();
+  }
+
   private void auditOperator(String action, Outcome outcome, UUID actorId, UUID operatorId) {
     audit(action, outcome, "operator", operatorId.toString(), actorId);
   }
 
   private DomainException refused(String action, String email) {
-    audit(action, Outcome.FAILURE, "email", email.isEmpty() ? "-" : email, null);
+    audit(action, Outcome.FAILURE, "email", email, null);
     return new DomainException(
         IdentityErrorCode.INVALID_CREDENTIALS, "The email or password is incorrect.");
   }
@@ -495,6 +610,12 @@ public class OperatorSignInService {
     events.publishEvent(
         new OperatorAuditEvent(
             new AuditEvent(action, outcome, operatorId, targetType, targetId), operatorId));
+  }
+
+  /** Refuses a refresh for a missing second step, recording why in the platform audit log. */
+  private DomainException refusedRefresh(String action, UUID operatorId) {
+    auditOperator(action, Outcome.DENIED, operatorId, operatorId);
+    return invalidRefreshToken();
   }
 
   private static DomainException invalidRefreshToken() {

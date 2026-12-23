@@ -3,11 +3,13 @@ package dev.manish.dishpatch.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
@@ -23,7 +25,8 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   @Test
   void operator_signsInManagesPlansRefreshesAndSignsOut() {
     String email = TestData.email();
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
 
     operator.signInAsOperator(email, PASSWORD);
@@ -55,7 +58,8 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   @Test
   void passwordStepToken_worksOnceAndFullTokenCannotRestartEnrolment() {
     String email = TestData.email();
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
 
     operator.signInAsOperator(email, PASSWORD);
@@ -68,9 +72,46 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void passwordStepToken_newSignInSupersedesTheEarlierOne() {
+    String email = TestData.email();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
+    ApiSession operator = browser(newTenant());
+    operator.signInAsOperator(email, PASSWORD);
+
+    // Signing in again spends the earlier attempt, so its token gets no second step (KAN-245).
+    String earlier =
+        operator
+            .post("/api/v1/platform/auth/login", Map.of("email", email, "password", PASSWORD))
+            .expectStatus()
+            .isOk()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody()
+            .get("accessToken")
+            .toString();
+    operator
+        .post("/api/v1/platform/auth/login", Map.of("email", email, "password", PASSWORD))
+        .expectStatus()
+        .isOk();
+    operator
+        .send(
+            HttpMethod.POST,
+            "/api/v1/platform/auth/totp/verify",
+            Map.of("code", "123456"),
+            headers -> headers.setBearerAuth(earlier))
+        .expectStatus()
+        .isUnauthorized();
+
+    operator.signInAsOperator(email, PASSWORD);
+    operator.get("/api/v1/platform/plans").expectStatus().isOk();
+  }
+
+  @Test
   void passwordAlone_opensNoPlatformRoute() {
     String email = TestData.email();
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
 
     operator

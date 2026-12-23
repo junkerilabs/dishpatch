@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
@@ -19,13 +21,20 @@ import dev.manish.dishpatch.support.AuthenticatorApp;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -81,7 +90,11 @@ class OperatorSignInIT {
     jdbc = JdbcClient.create(dataSource);
     operator =
         operators.saveAndFlush(
-            new Operator(TestData.email(), passwordEncoder.encode(OPERATOR_PASSWORD), "Olga"));
+            new Operator(
+                TestData.email(),
+                passwordEncoder.encode(OPERATOR_PASSWORD),
+                "Olga",
+                OperatorRole.ADMIN));
   }
 
   @AfterEach
@@ -126,7 +139,7 @@ class OperatorSignInIT {
     Map<?, ?> claims = claims(accessToken);
     assertThat(claims.get("aud")).isEqualTo("operator");
     assertThat(claims.get("sub")).isEqualTo(operator.getId().toString());
-    assertThat(claims.get("roles")).isEqualTo(List.of("OPERATOR"));
+    assertThat(claims.get("roles")).isEqualTo(List.of("OPERATOR", "OPERATOR_ADMIN"));
     assertThat(claims.get("amr")).isEqualTo(List.of("pwd", "otp"));
     assertThat(claims.containsKey("tenant")).isFalse();
     assertThat(((Number) claims.get("exp")).longValue() - ((Number) claims.get("iat")).longValue())
@@ -358,7 +371,8 @@ class OperatorSignInIT {
     Cookie session =
         refreshCookie(secondStep("/enrolment/confirm", enrolmentToken, app.nextCode()));
     UUID colleague = UUID.randomUUID();
-    String colleagueToken = tokens.issueForOperator(colleague, List.of("OPERATOR")).value();
+    String colleagueToken =
+        tokens.issueForOperator(colleague, List.of("OPERATOR", "OPERATOR_ADMIN")).value();
 
     mvc.perform(
             delete("/api/v1/platform/operators/{id}/totp", operator.getId())
@@ -389,7 +403,8 @@ class OperatorSignInIT {
 
   @Test
   void reset_ofOwnAuthenticator_isRefused() throws Exception {
-    String own = tokens.issueForOperator(operator.getId(), List.of("OPERATOR")).value();
+    String own =
+        tokens.issueForOperator(operator.getId(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
 
     mvc.perform(
             delete("/api/v1/platform/operators/{id}/totp", operator.getId())
@@ -505,6 +520,10 @@ class OperatorSignInIT {
     mvc.perform(post("%s/logout".formatted(AUTH)).with(csrf())).andExpect(status().isNoContent());
     mvc.perform(post("%s/refresh".formatted(AUTH)).with(csrf()))
         .andExpect(status().isUnauthorized());
+    Cookie blank = new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, " ");
+    refresh(blank).andExpect(status().isUnauthorized());
+    mvc.perform(post("%s/logout".formatted(AUTH)).cookie(blank).with(csrf()))
+        .andExpect(status().isNoContent());
     mvc.perform(get("%s/csrf".formatted(AUTH))).andExpect(status().isNoContent());
   }
 
@@ -547,6 +566,112 @@ class OperatorSignInIT {
             ((Number) claims(second).get("exp")).longValue()
                 - ((Number) claims(second).get("iat")).longValue())
         .isEqualTo(120);
+  }
+
+  @Test
+  void recovery_attemptSpentWhileWaiting_doesNotBurnTheRecoveryCode() throws Exception {
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    AuthenticatorApp app = enrol(passwordStep);
+    final List<String> codes =
+        recoveryCodes(secondStep("/enrolment/confirm", enrolmentToken, app.nextCode()));
+    final String next = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+
+    // Hold the operator row and spend the attempt in a transaction that stays open: the recovery
+    // request passes its first checks, waits on the operator row, and only then learns the
+    // attempt is spent. Spending the attempt and the code are one transaction, so the refusal
+    // leaves the recovery code unused (KAN-245).
+    CountDownLatch spent = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Thread spender =
+        new Thread(() ->
+            transactions.executeWithoutResult(status -> {
+              jdbc.sql("update platform_operators set name = name where id = ?")
+                  .param(operator.getId())
+                  .update();
+              jdbc.sql(
+                      "update operator_password_steps set used_at = now()"
+                          + " where operator_id = ? and used_at is null")
+                  .param(operator.getId())
+                  .update();
+              spent.countDown();
+              try {
+                release.await();
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+            }));
+    spender.start();
+    spent.await();
+    final CompletableFuture<Integer> recovery =
+        CompletableFuture.supplyAsync(() -> {
+          try {
+            return secondStep("/recovery", next, codes.get(0))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+          } catch (Exception e) {
+            throw new IllegalStateException(e);
+          }
+        });
+    // Wait until the recovery request is actually waiting on the operator row lock.
+    await()
+        .atMost(java.time.Duration.ofSeconds(10))
+        .until(() ->
+            jdbc.sql(
+                        "select count(*) from pg_stat_activity"
+                            + " where wait_event_type = 'Lock' and pid <> pg_backend_pid()")
+                    .query(Integer.class)
+                    .single()
+                > 0);
+    release.countDown();
+    spender.join();
+    assertThat(recovery.get()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
+    assertThat(actions()).doesNotContain("OPERATOR_RECOVERY_CODE_USED");
+
+    String again = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/recovery", again, codes.get(0))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.recoveryCodesLeft").value(9));
+  }
+
+  @Test
+  void login_twiceAtOnce_leavesOneUsablePasswordStep() throws Exception {
+    signInFirstTime();
+    CountDownLatch go = new CountDownLatch(1);
+    List<Future<String>> answers = new ArrayList<>();
+    try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+      for (int i = 0; i < 4; i++) {
+        answers.add(
+            pool.submit(() -> {
+              go.await();
+              return accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+            }));
+      }
+      go.countDown();
+      List<String> tokens = new ArrayList<>();
+      for (Future<String> answer : answers) {
+        tokens.add(answer.get());
+      }
+      // However the sign-ins interleaved, only the newest attempt is usable (KAN-245).
+      assertThat(
+              jdbc.sql(
+                      "select count(*) from operator_password_steps"
+                          + " where operator_id = ? and used_at is null")
+                  .param(operator.getId())
+                  .query(Integer.class)
+                  .single())
+          .isEqualTo(1);
+      long usable = 0;
+      for (String token : tokens) {
+        int answer = secondStep("/verify", token, "000000").andReturn().getResponse().getStatus();
+        if (answer == HttpStatus.UNPROCESSABLE_CONTENT.value()) {
+          usable++;
+        } else {
+          assertThat(answer).isEqualTo(HttpStatus.UNAUTHORIZED.value());
+        }
+      }
+      assertThat(usable).isEqualTo(1);
+    }
   }
 
   @Test
@@ -627,6 +752,220 @@ class OperatorSignInIT {
         .andExpect(status().isOk());
   }
 
+  @Test
+  void refresh_ofSessionStartedWithoutTheSecondStep_isRefusedAndEnded() throws Exception {
+    signInFirstTime();
+    // A row as code from before the second step writes it, during a rolling deploy or after a
+    // rollback: the mark column is left out (KAN-244).
+    UUID family = UUID.randomUUID();
+    String value = TestData.secret("", 43);
+    insertUnmarkedToken(family, value);
+
+    refresh(new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, value))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+    assertThat(actions()).endsWith("OPERATOR_REFRESH_WITHOUT_SECOND_STEP");
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from operator_refresh_tokens
+                    where family_id = ? and revoked_at is null
+                    """)
+                .param(family)
+                .query(Integer.class)
+                .single())
+        .isZero();
+    // The session that passed both steps is untouched.
+    refresh(lastSession).andExpect(status().isOk());
+  }
+
+  @Test
+  void refresh_ofTokenOlderCodeRotated_endsTheWholeSession() throws Exception {
+    signInFirstTime();
+    UUID family = familyOf(lastSession);
+    // Older code rotating a session started after both steps writes a row without the mark.
+    String value = TestData.secret("", 43);
+    insertUnmarkedToken(family, value);
+
+    refresh(new Cookie(OperatorSignInController.REFRESH_COOKIE_KEY, value))
+        .andExpect(status().isUnauthorized());
+
+    assertThat(actions()).endsWith("OPERATOR_REFRESH_WITHOUT_SECOND_STEP");
+    refresh(lastSession).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void refresh_afterTheSessionsFirstTokensAreCleanedUp_stillWorks() throws Exception {
+    signInFirstTime();
+    Cookie first = lastSession;
+    Cookie second = refreshCookie(refresh(first).andExpect(status().isOk()));
+    // The nightly cleanup removes the session's first token once it expires.
+    jdbc.sql("delete from operator_refresh_tokens where token_hash = ?")
+        .param(sha256(first.getValue()))
+        .update();
+
+    ResultActions refreshed = refresh(second).andExpect(status().isOk());
+
+    assertThat(claims(accessToken(refreshed.andReturn())).get("amr"))
+        .isEqualTo(List.of("pwd", "otp"));
+  }
+
+  @Test
+  void refresh_withoutConfirmedAuthenticator_isRefusedAndEnded() throws Exception {
+    signInFirstTime();
+    jdbc.sql("delete from operator_totp_enrolments where operator_id = ?")
+        .param(operator.getId())
+        .update();
+
+    refresh(lastSession)
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
+
+    assertThat(actions()).endsWith("OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR");
+    assertThat(
+            jdbc.sql(
+                    """
+                    select count(*) from operator_refresh_tokens
+                    where family_id = ? and revoked_at is null
+                    """)
+                .param(familyOf(lastSession))
+                .query(Integer.class)
+                .single())
+        .isZero();
+  }
+
+  private UUID familyOf(Cookie session) throws Exception {
+    return jdbc.sql("select family_id from operator_refresh_tokens where token_hash = ?")
+        .param(sha256(session.getValue()))
+        .query(UUID.class)
+        .single();
+  }
+
+  /** Writes a token the way code from before the second step does: without the mark column. */
+  private void insertUnmarkedToken(UUID family, String value) throws Exception {
+    jdbc.sql(
+            """
+            insert into operator_refresh_tokens (id, operator_id, family_id, token_hash, expires_at)
+            values (?, ?, ?, ?, ?)
+            """)
+        .params(
+            UUID.randomUUID(),
+            operator.getId(),
+            family,
+            sha256(value),
+            OffsetDateTime.now(ZoneOffset.UTC).plusHours(1))
+        .update();
+  }
+
+  @Test
+  void stepUp_freshCodeOpensSensitiveActionsWithoutTouchingTheSession() throws Exception {
+    AuthenticatorApp app = signInFirstTime();
+    String oldCode =
+        tokens
+            .issueForOperator(
+                operator.getId(),
+                OperatorRole.ADMIN.tokenRoles(),
+                Instant.now().minus(Duration.ofMinutes(6)))
+            .value();
+
+    resetSomeone(oldCode)
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("STEP_UP_REQUIRED"));
+
+    MvcResult stepped =
+        secondStep("/step-up", oldCode, app.nextCode()).andExpect(status().isOk()).andReturn();
+    assertThat(stepped.getResponse().getHeader("Set-Cookie")).isNull();
+    String fresh = accessToken(stepped);
+    assertThat(((Number) claims(fresh).get("auth_time")).longValue())
+        .isGreaterThan(Instant.now().minus(Duration.ofMinutes(1)).getEpochSecond());
+    // Past the security rules: the operator to reset does not exist.
+    resetSomeone(fresh).andExpect(status().isNotFound());
+    assertThat(actions()).contains("OPERATOR_STEPPED_UP");
+    refresh(lastSession).andExpect(status().isOk());
+  }
+
+  @Test
+  void stepUp_wrongCodeCounts_andPasswordStepTokenIsRefused() throws Exception {
+    signInFirstTime();
+    String signedIn =
+        tokens.issueForOperator(operator.getId(), OperatorRole.ADMIN.tokenRoles()).value();
+
+    secondStep("/step-up", signedIn, TestData.digits(6))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_SECOND_FACTOR_CODE"));
+    assertThat(failedLoginCount()).isOne();
+    assertThat(actions()).endsWith("OPERATOR_STEP_UP_FAILED");
+
+    String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/step-up", passwordStep, TestData.digits(6)).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void refresh_ofSessionWithUnknownStart_needsFreshCodeForSensitiveActions() throws Exception {
+    signInFirstTime();
+    // Older code wrote tokens without the session's start.
+    jdbc.sql("update operator_refresh_tokens set session_started_at = null where operator_id = ?")
+        .param(operator.getId())
+        .update();
+
+    String refreshed = accessToken(refresh(lastSession).andExpect(status().isOk()).andReturn());
+
+    assertThat(((Number) claims(refreshed).get("auth_time")).longValue()).isZero();
+    resetSomeone(refreshed)
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("STEP_UP_REQUIRED"));
+  }
+
+  @Test
+  void refresh_keepsTheSessionsCodeTimeAndReadsTheRoleAgain() throws Exception {
+    signInFirstTime();
+    Instant sessionStart = Instant.now().minus(Duration.ofMinutes(10));
+    jdbc.sql("update operator_refresh_tokens set session_started_at = ? where operator_id = ?")
+        .param(OffsetDateTime.ofInstant(sessionStart, ZoneOffset.UTC))
+        .param(operator.getId())
+        .update();
+    jdbc.sql("update platform_operators set role = 'SUPPORT' where id = ?")
+        .param(operator.getId())
+        .update();
+    Cookie second = refreshCookie(refresh(lastSession).andExpect(status().isOk()));
+    // The nightly cleanup removes the session's first token; the start stays with the others.
+    jdbc.sql("delete from operator_refresh_tokens where token_hash = ?")
+        .param(sha256(lastSession.getValue()))
+        .update();
+
+    String refreshed = accessToken(refresh(second).andExpect(status().isOk()).andReturn());
+
+    Map<?, ?> claims = claims(refreshed);
+    assertThat(((Number) claims.get("auth_time")).longValue())
+        .isEqualTo(sessionStart.getEpochSecond());
+    assertThat(claims.get("roles")).isEqualTo(List.of("OPERATOR", "OPERATOR_SUPPORT"));
+    mvc.perform(get("/api/v1/platform/plans").header("Authorization", bearer(refreshed)))
+        .andExpect(status().isOk());
+    mvc.perform(
+            post("/api/v1/platform/plans")
+                .with(csrf())
+                .header("Authorization", bearer(refreshed))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+  }
+
+  private ResultActions resetSomeone(String token) throws Exception {
+    return mvc.perform(
+        delete("/api/v1/platform/operators/{id}/totp", UUID.randomUUID())
+            .with(csrf())
+            .header("Authorization", bearer(token)));
+  }
+
+  private int failedLoginCount() {
+    return jdbc.sql("select failed_login_count from platform_operators where id = ?")
+        .param(operator.getId())
+        .query(Integer.class)
+        .single();
+  }
+
   private ResultActions login(String email, String password) throws Exception {
     return mvc.perform(
         post("%s/login".formatted(AUTH))
@@ -701,6 +1040,12 @@ class OperatorSignInIT {
 
   private Map<?, ?> claims(String token) {
     return json.readValue(Base64.getUrlDecoder().decode(token.split("\\.")[1]), Map.class);
+  }
+
+  private static String sha256(String value) throws NoSuchAlgorithmException {
+    return HexFormat.of()
+        .formatHex(
+            MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII)));
   }
 
   private List<String> actions() {
