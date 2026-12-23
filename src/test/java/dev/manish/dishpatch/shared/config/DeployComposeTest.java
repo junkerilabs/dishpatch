@@ -109,7 +109,7 @@ class DeployComposeTest {
         required);
     Set<String> listed = new TreeSet<>();
     collect(
-        Pattern.compile("(?m)^#?([A-Z][A-Z0-9_]*)="),
+        Pattern.compile("(?m)^([A-Z][A-Z0-9_]*)="),
         Files.readString(Path.of("deploy/.env.example")),
         listed);
 
