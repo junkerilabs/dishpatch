@@ -86,5 +86,6 @@ between the restore point and the newest row the original had.
 |---|---|---|---|---|---|---|
 | Dec 21, 2026 | Local load-test stack | Logical export of a seeded database | 192 KB export | pg_restore 0.6 s; application switched and ready in 61 s | none (export taken with the database quiet) | Row counts matched; the application served all 20 seeded locations from the restored database |
 
-The first row only proves the procedure: the data is tiny. The production-sized drill runs on the
+The first row only proves the procedure: the data is tiny. Each [launch rehearsal](launch-rehearsal.md)
+also restores staging from its export and times it there. The production-sized drill runs on the
 managed cluster once it exists, before launch, and its row goes here.
