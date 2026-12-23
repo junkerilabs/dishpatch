@@ -3634,6 +3634,171 @@
         "tags" : [ "coupon-controller" ]
       }
     },
+    "/api/v1/coupons/{couponId}/stats" : {
+      "get" : {
+        "operationId" : "getCouponStats",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "couponId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StatsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Count a coupon's uses and discounts",
+        "tags" : [ "coupon-report-controller" ]
+      }
+    },
+    "/api/v1/coupons/{couponId}/uses" : {
+      "get" : {
+        "operationId" : "listCouponUses",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "couponId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The next cursor of the last page; leave out for the first page",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The most uses on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsePage"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page a coupon's uses, newest first",
+        "tags" : [ "coupon-report-controller" ]
+      }
+    },
+    "/api/v1/coupons/{couponId}/uses/export" : {
+      "get" : {
+        "operationId" : "exportCouponUses",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "couponId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            },
+            "description" : "The CSV file"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Download a coupon's newest uses as CSV, at most 10000",
+        "tags" : [ "coupon-report-controller" ]
+      }
+    },
     "/api/v1/location-categories" : {
       "get" : {
         "operationId" : "listPublicLocationCategories",
@@ -11712,6 +11877,73 @@
         "tags" : [ "order-controller" ]
       }
     },
+    "/api/v1/orders/analytics" : {
+      "get" : {
+        "operationId" : "getOrderAnalytics",
+        "parameters" : [ {
+          "description" : "The first day, in each location's own time zone; 30 days up to the last if left out",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last day, at most 366 days after the first; today if left out",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderAnalyticsResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Count orders and sales per day at the caller's locations",
+        "tags" : [ "order-analytics-controller" ]
+      }
+    },
     "/api/v1/orders/lookup" : {
       "post" : {
         "operationId" : "lookUpGuestOrder",
@@ -12520,6 +12752,73 @@
           }
         },
         "summary" : "Finish an operator's sign-in with a recovery code",
+        "tags" : [ "operator-second-step-controller" ]
+      }
+    },
+    "/api/v1/platform/auth/totp/step-up" : {
+      "post" : {
+        "operationId" : "stepUpOperator",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Enter a fresh authenticator code before a sensitive platform action",
         "tags" : [ "operator-second-step-controller" ]
       }
     },
@@ -16490,6 +16789,17 @@
           }
         }
       },
+      "Amount" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          }
+        }
+      },
       "AnnouncementRequest" : {
         "type" : "object",
         "properties" : {
@@ -16930,7 +17240,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -16941,22 +17252,26 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
@@ -17061,7 +17376,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "itemId" ]
@@ -18146,7 +18462,8 @@
           "name" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "phone" : {
             "type" : "string",
@@ -19331,7 +19648,8 @@
           "city" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "countryCode" : {
             "type" : "string",
@@ -19342,25 +19660,77 @@
           "line1" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "line2" : {
             "type" : "string",
             "maxLength" : 200,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "postalCode" : {
             "type" : "string",
             "maxLength" : 20,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "region" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
+      },
+      "OrderAnalyticsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderDayResponse"
+            }
+          }
+        }
+      },
+      "OrderDayResponse" : {
+        "type" : "object",
+        "properties" : {
+          "cancelledAmount" : {
+            "type" : "string"
+          },
+          "cancelledOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "sales" : {
+            "type" : "string"
+          }
+        }
       },
       "OrderDeliveryRequest" : {
         "type" : "object",
@@ -19371,7 +19741,8 @@
           "instructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           },
           "latitude" : {
             "type" : "number",
@@ -19492,7 +19863,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           }
         },
         "required" : [ "itemId" ]
@@ -20069,7 +20441,8 @@
           "couponCode" : {
             "type" : "string",
             "maxLength" : 50,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
           },
           "delivery" : {
             "$ref" : "#/components/schemas/OrderDeliveryRequest"
@@ -20096,7 +20469,8 @@
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
           },
           "tip" : {
             "type" : "string"
@@ -22230,6 +22604,44 @@
           },
           "uploadUrl" : {
             "type" : "string"
+          }
+        }
+      },
+      "UsePage" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/UseResponse"
+            }
+          },
+          "next" : {
+            "type" : "string"
+          }
+        }
+      },
+      "UseResponse" : {
+        "type" : "object",
+        "properties" : {
+          "customerId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "discount" : {
+            "$ref" : "#/components/schemas/Amount"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "RESERVED", "USED", "RELEASED" ]
+          },
+          "usedAt" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }
       },

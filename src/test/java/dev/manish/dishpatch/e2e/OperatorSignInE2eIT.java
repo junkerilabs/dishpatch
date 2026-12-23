@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
@@ -23,7 +24,8 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   @Test
   void operator_signsInManagesPlansRefreshesAndSignsOut() {
     String email = TestData.email();
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
 
     operator.signInAsOperator(email, PASSWORD);
@@ -55,7 +57,8 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   @Test
   void passwordAlone_opensNoPlatformRoute() {
     String email = TestData.email();
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
 
     operator
