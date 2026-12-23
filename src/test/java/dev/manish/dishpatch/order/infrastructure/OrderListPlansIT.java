@@ -20,8 +20,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Checks that each shape of the order list (KAN-97), and the daily analytics (KAN-212), can be read
  * from an index, so a page or report stays fast however many orders a restaurant has. Sequential
- * scans are switched off for the check, so the planner shows which index serves the query. A list
- * shape's order picks its index even on an empty table; the analytics checks add orders first.
+ * scans are switched off for the check, so the planner shows which index serves the query. Each
+ * check first adds a busy restaurant's orders and gathers statistics, so the plan does not depend
+ * on what other tests left in the table.
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
@@ -33,8 +34,6 @@ class OrderListPlansIT {
        ORDER BY o.placed_at DESC, o.id DESC LIMIT 21
       """;
 
-  @Autowired private JdbcTemplate jdbc;
-  @Autowired private TransactionTemplate transaction;
   @Autowired private Flyway flyway;
 
   @ParameterizedTest(name = "{0}")
@@ -48,13 +47,16 @@ class OrderListPlansIT {
             + " | ix_orders_tenant_id_location_id_placed_at_id"
       })
   void eachListShape_readsFromItsIndex(String shape, String filter, String index) {
-    String where = filter == null ? "" : filter.formatted(UUID.randomUUID());
-    String sql = LIST.formatted(UUID.randomUUID(), where);
-
+    // On a table holding a row or two, whatever other tests left behind, the planner may take
+    // any of the indexes; with a busy restaurant's orders and fresh statistics it takes the one
+    // a real restaurant gets.
     List<String> plan =
-        transaction.execute(status -> {
-          jdbc.execute("SET LOCAL enable_seqscan = off");
-          return jdbc.queryForList(sql, String.class);
+        asBusyRestaurant((sql, tenant, location) -> {
+          String where =
+              filter == null
+                  ? ""
+                  : filter.formatted(shape.equals("a customer") ? UUID.randomUUID() : location);
+          return sql.queryForList(LIST.formatted(tenant, where), String.class);
         });
 
     assertThat(String.join("\n", plan)).as(shape).contains(index);
@@ -78,29 +80,39 @@ class OrderListPlansIT {
         "DAILY".equals(query)
             ? OrderAnalyticsQueries.DAILY
             : OrderAnalyticsQueries.LOCATIONS_WITH_ORDERS;
-    DataSource owner = flyway.getConfiguration().getDataSource();
-
     List<String> plan =
-        new TransactionTemplate(new DataSourceTransactionManager(owner))
-            .execute(status -> {
-              status.setRollbackOnly();
-              JdbcTemplate sql = new JdbcTemplate(owner);
-              UUID tenant = UUID.randomUUID();
-              UUID location = saveBusyRestaurant(sql, tenant);
-              sql.execute("ANALYZE orders");
-              sql.execute("SET LOCAL enable_seqscan = off");
-              return sql.queryForList(
-                  "EXPLAIN %s"
-                      .formatted(named)
-                      .replace(":zone", "'America/New_York'")
-                      .replace(":tenantId", "'%s'".formatted(tenant))
-                      .replace(":locationId", "'%s'".formatted(location))
-                      .replace(":fromInstant", "'2027-03-01T05:00:00Z'")
-                      .replace(":toInstant", "'2027-04-01T04:00:00Z'"),
-                  String.class);
-            });
+        asBusyRestaurant((sql, tenant, location) ->
+            sql.queryForList(
+                "EXPLAIN %s"
+                    .formatted(named)
+                    .replace(":zone", "'America/New_York'")
+                    .replace(":tenantId", "'%s'".formatted(tenant))
+                    .replace(":locationId", "'%s'".formatted(location))
+                    .replace(":fromInstant", "'2027-03-01T05:00:00Z'")
+                    .replace(":toInstant", "'2027-04-01T04:00:00Z'"),
+                String.class));
 
     assertThat(String.join("\n", plan)).as(shape).contains(index);
+  }
+
+  /** Reads a plan for a busy restaurant's orders, in a transaction that is rolled back. */
+  private List<String> asBusyRestaurant(PlanQuery query) {
+    DataSource owner = flyway.getConfiguration().getDataSource();
+    return new TransactionTemplate(new DataSourceTransactionManager(owner))
+        .execute(status -> {
+          status.setRollbackOnly();
+          JdbcTemplate sql = new JdbcTemplate(owner);
+          UUID tenant = UUID.randomUUID();
+          UUID location = saveBusyRestaurant(sql, tenant);
+          sql.execute("ANALYZE orders");
+          sql.execute("SET LOCAL enable_seqscan = off");
+          return query.plan(sql, tenant, location);
+        });
+  }
+
+  @FunctionalInterface
+  private interface PlanQuery {
+    List<String> plan(JdbcTemplate sql, UUID tenant, UUID location);
   }
 
   /** Saves a restaurant with eight locations and a thousand orders each; returns one location. */
