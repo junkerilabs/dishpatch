@@ -7,6 +7,8 @@ services:
   mosquitto:
     environment:
       MQTT_PLAIN_PRINTER_LISTENER: "true"
+      # Accounts for the plain port only, each with a password no TLS account uses (KAN-270).
+      MQTT_PLAIN_PRINTER_ACCOUNTS: ${MQTT_PLAIN_PRINTER_ACCOUNTS:-}
     ports:
       - "${MQTT_PLAIN_PRINTER_PORT:-1883}:1883"
     volumes:

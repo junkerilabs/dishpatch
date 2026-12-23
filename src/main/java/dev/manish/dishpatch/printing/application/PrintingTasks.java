@@ -84,6 +84,6 @@ public class PrintingTasks {
   OneTimeTask<PrintTask> printTask(OrderPrinter printer) {
     return Tasks.oneTime(PrintTask.TASK)
         .onFailure(SideEffectRetries.<PrintTask>retryThenKeep())
-        .execute((instance, context) -> printer.run(instance.getData()));
+        .execute((instance, context) -> printer.run(instance.getId(), instance.getData()));
   }
 }
