@@ -30,6 +30,15 @@ public interface PayableOrders {
   void markPaid(UUID orderId);
 
   /**
+   * Who cancelled an order, so the refund its cancellation sets off can be recorded as theirs
+   * (KAN-253).
+   *
+   * @param orderId the order
+   * @return the user who cancelled it, or empty when it is not cancelled or the system cancelled it
+   */
+  Optional<UUID> cancelledBy(UUID orderId);
+
+  /**
    * An order's stored amounts and lines, for working out a refund (KAN-117). Refunds still waiting
    * on the provider are not counted here; the payment module adds them.
    *

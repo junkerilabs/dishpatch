@@ -12,6 +12,8 @@ import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Wires printing requests and the print task. The task depends only on {@link OrderPrinter}, never
@@ -52,6 +54,8 @@ public class PrintingTasks {
    * @param jobs the print job history
    * @param brokers picks the broker for a location
    * @param clock the time source
+   * @param transactions saves a new claim code in a transaction of its own
+   * @param passwordEncoder hashes a new claim code before it is saved
    * @return the runner
    */
   @Bean
@@ -62,8 +66,11 @@ public class PrintingTasks {
       PrinterRepository printers,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
-      Clock clock) {
-    return new OrderPrinter(orders, locations, settings, printers, jobs, brokers, clock);
+      Clock clock,
+      PlatformTransactionManager transactions,
+      PasswordEncoder passwordEncoder) {
+    return new OrderPrinter(
+        orders, locations, settings, printers, jobs, brokers, clock, transactions, passwordEncoder);
   }
 
   /**
@@ -77,6 +84,6 @@ public class PrintingTasks {
   OneTimeTask<PrintTask> printTask(OrderPrinter printer) {
     return Tasks.oneTime(PrintTask.TASK)
         .onFailure(SideEffectRetries.<PrintTask>retryThenKeep())
-        .execute((instance, context) -> printer.run(instance.getData()));
+        .execute((instance, context) -> printer.run(instance.getId(), instance.getData()));
   }
 }

@@ -133,7 +133,9 @@ public class Payment extends TenantOwnedEntity {
 
   /**
    * Flags the payment for staff, such as when the provider's report does not match the order or the
-   * customer disputed it. The first flag is kept, so a repeat changes nothing.
+   * customer disputed it. The first flag is kept, so a repeat changes nothing, and the same report
+   * arriving again after staff resolved it does not reopen it (KAN-257): only a different reason
+   * reopens a resolved flag.
    *
    * @param reason why, in words for staff
    * @param at when it was found
@@ -141,7 +143,8 @@ public class Payment extends TenantOwnedEntity {
    */
   public boolean flag(String reason, Instant at) {
     requireReason(reason);
-    if (hasOpenFlag()) {
+    if (hasOpenFlag() || reason.equals(flagReason)) {
+      // Already open, or the same report staff already resolved: neither reopens (KAN-257).
       return false;
     }
     this.flagReason = reason;
@@ -175,6 +178,10 @@ public class Payment extends TenantOwnedEntity {
    */
   public boolean flagDispute(String reason, Instant at) {
     if (!hasOpenFlag()) {
+      if (flagReason != null && flagReason.startsWith(reason)) {
+        // The same dispute staff already resolved does not reopen the flag (KAN-257).
+        return false;
+      }
       return flag(reason, at);
     }
     if (flagReason.startsWith(reason)) {

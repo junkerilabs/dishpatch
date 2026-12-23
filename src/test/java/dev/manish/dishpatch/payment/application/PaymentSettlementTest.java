@@ -43,12 +43,14 @@ class PaymentSettlementTest {
   private final UUID locationId = UUID.randomUUID();
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final PayableOrders orders = mock(PayableOrders.class);
+  private final RefundRequests refunds = mock(RefundRequests.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private static final Instant NOW = Instant.parse("2026-12-21T10:30:00Z");
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final PaymentSettlement settlement =
-      new PaymentSettlement(payments, orders, events, meters, Clock.fixed(NOW, ZoneOffset.UTC));
+      new PaymentSettlement(
+          payments, orders, refunds, events, meters, Clock.fixed(NOW, ZoneOffset.UTC));
   private Payment payment;
   private TenantContext.Scope tenant;
 
@@ -129,8 +131,26 @@ class PaymentSettlementTest {
   }
 
   @Test
-  void successForCancelledOrders_isFlaggedForRefund_andTheOrderStaysCancelled() {
-    order(OrderStatus.CANCELLED, false);
+  void successForCancelledOrders_recordsTheMoney_andGivesItBackInFull() {
+    order(OrderStatus.CANCELLED, true);
+    when(refunds.refundCancelled(orderId)).thenReturn(Optional.of(mock(RefundView.class)));
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.REFUNDED);
+
+    assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(payment.getFlagReason()).isEmpty();
+    verify(orders).markPaid(orderId);
+    verify(refunds).refundCancelled(orderId);
+    AuditEvent event = audited();
+    assertThat(event.action()).isEqualTo("PAYMENT_REFUNDED_AFTER_CANCEL");
+    assertThat(event.outcome()).isEqualTo(AuditEvent.Outcome.SUCCESS);
+  }
+
+  @Test
+  void successForOrdersTheSystemCancelled_isFlaggedForStaff_andTheOrderStaysCancelled() {
+    order(OrderStatus.CANCELLED, true);
+    when(refunds.refundCancelled(orderId)).thenReturn(Optional.empty());
 
     assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
         .isEqualTo(Settlement.FLAGGED);
@@ -138,8 +158,22 @@ class PaymentSettlementTest {
     assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
     assertThat(payment.getFlagReason()).contains(PaymentSettlement.CANCELLED_BEFORE_PAYMENT);
     assertThat(payment.getFlaggedAt()).contains(NOW);
-    verify(orders, never()).markPaid(any());
+    verify(orders).markPaid(orderId);
     assertThat(audited().action()).isEqualTo("PAYMENT_FLAGGED");
+  }
+
+  @Test
+  void repeatedSuccessForCancelledOrders_changesNothingMore() {
+    payment.update(PaymentStatus.SUCCEEDED);
+    order(OrderStatus.CANCELLED, false);
+
+    assertThat(settlement.settle(report(PaymentStatus.SUCCEEDED, 250, orderId)))
+        .isEqualTo(Settlement.UNCHANGED);
+
+    assertThat(payment.getFlagReason()).isEmpty();
+    verify(orders, never()).markPaid(any());
+    verify(refunds, never()).refundCancelled(any());
+    verify(events, never()).publishEvent(any(AuditEvent.class));
   }
 
   @Test

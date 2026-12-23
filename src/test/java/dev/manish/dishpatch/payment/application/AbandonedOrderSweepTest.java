@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -240,12 +239,49 @@ class AbandonedOrderSweepTest {
   }
 
   @Test
-  void otherErrors_stopTheRun() {
-    PayableOrder order = due(location);
-    when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID))
-        .thenThrow(new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "gone"));
+  void anUnexpectedErrorOnOneOrder_leavesAndDefersIt_andTheRestStillRun() {
+    PayableOrder broken = due(location);
+    PayableOrder fine = due(location);
+    when(payments.findFirstByOrderIdOrderByAttemptDesc(broken.id()))
+        .thenThrow(new IllegalStateException("boom"));
+    when(orders.cancelUnpaid(fine.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
 
-    assertThatThrownBy(sweep::sweep).isInstanceOf(DomainException.class);
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
+
+    // The failing order is put back with backoff, not left at the head of the next batch.
+    verify(orders)
+        .deferAbandonedCheck(
+            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL);
+  }
+
+  @Test
+  void aDomainErrorOnOneOrder_isIsolatedTheSameWay() {
+    PayableOrder broken = due(location);
+    PayableOrder fine = due(location);
+    when(orders.cancelUnpaid(broken.id(), AbandonedOrderSweep.NEVER_PAID))
+        .thenThrow(new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "gone"));
+    when(orders.cancelUnpaid(fine.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
+    verify(orders)
+        .deferAbandonedCheck(
+            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL);
+  }
+
+  @Test
+  void aDeferralFailure_doesNotStopTheBatchEither() {
+    PayableOrder stuck = due(location);
+    PayableOrder fine = due(location);
+    stored(stuck, PaymentStatus.SUCCEEDED);
+    when(orders.deferAbandonedCheck(
+            stuck.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL))
+        .thenThrow(new IllegalStateException("database down"));
+    when(orders.cancelUnpaid(fine.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
   }
 
   private PayableOrder due(UUID locationId) {

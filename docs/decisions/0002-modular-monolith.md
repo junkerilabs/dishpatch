@@ -24,7 +24,7 @@ of these modules, and nothing else:
 | --- | --- |
 | `platform` | operator accounts, tenants, plans and billing state, Dishpatch fee tiers and processing rates |
 | `identity` | users, roles, sign-in, tokens, password reset |
-| `location` | locations, business hours, holidays, delivery radius, settings |
+| `location` | locations, business hours, holidays, delivery radius, settings, fee payer |
 | `menu` | categories, items, modifiers, availability, images |
 | `cart` | cart validation and pricing preview |
 | `pricing` | the single pricing component: subtotal, tax, tips, fees, discounts |
@@ -88,7 +88,7 @@ the graph must stay free of cycles:
 | `shared` | (nothing) |
 | `identity` | (nothing) |
 | `platform` | `identity`, `pricing` |
-| `location` | `identity`, `platform` |
+| `location` | `identity`, `platform`, `pricing` |
 | `menu` | `location` |
 | `pricing` | (nothing; a pure calculator fed by its callers) |
 | `coupon` | `location` |

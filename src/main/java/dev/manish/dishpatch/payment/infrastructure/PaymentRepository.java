@@ -4,8 +4,10 @@ import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
@@ -45,6 +47,15 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
    * @return the attempt with the highest number, or empty when the order has none
    */
   Optional<Payment> findFirstByOrderIdOrderByAttemptDesc(UUID orderId);
+
+  /**
+   * An order's attempts, oldest first, so a cancelled order's live ones can all be cancelled.
+   *
+   * @param orderId the order
+   * @param limit the most to return
+   * @return the attempts
+   */
+  List<Payment> findByOrderIdOrderByAttemptAsc(UUID orderId, Limit limit);
 
   /**
    * An order's newest succeeded payment, without a lock, for a refund preview.

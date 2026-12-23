@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.application.OperatorSignInService;
 import dev.manish.dishpatch.identity.application.OperatorSignInService.ConfirmedSignIn;
 import dev.manish.dishpatch.identity.application.OperatorSignInService.RecoveredSignIn;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
+import dev.manish.dishpatch.shared.security.IssuedAccessToken;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -131,6 +132,31 @@ public class OperatorSecondStepController {
   }
 
   /**
+   * Checks a fresh authenticator code from a signed-in operator, which sensitive platform actions
+   * such as inviting an owner need within the last few minutes (KAN-242). The session and its
+   * refresh cookie stay as they are.
+   *
+   * @param token the signed-in operator's token
+   * @param request the code from the app
+   * @return an access token that shows the code was just entered
+   */
+  @PostMapping(SECOND_STEP_PATH + "/step-up")
+  @PreAuthorize("hasRole('OPERATOR')")
+  @Operation(
+      operationId = "stepUpOperator",
+      summary = "Enter a fresh authenticator code before a sensitive platform action")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content = @Content(schema = @Schema(implementation = TokenResponse.class)))
+  @RateLimitedResponse
+  public TokenResponse stepUp(
+      @AuthenticationPrincipal Jwt token, @Valid @RequestBody CodeRequest request) {
+    IssuedAccessToken stepped = signIns.stepUp(operatorId(token), request.code());
+    return new TokenResponse(stepped.value(), "Bearer", stepped.expiresAt());
+  }
+
+  /**
    * Uses a recovery code in place of the authenticator and starts the session.
    *
    * @param token the password step's token
@@ -169,7 +195,7 @@ public class OperatorSecondStepController {
    * @return no content
    */
   @DeleteMapping("/api/v1/platform/operators/{operatorId}/totp")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(
       operationId = "resetOperatorAuthenticator",
       summary = "Reset another operator's authenticator app")

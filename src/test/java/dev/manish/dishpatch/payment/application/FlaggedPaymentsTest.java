@@ -95,6 +95,26 @@ class FlaggedPaymentsTest {
     assertThat(payment.getFlagResolution()).isEmpty();
   }
 
+  @Test
+  void theSameReportAfterResolution_doesNotReopenThePayment() {
+    Payment payment = flagged(locationId);
+    payment.resolveFlag("Done", manager.userId(), NOW);
+
+    assertThat(payment.flag("Amount mismatch", NOW.plusSeconds(60))).isFalse();
+    assertThat(payment.hasOpenFlag()).isFalse();
+    assertThat(payment.getFlagResolution()).contains("Done");
+  }
+
+  @Test
+  void theSameDisputeAfterResolution_doesNotReopenThePayment() {
+    Payment payment = flagged(locationId);
+    payment.flagDispute("Disputed by the customer", NOW);
+    payment.resolveFlag("Done", manager.userId(), NOW);
+
+    assertThat(payment.flagDispute("Disputed by the customer", NOW.plusSeconds(60))).isFalse();
+    assertThat(payment.hasOpenFlag()).isFalse();
+  }
+
   private Payment flagged(UUID location) {
     Payment payment =
         Payment.stripe(

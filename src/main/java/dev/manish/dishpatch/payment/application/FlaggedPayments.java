@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * The flagged-payments queue for staff (KAN-257): payments whose provider report did not match, was
  * disputed, or arrived after cancellation, with why and how long they have waited. Managers see
  * their own locations, owners everywhere. Resolving records who dealt with it and how, and is
- * audited; a new flag on the same payment reopens it.
+ * audited; a new flag with a different reason reopens it, while the same report again does not.
  */
 @Service
 public class FlaggedPayments {
