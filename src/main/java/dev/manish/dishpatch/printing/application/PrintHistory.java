@@ -33,6 +33,6 @@ public class PrintHistory {
    */
   @Transactional(readOnly = true)
   public Page<PrintJob> forOrder(UUID locationId, UUID orderId, Pageable pageable) {
-    return jobs.findByLocationIdAndOrderId(locationId, orderId, pageable);
+    return jobs.findByLocationIdAndOrderIdAndOutcomeIsNotNull(locationId, orderId, pageable);
   }
 }

@@ -143,6 +143,10 @@ dishpatch:
       browser-key: ${GOOGLE_MAPS_BROWSER_KEY:}
       # How long a stored lookup is reused and kept; Google's terms allow at most 30 days.
       stored-answer-lifetime: 30d
+    fees:
+      # Whether operators may set option 3, where the customer pays the service fee and a credit
+      # card surcharge (KAN-228, KAN-238). Off by default; turning it off changes no location.
+      customer-pays-all-enabled: ${FEES_CUSTOMER_PAYS_ALL_ENABLED:false}
   database:
     # Statements that run at least this long are logged with their duration, without parameters.
     slow-query-threshold: ${DATABASE_SLOW_QUERY_THRESHOLD:500ms}
@@ -239,6 +243,35 @@ dishpatch:
         path: /api/v1/locations/*/orders
         capacity: ${RATE_LIMIT_ORDER_CREATE:10}
         period: 1m
+      # Adding a printer prints a claim code on it, and a claim tries a code (KAN-269): few of each,
+      # so nobody can fill a printer they don't have with codes or work through the codes.
+      - name: printer-add
+        method: POST
+        path: /api/v1/locations/*/printers
+        capacity: ${RATE_LIMIT_PRINTER_ADD:10}
+        period: 1h
+      - name: printer-claim-code
+        method: POST
+        path: /api/v1/locations/*/printers/*/claim-code
+        capacity: ${RATE_LIMIT_PRINTER_CLAIM_CODE:10}
+        period: 1h
+      - name: printer-claim
+        method: POST
+        path: /api/v1/locations/*/printers/*/claim
+        capacity: ${RATE_LIMIT_PRINTER_CLAIM:20}
+        period: 1h
+      # Guests checking an order (KAN-208): a wrong number and email pair answers 404, so this keeps
+      # anyone from guessing pairs.
+      - name: guest-order-lookup
+        method: POST
+        path: /api/v1/orders/lookup
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LOOKUP:10}
+        period: 15m
+      - name: guest-order-link
+        method: GET
+        path: /api/v1/orders/lookup/*
+        capacity: ${RATE_LIMIT_GUEST_ORDER_LINK:30}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
@@ -314,6 +347,11 @@ dishpatch:
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
 
+  order-emails:
+    # The web app page where a guest opens their order; a guest's confirmation email links to it
+    # with ?token=... (KAN-105, KAN-208).
+    guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
+
   abandoned-orders:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in
     # the legacy system. Each run checks at most batch-size orders per restaurant.
@@ -344,14 +382,11 @@ dishpatch:
       oauth-redirect-url: ${STRIPE_OAUTH_REDIRECT_URL:http://localhost:5173/settings/payments/connected}
       # How long the owner has to finish on Stripe's page; the state is refused after it.
       oauth-state-lifetime: ${STRIPE_OAUTH_STATE_LIFETIME:PT15M}
-    # Calls to Stripe through each location's own account (KAN-110). The SDK retries a call that
+    # Every call to Stripe goes through the platform's client (KAN-215). The SDK retries a call that
     # failed on the network with the same idempotency key, so a charge is never taken twice.
     connect-timeout: 5s
     read-timeout: 30s
     max-network-retries: 2
-    # A location's client is rebuilt from its saved key at least this often, so a key changed on
-    # another instance takes effect within this time; this instance drops it at once.
-    client-ttl: 5m
 
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.
@@ -525,6 +560,18 @@ spring:
     activate:
       on-profile: local
     import: optional:file:.env[.properties]
+
+---
+# Demo data for local development (KAN-27): `-Dspring-boot.run.profiles=local,seed` makes one tenant,
+# location, menu and a user per role on startup when they are missing; every demo user signs in with
+# DISHPATCH_SEED_PASSWORD. It refuses to run with the prod profile.
+spring:
+  config:
+    activate:
+      on-profile: seed
+dishpatch:
+  seed:
+    password: ${DISHPATCH_SEED_PASSWORD:}
 
 ---
 # Staging and production (the container image turns this profile on). The database settings have

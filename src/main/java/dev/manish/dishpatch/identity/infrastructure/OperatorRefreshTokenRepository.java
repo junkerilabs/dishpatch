@@ -31,6 +31,37 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<OperatorRefreshToken> findLockedByTokenHash(String tokenHash);
 
   /**
+   * The operator of a token written without the second-step mark, by code from before that step
+   * (KAN-244).
+   *
+   * @param tokenHash the SHA-256 hash, in hex
+   * @return the operator, or empty for a marked or unknown token
+   */
+  @Query(
+      """
+      select t.operatorId from OperatorRefreshToken t
+      where t.tokenHash = :tokenHash and t.secondStepPassed = false
+      """)
+  Optional<UUID> findOperatorIdOfUnmarkedToken(String tokenHash);
+
+  /**
+   * When a family's session started, as its tokens carry it (KAN-242).
+   *
+   * @param familyId the family
+   * @return the start, or empty for an unknown family or one written by older code
+   */
+  @Query("select max(t.sessionStartedAt) from OperatorRefreshToken t where t.familyId = :familyId")
+  Optional<Instant> findSessionStartOfFamily(UUID familyId);
+
+  /**
+   * Whether a family has any token yet, which tells a rotation from a new session.
+   *
+   * @param familyId the family
+   * @return true once the family's first token is stored
+   */
+  boolean existsByFamilyId(UUID familyId);
+
+  /**
    * Revokes every live token in a family.
    *
    * @param familyId the family

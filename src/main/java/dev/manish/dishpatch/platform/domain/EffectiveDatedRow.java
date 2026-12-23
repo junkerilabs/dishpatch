@@ -97,7 +97,16 @@ public abstract class EffectiveDatedRow extends AuditedEntity {
     return version;
   }
 
-  private static Instant notPast(Instant effectiveFrom, Instant now) {
+  /**
+   * Refuses a start that has passed, so a row already in effect is never set again.
+   *
+   * @param effectiveFrom when the row would start
+   * @param now the current time
+   * @return the start
+   * @throws DomainException with {@link PlatformFeeErrorCode#FEE_EFFECTIVE_DATE_PAST} for a start
+   *     before now
+   */
+  public static Instant notPast(Instant effectiveFrom, Instant now) {
     Objects.requireNonNull(effectiveFrom, "effectiveFrom");
     if (effectiveFrom.isBefore(now)) {
       throw new DomainException(

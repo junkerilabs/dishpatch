@@ -74,6 +74,7 @@ public class LocationBillingController {
    * @return the billing after the change
    */
   @PutMapping
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @SuppressWarnings("try") // the scope binds the tenant for the call inside it
   @Operation(operationId = "setLocationBilling", summary = "Set a location's billing")
   @ApiResponse(responseCode = "200", description = "OK")

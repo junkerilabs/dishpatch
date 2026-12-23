@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.util.Map;
@@ -23,7 +24,8 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   @Test
   void operator_signsInManagesPlansRefreshesAndSignsOut() {
     String email = TestData.email();
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
 
     operator.signInAsOperator(email, PASSWORD);
@@ -56,7 +58,8 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   void operator_regeneratesRecoveryCodesAndColleagueUnlocks() {
     String email = TestData.email();
     var saved =
-        operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+        operators.saveAndFlush(
+            new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
     operator.signInAsOperator(email, PASSWORD);
 
@@ -78,9 +81,45 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void operator_disabledByColleagueCannotActWithTheTokenTheyHold() {
+    String email = TestData.email();
+    var saved =
+        operators.saveAndFlush(
+            new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
+    String colleagueEmail = TestData.email();
+    final var colleagueSaved =
+        operators.saveAndFlush(
+            new Operator(
+                colleagueEmail, passwordEncoder.encode(PASSWORD), "Colin", OperatorRole.ADMIN));
+    ApiSession operator = browser(newTenant());
+    operator.signInAsOperator(email, PASSWORD);
+    ApiSession colleague = browser(newTenant());
+    colleague.signInAsOperator(colleagueEmail, PASSWORD);
+
+    colleague
+        .post("/api/v1/platform/operators/%s/disable".formatted(saved.getId()), null)
+        .expectStatus()
+        .isNoContent();
+
+    // The disabled operator's access token still has minutes left, but acting on the colleague
+    // with it is refused, and the colleague is untouched (KAN-248).
+    operator
+        .post("/api/v1/platform/operators/%s/disable".formatted(colleagueSaved.getId()), null)
+        .expectStatus()
+        .isForbidden();
+    operator
+        .post("/api/v1/platform/operators/%s/unlock".formatted(colleagueSaved.getId()), null)
+        .expectStatus()
+        .isForbidden();
+    colleague.get("/api/v1/platform/plans").expectStatus().isOk();
+    operator.post("/api/v1/platform/auth/refresh", null).expectStatus().isUnauthorized();
+  }
+
+  @Test
   void passwordAlone_opensNoPlatformRoute() {
     String email = TestData.email();
-    operators.saveAndFlush(new Operator(email, passwordEncoder.encode(PASSWORD), "Olga"));
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
     ApiSession operator = browser(newTenant());
 
     operator

@@ -25,7 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Platform operator lifecycle controls (KAN-248) and recovery-code regeneration (KAN-247). Every
  * endpoint needs a fully signed-in operator; the security configuration requires both factors on
- * these routes, and actions that could take over or lock out an account cannot be done to oneself.
+ * these routes. Acting on another operator needs an administrator who entered a code recently
+ * (KAN-242), like resetting their authenticator, and actions that could take over or lock out an
+ * account cannot be done to oneself.
  */
 @RestController
 public class OperatorLifecycleController {
@@ -92,7 +94,7 @@ public class OperatorLifecycleController {
    * @return no content
    */
   @PostMapping("/api/v1/platform/operators/{operatorId}/password-reset")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "resetOperatorPassword", summary = "Reset another operator's password")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> resetPassword(
@@ -111,7 +113,7 @@ public class OperatorLifecycleController {
    * @return no content
    */
   @PostMapping("/api/v1/platform/operators/{operatorId}/disable")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "disableOperator", summary = "Disable another operator")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> disable(
@@ -128,7 +130,7 @@ public class OperatorLifecycleController {
    * @return no content
    */
   @PostMapping("/api/v1/platform/operators/{operatorId}/enable")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "enableOperator", summary = "Re-enable a disabled operator")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> enable(
@@ -145,7 +147,7 @@ public class OperatorLifecycleController {
    * @return no content
    */
   @PostMapping("/api/v1/platform/operators/{operatorId}/revoke-sessions")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "revokeOperatorSessions", summary = "End every session of an operator")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> revokeSessions(
@@ -163,7 +165,7 @@ public class OperatorLifecycleController {
    * @return no content
    */
   @PostMapping("/api/v1/platform/operators/{operatorId}/unlock")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "unlockOperator", summary = "Unlock another operator")
   @ApiResponse(responseCode = "204", description = "No Content")
   public ResponseEntity<Void> unlock(

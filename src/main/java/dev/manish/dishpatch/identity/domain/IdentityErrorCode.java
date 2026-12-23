@@ -66,7 +66,13 @@ public enum IdentityErrorCode implements ErrorCode {
 
   /** An operator tried a lifecycle action on their own account that another operator must do. */
   OPERATOR_SELF_ACTION_NOT_ALLOWED(
-      HttpStatus.FORBIDDEN, "Another operator must do this for your account");
+      HttpStatus.FORBIDDEN, "Another operator must do this for your account"),
+
+  /**
+   * The acting operator is no longer active, so a token issued before they were disabled does not
+   * let them act on operators (KAN-248).
+   */
+  OPERATOR_NOT_ACTIVE(HttpStatus.FORBIDDEN, "Operator account is not active");
 
   private final HttpStatus status;
   private final String title;
