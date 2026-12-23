@@ -9,6 +9,7 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.EnumSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -143,6 +144,8 @@ class OrderStatusPropertiesTest {
             PaymentMethod.CASH_ON_PICKUP,
             placed.taxRate(),
             placed.breakdown(),
+            OrderFixtures.noFees(placed.breakdown(), PaymentMethod.CASH_ON_PICKUP),
+            Optional.empty(),
             placed.lines(),
             placed.coupon(),
             placed.specialInstructions(),

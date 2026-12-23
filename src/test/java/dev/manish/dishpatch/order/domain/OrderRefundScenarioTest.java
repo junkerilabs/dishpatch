@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderPricing;
@@ -99,6 +100,8 @@ class OrderRefundScenarioTest {
         method,
         BigDecimal.ZERO,
         priced.breakdown(),
+        OrderFixtures.noFees(priced.breakdown(), method),
+        Optional.empty(),
         List.of(
             new NewOrderLine(
                 UUID.randomUUID(), "Meal", total.amount(), List.of(), "", priced.lines().get(0))),
