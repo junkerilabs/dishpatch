@@ -41,6 +41,11 @@ class StripePayloadRedactorTest {
             + "\"payouts_enabled\":false,\"details_submitted\":true,"
             + "\"email\":\"owner@example.org\",\"requirements\":{\"past_due\":[],"
             + "\"currently_due\":[\"external_account\"]}}",
+        "charge.updated | {\"id\":\"ch_1\",\"object\":\"charge\",\"payment_intent\":\"pi_1\","
+            + "\"amount\":4000,\"currency\":\"usd\",\"application_fee\":\"fee_1\","
+            + "\"balance_transaction\":\"txn_1\",\"billing_details\":{\"name\":\"Ana\"}}",
+        "application_fee.created | {\"id\":\"fee_1\",\"object\":\"application_fee\","
+            + "\"charge\":\"ch_1\",\"amount\":100,\"currency\":\"usd\"}",
         "account.application.deauthorized | {\"id\":\"ca_1\",\"object\":\"application\"}"
       })
   void redact_keepsEverythingTheHandlersRead(String type, String object) {
