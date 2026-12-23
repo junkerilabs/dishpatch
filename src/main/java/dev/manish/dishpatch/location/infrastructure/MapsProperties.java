@@ -21,6 +21,8 @@ import org.springframework.validation.annotation.Validated;
  * @param dailyTenantBudget the most Google lookups one restaurant may spend in a day (KAN-266);
  *     stored answers are free and do not count
  * @param dailyGlobalBudget the most Google lookups every restaurant together may spend in a day
+ * @param dailyCallerBudget the most Google lookups one caller may spend at one restaurant in a day,
+ *     so random addresses from one visitor cannot exhaust the restaurant's budget
  */
 @Validated
 @ConfigurationProperties("dishpatch.location.maps")
@@ -30,7 +32,8 @@ public record MapsProperties(
     @NotNull @DurationMin(minutes = 1) @DurationMax(days = 30) @DefaultValue("30d")
         Duration storedAnswerLifetime,
     @Positive @DefaultValue("1000") int dailyTenantBudget,
-    @Positive @DefaultValue("10000") int dailyGlobalBudget) {
+    @Positive @DefaultValue("10000") int dailyGlobalBudget,
+    @Positive @DefaultValue("50") int dailyCallerBudget) {
 
   /**
    * Whether addresses can be looked up.

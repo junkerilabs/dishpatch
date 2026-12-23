@@ -7,16 +7,24 @@ import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * Finds where an address is. Answers are stored per restaurant, keyed by the normalized address, so
@@ -96,10 +104,38 @@ public class Geocoder {
    */
   private void reserveBudget(Instant now) {
     LocalDate day = LocalDate.ofInstant(now, ZoneOffset.UTC);
+    String callerHash = callerHash();
     try {
-      budget.reserve(day);
+      budget.reserve(day, callerHash);
     } catch (DataIntegrityViolationException firstOfTheDay) {
-      budget.reserve(day);
+      budget.reserve(day, callerHash);
+    }
+  }
+
+  /**
+   * Who is asking, for the per-caller budget (KAN-266): the signed-in user when there is one, so
+   * signing in does not reset the count by changing address, otherwise the client address Tomcat's
+   * remote IP valve settled on, as the rate limits key on. Outside a request it is the system
+   * itself. Only the SHA-256 hash is kept, never the address.
+   */
+  static String callerHash() {
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    String who;
+    if (caller != null && caller.isAuthenticated() && !"anonymousUser".equals(caller.getName())) {
+      who = "user:" + caller.getName();
+    } else if (RequestContextHolder.getRequestAttributes()
+        instanceof ServletRequestAttributes attributes) {
+      who = "ip:" + attributes.getRequest().getRemoteAddr();
+    } else {
+      who = "system";
+    }
+    try {
+      return HexFormat.of()
+          .formatHex(
+              MessageDigest.getInstance("SHA-256").digest(who.getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+      // Every Java platform must provide SHA-256.
+      throw new IllegalStateException("SHA-256 is not available", e);
     }
   }
 

@@ -22,9 +22,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 class GeocoderTest {
 
@@ -68,7 +74,7 @@ class GeocoderTest {
 
     assertThat(geocoder.locate("1 Main St, New York")).contains(AT);
     verify(google, never()).lookUp(any());
-    verify(budget, never()).reserve(any());
+    verify(budget, never()).reserve(any(), any());
   }
 
   @Test
@@ -122,7 +128,7 @@ class GeocoderTest {
     willThrow(
             new DomainException(LocationErrorCode.MAPS_BUDGET_EXHAUSTED, "Today's budget is spent"))
         .given(budget)
-        .reserve(any());
+        .reserve(any(), any());
 
     assertThatThrownBy(() -> geocoder.locate(KEY))
         .isInstanceOfSatisfying(
@@ -145,12 +151,38 @@ class GeocoderTest {
     verify(stored, never()).saveAndFlush(any());
   }
 
+  @AfterEach
+  void clearCaller() {
+    SecurityContextHolder.clearContext();
+    RequestContextHolder.resetRequestAttributes();
+  }
+
+  @Test
+  void callerHash_keysOnTheClientAddress_thenTheSignedInUser() {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setRemoteAddr("203.0.113.7");
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    String visitor = Geocoder.callerHash();
+    assertThat(visitor).matches("[0-9a-f]{64}").doesNotContain("203");
+
+    request.setRemoteAddr("203.0.113.8");
+    assertThat(Geocoder.callerHash()).isNotEqualTo(visitor);
+
+    // Signing in keys on the user, so a new address does not reset the caller's budget.
+    SecurityContextHolder.getContext()
+        .setAuthentication(
+            new UsernamePasswordAuthenticationToken("user-1", null, java.util.List.of()));
+    String signedIn = Geocoder.callerHash();
+    request.setRemoteAddr("203.0.113.9");
+    assertThat(Geocoder.callerHash()).isEqualTo(signedIn).isNotEqualTo(visitor);
+  }
+
   private Geocoder geocoder(String serverKey) {
     return new Geocoder(
         stored,
         google,
         budget,
-        new MapsProperties(serverKey, null, Duration.ofDays(30), 1000, 10000),
+        new MapsProperties(serverKey, null, Duration.ofDays(30), 1000, 10000, 50),
         Clock.fixed(NOW, ZoneOffset.UTC));
   }
 }

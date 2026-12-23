@@ -173,7 +173,7 @@ public record OrderResponse(
    *
    * @param currency the ISO 4217 code
    * @param subtotal the lines before discounts
-   * @param discount what the coupon took off
+   * @param discount what the coupon and the loyalty reward or points took off
    * @param tax the tax
    * @param serviceFee the location's service fee
    * @param deliveryFee the delivery fee

@@ -1,0 +1,9 @@
+Hi [(${name})],
+
+[# th:if="${disconnected}"]Your Stripe account was disconnected, so [(${location})] can no longer take card payments online.[/][# th:unless="${disconnected}"]Stripe has paused card payments for [(${location})], usually because it needs more information about your business.[/]
+
+Online card checkout is turned off until card payments work again. Cash orders still go through.
+
+[# th:if="${disconnected}"]To take card payments again, connect a Stripe account in your payment settings.[/][# th:unless="${disconnected}"]Sign in to your Stripe Dashboard to see what Stripe needs. Card checkout turns back on by itself once Stripe allows payments again.[/]
+
+[(${brandName})]

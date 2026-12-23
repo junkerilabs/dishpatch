@@ -1,145 +1,106 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import com.stripe.StripeClient;
-import dev.manish.dishpatch.location.IntegrationCredentials;
-import dev.manish.dishpatch.location.IntegrationSettingsChanged;
-import dev.manish.dishpatch.location.LocationIntegrations;
+import com.stripe.net.RequestOptions;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.PaymentAccount;
 import dev.manish.dishpatch.shared.error.DomainException;
-import dev.manish.dishpatch.shared.integration.IntegrationProvider;
-import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.function.Predicate;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * One Stripe client per location, built from that location's own decrypted secret key (KAN-110).
- * There is no platform-wide key. A {@link StripeClient} is thread-safe, so each is cached briefly
- * with Caffeine and dropped when the location's settings change.
+ * Every Stripe call goes through Dishpatch's one platform client to the location's connected
+ * account, named in the {@code Stripe-Account} header (KAN-215, ADR 0019). No location secret key
+ * is read. A location reads as not set up for card payments until its account exists, and a new
+ * payment also needs Stripe to allow charges on it.
  */
 @Component
 @EnableConfigurationProperties({StripeProperties.class, StripePlatformProperties.class})
 public class StripeClients {
 
-  /** The Stripe secret's name in the location's integration settings. */
-  static final String SECRET_KEY_FIELD = "secretKey";
-
-  /** The setting that holds the key a browser uses with Stripe.js. */
-  static final String PUBLISHABLE_KEY_FIELD = "publishableKey";
-
-  private static final Logger LOG = LoggerFactory.getLogger(StripeClients.class);
-  private static final int MAX_CLIENTS = 10_000;
-
-  private final LocationIntegrations integrations;
-  private final StripeProperties properties;
-  private final Cache<Key, StripeAccount> clients;
+  private final StripePlatform platform;
+  private final PaymentAccountRepository accounts;
 
   /**
-   * Creates the cache.
+   * Creates the lookup.
    *
-   * @param integrations reads each location's Stripe settings
-   * @param properties timeouts, retries and how long a client is kept
+   * @param platform the platform's client and publishable key
+   * @param accounts the locations' connected accounts in the current tenant
    */
-  public StripeClients(LocationIntegrations integrations, StripeProperties properties) {
-    this.integrations = integrations;
-    this.properties = properties;
-    this.clients =
-        Caffeine.newBuilder()
-            .expireAfterWrite(properties.clientTtl())
-            .maximumSize(MAX_CLIENTS)
-            .build();
+  public StripeClients(StripePlatform platform, PaymentAccountRepository accounts) {
+    this.platform = platform;
+    this.accounts = accounts;
   }
 
   /**
-   * The Stripe client of a location in the current tenant.
+   * A location's connected account, for calls on payments it already has: reading, cancelling and
+   * refunding them, which still work while Stripe has paused new charges.
    *
-   * @param locationId the location
-   * @return its client
-   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} when the location
-   *     has not turned on Stripe or its saved key cannot be read
-   */
-  public StripeClient forLocation(UUID locationId) {
-    return account(locationId).client();
-  }
-
-  /**
-   * The Stripe account of a location in the current tenant: its client and the key its checkout
-   * page uses with Stripe.js.
-   *
-   * @param locationId the location
+   * @param locationId the location in the current tenant
    * @return its account
-   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} when the location
-   *     has not turned on Stripe or its saved key cannot be read
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} when it has no
+   *     connected account or the restaurant disconnected it
    */
   public StripeAccount account(UUID locationId) {
-    return clients.get(new Key(TenantContext.require(), locationId), key -> build(locationId));
+    return find(locationId, account -> account.disconnectedAt().isEmpty());
   }
 
   /**
-   * Drops a location's cached client once its Stripe settings change and the change is committed.
+   * A location's connected account, for a new payment: Stripe must allow charges on it.
    *
-   * @param event the change
+   * @param locationId the location in the current tenant
+   * @return its account
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} when it has no
+   *     connected account, it is disconnected, or Stripe does not allow charges yet
    */
-  @TransactionalEventListener(fallbackExecution = true)
-  public void onSettingsChanged(IntegrationSettingsChanged event) {
-    if (event.provider() == IntegrationProvider.STRIPE) {
-      evict(event.locationId());
-    }
+  public StripeAccount chargingAccount(UUID locationId) {
+    return find(locationId, PaymentAccount::canCharge);
+  }
+
+  private StripeAccount find(UUID locationId, Predicate<PaymentAccount> usable) {
+    return accounts
+        .findByLocationId(locationId)
+        .filter(usable)
+        .map(account ->
+            new StripeAccount(
+                platform.client(), account.getExternalId(), platform.publishableKey()))
+        .orElseThrow(() ->
+            new DomainException(
+                PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
+                "This location has not set up card payments yet."));
   }
 
   /**
-   * Drops a location's cached client, so the next call reads its keys again.
+   * A location's connected account as Stripe calls need it.
    *
-   * @param locationId the location
+   * @param client the platform's client
+   * @param accountId Stripe's id for the connected account, sent as {@code Stripe-Account}
+   * @param publishableKey the platform's key, which Stripe.js uses with {@code accountId}
    */
-  public void evict(UUID locationId) {
-    clients.invalidate(new Key(TenantContext.require(), locationId));
-  }
+  public record StripeAccount(StripeClient client, String accountId, String publishableKey) {
 
-  private StripeAccount build(UUID locationId) {
-    IntegrationCredentials credentials;
-    try {
-      credentials =
-          integrations
-              .credentials(locationId, IntegrationProvider.STRIPE)
-              .orElseThrow(StripeClients::notConfigured);
-    } catch (IllegalStateException unreadable) {
-      LOG.error("The Stripe key saved for location {} cannot be decrypted", locationId, unreadable);
-      throw notConfigured();
+    /**
+     * Options that send a call to this account.
+     *
+     * @return the options
+     */
+    public RequestOptions options() {
+      return RequestOptions.builder().setStripeAccount(accountId).build();
     }
-    StripeClient.StripeClientBuilder builder =
-        StripeClient.builder()
-            .setApiKey(credentials.secret(SECRET_KEY_FIELD))
-            .setConnectTimeout(Math.toIntExact(properties.connectTimeout().toMillis()))
-            .setReadTimeout(Math.toIntExact(properties.readTimeout().toMillis()))
-            .setMaxNetworkRetries(properties.maxNetworkRetries());
-    if (properties.apiBase() != null && !properties.apiBase().isBlank()) {
-      builder.setApiBase(properties.apiBase());
+
+    /**
+     * Options that send a call to this account with an idempotency key.
+     *
+     * @param idempotencyKey the same for every retry of one call
+     * @return the options
+     */
+    public RequestOptions options(String idempotencyKey) {
+      return RequestOptions.builder()
+          .setStripeAccount(accountId)
+          .setIdempotencyKey(idempotencyKey)
+          .build();
     }
-    return new StripeAccount(
-        builder.build(), credentials.settings().getOrDefault(PUBLISHABLE_KEY_FIELD, ""));
   }
-
-  private static DomainException notConfigured() {
-    return new DomainException(
-        PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
-        "This location has not set up card payments yet.");
-  }
-
-  /**
-   * A location's Stripe account.
-   *
-   * @param client calls Stripe with the location's secret key
-   * @param publishableKey the key the location's checkout page uses with Stripe.js, or empty when
-   *     none is saved
-   */
-  public record StripeAccount(StripeClient client, String publishableKey) {}
-
-  /** A location within its tenant, so a cached client never answers for another tenant. */
-  private record Key(UUID tenantId, UUID locationId) {}
 }

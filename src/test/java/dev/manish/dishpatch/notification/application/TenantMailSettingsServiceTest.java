@@ -144,13 +144,47 @@ class TenantMailSettingsServiceTest {
   }
 
   @Test
-  void save_sameHostAndUsernameWithoutPassword_keepsStoredPasswordAndAudits() {
+  void save_portOrTlsModeChangedWithoutNewPassword_isRefused() {
+    TenantMailSettings settings = withPassword(cipher, SECRET);
+    when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
+
+    // Same host and user name, but a different port can be a different service (KAN-265).
+    assertThatThrownBy(() ->
+            service.save(
+                new SaveMailSettings(
+                    "smtp.pasta.test",
+                    465,
+                    TlsMode.STARTTLS,
+                    "shop-user",
+                    "",
+                    SENDER,
+                    "Pasta Place")))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error ->
+                assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
+    // And a weaker TLS mode must not reuse the password entered for an encrypted connection.
+    assertThatThrownBy(() ->
+            service.save(
+                new SaveMailSettings(
+                    "smtp.pasta.test", 587, TlsMode.NONE, "shop-user", "", SENDER, "Pasta Place")))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error ->
+                assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
+    assertThat(settings.getServer().port()).isEqualTo(587);
+    assertThat(settings.getServer().tlsMode()).isEqualTo(TlsMode.STARTTLS);
+    assertThat(service.currentAccount()).get().extracting(SmtpAccount::password).isEqualTo(SECRET);
+  }
+
+  @Test
+  void save_sameServerAndUsernameWithoutPassword_keepsStoredPasswordAndAudits() {
     TenantMailSettings settings = withPassword(cipher, SECRET);
     when(repository.findForCurrentTenant()).thenReturn(Optional.of(settings));
 
     service.save(
         new SaveMailSettings(
-            "SMTP.PASTA.TEST", 465, TlsMode.IMPLICIT_TLS, "shop-user", "", SENDER, "Pasta Place"));
+            "SMTP.PASTA.TEST", 587, TlsMode.STARTTLS, "shop-user", "", SENDER, "Pasta Place"));
 
     assertThat(service.currentAccount()).get().extracting(SmtpAccount::password).isEqualTo(SECRET);
     ArgumentCaptor<AuditEvent> event = ArgumentCaptor.captor();

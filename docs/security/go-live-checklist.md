@@ -24,7 +24,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Sign-in, sign-up, password reset and email change give the same answer whether or not an account exists | `SignInIT.login_wrongPasswordAndUnknownEmail_getTheSameRefusal`, `SignInIT.register_takenEmail_answersTheSameAndKeepsTheFirstAccount`, `PasswordResetIT.forgot_unknownEmail_answersLikeKnownEmail_andSendsNothing`, `EmailChangeIT.request_forAnAddressWithAnAccount_answersTheSameAndSendsNothing` | Met |
 | Five wrong passwords lock the account for a while, per tenant | `SignInIT.login_fiveWrongPasswords_locksTheAccountUntilTheLockRunsOut`, `SignInIT.login_wrongPasswords_leaveTheSameEmailInAnotherTenantAlone`, `FailedSignInsTest` | Met |
 | Sign-in endpoints are rate limited and answer 429 with `Retry-After` | `RateLimitIT`, `RateLimitFilterTest`, `RateLimitE2eIT` | Met |
-| The public delivery check validates the location before geocoding, and daily per-tenant and global geocode budgets bound Google quota spend | `GeocoderTest`, `GeocodeBudgetIT`, `DeliveryE2eIT` (KAN-266) | Met |
+| The public delivery check validates the location before geocoding, and daily per-caller, per-tenant and global geocode budgets bound Google quota spend, so one visitor's random addresses cannot exhaust a restaurant's day | `GeocoderTest`, `GeocodeBudgetIT`, `DeliveryE2eIT` (KAN-266) | Met |
 | Sign-up and password reset always need a Turnstile bot check, and sign-in needs one after repeated failures from an address; an unreachable Cloudflare fails closed | `TurnstileIT`, `TurnstileInterceptorTest`, `TurnstileE2eIT` | Met. Production needs its own `TURNSTILE_SECRET_KEY` at deploy time |
 | Reset links are single-use and expire, a reset ends every session and is confirmed by email, and reset emails are limited per hour | `PasswordResetIT` | Met |
 | Changing a password needs the current one and ends the user's other sessions | `PasswordResetIT.changePassword_*` | Met |
@@ -65,7 +65,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Under the `prod` profile a missing or weak setting stops startup: database logins, token keys, mail encryption key, CORS origins | `DeploymentDatabaseSettingsTest`, `AccessTokenPropertiesTest`, `CorsPropertiesTest`, `ArchitectureRulesTest` (every settings class is validated) | Met |
 | Secret values never reach logs or `toString` | `SensitiveDataMaskerTest`, the `toString` tests of each settings and token class | Met |
 | Restaurants' SMTP passwords are encrypted in the database | `TenantMailSettingsTest`, `TenantMailSettingsServiceTest` | Met |
-| A stored SMTP password is never reused for a changed host or user name, and mail-settings changes are audited | `TenantMailSettingsServiceTest` (KAN-265; no endpoint yet) | Met |
+| A stored SMTP password is never reused for a changed host, port, TLS mode or user name, and mail-settings changes are audited | `TenantMailSettingsServiceTest` (KAN-265; no endpoint yet) | Met |
 | Payment and integration keys are encrypted in the database | KAN-143 (in progress) | Open |
 | Secrets live only in environment variables and `deploy/.env`; the whole Git history is scanned for secrets in CI | `docs/operations/security-scanning.md`, required check "Scan history for secrets" | Met |
 | The application's database login can't change the schema, the audit log or Flyway's history | `RuntimeLoginIT` (KAN-209) | Met |

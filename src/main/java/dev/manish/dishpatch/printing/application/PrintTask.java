@@ -72,6 +72,26 @@ public record PrintTask(
         currentRequest());
   }
 
+  /**
+   * Prints a new claim code on a printer that has not been claimed yet (KAN-269).
+   *
+   * @param locationId the location
+   * @param printerId the printer
+   * @param requestedBy the manager who added the printer or asked for a new code
+   * @return the task
+   */
+  static PrintTask claimCode(UUID locationId, UUID printerId, UUID requestedBy) {
+    return new PrintTask(
+        PrintReason.CLAIM_CODE,
+        locationId,
+        null,
+        null,
+        printerId,
+        requestedBy,
+        currentTenant(),
+        currentRequest());
+  }
+
   private static UUID currentTenant() {
     return TenantTaskData.currentTenantId();
   }

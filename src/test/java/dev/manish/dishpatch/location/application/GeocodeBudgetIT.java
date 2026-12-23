@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.infrastructure.GeocodeBudgetCallerDayRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodeBudgetDayRepository;
 import dev.manish.dishpatch.location.infrastructure.GeocodeBudgetGlobalDayRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
@@ -23,8 +24,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * The daily geocoding budgets against the real schema (KAN-266): a tenant's budget and the platform
- * budget both hold, a refused reservation spends neither, and tenants count apart.
+ * The daily geocoding budgets against the real schema (KAN-266): a caller's budget, a tenant's
+ * budget and the platform budget all hold, a refused reservation spends none of them, and callers
+ * and tenants count apart, so one visitor's random addresses cannot block everyone else.
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
@@ -32,6 +34,7 @@ class GeocodeBudgetIT {
 
   private static final LocalDate DAY = LocalDate.of(2027, 1, 15);
 
+  @Autowired private GeocodeBudgetCallerDayRepository callerDays;
   @Autowired private GeocodeBudgetDayRepository tenantDays;
   @Autowired private GeocodeBudgetGlobalDayRepository globalDays;
   @Autowired private TenantRepository tenantRepository;
@@ -48,7 +51,7 @@ class GeocodeBudgetIT {
 
   @Test
   void reserve_tenantBudgetSpent_refusesAndSpendsNoGlobalBudget() {
-    GeocodeBudget budget = budget(2, 100);
+    GeocodeBudget budget = budget(100, 2, 100);
 
     reserve(tenants.owner(), budget);
     reserve(tenants.owner(), budget);
@@ -63,8 +66,28 @@ class GeocodeBudgetIT {
   }
 
   @Test
+  void reserve_callerBudgetSpent_refusesThatCallerOnly_andSpendsNoTenantBudget() {
+    GeocodeBudget budget = budget(2, 100, 100);
+    LocalDate day = DAY.plusDays(2);
+    String caller = "a".repeat(64);
+    final String otherCaller = "b".repeat(64);
+
+    reserve(tenants.owner(), budget, day, caller);
+    reserve(tenants.owner(), budget, day, caller);
+    assertThatThrownBy(() -> reserve(tenants.owner(), budget, day, caller))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(LocationErrorCode.MAPS_BUDGET_EXHAUSTED));
+
+    // Another caller at the same restaurant still checks out, and the refused reservation
+    // spent neither the tenant nor the global budget: only the three accepted lookups count.
+    reserve(tenants.owner(), budget, day, otherCaller);
+    assertThat(globalCalls(day)).isEqualTo(3);
+  }
+
+  @Test
   void reserve_globalBudgetSpent_refusesEveryTenant() {
-    GeocodeBudget budget = budget(100, 1);
+    GeocodeBudget budget = budget(100, 100, 1);
     LocalDate day = DAY.plusDays(1);
 
     reserve(tenants.owner(), budget, day);
@@ -74,11 +97,13 @@ class GeocodeBudgetIT {
             error -> assertThat(error.code()).isEqualTo(LocationErrorCode.MAPS_BUDGET_EXHAUSTED));
   }
 
-  private GeocodeBudget budget(int tenantBudget, int globalBudget) {
+  private GeocodeBudget budget(int callerBudget, int tenantBudget, int globalBudget) {
     return new GeocodeBudget(
+        callerDays,
         tenantDays,
         globalDays,
-        new MapsProperties("key", null, Duration.ofDays(30), tenantBudget, globalBudget));
+        new MapsProperties(
+            "key", null, Duration.ofDays(30), tenantBudget, globalBudget, callerBudget));
   }
 
   private void reserve(Tenant tenant, GeocodeBudget budget) {
@@ -86,16 +111,24 @@ class GeocodeBudgetIT {
   }
 
   private void reserve(Tenant tenant, GeocodeBudget budget, LocalDate day) {
+    reserve(tenant, budget, day, "c".repeat(64));
+  }
+
+  private void reserve(Tenant tenant, GeocodeBudget budget, LocalDate day, String callerHash) {
     TwoTenants.as(
         tenant,
         () ->
             transactions.execute(status -> {
-              budget.reserve(day);
+              budget.reserve(day, callerHash);
               return null;
             }));
   }
 
   private int globalCalls() {
-    return transactions.execute(status -> globalDays.findByBudgetDay(DAY).orElseThrow().getCalls());
+    return globalCalls(DAY);
+  }
+
+  private int globalCalls(LocalDate day) {
+    return transactions.execute(status -> globalDays.findByBudgetDay(day).orElseThrow().getCalls());
   }
 }

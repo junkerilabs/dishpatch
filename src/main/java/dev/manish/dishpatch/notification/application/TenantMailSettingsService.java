@@ -21,9 +21,9 @@ import org.springframework.validation.annotation.Validated;
 /**
  * Saves, shows and removes the current restaurant's SMTP account. Every method needs a bound
  * tenant. The password is encrypted before it is stored and is never shown back; an empty password
- * on save keeps the stored one only while the host and user name stay the same, so a stored
- * password is never sent to a changed server or account (KAN-265). Saves and removals are audited,
- * without the password or user name.
+ * on save keeps the stored one only while the host, port, TLS mode and user name stay the same, so
+ * a stored password is never sent to a changed server or account, or over a changed connection
+ * (KAN-265). Saves and removals are audited, without the password or user name.
  */
 @Service
 @Validated
@@ -56,9 +56,9 @@ public class TenantMailSettingsService {
    *
    * @param command the settings as entered
    * @return the saved settings, without the password
-   * @throws DomainException with {@code MAIL_PASSWORD_REQUIRED} when the host or user name changed
-   *     and no new password was entered, or when a user name is given without a password and none
-   *     is stored
+   * @throws DomainException with {@code MAIL_PASSWORD_REQUIRED} when the host, port, TLS mode or
+   *     user name changed and no new password was entered, or when a user name is given without a
+   *     password and none is stored
    */
   @Transactional
   public MailSettingsView save(@Valid SaveMailSettings command) {
@@ -138,8 +138,10 @@ public class TenantMailSettingsService {
 
   /**
    * Refuses to keep the stored password when the server it would be sent to changed: a different
-   * host (in any case) or a different user name needs the password entered again (KAN-265).
-   * Clearing the user name drops the stored password instead, so it needs no new one.
+   * host (in any case), port or TLS mode, or a different user name, needs the password entered
+   * again (KAN-265). A port or TLS change can point the same host name at a different service, or
+   * drop the encryption the password was entered for. Clearing the user name drops the stored
+   * password instead, so it needs no new one.
    */
   private static void requirePasswordForChangedServer(
       SaveMailSettings command, TenantMailSettings current) {
@@ -147,9 +149,13 @@ public class TenantMailSettingsService {
     if (username.isEmpty() || !command.password().isEmpty()) {
       return;
     }
-    boolean hostChanged = !current.getServer().host().equalsIgnoreCase(command.host().strip());
+    Server server = current.getServer();
+    boolean serverChanged =
+        !server.host().equalsIgnoreCase(command.host().strip())
+            || server.port() != command.port()
+            || server.tlsMode() != command.tlsMode();
     boolean usernameChanged = !current.getCredentials().username().equals(username);
-    if (hostChanged || usernameChanged) {
+    if (serverChanged || usernameChanged) {
       throw new DomainException(
           NotificationErrorCode.MAIL_PASSWORD_REQUIRED,
           "The mail server or user name changed; enter the password again so the stored one is "
