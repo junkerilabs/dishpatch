@@ -47,6 +47,7 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
 Options:
   $DELETE_FLAG   Allow fresh and rollback to delete data; refused unless .env says
                              DEPLOY_ENVIRONMENT=staging and COMPOSE_PROFILES includes mailpit
+                             and local-db
   --commit SHA               The commit of IMAGE, written to deploys.log
   --expect-migration V       The latest migration version the image should have applied
   --operator-name NAME       The operator's display name (default: Platform Ops)
@@ -86,6 +87,11 @@ require_staging_delete() {
   case ",$profiles," in
     *,mailpit,*) ;;
     *) die "Refusing: COMPOSE_PROFILES in .env has no mailpit, so this does not look like staging" 2 ;;
+  esac
+  # The rehearsal resets, backs up and restores the database container, never a managed database.
+  case ",$profiles," in
+    *,local-db,*) ;;
+    *) die "Refusing: COMPOSE_PROFILES in .env has no local-db, so the database is not the container" 2 ;;
   esac
 }
 

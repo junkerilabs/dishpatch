@@ -16,10 +16,11 @@ On the staging host, once per rehearsal:
    [printer broker](environments.md#printer-broker) running on its certificate and port 8883 open.
    The host needs Docker Compose v2.24 or later, `curl` 7.79 or later, `openssl` and `git`.
    `qrencode`, if installed, shows the authenticator set-up as a QR code.
-2. **`.env` says staging.** `DEPLOY_ENVIRONMENT=staging`, `COMPOSE_PROFILES=printing,mailpit`, mail
+2. **`.env` says staging.** `DEPLOY_ENVIRONMENT=staging`, `COMPOSE_PROFILES=local-db,printing,mailpit`, mail
    sent to Mailpit as `.env.example` describes, `PRINTING_ENABLED=true`, and one
-   `MQTT_PRINTER_ACCOUNTS` pair per printer. The script refuses to delete anything unless both of
-   the first two settings are there.
+   `MQTT_PRINTER_ACCOUNTS` pair per printer. The script refuses to delete anything unless
+   `DEPLOY_ENVIRONMENT` is `staging` and `COMPOSE_PROFILES` includes both `mailpit` and `local-db`,
+   so the database it resets is the container, never a managed one.
 3. **Stripe is in test mode.** Test-mode keys and webhook secrets in `.env`, and the two webhook
    endpoints registered in Stripe's test mode, as [Stripe Connect](stripe-connect.md) describes.
 4. **The printers** are on the broker: each one set to `MQTT_HOST`, port 8883 with TLS, its CPU id
