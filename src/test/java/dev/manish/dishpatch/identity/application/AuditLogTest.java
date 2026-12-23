@@ -67,6 +67,7 @@ class AuditLogTest {
     ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
     verify(entries).findForTargets(any(), any(), any(), page.capture());
     assertThat(page.getValue().getPageSize()).isEqualTo(5);
-    assertThat(page.getValue().getSort().toString()).isEqualTo("createdAt: DESC,id: DESC");
+    assertThat(page.getValue().getSort())
+        .containsExactly(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
   }
 }

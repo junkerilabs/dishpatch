@@ -58,10 +58,7 @@ public class AuditLog implements AuditTrail {
         .findForTargets(
             action, targetType, likePrefix(targetIdPrefix), PageRequest.of(0, limit, NEWEST_FIRST))
         .map(entry ->
-            new Entry(
-                entry.getCreatedAt(),
-                entry.getActorId().orElse(null),
-                entry.getTargetId().orElseThrow()))
+            new Entry(entry.getCreatedAt(), entry.getActorId(), entry.getTargetId().orElseThrow()))
         .getContent();
   }
 

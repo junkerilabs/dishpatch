@@ -171,14 +171,42 @@ class LocationFeesTest {
     when(audit.recent("LOCATION_FEE_PAYER_CHANGED", "location_fee_payer", prefix, 50))
         .thenReturn(
             List.of(
-                new AuditTrail.Entry(NOW, operator, prefix + "RESTAURANT>CUSTOMER_PLATFORM_FEE"),
                 new AuditTrail.Entry(
-                    NOW.minusSeconds(60), operator, prefix + "CUSTOMER_PLATFORM_FEE>RESTAURANT")));
+                    NOW, Optional.of(operator), prefix + "RESTAURANT>CUSTOMER_PLATFORM_FEE"),
+                new AuditTrail.Entry(
+                    NOW.minusSeconds(60),
+                    Optional.of(operator),
+                    prefix + "CUSTOMER_PLATFORM_FEE>RESTAURANT")));
 
     assertThat(fees(false).history(TENANT, LOCATION))
         .containsExactly(
             new LocationFees.FeePayerChange(
                 NOW, operator, FeePayer.RESTAURANT, FeePayer.CUSTOMER_PLATFORM_FEE),
+            new LocationFees.FeePayerChange(
+                NOW.minusSeconds(60),
+                operator,
+                FeePayer.CUSTOMER_PLATFORM_FEE,
+                FeePayer.RESTAURANT));
+  }
+
+  @Test
+  void history_leavesOutEntriesItCannotRead_insteadOfFailing() {
+    UUID operator = UUID.randomUUID();
+    String prefix = LOCATION + ":";
+    when(audit.recent("LOCATION_FEE_PAYER_CHANGED", "location_fee_payer", prefix, 50))
+        .thenReturn(
+            List.of(
+                new AuditTrail.Entry(NOW, Optional.of(operator), prefix + "RESTAURANT>GONE"),
+                new AuditTrail.Entry(NOW, Optional.of(operator), prefix + "RESTAURANT"),
+                new AuditTrail.Entry(
+                    NOW, Optional.empty(), prefix + "RESTAURANT>CUSTOMER_PLATFORM_FEE"),
+                new AuditTrail.Entry(
+                    NOW.minusSeconds(60),
+                    Optional.of(operator),
+                    prefix + "CUSTOMER_PLATFORM_FEE>RESTAURANT")));
+
+    assertThat(fees(false).history(TENANT, LOCATION))
+        .containsExactly(
             new LocationFees.FeePayerChange(
                 NOW.minusSeconds(60),
                 operator,

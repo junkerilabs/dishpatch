@@ -2,6 +2,8 @@ package dev.manish.dishpatch.identity;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -25,8 +27,16 @@ public interface AuditTrail {
    * One entry.
    *
    * @param at when it happened
-   * @param actorId who did it, or {@code null} when nobody was signed in
+   * @param actorId who did it; empty when nobody was signed in
    * @param targetId the target id as recorded
    */
-  record Entry(Instant at, UUID actorId, String targetId) {}
+  record Entry(Instant at, Optional<UUID> actorId, String targetId) {
+
+    /** Checks the parts are present. */
+    public Entry {
+      Objects.requireNonNull(at, "at");
+      Objects.requireNonNull(actorId, "actorId");
+      Objects.requireNonNull(targetId, "targetId");
+    }
+  }
 }

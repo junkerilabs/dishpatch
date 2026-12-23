@@ -23,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
@@ -143,7 +144,8 @@ public class LocationFees {
    *
    * @param tenantId the location's tenant
    * @param locationId the location
-   * @return up to {@value #HISTORY_SIZE} changes
+   * @return up to {@value #HISTORY_SIZE} changes; an entry that can't be read as one, such as one
+   *     naming an option that no longer exists, is left out rather than failing the whole history
    */
   public List<FeePayerChange> history(UUID tenantId, UUID locationId) {
     return asTenant(
@@ -152,7 +154,7 @@ public class LocationFees {
           load(locationId);
           String prefix = locationId + ":";
           return audit.recent(CHANGED_ACTION, AUDIT_TARGET, prefix, HISTORY_SIZE).stream()
-              .map(entry -> FeePayerChange.of(entry, prefix))
+              .flatMap(entry -> FeePayerChange.of(entry, prefix).stream())
               .toList();
         });
   }
@@ -277,11 +279,31 @@ public class LocationFees {
    */
   public record FeePayerChange(Instant at, UUID changedBy, FeePayer from, FeePayer to) {
 
-    /** Reads a change from its audit entry, whose target is the location id, old{@code >}new. */
-    static FeePayerChange of(AuditTrail.Entry entry, String prefix) {
+    /**
+     * Reads a change from its audit entry, whose target is the location id, old{@code >}new.
+     *
+     * @param entry the audit entry
+     * @param prefix the location id and separator the target starts with
+     * @return the change, or empty when the entry names no operator or no two known options
+     */
+    static Optional<FeePayerChange> of(AuditTrail.Entry entry, String prefix) {
       String[] payers = entry.targetId().substring(prefix.length()).split(">", 2);
-      return new FeePayerChange(
-          entry.at(), entry.actorId(), FeePayer.valueOf(payers[0]), FeePayer.valueOf(payers[1]));
+      if (entry.actorId().isEmpty() || payers.length != 2) {
+        return Optional.empty();
+      }
+      Optional<FeePayer> from = feePayer(payers[0]);
+      Optional<FeePayer> to = feePayer(payers[1]);
+      if (from.isEmpty() || to.isEmpty()) {
+        return Optional.empty();
+      }
+      return Optional.of(
+          new FeePayerChange(entry.at(), entry.actorId().get(), from.get(), to.get()));
+    }
+
+    private static Optional<FeePayer> feePayer(String name) {
+      return Arrays.stream(FeePayer.values())
+          .filter(payer -> payer.name().equals(name))
+          .findFirst();
     }
   }
 }
