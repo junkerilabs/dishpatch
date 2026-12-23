@@ -78,6 +78,28 @@ class EscPosRendererTest {
   }
 
   @Test
+  void renderInParts_atEverySize_keepsEachPartWithinTheLimit() {
+    List<ReceiptLine> lines = new ArrayList<>();
+    for (int line = 1; line <= 8; line++) {
+      lines.add(new ReceiptLine("line %02d".formatted(line), LineStyle.NORMAL));
+    }
+    int whole = EscPosRenderer.render(lines, PROFILE, ReceiptCharset.ASCII, 16).length;
+
+    for (int max = 1; max < whole; max++) {
+      int limit = max;
+      try {
+        List<byte[]> parts =
+            EscPosRenderer.renderInParts(lines, PROFILE, ReceiptCharset.ASCII, 16, limit);
+        assertThat(parts)
+            .as("parts at a limit of %d bytes", limit)
+            .allSatisfy(part -> assertThat(part.length).isLessThanOrEqualTo(limit));
+      } catch (IllegalArgumentException tooSmall) {
+        assertThat(tooSmall).hasMessageContaining("single line");
+      }
+    }
+  }
+
+  @Test
   void renderInParts_documentThatFits_isOnePart_sameAsRender() {
     List<ReceiptLine> lines = List.of(new ReceiptLine("short", LineStyle.NORMAL));
 

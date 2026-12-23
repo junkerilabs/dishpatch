@@ -176,7 +176,7 @@ class OrderPrinterTest {
     assertThat(sent.get(2)).isEqualTo(sent.get(1));
     assertThat(List.of(sent.get(0), sent.get(1), sent.get(3))).doesNotHaveDuplicates();
     assertThat(savedJobs(3))
-        .extracting(PrintJob::getOutcome)
+        .extracting(job -> job.getOutcome().orElseThrow())
         .containsExactly(PrintOutcome.PRINTED, PrintOutcome.PRINTED, PrintOutcome.PRINTED);
   }
 
@@ -195,7 +195,7 @@ class OrderPrinterTest {
     PrintJob job = savedJobs(1).getFirst();
     assertThat(tickets.getAllValues())
         .allSatisfy(ticket -> assertThat(ticket).startsWith(job.getId() + "-"));
-    assertThat(job.getOutcome()).isEqualTo(PrintOutcome.PRINTED);
+    assertThat(job.getOutcome()).contains(PrintOutcome.PRINTED);
     String printed =
         parts.getAllValues().stream()
             .map(part -> new String(part, StandardCharsets.ISO_8859_1))
@@ -233,7 +233,7 @@ class OrderPrinterTest {
     assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
     assertThat(job.getReason()).isEqualTo(PrintReason.REPRINT);
     assertThat(job.getRequestedBy()).contains(STAFF);
-    assertThat(job.getOutcome()).isEqualTo(PrintOutcome.TIMED_OUT);
+    assertThat(job.getOutcome()).contains(PrintOutcome.TIMED_OUT);
   }
 
   @Test

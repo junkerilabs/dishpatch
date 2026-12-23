@@ -218,7 +218,7 @@ public class PrintJobController {
           job.getDocument(),
           job.getReason(),
           job.getRequestedBy().orElse(null),
-          job.getOutcome(),
+          job.getOutcome().orElse(null),
           job.getCreatedAt());
     }
   }

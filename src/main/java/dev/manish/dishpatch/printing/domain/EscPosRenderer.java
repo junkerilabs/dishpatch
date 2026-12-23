@@ -55,7 +55,10 @@ public final class EscPosRenderer {
     while (from < lines.size()) {
       boolean first = from == 0;
       int to = from + 1;
-      byte[] part = renderPart(lines.subList(from, to), profile, charset, codeTable, first, false);
+      // Each part is checked as it will be sent: the last one with its bottom feed and cut.
+      byte[] part =
+          renderPart(
+              lines.subList(from, to), profile, charset, codeTable, first, to == lines.size());
       if (part.length > maxBytes) {
         throw new IllegalArgumentException("A single line is longer than a print job may be");
       }
@@ -74,9 +77,6 @@ public final class EscPosRenderer {
         }
         part = longer;
         to++;
-      }
-      if (to == lines.size()) {
-        part = renderPart(lines.subList(from, to), profile, charset, codeTable, first, true);
       }
       parts.add(part);
       from = to;

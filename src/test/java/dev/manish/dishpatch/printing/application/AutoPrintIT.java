@@ -106,7 +106,7 @@ class AutoPrintIT {
     }
     PrintJob job = saved();
     assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
-    assertThat(job.getOutcome()).isEqualTo(PrintOutcome.PRINTED);
+    assertThat(job.getOutcome()).contains(PrintOutcome.PRINTED);
   }
 
   @Test
@@ -115,7 +115,7 @@ class AutoPrintIT {
 
     printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
 
-    assertThat(saved().getOutcome()).isEqualTo(PrintOutcome.NOT_RECEIVED);
+    assertThat(saved().getOutcome()).contains(PrintOutcome.NOT_RECEIVED);
   }
 
   private OrderPrinter printerOver(Duration ackTimeout, int maxAttempts) {

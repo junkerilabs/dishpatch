@@ -145,8 +145,8 @@ public class PrintJob extends TenantOwnedEntity {
     return Optional.ofNullable(requestedBy);
   }
 
-  /** How the job ended; {@code null} while it is being sent. */
-  public PrintOutcome getOutcome() {
-    return outcome;
+  /** How the job ended; empty while it is being sent. */
+  public Optional<PrintOutcome> getOutcome() {
+    return Optional.ofNullable(outcome);
   }
 }
