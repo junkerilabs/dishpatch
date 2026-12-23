@@ -8,7 +8,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
@@ -33,7 +32,6 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -60,7 +58,6 @@ class RefundRequestsTest {
   private final RefundRepository refunds = mock(RefundRepository.class);
   private final RefundAccounting accounting = mock(RefundAccounting.class);
   private final IdempotentRequests idempotent = mock(IdempotentRequests.class);
-  private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final List<Refund> stored = new ArrayList<>();
   private final StaffMember manager = StaffMember.at(UUID.randomUUID(), Set.of(locationId));
@@ -147,7 +144,7 @@ class RefundRequestsTest {
     assertThat(refund.kind()).isEqualTo(RefundKind.AMOUNT);
     assertThat(refund.reason()).isEqualTo("Cold food");
     assertThat(refund.requestedBy()).isEqualTo(manager.userId());
-    verify(scheduler).scheduleIfNotExists(any());
+    verify(events).publishEvent(any(RefundRecorded.class));
     verify(events).publishEvent(any(AuditEvent.class));
   }
 
@@ -257,6 +254,69 @@ class RefundRequestsTest {
         RefundErrorCode.REFUND_NOT_WHOLE_CENTS);
   }
 
+  @Test
+  void refundCancelled_givesBackEverythingLeft_asWhoeverCancelled() {
+    UUID customer = UUID.randomUUID();
+    order(OrderStatus.CANCELLED, true, false);
+    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(customer));
+
+    RefundView refund = service(new BigDecimal("1.00")).refundCancelled(orderId).orElseThrow();
+
+    assertThat(refund.kind()).isEqualTo(RefundKind.FULL);
+    assertThat(refund.amount()).isEqualByComparingTo("10.00");
+    assertThat(refund.reason()).isEqualTo(RefundRequests.CANCELLED_REASON);
+    assertThat(refund.requestedBy()).isEqualTo(customer);
+    verify(events).publishEvent(any(RefundRecorded.class));
+    verify(events).publishEvent(any(AuditEvent.class));
+  }
+
+  @Test
+  void refundCancelled_twice_givesTheMoneyBackOnce() {
+    order(OrderStatus.CANCELLED, true, false);
+    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(UUID.randomUUID()));
+    RefundRequests service = service(null);
+
+    assertThat(service.refundCancelled(orderId)).isPresent();
+    assertThat(service.refundCancelled(orderId)).isEmpty();
+
+    assertThat(stored).hasSize(1);
+  }
+
+  @Test
+  void refundCancelled_asksForNothing_unlessCancelledCardOrdersHavePaidMoneyLeft() {
+    when(orders.cancelledBy(orderId)).thenReturn(Optional.of(UUID.randomUUID()));
+    RefundRequests service = service(null);
+
+    // Not cancelled.
+    order(OrderStatus.CONFIRMED, true, false);
+    assertThat(service.refundCancelled(orderId)).isEmpty();
+    // Paid in cash.
+    order(OrderStatus.CANCELLED, false, false);
+    assertThat(service.refundCancelled(orderId)).isEmpty();
+    // Its payment never arrived.
+    order(OrderStatus.CANCELLED, true, true);
+    assertThat(service.refundCancelled(orderId)).isEmpty();
+    // No succeeded payment.
+    order(OrderStatus.CANCELLED, true, false);
+    when(payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED))
+        .thenReturn(Optional.empty());
+    assertThat(service.refundCancelled(orderId)).isEmpty();
+    // No such order.
+    assertThat(service.refundCancelled(UUID.randomUUID())).isEmpty();
+
+    verify(refunds, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void refundCancelled_leavesOrdersTheSystemCancelledToStaff() {
+    order(OrderStatus.CANCELLED, true, false);
+    when(orders.cancelledBy(orderId)).thenReturn(Optional.empty());
+
+    assertThat(service(null).refundCancelled(orderId)).isEmpty();
+
+    verify(refunds, never()).saveAndFlush(any());
+  }
+
   private RefundRequests service(BigDecimal limit) {
     return new RefundRequests(
         orders,
@@ -266,12 +326,14 @@ class RefundRequestsTest {
         new RefundPricing(),
         new RefundProperties(limit),
         idempotent,
-        scheduler,
-        events,
-        Clock.systemUTC());
+        events);
   }
 
   private void order(boolean online, boolean awaiting) {
+    order(OrderStatus.CONFIRMED, online, awaiting);
+  }
+
+  private void order(OrderStatus status, boolean online, boolean awaiting) {
     when(orders.find(orderId))
         .thenReturn(
             Optional.of(
@@ -280,7 +342,7 @@ class RefundRequestsTest {
                     locationId,
                     "MS-1",
                     Optional.empty(),
-                    OrderStatus.CONFIRMED,
+                    status,
                     online,
                     awaiting,
                     TOTAL)));

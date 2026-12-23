@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -110,7 +111,8 @@ class RefundE2eIT extends ApiE2eTest {
             stripeApi.verify(
                 1,
                 postRequestedFor(urlPathEqualTo("/v1/refunds"))
-                    .withHeader("Idempotency-Key", equalTo("refund-%s".formatted(refundId)))));
+                    .withHeader("Idempotency-Key", equalTo("refund-%s".formatted(refundId)))
+                    .withHeader("Stripe-Account", matching("acct_\\w+"))));
   }
 
   @Test
@@ -183,9 +185,7 @@ class RefundE2eIT extends ApiE2eTest {
         "failure_reason":"expired_or_canceled_card","metadata":{"refundId":"%s"}}}}\
         """
             .formatted(TestData.hex(24), stripeRefund, refundId);
-    StripeStub.deliver(browser(tenant), location, failed, StripeStub.signed(failed))
-        .expectStatus()
-        .isOk();
+    StripeStub.deliverFrom(browser(tenant), location, failed).expectStatus().isOk();
 
     await()
         .atMost(Duration.ofSeconds(60))
