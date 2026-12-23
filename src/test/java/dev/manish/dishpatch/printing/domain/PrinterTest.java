@@ -15,9 +15,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class PrinterTest {
+
+  /** A quick bcrypt, as the application hashes claim codes, at the lowest cost. */
+  private static final PasswordEncoder CODES = new BCryptPasswordEncoder(4);
 
   private static final Instant NOW = Instant.parse("2026-12-19T12:00:00Z");
   private static final Duration OFFLINE_AFTER = Duration.ofSeconds(90);
@@ -123,5 +128,78 @@ class PrinterTest {
     assertThat(printer.getLastSeenAt()).contains(NOW);
     assertThat(printer.state().problems()).containsExactly(PrinterState.Problem.OUT_OF_PAPER);
     assertThat(printer.state().connection()).isEqualTo(PrinterState.Connection.ETHERNET);
+  }
+
+  @Test
+  void claim_withTheCurrentCode_claimsThePrinter_andForgetsTheCode() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim(CODES.encode("48201937"), now.plusSeconds(900));
+
+    assertThat(printer.isClaimed()).isFalse();
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now.plusSeconds(900)))
+        .isTrue();
+    assertThat(printer.isClaimed()).isTrue();
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now)).isFalse();
+  }
+
+  @Test
+  void claim_afterTheCodeExpires_fails_andTheCodeStopsWorking() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim(CODES.encode("48201937"), now);
+
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now.plusSeconds(1)))
+        .isFalse();
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now)).isFalse();
+    assertThat(printer.isClaimed()).isFalse();
+  }
+
+  @Test
+  void claim_fiveWrongCodes_useTheCodeUp_untilNewOneIsPrinted() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim(CODES.encode("48201937"), now.plusSeconds(900));
+    for (int attempt = 0; attempt < Printer.MAX_CLAIM_ATTEMPTS; attempt++) {
+      assertThat(printer.claim(code -> CODES.matches("00000000", code), now)).isFalse();
+    }
+
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now)).isFalse();
+
+    printer.startClaim(CODES.encode("11112222"), now.plusSeconds(900));
+    assertThat(printer.claim(code -> CODES.matches("11112222", code), now)).isTrue();
+  }
+
+  @Test
+  void claim_fourWrongCodesThenTheRightOne_claims() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim(CODES.encode("48201937"), now.plusSeconds(900));
+    for (int attempt = 1; attempt < Printer.MAX_CLAIM_ATTEMPTS; attempt++) {
+      assertThat(printer.claim(code -> CODES.matches("00000000", code), now)).isFalse();
+    }
+
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now)).isTrue();
+  }
+
+  @Test
+  void claim_withNoCodePrintedOrNoCodeTyped_fails() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+
+    assertThat(printer.claim(code -> CODES.matches("48201937", code), now)).isFalse();
+    printer.startClaim(CODES.encode("48201937"), now.plusSeconds(900));
+    assertThat(printer.claim(hash -> false, now)).isFalse();
+  }
+
+  @Test
+  void startClaim_onClaimedPrinter_isRefused() {
+    Printer printer = printer();
+    Instant now = Instant.parse("2026-12-22T12:00:00Z");
+    printer.startClaim(CODES.encode("48201937"), now.plusSeconds(900));
+    printer.claim(code -> CODES.matches("48201937", code), now);
+
+    assertThatThrownBy(() -> printer.startClaim(CODES.encode("11112222"), now.plusSeconds(900)))
+        .isInstanceOf(IllegalStateException.class);
   }
 }

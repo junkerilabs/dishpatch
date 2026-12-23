@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.api;
 
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.platform.application.PlatformFees;
 import dev.manish.dishpatch.platform.application.PlatformFees.RateChange;
@@ -24,6 +25,7 @@ import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
@@ -60,6 +62,8 @@ public class PlatformFeeController {
   static final String RATES = "/api/v1/platform/fees/processing-rates";
   static final String LOCATION_RATES =
       "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/processing-rates";
+  static final String LOCATION_TIERS =
+      "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fee-tiers";
 
   private static final String CURRENCY = "[A-Z]{3}";
 
@@ -110,7 +114,7 @@ public class PlatformFeeController {
    * @return the tier and its {@code ETag}
    */
   @PostMapping(TIERS)
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(operationId = "addPlatformFeeTier", summary = "Add a Dishpatch fee tier")
   @ApiResponse(
       responseCode = "201",
@@ -138,7 +142,7 @@ public class PlatformFeeController {
    * @return the tier and its new {@code ETag}
    */
   @PutMapping(TIERS + "/{id}")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changePlatformFeeTier",
       summary = "Correct a Dishpatch fee tier that has not taken effect")
@@ -177,7 +181,7 @@ public class PlatformFeeController {
    * @return the rate and its {@code ETag}
    */
   @PostMapping(RATES)
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(operationId = "addProcessingRate", summary = "Add a platform processing rate")
   @ApiResponse(
       responseCode = "201",
@@ -202,7 +206,7 @@ public class PlatformFeeController {
    * @return the rate and its new {@code ETag}
    */
   @PutMapping(RATES + "/{id}")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changeProcessingRate",
       summary = "Correct a platform processing rate that has not taken effect")
@@ -224,7 +228,7 @@ public class PlatformFeeController {
    * @return the rate and its {@code ETag}
    */
   @PostMapping(LOCATION_RATES)
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "addLocationProcessingRate",
       summary = "Add a processing rate agreed for one location")
@@ -261,7 +265,7 @@ public class PlatformFeeController {
    * @return the rate and its new {@code ETag}
    */
   @PutMapping(LOCATION_RATES + "/{id}")
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changeLocationProcessingRate",
       summary = "Correct a location's processing rate that has not taken effect")
@@ -274,6 +278,63 @@ public class PlatformFeeController {
       @Valid @RequestBody RateRequest request) {
     return changed(
         Optional.of(new LocationRef(tenantId, locationId)), id, ifMatch, request, operator);
+  }
+
+  /**
+   * Lists a location's own Dishpatch fee tiers (KAN-237).
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @param currency the ISO 4217 code, US dollars when missing
+   * @return the tiers, newest start first; none while the platform default applies
+   */
+  @GetMapping(LOCATION_TIERS)
+  @PreAuthorize("hasRole('OPERATOR')")
+  @Operation(
+      operationId = "listLocationFeeTiers",
+      summary = "List a location's own Dishpatch fee tiers")
+  public List<FeeTierResponse> locationTiers(
+      @PathVariable UUID tenantId,
+      @PathVariable UUID locationId,
+      @RequestParam(defaultValue = DEFAULT_CURRENCY) @Pattern(regexp = CURRENCY) String currency) {
+    Instant now = clock.instant();
+    return fees.locationTiers(new LocationRef(tenantId, locationId), currency(currency)).stream()
+        .map(tier -> FeeTierResponse.of(tier, now))
+        .toList();
+  }
+
+  /**
+   * Sets a location's own Dishpatch fee table from a start (KAN-237). It replaces the platform
+   * default for that location as a whole, for orders placed from its start; an empty table sends
+   * the location back to the platform default. A table not yet in effect with the same start is
+   * replaced; one in effect never changes.
+   *
+   * @param operator the signed-in operator
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @param request the table
+   * @return the saved tiers, lowest threshold first
+   */
+  @PutMapping(LOCATION_TIERS)
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
+  @Operation(
+      operationId = "setLocationFeeTiers",
+      summary = "Set a location's own Dishpatch fee table from a start")
+  public List<FeeTierResponse> setLocationTiers(
+      @AuthenticationPrincipal Jwt operator,
+      @PathVariable UUID tenantId,
+      @PathVariable UUID locationId,
+      @Valid @RequestBody LocationTiersRequest request) {
+    List<PlatformFeeTier> saved =
+        fees.setLocationTiers(
+            new LocationRef(tenantId, locationId),
+            currency(request.currency()),
+            Optional.ofNullable(request.effectiveFrom()),
+            request.toTiers(),
+            operatorId(operator));
+    // Read the time after the save, which stamps a table with no start at its own time.
+    Instant now = clock.instant();
+    return saved.stream().map(tier -> FeeTierResponse.of(tier, now)).toList();
   }
 
   private ResponseEntity<RateResponse> added(
@@ -334,10 +395,42 @@ public class PlatformFeeController {
     TierChange toChange() {
       return new TierChange(
           money(foodSubtotalFrom, currency),
-          money(dishpatchFee, currency),
+          Optional.of(money(dishpatchFee, currency)),
           Optional.ofNullable(effectiveFrom));
     }
   }
+
+  /**
+   * A location's own Dishpatch fee table (KAN-237).
+   *
+   * @param currency the location's ISO 4217 code
+   * @param effectiveFrom when it takes effect, not before now; missing means now
+   * @param tiers the tiers; above the top tier its fee applies; empty to go back to the platform
+   *     default
+   */
+  public record LocationTiersRequest(
+      @Schema(example = "USD") @NotNull @Pattern(regexp = CURRENCY) String currency,
+      Instant effectiveFrom,
+      @NotNull @Size(max = 20) List<@Valid @NotNull TierLineRequest> tiers) {
+
+    List<FeeTier> toTiers() {
+      return tiers.stream()
+          .map(tier ->
+              new FeeTier(
+                  money(tier.foodSubtotalFrom(), currency), money(tier.dishpatchFee(), currency)))
+          .toList();
+    }
+  }
+
+  /**
+   * One tier of a location's table.
+   *
+   * @param foodSubtotalFrom the lowest food subtotal after discounts the tier covers
+   * @param dishpatchFee the Dishpatch fee for those orders
+   */
+  public record TierLineRequest(
+      @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal foodSubtotalFrom,
+      @NotNull @PositiveOrZero @Digits(integer = 10, fraction = 2) BigDecimal dishpatchFee) {}
 
   /**
    * A processing rate to add or correct.
@@ -372,7 +465,8 @@ public class PlatformFeeController {
    * @param id the tier
    * @param currency the ISO 4217 code
    * @param foodSubtotalFrom the lowest food subtotal after discounts the tier covers
-   * @param dishpatchFee the Dishpatch fee for those orders
+   * @param dishpatchFee the Dishpatch fee for those orders; missing on a location's tier that sends
+   *     it back to the platform default
    * @param effectiveFrom when it takes effect
    * @param inEffect whether it has taken effect, after which it never changes
    * @param createdBy the operator who added it, or missing for a migration
@@ -393,7 +487,7 @@ public class PlatformFeeController {
           tier.getId(),
           tier.getCurrency(),
           tier.getFoodSubtotalFrom().amount(),
-          tier.getDishpatchFee().amount(),
+          tier.getDishpatchFee().map(Money::amount).orElse(null),
           tier.getEffectiveFrom(),
           tier.isInEffect(now),
           tier.getCreatedBy().orElse(null),

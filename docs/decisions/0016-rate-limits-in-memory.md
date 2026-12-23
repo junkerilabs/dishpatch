@@ -45,3 +45,8 @@ request rate whatever the instance count. The per-endpoint policy buckets stay i
 above; with a second instance each policy's effective limit multiplies by the instance count,
 bounded by the shared aggregate cap. Moving the policies to shared buckets is the follow-up when a
 second instance is actually planned.
+
+The shared aggregate store above is hand-written for now, with exact-decimal token counts
+(`numeric(12, 6)`). Replacing it with Bucket4j's JDBC/PostgreSQL proxy manager
+(`bucket4j_jdk17-postgresql`, per the Consequences above) is the follow-up; it needs that
+dependency fetched, which the offline build cannot do yet.

@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -14,8 +16,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * cap bounds the aggregate however many instances run.
  *
  * <p>One statement refills and spends a token atomically: concurrent requests on any instance
- * serialize on the bucket row, so the limit holds exactly. Values are bound parameters; the upsert
- * syntax is PostgreSQL's, the only database this application runs on.
+ * serialize on the bucket row, so the limit holds exactly. Token counts are exact decimals ({@code
+ * numeric(12, 6)}), bound as {@link BigDecimal}, so no binary floating point reaches the schema.
+ * Values are bound parameters; the upsert syntax is PostgreSQL's, the only database this
+ * application runs on.
+ *
+ * <p>This hand-written store is interim: ADR 0016's follow-up is Bucket4j's JDBC/PostgreSQL proxy
+ * manager ({@code bucket4j_jdk17-postgresql}), which needs that dependency fetched before it can
+ * replace this class and its table.
  */
 final class SharedRateLimitBuckets implements RateLimitFilter.BucketStore {
 
@@ -32,8 +40,10 @@ final class SharedRateLimitBuckets implements RateLimitFilter.BucketStore {
 
   @Override
   public long tryConsume(String key, int capacity, Duration period, Instant now) {
-    double refillPerSecond = (double) capacity / period.toSeconds();
-    List<Double> remaining =
+    BigDecimal capacityTokens = BigDecimal.valueOf(capacity);
+    BigDecimal refillPerSecond =
+        capacityTokens.divide(BigDecimal.valueOf(period.toSeconds()), 6, RoundingMode.HALF_UP);
+    List<BigDecimal> remaining =
         jdbc.sql(
                 """
                 INSERT INTO rate_limit_buckets (bucket_key, tokens, updated_at)
@@ -53,10 +63,10 @@ final class SharedRateLimitBuckets implements RateLimitFilter.BucketStore {
                 RETURNING tokens
                 """)
             .param("key", key)
-            .param("capacity", (double) capacity)
+            .param("capacity", capacityTokens)
             .param("refillPerSecond", refillPerSecond)
             .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
-            .query(Double.class)
+            .query(BigDecimal.class)
             .list();
     if (!remaining.isEmpty()) {
       return 0;

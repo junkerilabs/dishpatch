@@ -48,14 +48,16 @@ class SchemaConventionsIT {
    * table here is a reviewed decision rather than something a migration can do by leaving the
    * column out. Plans are the platform's offer to every tenant (KAN-162). A global table may still
    * name a tenant on some rows, such as a processing rate agreed for one location; its {@code
-   * tenant_id} is then optional but still a foreign key with a leading index.
+   * tenant_id} is then optional but still a foreign key with a leading index. Unrouted Stripe
+   * events name no connected account Dishpatch knows, so they have no tenant yet (KAN-217).
    */
   private static final String GLOBAL_TABLES =
       """
       ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
       'platform_audit_events', 'platform_fee_tiers', 'processing_rates',
-      'operator_totp_enrolments', 'operator_recovery_codes', 'location_categories',
-      'rate_limit_buckets')\
+      'operator_totp_enrolments', 'operator_recovery_codes', 'rate_limit_buckets', \
+      'stripe_unrouted_events',
+      'location_categories')\
       """;
 
   /**

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.application;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.PasswordResetEmailRequest;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetEmailRequestRepository;
@@ -155,7 +156,10 @@ public class PasswordResets {
     }
     users.save(user);
     found.markUsed(now);
-    tokens.spendUnusedForUser(user.getId(), found.getPurpose(), now);
+    // The password changed, so every outstanding link dies, of either kind: a reset link must
+    // not leave an invitation link (or the other way round) usable afterwards.
+    tokens.spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.RESET, now);
+    tokens.spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.INVITATION, now);
     LOG.atInfo().setMessage("Password reset").addKeyValue("userId", user.getId()).log();
   }
 

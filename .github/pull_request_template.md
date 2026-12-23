@@ -14,7 +14,7 @@ Jira: KAN-
 
 ## Simplicity First
 
-See [CONTRIBUTING](https://github.com/manishshres/dishpatch/blob/main/CONTRIBUTING.md#engineering-rules--simplicity-first).
+See [CONTRIBUTING](https://github.com/junkerilabs/dishpatch/blob/main/CONTRIBUTING.md#engineering-rules--simplicity-first).
 
 - [ ] Nothing here is speculative; every part is needed for the Jira story (YAGNI)
 - [ ] Reuses existing code, Java standard library or Spring Boot features before adding anything new

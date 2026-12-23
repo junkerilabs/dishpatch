@@ -2,17 +2,19 @@ package dev.manish.dishpatch.payment.application;
 
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.net.Webhook;
-import dev.manish.dishpatch.location.IntegrationCredentials;
-import dev.manish.dishpatch.location.LocationIntegrations;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.domain.UnroutedStripeEvent;
+import dev.manish.dishpatch.payment.domain.UnroutedStripeEvent.Endpoint;
+import dev.manish.dishpatch.payment.infrastructure.ConnectedAccountDirectory;
+import dev.manish.dishpatch.payment.infrastructure.ConnectedAccountDirectory.Owner;
+import dev.manish.dishpatch.payment.infrastructure.StripePlatformProperties;
+import dev.manish.dishpatch.payment.infrastructure.UnroutedStripeEventRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
-import dev.manish.dishpatch.shared.error.PlatformErrorCode;
-import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,19 +25,18 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Receives one location's Stripe webhooks (KAN-114). Stripe's SDK checks the signature over the raw
- * body with the location's webhook secret and a timestamp tolerance; the event is then stored once
- * and its processing scheduled, and the caller gets 200 straight away. A redelivered event is
- * answered 200 again without being stored or processed twice.
+ * Receives the platform's two Stripe webhooks (KAN-217, ADR 0019). Stripe's SDK checks the
+ * signature over the raw body with the endpoint's signing secret and a timestamp tolerance. The
+ * event is then stored once under the restaurant and location whose connected account it names, and
+ * its processing scheduled; the caller gets 200 straight away. A redelivered event is answered 200
+ * again without being stored or processed twice. An event that names no connected account Dishpatch
+ * knows is kept apart, logged and never processed.
+ *
+ * <p>Connect events name their account at the top, in {@code account}. The platform's own events
+ * about its application fees name it on the fee, in {@code data.object.account}.
  */
 @Service
 public class StripeWebhooks {
-
-  /**
-   * The name under which a location stores the secret that signs its webhooks, as {@code
-   * IntegrationProvider.STRIPE} lists it. Only a name; the secret itself is stored encrypted.
-   */
-  static final String WEBHOOK_SECRET_FIELD = "webhookSecret";
 
   /**
    * The unique constraint that holds each Stripe event id once per restaurant; a clash is a
@@ -44,106 +45,165 @@ public class StripeWebhooks {
   static final String EVENT_ID_CONSTRAINT =
       "uq_integration_events_tenant_id_provider_external_event_id";
 
+  /** The unique constraint that holds each unrouted Stripe event id once. */
+  static final String UNROUTED_EVENT_ID_CONSTRAINT = "uq_stripe_unrouted_events_external_event_id";
+
   /** How old a signed webhook may be, in seconds, before it counts as a replay. */
   static final long TOLERANCE_SECONDS = Webhook.DEFAULT_TOLERANCE;
+
+  /** The field of a Connect event, and of an application fee, that names the connected account. */
+  static final String ACCOUNT_FIELD = "account";
 
   private static final Logger LOG = LoggerFactory.getLogger(StripeWebhooks.class);
   private static final TypeReference<Map<String, Object>> JSON_OBJECT = new TypeReference<>() {};
 
-  private final LocationIntegrations integrations;
+  private final StripePlatformProperties platform;
+  private final ConnectedAccountDirectory accounts;
   private final StripeEventInbox inbox;
+  private final UnroutedStripeEventRepository unrouted;
   private final JsonMapper json;
   private final Clock clock;
 
   /**
    * Creates the receiver.
    *
-   * @param integrations finds the location's tenant and webhook secret
-   * @param inbox stores the event and schedules it
+   * @param platform the endpoints' signing secrets
+   * @param accounts finds the restaurant and location of a connected account
+   * @param inbox stores an event and schedules it
+   * @param unrouted keeps events that name no known account
    * @param json reads the event into the stored payload
    * @param clock the time the signature's timestamp is checked against
    */
   public StripeWebhooks(
-      LocationIntegrations integrations, StripeEventInbox inbox, JsonMapper json, Clock clock) {
-    this.integrations = integrations;
+      StripePlatformProperties platform,
+      ConnectedAccountDirectory accounts,
+      StripeEventInbox inbox,
+      UnroutedStripeEventRepository unrouted,
+      JsonMapper json,
+      Clock clock) {
+    this.platform = platform;
+    this.accounts = accounts;
     this.inbox = inbox;
+    this.unrouted = unrouted;
     this.json = json;
     this.clock = clock;
   }
 
   /**
-   * Checks and stores one webhook delivery.
+   * Checks and stores one delivery to the Connect endpoint.
    *
-   * @param locationId the location the webhook endpoint belongs to
    * @param body the raw request body, exactly as Stripe signed it
    * @param signature the {@code Stripe-Signature} header, blank when it is missing
-   * @return true when the event was stored now; false for a redelivery of a stored event
-   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} for an unknown location,
-   *     {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} when the location has no webhook secret,
-   *     or {@link PaymentErrorCode#WEBHOOK_SIGNATURE_INVALID} when the signature does not hold
+   * @return what became of the event
+   * @throws DomainException with {@link PaymentErrorCode#WEBHOOK_SIGNATURE_INVALID} when the
+   *     signature does not hold or the body is not an event
    */
+  public Receipt receiveConnect(byte[] body, String signature) {
+    Map<String, Object> event = verified(body, signature, platform.connectWebhookSecret());
+    return route(event, Endpoint.CONNECT, text(event.get(ACCOUNT_FIELD)));
+  }
+
+  /**
+   * Checks and stores one delivery to the platform endpoint, which carries the platform's own
+   * events, such as its application fees.
+   *
+   * @param body the raw request body, exactly as Stripe signed it
+   * @param signature the {@code Stripe-Signature} header, blank when it is missing
+   * @return what became of the event
+   * @throws DomainException with {@link PaymentErrorCode#WEBHOOK_SIGNATURE_INVALID} when the
+   *     signature does not hold or the body is not an event
+   */
+  public Receipt receivePlatform(byte[] body, String signature) {
+    Map<String, Object> event = verified(body, signature, platform.webhookSecret());
+    Optional<String> account =
+        Optional.ofNullable(event.get("data"))
+            .filter(Map.class::isInstance)
+            .map(data -> ((Map<?, ?>) data).get("object"))
+            .filter(Map.class::isInstance)
+            .flatMap(object -> text(((Map<?, ?>) object).get(ACCOUNT_FIELD)));
+    return route(event, Endpoint.PLATFORM, account);
+  }
+
   // The scope variable is only closed, never read, which javac's "try" lint reports.
   @SuppressWarnings("try")
-  public boolean receive(UUID locationId, byte[] body, String signature) {
-    UUID tenantId =
-        integrations
-            .tenantOf(locationId)
-            .orElseThrow(
-                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location."));
-    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      verify(locationId, new String(body, StandardCharsets.UTF_8), signature);
-      Map<String, Object> event = payloadOf(body);
-      // Signed, but not an event: an empty body, a signed null, or an object with no id or type.
-      if (event == null
-          || !(event.get("id") instanceof String eventId)
-          || !(event.get("type") instanceof String type)) {
-        throw invalidSignature();
-      }
-      try {
-        inbox.store(locationId, eventId, type, event);
-        return true;
-      } catch (DataIntegrityViolationException failed) {
-        if (!isRedelivery(failed)) {
-          // Any other integrity failure stored nothing: answer with an error so Stripe retries.
-          throw failed;
-        }
-        LOG.info("Stripe event {} for location {} was delivered again", eventId, locationId);
-        return false;
-      }
+  private Receipt route(Map<String, Object> event, Endpoint endpoint, Optional<String> account) {
+    String eventId = (String) event.get("id");
+    String type = (String) event.get("type");
+    if (account.isEmpty()) {
+      // Such an event can never belong to a restaurant, so it is only logged, never kept.
+      LOG.info(
+          "Ignored Stripe event {} of type {} from the {} endpoint: it names no account",
+          eventId,
+          type,
+          endpoint);
+      return Receipt.IGNORED;
+    }
+    Optional<Owner> owner = accounts.find(account.get());
+    if (owner.isEmpty()) {
+      return keepUnrouted(eventId, type, endpoint, account.get());
+    }
+    try (TenantContext.Scope scope = TenantContext.open(owner.get().tenantId())) {
+      inbox.store(owner.get().locationId(), eventId, type, event);
+      return Receipt.STORED;
+    } catch (DataIntegrityViolationException failed) {
+      redeliveryOrRethrow(failed, EVENT_ID_CONSTRAINT);
+      LOG.info("Stripe event {} for account {} was delivered again", eventId, account.get());
+      return Receipt.REDELIVERED;
     }
   }
 
-  private void verify(UUID locationId, String payload, String signature) {
+  private Receipt keepUnrouted(String eventId, String type, Endpoint endpoint, String account) {
+    try {
+      unrouted.saveAndFlush(new UnroutedStripeEvent(eventId, type, endpoint, account));
+    } catch (DataIntegrityViolationException failed) {
+      redeliveryOrRethrow(failed, UNROUTED_EVENT_ID_CONSTRAINT);
+      return Receipt.REDELIVERED;
+    }
+    LOG.warn(
+        "Kept Stripe event {} of type {} from the {} endpoint aside: no location has account {}",
+        eventId,
+        type,
+        endpoint,
+        account);
+    return Receipt.UNROUTED;
+  }
+
+  private Map<String, Object> verified(byte[] body, String signature, String secret) {
     if (signature.isBlank()) {
       throw invalidSignature();
-    }
-    IntegrationCredentials credentials =
-        integrations
-            .credentials(locationId, IntegrationProvider.STRIPE)
-            .orElseThrow(() ->
-                new DomainException(
-                    PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
-                    "This location has not set up card payments yet."));
-    String secret = credentials.secrets().get(WEBHOOK_SECRET_FIELD);
-    if (secret == null) {
-      throw new DomainException(
-          PaymentErrorCode.PAYMENTS_NOT_CONFIGURED,
-          "This location has not saved its Stripe webhook secret yet.");
     }
     try {
       // Stripe's own check, the one constructEvent runs, without its event parsing: the body is
       // read below, and the SDK's parser fails with a NullPointerException on an empty body.
-      Webhook.Signature.verifyHeader(payload, signature, secret, TOLERANCE_SECONDS, clock);
+      Webhook.Signature.verifyHeader(
+          new String(body, StandardCharsets.UTF_8), signature, secret, TOLERANCE_SECONDS, clock);
     } catch (SignatureVerificationException rejected) {
       // A wrong, stale or missing signature.
-      LOG.warn("Refused a Stripe webhook for location {}: {}", locationId, rejected.getMessage());
+      LOG.warn("Refused a Stripe webhook: {}", rejected.getMessage());
       throw invalidSignature();
+    }
+    Map<String, Object> event = payloadOf(body);
+    // Signed, but not an event: an empty body, a signed null, or an object with no id or type.
+    if (event == null
+        || !(event.get("id") instanceof String)
+        || !(event.get("type") instanceof String)) {
+      throw invalidSignature();
+    }
+    return event;
+  }
+
+  private static void redeliveryOrRethrow(DataIntegrityViolationException failed, String unique) {
+    // Any other integrity failure stored nothing: answer with an error so Stripe retries.
+    if (!(failed.getCause() instanceof ConstraintViolationException violation
+        && unique.equals(violation.getConstraintName()))) {
+      throw failed;
     }
   }
 
-  private static boolean isRedelivery(DataIntegrityViolationException failed) {
-    return failed.getCause() instanceof ConstraintViolationException violation
-        && EVENT_ID_CONSTRAINT.equals(violation.getConstraintName());
+  private static Optional<String> text(Object value) {
+    return value instanceof String string && !string.isBlank()
+        ? Optional.of(string)
+        : Optional.empty();
   }
 
   private Map<String, Object> payloadOf(byte[] body) {
@@ -157,5 +217,17 @@ public class StripeWebhooks {
   private static DomainException invalidSignature() {
     return new DomainException(
         PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID, "The webhook signature could not be verified.");
+  }
+
+  /** What became of a delivered event. */
+  public enum Receipt {
+    /** Stored under its location and scheduled. */
+    STORED,
+    /** Already stored; nothing changed. */
+    REDELIVERED,
+    /** It names a connected account no location has, so it was kept aside and not processed. */
+    UNROUTED,
+    /** It names no connected account at all, so it can never be a restaurant's: only logged. */
+    IGNORED
   }
 }

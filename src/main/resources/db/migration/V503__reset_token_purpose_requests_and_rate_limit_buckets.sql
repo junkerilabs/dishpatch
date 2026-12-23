@@ -36,7 +36,7 @@ CREATE INDEX ix_password_reset_email_requests_tenant_id_user_id_created_at
 CREATE TABLE rate_limit_buckets (
     id uuid NOT NULL DEFAULT gen_random_uuid(),
     bucket_key text NOT NULL,
-    tokens double precision NOT NULL,
+    tokens numeric(12, 6) NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT pk_rate_limit_buckets PRIMARY KEY (id),

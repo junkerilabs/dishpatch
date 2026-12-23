@@ -110,6 +110,21 @@ public interface UserRepository extends Repository<User, UUID> {
   long countActiveOwners();
 
   /**
+   * The restaurant's active owners, to tell them about the restaurant's account.
+   *
+   * @return the active owners' ids, in id order
+   */
+  @BoundedResult("a restaurant has a handful of owners")
+  @Query(
+      """
+      select distinct u.id from User u join u.roles r
+      where r.role = dev.manish.dishpatch.identity.domain.Role.OWNER
+        and u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE
+      order by u.id
+      """)
+  List<UUID> findActiveOwnerIds();
+
+  /**
    * Locks the rows of the restaurant's active owners until the transaction ends, in id order so two
    * callers never wait on each other. The last-owner guard takes this lock before {@link
    * #countActiveOwners()}, so two owners demoting or disabling each other run one after the other.
