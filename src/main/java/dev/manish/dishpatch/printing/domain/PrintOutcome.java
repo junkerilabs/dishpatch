@@ -11,5 +11,10 @@ public enum PrintOutcome {
   /** The printer dropped the job because it had seen the ticket id before. */
   DISCARDED,
   /** No printer confirmed receiving the job after every attempt; the printer is likely offline. */
-  NOT_RECEIVED
+  NOT_RECEIVED,
+  /**
+   * Not sent: the task waited too long to be worth printing (KAN-286). Staff reprint it if they
+   * still need it.
+   */
+  EXPIRED
 }

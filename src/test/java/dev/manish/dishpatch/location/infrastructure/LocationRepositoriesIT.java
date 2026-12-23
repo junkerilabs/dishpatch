@@ -11,6 +11,7 @@ import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.domain.SpecialHours;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -48,6 +49,7 @@ class LocationRepositoriesIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private JdbcClient jdbc;
   private TwoTenants tenants;
@@ -62,11 +64,17 @@ class LocationRepositoriesIT {
   @AfterEach
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
-    jdbc.sql("delete from location_special_hours where tenant_id in (:ids)")
+    schemaOwner
+        .jdbc()
+        .sql("delete from location_special_hours where tenant_id in (:ids)")
         .param("ids", ids)
         .update();
-    jdbc.sql("delete from locations where tenant_id in (:ids)").param("ids", ids).update();
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner
+        .jdbc()
+        .sql("delete from locations where tenant_id in (:ids)")
+        .param("ids", ids)
+        .update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @Test

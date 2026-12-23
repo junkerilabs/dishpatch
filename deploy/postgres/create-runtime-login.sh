@@ -7,7 +7,10 @@
 #   docker compose run --rm database-setup
 #
 # POSTGRES_USER owns the schema and runs the migrations. APP_DB_USERNAME gets no rights here: the
-# Flyway migration V24 grants it read and write access to the tables and nothing more.
+# Flyway migration V24 grants it read and write access to the tables and nothing more, and V538
+# takes back the deletes it never needs. A login that already exists is stripped of every
+# powerful attribute and role membership (KAN-288), so re-running this script cannot leave a
+# pre-existing superuser or group membership in place.
 set -eu
 
 : "${APP_DB_USERNAME:?Set the runtime login name}"
@@ -26,8 +29,17 @@ psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTG
 SELECT format(
          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'login')
               THEN 'ALTER ROLE %I WITH LOGIN PASSWORD %L'
+                   ' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
               ELSE 'CREATE ROLE %I WITH LOGIN PASSWORD %L'
+                   ' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
          END,
          :'login', :'password')
+\gexec
+-- Drop any role memberships a pre-existing login brought with it.
+SELECT format('REVOKE %I FROM %I', granted.rolname, :'login')
+  FROM pg_auth_members membership
+  JOIN pg_roles granted ON granted.oid = membership.roleid
+  JOIN pg_roles member ON member.oid = membership.member
+ WHERE member.rolname = :'login'
 \gexec
 SQL

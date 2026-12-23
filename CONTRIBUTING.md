@@ -430,6 +430,11 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
   aggregates edited concurrently have a `version` column.
 - Index every foreign key and every column used to filter or sort a large query. Long index builds
   use `CREATE INDEX CONCURRENTLY` in their own migration.
+- The application's login can't delete rows it never deletes: financial records, order history,
+  operator accounts, print history and the platform audit log (V538, KAN-288). New tables still
+  get `DELETE` from V24's default privileges, so a new table of that kind gets a migration that
+  revokes it, and `RuntimeLoginIT`'s protected list gets the table. A test that clears such a table
+  does it as the schema owner (`SchemaOwner` in the test support).
 
 ## Testing
 

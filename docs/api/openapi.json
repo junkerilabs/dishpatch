@@ -21125,7 +21125,7 @@
           },
           "outcome" : {
             "type" : "string",
-            "enum" : [ "PRINTED", "RECEIVED_NOT_PRINTED", "TIMED_OUT", "DISCARDED", "NOT_RECEIVED" ]
+            "enum" : [ "PRINTED", "RECEIVED_NOT_PRINTED", "TIMED_OUT", "DISCARDED", "NOT_RECEIVED", "EXPIRED" ]
           },
           "printerId" : {
             "type" : "string",

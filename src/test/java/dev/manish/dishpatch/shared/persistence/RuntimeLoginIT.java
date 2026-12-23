@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -58,11 +59,30 @@ class RuntimeLoginIT {
         .isNotEqualTo(schemaOwner.getUsername());
   }
 
+  /** The login script, where the test container's PostgreSQL image runs it at first start. */
+  private static final String LOGIN_SCRIPT =
+      "/docker-entrypoint-initdb.d/10-create-runtime-login.sh";
+
+  /** Tables the runtime login may not delete from (V538, KAN-288). */
+  private static final List<String> PROTECTED =
+      List.of(
+          "tenants",
+          "platform_operators",
+          "orders",
+          "order_items",
+          "order_status_history",
+          "payments",
+          "refunds",
+          "refund_items",
+          "loyalty_ledger_entries",
+          "print_jobs");
+
   // Tables an extension owns, such as PostGIS's spatial_ref_sys, are left out: the migrations don't
   // create them, and on hosted servers like Neon they belong to the provider's admin role, so V24's
   // grants can't reach them. runtimeLogin_readsPostgisReferenceSystems covers what the app needs.
+  // The audit logs and the migration history have tests of their own below.
   @Test
-  void runtimeLogin_readsAndWritesEveryTableButTheAuditLogAndFlywayHistory() {
+  void runtimeLogin_readsWritesEveryTable_andDeletesFromAllButTheProtectedOnes() {
     List<String> missing =
         jdbc.sql(
                 """
@@ -71,7 +91,8 @@ class RuntimeLoginIT {
                   join pg_namespace n on n.oid = c.relnamespace
                  where n.nspname = 'public'
                    and c.relkind in ('r', 'p')
-                   and c.relname not in ('audit_events', 'flyway_schema_history')
+                   and c.relname not in ('audit_events', 'platform_audit_events',
+                                         'flyway_schema_history')
                    and not exists (select 1 from pg_depend d
                                     where d.classid = 'pg_class'::regclass
                                       and d.objid = c.oid
@@ -79,8 +100,10 @@ class RuntimeLoginIT {
                    and not (has_table_privilege(c.oid, 'SELECT')
                             and has_table_privilege(c.oid, 'INSERT')
                             and has_table_privilege(c.oid, 'UPDATE')
-                            and has_table_privilege(c.oid, 'DELETE'))
+                            and (has_table_privilege(c.oid, 'DELETE')
+                                 or c.relname = any(:protected)))
                 """)
+            .param("protected", PROTECTED.toArray(String[]::new))
             .query(String.class)
             .list();
 
@@ -116,6 +139,22 @@ class RuntimeLoginIT {
         .hasMessageContaining("permission denied for table audit_events");
     assertThatThrownBy(() -> jdbc.sql("truncate audit_events").update())
         .hasMessageContaining("permission denied for table audit_events");
+  }
+
+  /** KAN-288: financial, history and operator rows cannot be erased by the runtime login. */
+  @Test
+  void runtimeLogin_cannotDeleteProtectedRows() {
+    // "where false" removes nothing even if a grant were back: the check is the permission alone.
+    for (String table : PROTECTED) {
+      assertThatThrownBy(() -> jdbc.sql("delete from %s where false".formatted(table)).update())
+          .as(table)
+          .hasMessageContaining("permission denied for table " + table);
+    }
+    assertThatThrownBy(
+            () -> jdbc.sql("update platform_audit_events set action = 'X' where false").update())
+        .hasMessageContaining("permission denied for table platform_audit_events");
+    assertThatThrownBy(() -> jdbc.sql("delete from platform_audit_events where false").update())
+        .hasMessageContaining("permission denied for table platform_audit_events");
   }
 
   @Test
@@ -169,5 +208,48 @@ class RuntimeLoginIT {
 
     assertThat(result.getExitCode()).isEqualTo(1);
     assertThat(result.getStderr()).contains("must differ from POSTGRES_USER");
+  }
+
+  @Test
+  void loginScript_stripsPreExistingRoleAttributes() throws Exception {
+    PostgreSQLContainer postgres = container.getIfAvailable();
+    assumeTrue(postgres != null, "runs the login script inside the test container");
+    String role = "runtime_strip_test";
+    try (Connection owner =
+            DriverManager.getConnection(
+                schemaOwner.getJdbcUrl(), schemaOwner.getUsername(), schemaOwner.getPassword());
+        PreparedStatement create =
+            owner.prepareStatement(
+                "create role %s login createdb createrole replication bypassrls".formatted(role))) {
+      create.executeUpdate();
+    }
+    try {
+      var result =
+          postgres.execInContainer(
+              "sh",
+              "-c",
+              "APP_DB_USERNAME=%s APP_DB_PASSWORD=%s sh %s"
+                  .formatted(role, TestData.hex(16), LOGIN_SCRIPT));
+      assertThat(result.getExitCode()).isZero();
+
+      Boolean powerful =
+          jdbc.sql(
+                  """
+                  select rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls
+                    from pg_roles where rolname = ?
+                  """)
+              .param(role)
+              .query(Boolean.class)
+              .single();
+      assertThat(powerful).isFalse();
+    } finally {
+      try (Connection owner =
+              DriverManager.getConnection(
+                  schemaOwner.getJdbcUrl(), schemaOwner.getUsername(), schemaOwner.getPassword());
+          PreparedStatement drop =
+              owner.prepareStatement("drop role if exists %s".formatted(role))) {
+        drop.executeUpdate();
+      }
+    }
   }
 }
