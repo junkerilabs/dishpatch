@@ -3,6 +3,10 @@
 # Production image for the API and worker roles. Base images are pinned by digest so a rebuild
 # from the same commit produces the same image; Dependabot proposes digest updates.
 
+# Maven's home directory to start the build from. Empty by default; CI passes the runner's Maven
+# cache with --build-context maven-home=$HOME/.m2 so dependencies aren't downloaded again.
+FROM scratch AS maven-home
+
 FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138 AS build
 WORKDIR /workspace
 COPY .mvn/ .mvn/
@@ -11,7 +15,9 @@ COPY config/ config/
 COPY src/main/ src/main/
 # Tests and coverage run in the CI build job; this stage only packages the application.
 RUN --mount=type=cache,target=/root/.m2 \
-    sh ./mvnw -B -ntp -DskipTests package \
+    --mount=type=bind,from=maven-home,target=/maven-home \
+    cp -a /maven-home/. /root/.m2/ \
+    && sh ./mvnw -B -ntp -DskipTests package \
     && java -Djarmode=tools -jar target/dishpatch-*.jar extract --layers --launcher --destination /extracted
 
 FROM gcr.io/distroless/java21-debian13:nonroot@sha256:249e69f52732caa6fe4d316fbad209a624ca9652f9c3f61a0dfc91105bdee0e3

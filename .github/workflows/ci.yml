@@ -38,6 +38,14 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # The Maven distribution the wrapper downloads, kept beside the dependency cache so jobs
+      # don't fetch it from Maven Central each run.
+      - name: Cache the Maven distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Cache SonarCloud packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -195,6 +203,22 @@ jobs:
         with:
           persist-credentials: false
 
+      # The build stage reads dependencies from the runner's Maven cache, shared with the build
+      # job, instead of downloading them from Maven Central on every run.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # The Maven distribution the wrapper downloads, kept beside the dependency cache so jobs
+      # don't fetch it from Maven Central each run.
+      - name: Cache the Maven distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       # SOURCE_DATE_EPOCH and rewrite-timestamp make the image byte-for-byte reproducible from the
       # commit. The image is written as an OCI layout on disk rather than loaded into Docker, because
       # the runner's image store cannot load a timestamp-rewritten image. Publishing the image belongs
@@ -203,7 +227,10 @@ jobs:
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
-          docker buildx build \
+          # Fills ~/.m2/wrapper on a cache miss (the build inside Docker can't write to the
+          # runner), so the cache step saves the Maven distribution for the next run.
+          ./mvnw -B -ntp --version
+          docker buildx build --build-context maven-home="$HOME/.m2" \
             --output type=oci,dest=image-oci,tar=false,name=dishpatch:ci,rewrite-timestamp=true .
 
       # Trivy runs from its image, pinned by digest, and reads the OCI layout from the workspace.
