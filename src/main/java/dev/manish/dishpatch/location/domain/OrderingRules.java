@@ -12,7 +12,7 @@ import java.util.Objects;
  * that kind of order.
  *
  * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
- * @param serviceFee the fee added to every order
+ * @param restaurantFee the fee added to every order
  * @param deliveryFee the default fee for a delivery order; a delivery zone may set its own
  * @param minOrderAmount the smallest subtotal taken
  * @param pickupMinOrderAmount the smallest subtotal for pickup, or null to use the general one
@@ -27,7 +27,7 @@ import java.util.Objects;
 @Embeddable
 public record OrderingRules(
     @Column(nullable = false) BigDecimal taxRate,
-    @Column(nullable = false) BigDecimal serviceFee,
+    @Column(nullable = false) BigDecimal restaurantFee,
     @Column(nullable = false) BigDecimal deliveryFee,
     @Column(nullable = false) BigDecimal minOrderAmount,
     BigDecimal pickupMinOrderAmount,
@@ -45,7 +45,7 @@ public record OrderingRules(
   /** Checks the required amounts are present. */
   public OrderingRules {
     Objects.requireNonNull(taxRate, "taxRate");
-    Objects.requireNonNull(serviceFee, "serviceFee");
+    Objects.requireNonNull(restaurantFee, "restaurantFee");
     Objects.requireNonNull(deliveryFee, "deliveryFee");
     Objects.requireNonNull(minOrderAmount, "minOrderAmount");
   }

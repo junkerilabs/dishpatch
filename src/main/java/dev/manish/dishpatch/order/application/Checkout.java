@@ -201,7 +201,7 @@ public class Checkout {
                 cart.fulfillment(),
                 new LocationCharges(
                     charges.taxRate(),
-                    charges.serviceFee(),
+                    charges.restaurantFee(),
                     cart.fulfillment() == Fulfillment.DELIVERY,
                     checked.deliveryFee()),
                 // Loyalty's discount comes off before tax, like the coupon's (ADR 0018).

@@ -103,8 +103,8 @@ public interface LocationOrdering {
   }
 
   /**
-   * What the location adds to every order (its tax rate and service fee), the prefix of its order
-   * numbers, and the ways it takes payment.
+   * What the location adds to every order (its tax rate and restaurant fee), the prefix of its
+   * order numbers, and the ways it takes payment.
    *
    * @param locationId the location
    * @return the charges
@@ -117,7 +117,7 @@ public interface LocationOrdering {
    * What a location adds to every order.
    *
    * @param taxRate the tax rate as a fraction, such as {@code 0.08875}
-   * @param serviceFee the fee added to every order, in the location's currency
+   * @param restaurantFee the fee added to every order, in the location's currency
    * @param orderPrefix what the location's order numbers start with, such as {@code MS-}
    * @param acceptsOnline whether customers may pay online
    * @param acceptsCashOnPickup whether customers may pay cash at the counter
@@ -125,7 +125,7 @@ public interface LocationOrdering {
    */
   record Charges(
       BigDecimal taxRate,
-      Money serviceFee,
+      Money restaurantFee,
       String orderPrefix,
       boolean acceptsOnline,
       boolean acceptsCashOnPickup,

@@ -92,7 +92,7 @@ public class Order extends TenantOwnedEntity {
   private BigDecimal tax;
 
   @Column(nullable = false)
-  private BigDecimal serviceFee;
+  private BigDecimal restaurantFee;
 
   @Column(nullable = false)
   private BigDecimal deliveryFee;
@@ -184,7 +184,7 @@ public class Order extends TenantOwnedEntity {
     this.subtotal = breakdown.subtotal().amount();
     this.discount = breakdown.discount().amount();
     this.tax = breakdown.tax().amount();
-    this.serviceFee = breakdown.serviceFee().amount();
+    this.restaurantFee = breakdown.restaurantFee().amount();
     this.deliveryFee = breakdown.deliveryFee().amount();
     this.tip = breakdown.tip().amount();
     FeeBreakdown fees = order.fees();
@@ -316,7 +316,7 @@ public class Order extends TenantOwnedEntity {
         money(subtotal),
         money(discount),
         money(tax),
-        money(serviceFee),
+        money(restaurantFee),
         money(deliveryFee),
         money(tip));
   }

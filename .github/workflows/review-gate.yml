@@ -2,17 +2,18 @@ name: Review gate
 
 # SonarCloud, DeepSource and CodePeel report only on a pull request's head commit, never on the
 # commits the merge queue builds, so they cannot be required checks of the ruleset directly: the
-# queue would wait for them forever. This job requires them instead:
-#   - on a pull request, it waits until all three have reported on the head commit and passes only
-#     if each passed;
-#   - in the merge queue, it reads the same results for the queued pull request again.
+# queue would wait for them forever. In the merge queue, this job reads the queued pull request's
+# results for all three and passes only if each passed.
 # Each result is accepted only from the app that posts it, as the ruleset's app pin did before.
 #
 # GitHub Actions has no built-in step and no widely used action that waits for commit statuses
 # filtered by the posting app, so this is a short script over the GitHub API.
+#
+# It no longer runs on pull requests: `Third-party reviews` is not a required check, PR-Agent is the
+# review, and the job held a hosted runner for up to an hour on every push while it waited, which
+# left the integration tests queued behind it (KAN-268). It still runs for the merge queue, if
+# that is ever turned on.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
   merge_group:
 
 permissions: {}
