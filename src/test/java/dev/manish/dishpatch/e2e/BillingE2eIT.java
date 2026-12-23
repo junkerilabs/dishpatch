@@ -94,7 +94,8 @@ class BillingE2eIT extends ApiE2eTest {
   }
 
   private Consumer<HttpHeaders> asOperator() {
-    String token = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    String token =
+        tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
     return headers -> headers.setBearerAuth(token);
   }
 }

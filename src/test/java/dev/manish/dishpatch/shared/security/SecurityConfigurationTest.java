@@ -307,7 +307,7 @@ class SecurityConfigurationTest {
   }
 
   private String operatorToken() {
-    return accessTokens.issueForOperator(USER, List.of("OPERATOR")).value();
+    return accessTokens.issueForOperator(USER, List.of("OPERATOR", "OPERATOR_ADMIN")).value();
   }
 
   private static String bearer(String token) {
