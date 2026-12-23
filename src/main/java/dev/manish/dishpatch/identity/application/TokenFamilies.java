@@ -18,6 +18,9 @@ import java.util.function.BiConsumer;
  * ends the whole family, because only a copy could still be using it; within a short grace window
  * it is taken as a second tab refreshing at the same moment.
  *
+ * <p>A family also has an absolute lifetime (KAN-250): refreshing can never extend it past the
+ * family's expiry, so a stolen refresh token cannot be kept alive forever by active use.
+ *
  * <p>Callers run each method in a transaction.
  */
 final class TokenFamilies {
@@ -40,8 +43,14 @@ final class TokenFamilies {
      * @param familyId the session
      * @param tokenHash the SHA-256 hash, in hex
      * @param expiresAt when it stops working
+     * @param familyExpiresAt when the whole session stops, however actively it refreshes
      */
-    void save(UUID subjectId, UUID familyId, String tokenHash, Instant expiresAt);
+    void save(
+        UUID subjectId,
+        UUID familyId,
+        String tokenHash,
+        Instant expiresAt,
+        Instant familyExpiresAt);
 
     /**
      * Ends a session.
@@ -84,10 +93,13 @@ final class TokenFamilies {
    * Starts a session.
    *
    * @param subjectId who signed in
+   * @param absoluteTimeToLive the longest the session family can live, however actively it
+   *     refreshes (KAN-250)
    * @return the token value for the cookie and when it expires
    */
-  IssuedRefreshToken start(UUID subjectId) {
-    return issue(subjectId, UUID.randomUUID(), clock.instant());
+  IssuedRefreshToken start(UUID subjectId, Duration absoluteTimeToLive) {
+    Instant now = clock.instant();
+    return issue(subjectId, UUID.randomUUID(), now, now.plus(absoluteTimeToLive));
   }
 
   /**
@@ -107,6 +119,11 @@ final class TokenFamilies {
     if (token.getRevokedAt().isPresent() || !now.isBefore(token.getExpiresAt())) {
       return Optional.empty();
     }
+    if (!now.isBefore(token.getFamilyExpiresAt())) {
+      // The family's absolute lifetime ran out (KAN-250): end it and force a full sign-in.
+      store.revokeFamily(token.getFamilyId(), now);
+      return Optional.empty();
+    }
     Optional<Instant> usedAt = token.getUsedAt();
     if (usedAt.isPresent() && now.isAfter(usedAt.get().plus(reuseGrace))) {
       store.revokeFamily(token.getFamilyId(), now);
@@ -116,7 +133,8 @@ final class TokenFamilies {
     if (usedAt.isEmpty()) {
       token.markUsed(now);
     }
-    IssuedRefreshToken next = issue(token.getSubjectId(), token.getFamilyId(), now);
+    IssuedRefreshToken next =
+        issue(token.getSubjectId(), token.getFamilyId(), now, token.getFamilyExpiresAt());
     return Optional.of(new Rotation(token.getSubjectId(), token.getFamilyId(), next));
   }
 
@@ -140,10 +158,12 @@ final class TokenFamilies {
     store.revokeFamily(familyId, clock.instant());
   }
 
-  private IssuedRefreshToken issue(UUID subjectId, UUID familyId, Instant now) {
+  private IssuedRefreshToken issue(
+      UUID subjectId, UUID familyId, Instant now, Instant familyExpiresAt) {
     String value = OpaqueTokens.generate();
-    Instant expiresAt = now.plus(timeToLive);
-    store.save(subjectId, familyId, OpaqueTokens.hash(value), expiresAt);
+    Instant slidingExpiry = now.plus(timeToLive);
+    Instant expiresAt = slidingExpiry.isBefore(familyExpiresAt) ? slidingExpiry : familyExpiresAt;
+    store.save(subjectId, familyId, OpaqueTokens.hash(value), expiresAt, familyExpiresAt);
     return new IssuedRefreshToken(value, expiresAt);
   }
 }

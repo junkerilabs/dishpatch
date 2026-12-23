@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 /** Platform operators' accounts (KAN-154). */
 public interface OperatorRepository extends Repository<Operator, UUID> {
@@ -73,4 +75,18 @@ public interface OperatorRepository extends Repository<Operator, UUID> {
    * @return {@code true} when there is at least one
    */
   boolean existsBy();
+
+  /**
+   * The token version of an active operator, read on every authenticated request (KAN-249), so only
+   * the two columns the check needs are loaded.
+   *
+   * @param id the operator
+   * @return the version, or empty for a missing or disabled operator
+   */
+  @Query(
+      """
+      select o.tokenVersion from Operator o
+      where o.id = :id and o.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE\
+      """)
+  Optional<Long> findActiveTokenVersion(@Param("id") UUID id);
 }

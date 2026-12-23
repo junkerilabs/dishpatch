@@ -112,6 +112,15 @@ class ArchitectureRulesTest {
         .isTrue();
   }
 
+  @Test
+  void accessTokensNameTheTokenVersion_versionlessToken_fails() {
+    JavaClasses classes = importScenario("versionlesstoken");
+
+    assertThat(classes).isNotEmpty();
+    assertThat(ArchitectureRules.accessTokensNameTheTokenVersion().evaluate(classes).hasViolation())
+        .isTrue();
+  }
+
   private static JavaClasses importScenario(String scenario) {
     return new ClassFileImporter().importPackages(FIXTURES + "." + scenario);
   }

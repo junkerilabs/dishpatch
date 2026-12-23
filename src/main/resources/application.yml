@@ -173,6 +173,8 @@ dishpatch:
       time-to-live: ${ACCESS_TOKEN_TTL:15m}
       # How long a platform operator's access token is valid (1m to 15m).
       operator-time-to-live: ${OPERATOR_ACCESS_TOKEN_TTL:5m}
+      # How long the token between an operator's password and second step is valid (30s to 5m).
+      operator-password-step-time-to-live: ${OPERATOR_PASSWORD_STEP_TTL:2m}
       # Signing secrets per audience, newest first, comma separated. No defaults: the application
       # does not start without them. Tests set throwaway values in src/test/resources/config.
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}
@@ -207,6 +209,10 @@ dishpatch:
       # How long a used refresh token is still exchanged, so two tabs refreshing together stay
       # signed in; after that, presenting it again ends the session as a likely stolen copy.
       refresh-token-reuse-grace: ${REFRESH_TOKEN_REUSE_GRACE:10s}
+      # Absolute session caps (KAN-250): refreshing can never extend a session past these, so a
+      # stolen refresh token cannot be kept alive forever. Staff get the shorter cap.
+      customer-absolute-session-time-to-live: ${CUSTOMER_ABSOLUTE_SESSION_TTL:30d}
+      staff-absolute-session-time-to-live: ${STAFF_ABSOLUTE_SESSION_TTL:7d}
     operator-sign-in:
       # Platform operators lock sooner and for longer than tenant users.
       lockout:
@@ -215,6 +221,8 @@ dishpatch:
         max-lock: ${OPERATOR_LOCKOUT_MAX:24h}
       # How long an operator session lasts without a refresh (1h to 1d).
       refresh-token-time-to-live: ${OPERATOR_REFRESH_TOKEN_TTL:8h}
+      # The longest an operator session can live however actively it refreshes (KAN-250).
+      absolute-session-time-to-live: ${OPERATOR_ABSOLUTE_SESSION_TTL:12h}
     password-reset:
       # The web app page that takes the new password; the email links to it with ?token=...
       url: ${PASSWORD_RESET_URL:http://localhost:5173/reset-password}
@@ -352,6 +360,17 @@ dishpatch:
         method: POST
         path: /api/v1/auth/password/reset
         capacity: ${RATE_LIMIT_PASSWORD_RESET:10}
+        period: 15m
+      # Operator password change and recovery-code regeneration need a fresh code (KAN-247/248).
+      - name: operator-password-change
+        method: POST
+        path: /api/v1/platform/operators/me/password
+        capacity: ${RATE_LIMIT_OPERATOR_PASSWORD_CHANGE:5}
+        period: 15m
+      - name: operator-recovery-codes
+        method: POST
+        path: /api/v1/platform/operators/me/recovery-codes
+        capacity: ${RATE_LIMIT_OPERATOR_RECOVERY_CODES:5}
         period: 15m
       - name: password-change
         method: POST

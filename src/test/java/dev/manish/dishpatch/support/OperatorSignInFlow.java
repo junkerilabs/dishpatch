@@ -70,9 +70,11 @@ public final class OperatorSignInFlow {
             .andReturn()
             .getResponse()
             .getContentAsString();
-    AuthenticatorApp app =
-        new AuthenticatorApp((String) json.readValue(body, Map.class).get("secret"));
-    return secondStep("/enrolment/confirm", passwordStep, app.nextCode())
+    Map<?, ?> enrolment = json.readValue(body, Map.class);
+    AuthenticatorApp app = new AuthenticatorApp((String) enrolment.get("secret"));
+    // Starting enrolment spends the password-step token and answers a fresh one (KAN-245).
+    String enrolmentToken = (String) enrolment.get("accessToken");
+    return secondStep("/enrolment/confirm", enrolmentToken, app.nextCode())
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()

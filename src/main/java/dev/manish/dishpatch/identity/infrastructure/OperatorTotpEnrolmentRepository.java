@@ -45,14 +45,6 @@ public interface OperatorTotpEnrolmentRepository extends Repository<OperatorTotp
   boolean existsByOperatorIdAndConfirmedAtIsNotNull(UUID operatorId);
 
   /**
-   * Whether an operator started setting up an authenticator and has not yet confirmed it.
-   *
-   * @param operatorId the operator
-   * @return true while an enrolment waits for its first code
-   */
-  boolean existsByOperatorIdAndConfirmedAtIsNull(UUID operatorId);
-
-  /**
    * Records that a code for a step was accepted, if no code for that step or a later one was.
    *
    * @param operatorId the operator
@@ -95,4 +87,15 @@ public interface OperatorTotpEnrolmentRepository extends Repository<OperatorTotp
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("delete from OperatorTotpEnrolment e where e.operatorId = :operatorId")
   int deleteByOperatorId(UUID operatorId);
+
+  /**
+   * Forgets the last used step of an enrolment whose secret was just replaced (KAN-246), in one
+   * statement like the update that moves it forward.
+   *
+   * @param id the enrolment
+   * @return the rows changed
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("update OperatorTotpEnrolment e set e.lastUsedStep = null where e.id = :id")
+  int clearLastUsedStep(UUID id);
 }

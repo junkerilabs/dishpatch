@@ -182,4 +182,18 @@ public interface UserRepository extends Repository<User, UUID> {
    * @param user the user
    */
   void delete(User user);
+
+  /**
+   * The token version of an active user, read on every authenticated request (KAN-249), so only the
+   * two columns the check needs are loaded.
+   *
+   * @param id the user
+   * @return the version, or empty for a missing or inactive user
+   */
+  @Query(
+      """
+      select u.tokenVersion from User u
+      where u.id = :id and u.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE\
+      """)
+  Optional<Long> findActiveTokenVersion(@Param("id") UUID id);
 }

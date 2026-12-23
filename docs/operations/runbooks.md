@@ -22,6 +22,7 @@ Paths and commands assume the deploy directory on the host (`/opt/dishpatch/depl
 | [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
+| [Locked-out operator](#locked-out-operator) | a platform operator cannot sign in |
 
 DoorDash is deferred until after go-live (KAN-206), so it has no runbook yet. When alerts are set
 up (KAN-169), each alert links to the runbook here that handles it.
@@ -67,6 +68,18 @@ history it doesn't know. So before rolling back:
 - A migration that changed or removed something the previous version needs: don't roll back the
   image. Fix forward with a new release, or, when data is wrong, restore the logical export taken
   before the migration ([backup and restore](backup-and-restore.md)).
+
+### Token versions and session caps across a rollback
+
+V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:
+
+- `users.token_version` and `platform_operators.token_version` default to 0. The previous version
+  doesn't read or raise them, so after a rollback a role, status or password change takes effect
+  at access token expiry again, as before. After the upgrade that follows, tokens issued by the
+  previous version carry no version and pass until they expire, within minutes.
+- `family_expires_at` on both refresh token tables stays nullable for this release. A family the
+  previous version wrote without it ends when its current token does. Make it `NOT NULL` in a later
+  release, once no instance of the previous version can run.
 
 ### Operator sessions across a rollback
 
@@ -503,3 +516,16 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
   bring in the Turnstile check and lock the account for a while.
 - Change one setting at a time, run `dc up -d`, and watch the 429 count for a day. The counts live
   in each instance's memory, so a restart starts them fresh.
+
+## Locked-out operator
+
+An operator locks after three wrong passwords or second-step codes, for up to 24 hours, and the
+right password does not clear the lock (KAN-248). Another operator who can still sign in unlocks
+them: `POST /api/v1/platform/operators/{operatorId}/unlock` with a fully signed-in operator token.
+Unlocking clears only the failure count and lock; the password and authenticator stay as they are,
+so the operator still signs in with both factors. The unlock is in the platform audit log as
+`OPERATOR_UNLOCKED`. Nobody can unlock, disable or reset the password of their own account; a
+colleague does it. If the operator lost their authenticator, a colleague resets it with
+`DELETE /api/v1/platform/operators/{operatorId}/totp` and the operator enrols again at the next
+sign-in. If every operator is locked out, wait for the lock to run out rather than editing the
+database: a manual edit leaves no audit entry.
