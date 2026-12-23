@@ -10,6 +10,7 @@ import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.order.domain.OrderNumberFormat;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -24,14 +25,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -51,7 +50,7 @@ class OrderNumbersIT {
   @Autowired private LocationRepository locations;
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
-  @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private TwoTenants tenants;
   private UUID locationId;
@@ -65,13 +64,18 @@ class OrderNumbersIT {
 
   @AfterEach
   void removeTenants() {
-    JdbcClient jdbc = JdbcClient.create(dataSource);
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
-    jdbc.sql("delete from order_number_sequences where tenant_id in (:ids)")
+    schemaOwner
+        .jdbc()
+        .sql("delete from order_number_sequences where tenant_id in (:ids)")
         .param("ids", ids)
         .update();
-    jdbc.sql("delete from locations where tenant_id in (:ids)").param("ids", ids).update();
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner
+        .jdbc()
+        .sql("delete from locations where tenant_id in (:ids)")
+        .param("ids", ids)
+        .update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @Test

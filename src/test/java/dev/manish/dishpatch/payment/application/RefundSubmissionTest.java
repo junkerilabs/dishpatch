@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.application;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -59,7 +60,7 @@ class RefundSubmissionTest {
     ReflectionTestUtils.setField(refund, "id", UUID.randomUUID());
     when(refunds.findById(refund.getId())).thenReturn(Optional.of(refund));
     when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
-    when(stripe.create(tenantId, refund, "pi_1"))
+    when(stripe.create(tenantId, refund, "pi_1", false))
         .thenReturn(new StripeRefunds.ProviderRefund("re_1", "failed", "expired_or_canceled_card"));
   }
 
@@ -72,7 +73,7 @@ class RefundSubmissionTest {
   void submit_sendsThePendingRefund_andSettlesStripesAnswer() {
     submission.submit(refund.getId());
 
-    verify(stripe).create(tenantId, refund, "pi_1");
+    verify(stripe).create(tenantId, refund, "pi_1", false);
     verify(settlement)
         .settle(
             new ReportedRefund(
@@ -88,7 +89,7 @@ class RefundSubmissionTest {
 
     submission.submit(refund.getId());
 
-    verify(stripe, never()).create(any(), any(), any());
+    verify(stripe, never()).create(any(), any(), any(), anyBoolean());
   }
 
   @Test
@@ -98,6 +99,6 @@ class RefundSubmissionTest {
 
     submission.submit(gone);
 
-    verify(stripe, never()).create(any(), any(), any());
+    verify(stripe, never()).create(any(), any(), any(), anyBoolean());
   }
 }

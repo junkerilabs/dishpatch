@@ -2,6 +2,7 @@ package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
@@ -92,8 +93,9 @@ public interface RefundRepository extends Repository<Refund, UUID> {
       UUID orderId, UUID requestedBy, Collection<RefundStatus> statuses);
 
   /**
-   * What has been asked to give back on one order by anyone, for marking an owner's refund as an
-   * override of the managers' limit (KAN-254).
+   * What has been asked to give back on one order by anyone, summed in the database: the pending
+   * part of what is left (KAN-259), and whether an owner's refund overrides the managers' limit
+   * (KAN-254).
    *
    * @param orderId the order
    * @param statuses the statuses that count, pending and succeeded
@@ -105,4 +107,30 @@ public interface RefundRepository extends Repository<Refund, UUID> {
       where r.orderId = :orderId and r.status in :statuses
       """)
   BigDecimal sumForOrder(UUID orderId, Collection<RefundStatus> statuses);
+
+  /**
+   * The units an order's refunds in these statuses cover, per order line, aggregated in the
+   * database so the total is exact however many refunds the order has (KAN-259).
+   *
+   * @param orderId the order
+   * @param status the status that counts, such as pending
+   * @return one row per order line with units
+   */
+  @BoundedResult("one row per line of one order")
+  @Query(
+      """
+      select i.orderLineId as orderLineId, sum(i.units) as units
+      from Refund r join r.items i
+      where r.orderId = :orderId and r.status = :status
+      group by i.orderLineId
+      """)
+  List<LineUnits> sumUnitsForOrder(UUID orderId, RefundStatus status);
+
+  /**
+   * Units refunded on one order line.
+   *
+   * @param orderLineId the order line
+   * @param units the units
+   */
+  record LineUnits(UUID orderLineId, long units) {}
 }

@@ -216,7 +216,7 @@ public class CouponController {
    * @param code the code customers type; matched without regard to case
    * @param description a note for staff
    * @param type how the coupon takes money off
-   * @param percentOff for {@code PERCENTAGE}: the share off, 0 to 100
+   * @param percentOff for {@code PERCENTAGE}: the share off, more than 0 and at most 100
    * @param amountOff for {@code FIXED_AMOUNT} and {@code SPEND_X_GET_Y}: the amount off
    * @param minimumSpend for {@code SPEND_X_GET_Y}: the eligible subtotal that earns it
    * @param freeItemId for {@code FREE_ITEM}: the menu item given free

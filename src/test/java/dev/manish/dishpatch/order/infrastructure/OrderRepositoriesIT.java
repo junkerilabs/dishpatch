@@ -21,6 +21,7 @@ import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
@@ -77,6 +78,7 @@ class OrderRepositoriesIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private JdbcClient jdbc;
   private UUID couponId;
@@ -106,11 +108,13 @@ class OrderRepositoriesIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+      schemaOwner
+          .jdbc()
+          .sql("delete from %s where tenant_id in (:ids)".formatted(table))
           .param("ids", ids)
           .update();
     }
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @Test

@@ -39,6 +39,14 @@ public class AccountEmails {
   public static final TaskDescriptor<UserEmail> EMAIL_CHANGED =
       TaskDescriptor.of("identity-email-changed-email", UserEmail.class);
 
+  /** The task that asks a new customer to confirm their email address (KAN-241). */
+  public static final TaskDescriptor<UserEmail> EMAIL_VERIFICATION =
+      TaskDescriptor.of("identity-email-verification-email", UserEmail.class);
+
+  /** The task that tells an account's owner that someone tried to sign up with its address. */
+  public static final TaskDescriptor<UserEmail> ACCOUNT_EXISTS =
+      TaskDescriptor.of("identity-account-exists-email", UserEmail.class);
+
   private final SchedulerClient scheduler;
   private final Clock clock;
 
@@ -71,6 +79,26 @@ public class AccountEmails {
    */
   public void scheduleInvitation(UUID userId, Instant now) {
     schedule(INVITATION, userId, now);
+  }
+
+  /**
+   * Schedules the email that asks a new customer in the current tenant to confirm their address.
+   *
+   * @param userId the user
+   * @param now the time of the sign-up or of the request for a new link
+   */
+  public void scheduleVerification(UUID userId, Instant now) {
+    schedule(EMAIL_VERIFICATION, userId, now);
+  }
+
+  /**
+   * Schedules the notice to an account's owner that someone tried to sign up with its address.
+   *
+   * @param userId the account's user
+   * @param now the time of the sign-up attempt
+   */
+  public void scheduleAccountExists(UUID userId, Instant now) {
+    schedule(ACCOUNT_EXISTS, userId, now);
   }
 
   /**

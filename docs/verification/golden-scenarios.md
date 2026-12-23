@@ -43,7 +43,8 @@ names which. No row holds real customer data.
 | `tips/tips.csv` | 8 | A missing tip is zero; a tip of zero or more in whole cents is kept as given; a negative tip is refused | KAN-93, KAN-95 |
 | `tips/tips-corrected.csv` | 1 | A tip with more than two decimals is refused ([BR-019](business-rules-log.md#br-019-tips-with-fractions-of-a-cent)) | KAN-93, KAN-95 |
 | `delivery-fees/delivery-fees.csv` | 6 | In-house delivery charges the location's flat fee; pickup pays none; delivery is refused where the location does not deliver | KAN-93 |
-| `coupons/discounts.csv` | 23 | Percentage, fixed amount, spend x get y and free item discounts, the maximum discount, and never more than the subtotal | KAN-100 |
+| `coupons/discounts.csv` | 21 | Percentage, fixed amount, spend x get y and free item discounts, the maximum discount, and never more than the subtotal | KAN-100 |
+| `coupons/discounts-corrected.csv` | 4 | A coupon that takes nothing off is refused, not accepted for $0 ([BR-024](business-rules-log.md#br-024-a-zero-discount-coupon-spends-a-limited-use)) | KAN-264 |
 | `coupons/eligibility.csv` | 25 | Which coupons an order may use: status, dates, uses left, location, targeted customers, guests, per-customer limits and the coupon's minimum order | KAN-100 |
 
 The eligibility rows run with the clock at `2027-03-15T12:00:00-04:00`. In `locations` and

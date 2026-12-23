@@ -48,6 +48,21 @@ public interface MenuItemRepository extends Repository<MenuItem, UUID> {
   void flush();
 
   /**
+   * Counts the rows of one location's menu that are not archived, for the menu caps (KAN-267).
+   *
+   * @param locationId the location
+   * @return the count
+   */
+  long countByLocationIdAndArchivedAtIsNull(UUID locationId);
+
+  /**
+   * Counts the brand-wide rows that are not archived, for the menu caps (KAN-267).
+   *
+   * @return the count
+   */
+  long countByLocationIdIsNullAndArchivedAtIsNull();
+
+  /**
    * The active items a location's storefront may show, the brand-wide ones and the location's own,
    * with the modifier groups they offer loaded in the same query.
    *

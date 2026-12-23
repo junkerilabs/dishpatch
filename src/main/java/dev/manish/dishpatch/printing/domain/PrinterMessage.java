@@ -22,6 +22,12 @@ public record PrinterMessage(Type type, String printerId, String state, String t
   private static final Pattern SEPARATOR = Pattern.compile(";");
   private static final String RECEIVED_SUFFIX = "-received";
 
+  // Bounds (KAN-272): a real message is a few dozen characters. Anything larger is not a printer
+  // message, and refusing it here keeps a flooding printer out of the queues and the database.
+  static final int MAX_PAYLOAD_LENGTH = 1_024;
+  private static final int MAX_FIELDS = 16;
+  private static final int MAX_ID_LENGTH = 128;
+
   /** Requires every part. */
   public PrinterMessage {
     requireNonNull(type, "type");
@@ -81,14 +87,20 @@ public record PrinterMessage(Type type, String printerId, String state, String t
    * shared topic, gives an empty result.
    */
   public static Optional<PrinterMessage> parse(String payload) {
+    if (payload.length() > MAX_PAYLOAD_LENGTH) {
+      return Optional.empty();
+    }
     List<String> fields = SEPARATOR.splitAsStream(payload.strip()).toList();
     Type type = Type.BY_CODE.get(fields.getFirst());
-    if (type == null || fields.size() < 2) {
+    if (type == null || fields.size() < 2 || fields.size() > MAX_FIELDS) {
       return Optional.empty();
     }
     String printerId = stripBrackets(fields.get(1));
     String state = fields.size() > 2 ? fields.get(2) : "";
     String ticketId = type.aboutJob && fields.size() > 3 ? ticketOf(type, fields.get(3)) : "";
+    if (printerId.length() > MAX_ID_LENGTH || ticketId.length() > MAX_ID_LENGTH) {
+      return Optional.empty();
+    }
     return Optional.of(new PrinterMessage(type, printerId, state, ticketId));
   }
 

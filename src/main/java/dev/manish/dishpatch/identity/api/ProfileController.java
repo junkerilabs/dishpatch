@@ -3,6 +3,7 @@ package dev.manish.dishpatch.identity.api;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import dev.manish.dishpatch.identity.application.EmailChanges;
+import dev.manish.dishpatch.identity.application.EmailVerifications;
 import dev.manish.dishpatch.identity.application.Profiles;
 import dev.manish.dishpatch.identity.application.Profiles.Profile;
 import dev.manish.dishpatch.identity.domain.Role;
@@ -51,6 +52,7 @@ public class ProfileController {
   private final Profiles profiles;
   private final EmailChanges emailChanges;
   private final ManagedLocations managedLocations;
+  private final EmailVerifications emailVerifications;
 
   /**
    * Creates the controller.
@@ -58,12 +60,17 @@ public class ProfileController {
    * @param profiles reads and changes profiles
    * @param emailChanges asks for an email change
    * @param managedLocations reads the locations a staff member or manager works at
+   * @param emailVerifications sends a new verification link
    */
   public ProfileController(
-      Profiles profiles, EmailChanges emailChanges, ManagedLocations managedLocations) {
+      Profiles profiles,
+      EmailChanges emailChanges,
+      ManagedLocations managedLocations,
+      EmailVerifications emailVerifications) {
     this.profiles = profiles;
     this.emailChanges = emailChanges;
     this.managedLocations = managedLocations;
+    this.emailVerifications = emailVerifications;
   }
 
   /**
@@ -145,6 +152,22 @@ public class ProfileController {
   public ResponseEntity<Void> changeEmail(
       @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody ChangeEmailRequest request) {
     emailChanges.request(userId(accessToken), request.newEmail(), request.currentPassword());
+    return ResponseEntity.accepted().build();
+  }
+
+  /**
+   * Sends the signed-in user a new link to confirm their email address (KAN-241). Answers 202 in
+   * every case, and sends nothing when the address is already confirmed or the account had its
+   * hourly share of emails.
+   *
+   * @param accessToken the caller's access token, whose subject is the user id
+   * @return an empty 202
+   */
+  @PostMapping("/email/verification")
+  @Operation(summary = "Send a new link to confirm the email address")
+  @ApiResponse(responseCode = "202", description = "Accepted")
+  public ResponseEntity<Void> resendVerification(@AuthenticationPrincipal Jwt accessToken) {
+    emailVerifications.resend(userId(accessToken));
     return ResponseEntity.accepted().build();
   }
 

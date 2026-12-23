@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Platform operator security alert</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:text="|Platform operator ${operatorName} (${operatorEmail}) ${event}.|">An operator account changed.</p>
+    <p th:text="|When: ${at}. Done by: ${actor}.|">When and by whom.</p>
+    <p>If this wasn't expected, reset that operator's authenticator and check the platform audit log.</p>
+  </main>
+</body>
+</html>

@@ -3,7 +3,6 @@ coupon-discount-01,10 percent off,keep,PERCENTAGE,10,,,,,,,40.00,4.00,test coupo
 coupon-discount-02,a percentage capped by the maximum discount,keep,PERCENTAGE,50,,,,10.00,,,40.00,10.00,test coupon.service.test.ts 'caps a percentage discount at maximum_discount_amount (DECIMAL strings too)'
 coupon-discount-03,half off with no maximum,keep,PERCENTAGE,50,,,,,,,40.00,20.00,legacy code services/coupon.service.ts calculateDiscount
 coupon-discount-04,100 percent off,keep,PERCENTAGE,100,,,,,,,40.00,40.00,legacy code services/coupon.service.ts calculateDiscount
-coupon-discount-05,0 percent off,keep,PERCENTAGE,0,,,,,,,40.00,0.00,legacy code services/coupon.service.ts calculateDiscount
 coupon-discount-06,25 percent of an odd-cent subtotal,keep,PERCENTAGE,25,,,,,,,19.96,4.99,legacy code services/coupon.service.ts calculateDiscount
 coupon-discount-07,10 percent of 12.30,keep,PERCENTAGE,10,,,,,,,12.30,1.23,legacy code services/coupon.service.ts calculateDiscount
 coupon-discount-08,a maximum that is not reached,keep,PERCENTAGE,20,,,,5.00,,,20.00,4.00,legacy code services/coupon.service.ts calculateDiscount
@@ -12,7 +11,6 @@ coupon-discount-10,100 percent capped by a maximum,keep,PERCENTAGE,100,,,,15.00,
 coupon-discount-11,a fixed amount off,keep,FIXED_AMOUNT,,5.00,,,,,,40.00,5.00,legacy code services/coupon.service.ts calculateDiscount
 coupon-discount-12,a fixed amount larger than the subtotal stops at the subtotal,keep,FIXED_AMOUNT,,25.00,,,,,,18.50,18.50,test coupon.service.test.ts 'never takes off more than the subtotal'
 coupon-discount-13,a fixed amount equal to the subtotal,keep,FIXED_AMOUNT,,18.50,,,,,,18.50,18.50,legacy code services/coupon.service.ts calculateDiscount
-coupon-discount-14,a fixed amount of zero,keep,FIXED_AMOUNT,,0.00,,,,,,18.50,0.00,legacy code services/coupon.service.ts calculateDiscount
 coupon-discount-15,the maximum discount also caps a fixed amount,keep,FIXED_AMOUNT,,10.00,,,7.50,,,40.00,7.50,legacy code services/coupon.service.ts calculateDiscount applies the maximum to every type
 coupon-discount-16,spend x get y one cent short of the spend,keep,SPEND_X_GET_Y,,,30.00,5.00,,,,29.99,0.00,test coupon.service.test.ts 'gives spend-x-get-y only once the spend is reached'
 coupon-discount-17,spend x get y at exactly the spend,keep,SPEND_X_GET_Y,,,30.00,5.00,,,,30.00,5.00,test coupon.service.test.ts 'gives spend-x-get-y only once the spend is reached'

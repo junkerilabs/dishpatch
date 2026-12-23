@@ -95,7 +95,7 @@ class AutoPrintIT {
         new FakePrinter(
             BROKER, PRINTER, (n, ticket) -> List.of(reply(3, ticket), reply(4, ticket)))) {
 
-      printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+      printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, Instant.now()));
 
       assertThat(device.jobs()).hasSize(1);
       String printed =
@@ -113,14 +113,14 @@ class AutoPrintIT {
   void placedOrder_withThePrinterOffline_isRecordedAsNotReceived() {
     OrderPrinter printer = printerOver(Duration.ofMillis(300), 1);
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, Instant.now()));
 
     assertThat(saved().getOutcome()).contains(PrintOutcome.NOT_RECEIVED);
   }
 
   private OrderPrinter printerOver(Duration ackTimeout, int maxAttempts) {
     PrintingSettings broker = BROKER.settings(ackTimeout, maxAttempts);
-    connection = new MqttPrinterConnection(broker, message -> {});
+    connection = new MqttPrinterConnection(broker, message -> {}, cpuId -> true);
     connection.start();
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
     PrintJobs printJobs =
@@ -133,6 +133,7 @@ class AutoPrintIT {
         printers,
         jobs,
         brokers,
+        broker,
         Clock.systemUTC(),
         mock(PlatformTransactionManager.class),
         new BCryptPasswordEncoder(4));

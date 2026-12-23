@@ -186,6 +186,24 @@ owner invitations, members' roles and other operators' authenticators. The first
 `ADMIN`; a later one is `SUPPORT` unless `DISHPATCH_OPERATOR_SETUP_ROLE` says otherwise. Give each
 person the lowest role their job needs.
 
+### Reset an operator's authenticator (break-glass)
+
+When an operator lost both their authenticator app and their recovery codes and no other operator
+can reset it, run the `reset-operator-authenticator` profile on the host. It removes the
+operator's authenticator and recovery codes, ends their sessions, clears their lockout, records
+`OPERATOR_TOTP_RESET_BREAK_GLASS` in the platform audit log, alerts the admin operators and stops:
+
+```sh
+docker run --rm --env-file .env \
+  -e SPRING_PROFILES_ACTIVE=prod,reset-operator-authenticator \
+  -e DISHPATCH_OPERATOR_RESET_EMAIL=ops@example.com \
+  dishpatch:local
+```
+
+An unknown email stops it with an error and changes nothing. Until the operator sets up a new
+authenticator, their password alone sets one up, so they sign in and do it straight away. See
+[the runbook](docs/operations/runbooks.md#operator-authenticator-rollout-and-recovery).
+
 ## Project layout
 
 ```

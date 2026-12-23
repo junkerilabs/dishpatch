@@ -235,6 +235,7 @@ class AuditRecorderTest {
             "hash",
             true,
             false,
+            true,
             Set.of(Role.CUSTOMER));
 
     try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {

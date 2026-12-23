@@ -86,6 +86,11 @@ class AuthorizationMatrixIT {
   enum Caller {
     ANONYMOUS,
     CUSTOMER,
+    /**
+     * A customer who has not confirmed their email (KAN-241): everywhere a customer goes except
+     * saved addresses, loyalty and placing an order.
+     */
+    UNVERIFIED_CUSTOMER,
     STAFF,
     MANAGER,
     OWNER,
@@ -111,7 +116,8 @@ class AuthorizationMatrixIT {
   private static final Set<Caller> PUBLIC = EnumSet.complementOf(EnumSet.copyOf(operatorCallers()));
 
   private static final Set<Caller> TENANT_ACCOUNTS =
-      EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
+      EnumSet.of(
+          Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
 
   /** An order that passes validation, for an item no tenant has. */
   private static final String SAMPLE_ORDER =
@@ -132,6 +138,7 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> OWNERS = EnumSet.of(Caller.OWNER);
 
+  /** Customers with a confirmed email, who may save addresses and use loyalty (KAN-241). */
   private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
   /** Reading the platform: every operator role (KAN-242). */
@@ -405,6 +412,12 @@ class AuthorizationMatrixIT {
               "/api/v1/auth/email/confirm",
               PUBLIC,
               json("token", TestData.hex(64))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/auth/email/verify",
+              PUBLIC,
+              json("token", TestData.hex(64))),
+          new Endpoint(HttpMethod.POST, "/api/v1/me/email/verification", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/me", TENANT_ACCOUNTS),
           new Endpoint(
               HttpMethod.PATCH, "/api/v1/me", TENANT_ACCOUNTS, json("name", TestData.fullName())),
@@ -637,11 +650,15 @@ class AuthorizationMatrixIT {
               """
               {"orderConfirmed": true, "orderReady": true, "orderOutForDelivery": true}
               """),
-          new Endpoint(HttpMethod.GET, "/api/v1/me/email-preferences", EnumSet.of(Caller.CUSTOMER)),
+          // Turning order emails off works before the address is confirmed.
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/me/email-preferences",
+              EnumSet.of(Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER)),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/me/email-preferences",
-              EnumSet.of(Caller.CUSTOMER),
+              EnumSet.of(Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER),
               """
               {"orderUpdates": false}
               """),
@@ -690,14 +707,8 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
-          new Endpoint(
-              HttpMethod.GET,
-              "/api/v1/orders",
-              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
-          new Endpoint(
-              HttpMethod.GET,
-              "/api/v1/orders/{orderId}",
-              EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
@@ -927,11 +938,12 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment",
-              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER)),
+              EnumSet.of(
+                  Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment/confirmation",
-              EnumSet.of(Caller.CUSTOMER, Caller.MANAGER, Caller.OWNER),
+              EnumSet.of(Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.MANAGER, Caller.OWNER),
               "{\"confirmationToken\":\"ctoken_matrix\"}"),
           new Endpoint(
               HttpMethod.GET,
@@ -1028,6 +1040,12 @@ class AuthorizationMatrixIT {
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/orders/lookup/{token}/payment", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup/{token}/payment/confirmation",
+              PUBLIC,
+              "{\"confirmationToken\":\"ctoken_matrix\"}"),
           new Endpoint(
               HttpMethod.GET, "/api/v1/coupons/{couponId}/stats", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}/uses", EnumSet.of(Caller.OWNER)),
@@ -1044,6 +1062,7 @@ class AuthorizationMatrixIT {
           SecurityErrorCode.UNAUTHENTICATED.name(),
           PlatformErrorCode.ACCESS_DENIED.name(),
           SecurityErrorCode.STEP_UP_REQUIRED.name(),
+          SecurityErrorCode.EMAIL_NOT_VERIFIED.name(),
           TenancyErrorCode.TENANT_MISMATCH.name());
 
   /**
@@ -1127,6 +1146,11 @@ class AuthorizationMatrixIT {
               "%s as %s should be refused with %s, got %s",
               endpoint, caller, refusalStatus(endpoint, caller), answer)
           .isEqualTo(refusalStatus(endpoint, caller));
+      if (caller == Caller.UNVERIFIED_CUSTOMER && endpoint.allowed().contains(Caller.CUSTOMER)) {
+        assertThat(code(response))
+            .as("%s as %s should be told to confirm the email, got %s", endpoint, caller, answer)
+            .isEqualTo(SecurityErrorCode.EMAIL_NOT_VERIFIED.name());
+      }
     }
   }
 
@@ -1262,12 +1286,17 @@ class AuthorizationMatrixIT {
           bearer(
               request,
               tokens.issueForTenant(
-                  TokenAudience.CUSTOMER, UUID.randomUUID(), tenantId, List.of("CUSTOMER")));
+                  TokenAudience.CUSTOMER, UUID.randomUUID(), tenantId, List.of("CUSTOMER"), true));
+      case UNVERIFIED_CUSTOMER ->
+          bearer(
+              request,
+              tokens.issueForTenant(
+                  TokenAudience.CUSTOMER, UUID.randomUUID(), tenantId, List.of("CUSTOMER"), false));
       case STAFF, MANAGER, OWNER ->
           bearer(
               request,
               tokens.issueForTenant(
-                  TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(caller.name())));
+                  TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(caller.name()), true));
     };
   }
 

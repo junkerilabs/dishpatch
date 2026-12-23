@@ -406,7 +406,7 @@ class LoyaltyLedgerListsIT {
   private ResultActions staffIn(
       Tenant in, UUID user, String role, MockHttpServletRequestBuilder request) throws Exception {
     String access =
-        tokens.issueForTenant(TokenAudience.STAFF, user, in.getId(), List.of(role)).value();
+        tokens.issueForTenant(TokenAudience.STAFF, user, in.getId(), List.of(role), true).value();
     return mvc.perform(
         request
             .header("X-Tenant", in.getSlug())

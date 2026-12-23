@@ -18,13 +18,22 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/locations`, `GET /api/v1/locations/{id}` | anyone |
 | `GET /api/v1/locations/{id}/announcements` | anyone |
 | `POST /api/v1/locations/{id}/delivery-check` | anyone, rate limited |
-| Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm | anyone |
+| Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
+| `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 
 ## Customers
 
 | Endpoint | Rule |
 | --- | --- |
-| `/api/v1/me/addresses/**` | customer, own addresses only |
+| `/api/v1/me/addresses/**` | customer with a confirmed email, own addresses only |
+| `/api/v1/loyalty/me/**` | customer with a confirmed email |
+| `POST /api/v1/me/email/verification` | any signed-in user, sends a new confirmation link |
+
+A new customer gets a link to confirm their email at sign-up (KAN-241). Until they confirm it and
+sign in again (or refresh), the access token's `email_verified` claim is false and placing an order,
+saved addresses and loyalty answer 403 with `EMAIL_NOT_VERIFIED`. Signing up with a taken address
+answers the same as a new one and emails only the address's owner. An unconfirmed customer account
+is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyalty record names it.
 
 ## Staff administration
 
@@ -49,6 +58,12 @@ Managers act on every location until per-location assignments come back with KAN
   makes another owner.
 - Nobody changes a user who ranks above them, so a manager cannot demote or disable an owner.
 - Nobody changes their own role or status through these endpoints.
+- Only an account whose owner confirmed the email, or a pending invitation, gets a staff role;
+  otherwise the change is refused with `STAFF_EMAIL_NOT_VERIFIED` (KAN-241). Inviting the address of an
+  unconfirmed customer account takes the account over for the invited person: its password stops
+  working, its sessions end and the invitation link goes to the inbox
+  (`UNVERIFIED_ACCOUNT_CLAIMED`). A confirmed account's address is refused with
+  `USER_ALREADY_EXISTS`.
 - The restaurant always keeps at least one active owner: demoting or disabling the last one is
   refused with `LAST_OWNER`.
 - The caller's role is read from the database at the time of the request, not from the access

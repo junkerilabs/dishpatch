@@ -4,12 +4,14 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,15 +38,18 @@ public class StaffManagement {
   private static final String EMAIL_CONSTRAINT = "uq_users_tenant_id_email";
 
   private final UserRepository users;
+  private final InvitationLimits limits;
   private final AccountEmails emails;
   private final PasswordEncoder passwordEncoder;
   private final ApplicationEventPublisher events;
   private final Clock clock;
+  private final UnverifiedAccountRows unverifiedAccounts;
 
   /**
    * Creates the use cases.
    *
    * @param users the user table
+   * @param invitations the invitation email caps
    * @param emails schedules the invitation email
    * @param passwordEncoder hashes the random password an invited account starts with
    * @param events publishes audit events
@@ -52,15 +57,19 @@ public class StaffManagement {
    */
   public StaffManagement(
       UserRepository users,
+      InvitationProperties invitations,
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
-      Clock clock) {
+      Clock clock,
+      UnverifiedAccountRows unverifiedAccounts) {
     this.users = users;
+    this.limits = new InvitationLimits(invitations);
     this.emails = emails;
     this.passwordEncoder = passwordEncoder;
     this.events = events;
     this.clock = clock;
+    this.unverifiedAccounts = unverifiedAccounts;
   }
 
   /**
@@ -123,13 +132,15 @@ public class StaffManagement {
    * @param name the person's name
    * @param role staff, manager or owner, no higher than the caller's
    * @return the new user
-   * @throws DomainException with {@code USER_ALREADY_EXISTS} when the email has an account, or
-   *     {@code ROLE_CHANGE_NOT_ALLOWED} when the role is above the caller's
+   * @throws DomainException with {@code USER_ALREADY_EXISTS} when the email has an account with a
+   *     confirmed address or staff access (an unconfirmed customer account is taken over, see
+   *     {@link User#claimForInvitation}), or {@code ROLE_CHANGE_NOT_ALLOWED} when the role is above
+   *     the caller's
    */
   @Transactional
   public User invite(UUID callerId, String email, String name, Role role) {
     requireStaffRoleWithin(role, callerRole(callerId));
-    return createInvitation(email, name, role);
+    return createInvitation(email, name, role, false);
   }
 
   /**
@@ -146,7 +157,7 @@ public class StaffManagement {
   @Transactional
   public User inviteForPlatform(String email, String name, Role role) {
     requireStaffRoleWithin(role, Role.OWNER);
-    return createInvitation(email, name, role);
+    return createInvitation(email, name, role, true);
   }
 
   /**
@@ -159,6 +170,7 @@ public class StaffManagement {
   @Transactional
   public User resendInvitation(UUID id) {
     User user = pendingInvitation(id);
+    limits.takeResend(id);
     emails.scheduleInvitation(user.getId(), clock.instant());
     events.publishEvent(AuditEvent.onUser("USER_INVITATION_RESENT", user.getId()));
     return user;
@@ -177,17 +189,41 @@ public class StaffManagement {
     events.publishEvent(AuditEvent.onUser("USER_INVITATION_REVOKED", id));
   }
 
-  private User createInvitation(String email, String name, Role role) {
+  private User createInvitation(String email, String name, Role role, boolean byPlatform) {
     String normalized = User.normalizeEmail(email);
-    if (users.findByEmail(normalized).isPresent()) {
-      throw alreadyExists();
+    Optional<User> existing = users.findByEmail(normalized);
+    if (existing.isPresent()) {
+      return claimUnverified(existing.get(), name, role);
     }
+    limits.takeInvitation(TenantContext.require(), byPlatform);
     String unusable = passwordEncoder.encode(OpaqueTokens.generate());
     User invited = new User(normalized, unusable, name.strip(), role);
     invited.markInvited(clock.instant());
     User saved =
         UniqueConstraints.save(
             () -> users.saveAndFlush(invited), EMAIL_CONSTRAINT, StaffManagement::alreadyExists);
+    emails.scheduleInvitation(saved.getId(), clock.instant());
+    events.publishEvent(AuditEvent.onUser("USER_INVITED", saved.getId()));
+    return saved;
+  }
+
+  /**
+   * Invites the address of a customer account whose owner never confirmed it (KAN-241). Anyone
+   * could have signed up with someone else's address, so the account is taken over for the invited
+   * person: the old password stops working, its sessions end, and the invitation link goes to the
+   * inbox. An account with a confirmed address, with staff access, or with orders, loyalty or saved
+   * addresses of its own stays as it is, so nobody inherits another person's records.
+   */
+  private User claimUnverified(User existing, String name, Role role) {
+    if (existing.getEmailVerifiedAt().isPresent()
+        || existing.getStaffRole().isPresent()
+        || existing.getStatus() != UserStatus.ACTIVE
+        || unverifiedAccounts.hasCustomerData(existing.getId())) {
+      throw alreadyExists();
+    }
+    existing.claimForInvitation(
+        passwordEncoder.encode(OpaqueTokens.generate()), name.strip(), role, clock.instant());
+    User saved = users.saveAndFlush(existing);
     emails.scheduleInvitation(saved.getId(), clock.instant());
     events.publishEvent(AuditEvent.onUser("USER_INVITED", saved.getId()));
     return saved;
@@ -209,7 +245,8 @@ public class StaffManagement {
    * @param id the user
    * @param role staff, manager or owner, no higher than the caller's
    * @return the user after the change
-   * @throws DomainException with {@code ROLE_CHANGE_NOT_ALLOWED} or {@code LAST_OWNER}
+   * @throws DomainException with {@code ROLE_CHANGE_NOT_ALLOWED}, {@code LAST_OWNER}, or {@code
+   *     EMAIL_NOT_VERIFIED} when the user never confirmed their email
    */
   @Transactional
   public User changeRole(UUID callerId, UUID id, Role role) {
@@ -235,6 +272,11 @@ public class StaffManagement {
     requireStaffRoleWithin(role, authority);
     User user = load(id);
     requireWithin(user, authority);
+    if (!user.mayHoldStaffRole()) {
+      throw new DomainException(
+          IdentityErrorCode.STAFF_EMAIL_NOT_VERIFIED,
+          "The person has not confirmed their email address; invite the address instead");
+    }
     if (user.getStaffRole().filter(Role.OWNER::equals).isPresent() && role != Role.OWNER) {
       requireAnotherOwner(user);
     }
