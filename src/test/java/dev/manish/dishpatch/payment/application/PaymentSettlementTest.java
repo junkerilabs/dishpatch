@@ -20,6 +20,7 @@ import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -46,8 +47,10 @@ class PaymentSettlementTest {
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private static final Instant NOW = Instant.parse("2026-12-21T10:30:00Z");
 
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final PaymentSettlement settlement =
-      new PaymentSettlement(payments, orders, refunds, events, Clock.fixed(NOW, ZoneOffset.UTC));
+      new PaymentSettlement(
+          payments, orders, refunds, events, meters, Clock.fixed(NOW, ZoneOffset.UTC));
   private Payment payment;
   private TenantContext.Scope tenant;
 
@@ -89,6 +92,9 @@ class PaymentSettlementTest {
     assertThat(event.action()).isEqualTo("PAYMENT_FLAGGED");
     assertThat(event.outcome()).isEqualTo(AuditEvent.Outcome.FAILURE);
     assertThat(event.targetId()).isEqualTo(payment.getId().toString());
+    // The alert counter moves once per new flag (KAN-257).
+    assertThat(meters.counter(PaymentSettlement.FLAGGED_METER, "outcome", "flagged").count())
+        .isEqualTo(1.0);
   }
 
   @Test
