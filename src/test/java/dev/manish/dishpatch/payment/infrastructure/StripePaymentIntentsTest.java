@@ -184,7 +184,10 @@ class StripePaymentIntentsTest {
     assertProviderFailure(() ->
         impatient.create(
             new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+    // Not before the 300 ms read timeout, so a failure for another reason can't pass, and well
+    // before the 3 s answer.
+    assertThat(Duration.ofNanos(System.nanoTime() - started))
+        .isBetween(Duration.ofMillis(250), Duration.ofSeconds(2));
   }
 
   @Test

@@ -9,12 +9,17 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.kagkarlsson.scheduler.task.ExecutionContext;
+import com.github.kagkarlsson.scheduler.task.TaskInstance;
+import com.github.kagkarlsson.scheduler.task.helper.RecurringTask;
+import com.github.kagkarlsson.scheduler.task.schedule.CronSchedule;
 import dev.manish.dishpatch.identity.domain.OperatorTotpEnrolment;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRecoveryCodeRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.support.ThrowawayKeysets;
 import java.time.Clock;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -80,12 +85,25 @@ class OperatorTotpKeyRotationTest {
   }
 
   @Test
-  void task_runsNightlyUnderItsName() {
-    assertThat(
-            new OperatorTotpKeyRotation()
-                .operatorTotpKeyRotationTask(authenticators(rotatedCipher))
-                .getName())
-        .isEqualTo(OperatorTotpKeyRotation.TASK_NAME);
+  void task_runsAt0340Utc_andMovesTheSecrets() {
+    OperatorAuthenticators authenticators = mock();
+    RecurringTask<Void> task =
+        new OperatorTotpKeyRotation().operatorTotpKeyRotationTask(authenticators);
+
+    assertThat(task.getName()).isEqualTo(OperatorTotpKeyRotation.TASK_NAME);
+    assertThat(task.getSchedule())
+        .isInstanceOfSatisfying(
+            CronSchedule.class,
+            cron -> {
+              assertThat(cron.getPattern()).isEqualTo("0 40 3 * * *");
+              assertThat(cron.getZoneId()).isEqualTo(ZoneOffset.UTC);
+            });
+
+    task.executeRecurringly(
+        new TaskInstance<>(OperatorTotpKeyRotation.TASK_NAME, RecurringTask.INSTANCE),
+        mock(ExecutionContext.class));
+
+    verify(authenticators).moveAllToPrimaryKey();
   }
 
   private OperatorAuthenticators authenticators(SecretCipher cipher) {
