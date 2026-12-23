@@ -191,6 +191,33 @@ class LocationFeesTest {
   }
 
   @Test
+  void optionThree_isTreatedAsOptionTwo_onceTheNoticeOrAcknowledgementIsGone() {
+    readyForOptionThree();
+    location.changeFeePayer(OPTION_THREE);
+    assertThat(fees(true).forOperator(TENANT, LOCATION).effectiveFeePayer())
+        .isEqualTo(OPTION_THREE);
+
+    // A new cost of acceptance changes the gap the owner acknowledged.
+    fees(true)
+        .change(
+            TENANT,
+            LOCATION,
+            IfMatch.require("\"0\""),
+            new FeeChange(OPTION_THREE, NOTICE, new BigDecimal("0.02")),
+            OPERATOR);
+    FeeSetting afterCost = fees(true).forOperator(TENANT, LOCATION);
+    assertThat(afterCost.feePayer()).isEqualTo(OPTION_THREE);
+    assertThat(afterCost.effectiveFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+
+    location.acknowledgeSurchargeGap(OWNER, NOW);
+    assertThat(fees(true).forOperator(TENANT, LOCATION).effectiveFeePayer())
+        .isEqualTo(OPTION_THREE);
+    location.recordSurchargeNotice(null, new BigDecimal("0.02"));
+    assertThat(fees(true).forOperator(TENANT, LOCATION).effectiveFeePayer())
+        .isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+  }
+
+  @Test
   void surchargeRate_isCappedByTheStateAndTheCostOfAcceptance() {
     location.relocate(
         "Main Street",

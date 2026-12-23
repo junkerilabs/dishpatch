@@ -186,15 +186,16 @@ public class LocationFees implements LocationOrderFees {
   }
 
   /**
-   * Who pays the fees on an order placed now: the setting, except that option 3 in a state that no
-   * longer allows surcharging is option 2.
+   * Who pays the fees on an order placed now: the setting, except that option 3 is option 2 while
+   * the location's state does not allow surcharging, or while its notice or the owner's
+   * acknowledgement is missing, such as after an operator changed the notice or cost of acceptance.
    *
    * @param location the location
    * @return the fee payer for new orders
    */
   FeePayer effectiveFeePayer(Location location) {
     if (location.getFeePayer() == FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE
-        && !allowedHere(location)) {
+        && (!allowedHere(location) || missingSetup(location).isPresent())) {
       return FeePayer.CUSTOMER_PLATFORM_FEE;
     }
     return location.getFeePayer();
@@ -343,6 +344,13 @@ public class LocationFees implements LocationOrderFees {
     if (!allowedHere(location)) {
       return Optional.of("Credit card surcharges are not allowed in this location's state.");
     }
+    return missingSetup(location);
+  }
+
+  /**
+   * What option 3 still needs from the location's own setup: the notice and the acknowledgement.
+   */
+  private Optional<String> missingSetup(Location location) {
     Location.SurchargeSetup setup = location.getSurchargeSetup();
     LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
     if (setup.noticeCompletedOn().filter(date -> !date.isAfter(today)).isEmpty()) {
