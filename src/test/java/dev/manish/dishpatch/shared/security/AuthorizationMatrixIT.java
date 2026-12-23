@@ -454,6 +454,39 @@ class AuthorizationMatrixIT {
               json("code", TestData.hex(10))),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/platform/operators/{operatorId}/totp", STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/me/recovery-codes",
+              OPERATORS,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/me/password",
+              OPERATORS,
+              json(
+                  "currentPassword",
+                  PASSWORD,
+                  "newPassword",
+                  PASSWORD,
+                  "code",
+                  TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/password-reset",
+              STEPPED_UP_ADMINS,
+              json("newPassword", PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/disable",
+              STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/operators/{operatorId}/enable", STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/revoke-sessions",
+              STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/operators/{operatorId}/unlock", STEPPED_UP_ADMINS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
           new Endpoint(

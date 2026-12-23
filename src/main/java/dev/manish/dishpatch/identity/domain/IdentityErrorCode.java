@@ -61,8 +61,12 @@ public enum IdentityErrorCode implements ErrorCode {
   /** An operator tried the second sign-in step without a confirmed authenticator. */
   SECOND_FACTOR_NOT_SET_UP(HttpStatus.CONFLICT, "Authenticator not set up"),
 
-  /** An operator tried to reset their own authenticator; another operator has to. */
-  OWN_SECOND_FACTOR_RESET(HttpStatus.FORBIDDEN, "Another operator must reset it");
+  /**
+   * An operator tried an action on their own account that another operator must do: resetting their
+   * authenticator or password, disabling or unlocking themselves.
+   */
+  OPERATOR_SELF_ACTION_NOT_ALLOWED(
+      HttpStatus.FORBIDDEN, "Another operator must do this for your account");
 
   private final HttpStatus status;
   private final String title;

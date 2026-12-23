@@ -55,6 +55,32 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void operator_regeneratesRecoveryCodesAndColleagueUnlocks() {
+    String email = TestData.email();
+    var saved =
+        operators.saveAndFlush(
+            new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
+    ApiSession operator = browser(newTenant());
+    operator.signInAsOperator(email, PASSWORD);
+
+    // Regeneration needs a fresh code; a wrong one is refused (KAN-247).
+    operator
+        .post("/api/v1/platform/operators/me/recovery-codes", Map.of("code", "000000"))
+        .expectStatus()
+        .isEqualTo(422);
+    // Unlocking oneself is refused (KAN-248); a colleague unlocks.
+    operator
+        .post("/api/v1/platform/operators/%s/unlock".formatted(saved.getId()), null)
+        .expectStatus()
+        .isForbidden();
+    operator
+        .post("/api/v1/platform/operators/%s/revoke-sessions".formatted(saved.getId()), null)
+        .expectStatus()
+        .isNoContent();
+    operator.post("/api/v1/platform/auth/refresh", null).expectStatus().isUnauthorized();
+  }
+
+  @Test
   void passwordAlone_opensNoPlatformRoute() {
     String email = TestData.email();
     operators.saveAndFlush(

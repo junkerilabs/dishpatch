@@ -311,6 +311,17 @@ dishpatch:
         path: /api/v1/auth/password/reset
         capacity: ${RATE_LIMIT_PASSWORD_RESET:10}
         period: 15m
+      # Operator password change and recovery-code regeneration need a fresh code (KAN-247/248).
+      - name: operator-password-change
+        method: POST
+        path: /api/v1/platform/operators/me/password
+        capacity: ${RATE_LIMIT_OPERATOR_PASSWORD_CHANGE:5}
+        period: 15m
+      - name: operator-recovery-codes
+        method: POST
+        path: /api/v1/platform/operators/me/recovery-codes
+        capacity: ${RATE_LIMIT_OPERATOR_RECOVERY_CODES:5}
+        period: 15m
       - name: password-change
         method: POST
         path: /api/v1/auth/password/change
