@@ -6,9 +6,11 @@ import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
+import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
@@ -30,16 +32,20 @@ class PayableOrderAccess implements PayableOrders {
 
   private final OrderRepository orders;
   private final OrderStatuses statuses;
+  private final OrderStatusChangeRepository history;
 
   /**
    * Creates the adapter.
    *
    * @param orders reads orders
    * @param statuses records payments
+   * @param history reads who cancelled an order
    */
-  PayableOrderAccess(OrderRepository orders, OrderStatuses statuses) {
+  PayableOrderAccess(
+      OrderRepository orders, OrderStatuses statuses, OrderStatusChangeRepository history) {
     this.orders = orders;
     this.statuses = statuses;
+    this.history = history;
   }
 
   @Override
@@ -58,6 +64,16 @@ class PayableOrderAccess implements PayableOrders {
   @Transactional(propagation = Propagation.MANDATORY)
   public void markPaid(UUID orderId) {
     statuses.recordPaymentReceived(orderId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<UUID> cancelledBy(UUID orderId) {
+    // A cancelled order moves no further, so its newest change is the cancellation.
+    return history.findByOrderIdOrderByChangedAtDescIdDesc(orderId, Limit.of(1)).stream()
+        .filter(change -> change.getToStatus() == OrderStatus.CANCELLED)
+        .findFirst()
+        .flatMap(OrderStatusChange::getChangedBy);
   }
 
   @Override

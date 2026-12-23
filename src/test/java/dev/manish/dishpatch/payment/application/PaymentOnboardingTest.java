@@ -60,12 +60,14 @@ class PaymentOnboardingTest {
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final PaymentAccountRepository accounts = mock(PaymentAccountRepository.class);
   private final StripeConnectAccounts stripe = mock(StripeConnectAccounts.class);
+  private final PaymentDomainRegistration domains = mock(PaymentDomainRegistration.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final PaymentOnboarding onboarding =
       new PaymentOnboarding(
           locations,
           accounts,
           stripe,
+          domains,
           new StripeConnectProperties(
               RETURN_PAGE,
               REFRESH_PAGE,
@@ -88,7 +90,8 @@ class PaymentOnboardingTest {
                     new Address("1 Main St", "", "New York", "NY", "10001", "US"),
                     "+12125550123",
                     ZoneId.of("America/New_York"),
-                    Currency.getInstance("USD"))));
+                    Currency.getInstance("USD"),
+                    true)));
     when(accounts.saveAndFlush(any(PaymentAccount.class))).thenAnswer(call -> call.getArgument(0));
     when(stripe.onboardingLink(anyString(), any(URI.class), any(URI.class))).thenReturn(LINK);
   }
@@ -115,6 +118,7 @@ class PaymentOnboardingTest {
     assertThat(audited.getAllValues())
         .extracting(AuditEvent::action)
         .containsExactly(PaymentOnboarding.ACCOUNT_CREATED, PaymentOnboarding.ONBOARDING_STARTED);
+    verify(domains).register("acct_1");
   }
 
   @Test
@@ -125,6 +129,7 @@ class PaymentOnboardingTest {
     assertThat(onboarding.start(locationId)).isEqualTo(LINK);
 
     verify(stripe, never()).create(any());
+    verify(domains, never()).register(anyString());
     verify(stripe)
         .onboardingLink(
             "acct_1",

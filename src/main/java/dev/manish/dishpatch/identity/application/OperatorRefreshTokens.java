@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
 import dev.manish.dishpatch.identity.domain.OperatorRefreshToken;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRefreshTokenRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -58,9 +59,25 @@ public class OperatorRefreshTokens {
                   String tokenHash,
                   Instant expiresAt,
                   Instant familyExpiresAt) {
+                // This code starts a session only after both steps, and rotates only a token that
+                // carries the mark (the refresh checks it first), so every token it writes carries
+                // it. Older code writes none, and its tokens are refused (KAN-244).
+                // A new session starts now; a rotation keeps its session's start (KAN-242). A
+                // session whose tokens carry no start (written by older code) counts as started
+                // long ago, so a refresh never passes for a freshly entered code.
+                Instant sessionStart =
+                    tokens.existsByFamilyId(familyId)
+                        ? tokens.findSessionStartOfFamily(familyId).orElse(Instant.EPOCH)
+                        : clock.instant();
                 tokens.save(
                     new OperatorRefreshToken(
-                        operatorId, familyId, tokenHash, expiresAt, familyExpiresAt));
+                        operatorId,
+                        familyId,
+                        tokenHash,
+                        expiresAt,
+                        familyExpiresAt,
+                        true,
+                        sessionStart));
               }
 
               @Override
@@ -109,6 +126,30 @@ public class OperatorRefreshTokens {
   @Transactional
   public Optional<Rotation> rotate(String value) {
     return families.rotate(value);
+  }
+
+  /**
+   * The operator of a token written by code from before the authenticator step, during a rolling
+   * deploy or after a rollback, so its session may never have passed that step (KAN-244). The token
+   * itself says so, which a nightly cleanup of other tokens in its session cannot change.
+   *
+   * @param value the token value from the cookie
+   * @return the operator, or empty for a marked or unknown token
+   */
+  @Transactional(readOnly = true)
+  public Optional<UUID> operatorWithoutSecondStep(String value) {
+    return tokens.findOperatorIdOfUnmarkedToken(OpaqueTokens.hash(value));
+  }
+
+  /**
+   * When a session started, which is when its operator entered their authenticator code.
+   *
+   * @param familyId the session
+   * @return the start, or empty for an unknown session
+   */
+  @Transactional(readOnly = true)
+  public Optional<Instant> startedAt(UUID familyId) {
+    return tokens.findSessionStartOfFamily(familyId);
   }
 
   /**

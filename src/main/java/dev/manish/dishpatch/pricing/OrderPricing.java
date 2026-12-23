@@ -17,8 +17,9 @@ import org.springframework.stereotype.Component;
  *
  * <ul>
  *   <li>A line total is the item price plus its modifiers, times the quantity; no rounding.
- *   <li>Tax is the subtotal less the store coupon's discount (BR-017), times the location's rate,
- *       rounded once to the cent, half up (BR-013). Prices never include tax (BR-018).
+ *   <li>Tax is the subtotal less the discount (BR-017), the store coupon's and loyalty's together
+ *       (ADR 0018), times the location's rate, rounded once to the cent, half up (BR-013). Prices
+ *       never include tax (BR-018).
  *   <li>The service fee, delivery fee and tip are not taxed, and the discount never reduces them.
  *   <li>The total is added up from the rounded parts.
  * </ul>

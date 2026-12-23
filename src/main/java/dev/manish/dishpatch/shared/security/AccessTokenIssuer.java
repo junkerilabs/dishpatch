@@ -55,6 +55,12 @@ public final class AccessTokenIssuer {
   /** The {@link #FACTORS_CLAIM} value for an authenticator app code. */
   public static final String AMR_OTP = "otp";
 
+  /**
+   * The claim (OpenID Connect's name) that holds when an operator last entered an authenticator
+   * code, in seconds since the epoch. Sensitive platform actions need it to be recent (KAN-242).
+   */
+  public static final String AUTH_TIME_CLAIM = "auth_time";
+
   private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
 
   private final AccessTokenProperties properties;
@@ -92,7 +98,7 @@ public final class AccessTokenIssuer {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), null);
+    return issue(audience, userId, tenantId, roles, List.of(), null, null);
   }
 
   /**
@@ -116,7 +122,7 @@ public final class AccessTokenIssuer {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), tokenVersion);
+    return issue(audience, userId, tenantId, roles, List.of(), tokenVersion, null);
   }
 
   /**
@@ -128,11 +134,13 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperator(UUID operatorId, Collection<String> roles) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS, null);
+    return issueForOperator(operatorId, roles, clock.instant());
   }
 
   /**
-   * Issues a token for a platform operator, naming the account's token version (KAN-249).
+   * Issues a token for a platform operator, naming the account's token version (KAN-249). The
+   * authenticator code counts as entered now, so this is for a fresh sign-in or step-up, not a
+   * refresh.
    *
    * @param operatorId the signed-in operator
    * @param roles the operator's roles
@@ -141,7 +149,51 @@ public final class AccessTokenIssuer {
    */
   public IssuedAccessToken issueForOperator(
       UUID operatorId, Collection<String> roles, long tokenVersion) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, roles, OPERATOR_FACTORS, tokenVersion);
+    return issueForOperator(operatorId, roles, tokenVersion, clock.instant());
+  }
+
+  /**
+   * Issues a token for a platform operator who entered an authenticator code at a given time, such
+   * as when their session started, for a token from a refresh (KAN-242).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @param codeEnteredAt when the operator last entered an authenticator code
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, Instant codeEnteredAt) {
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        roles,
+        OPERATOR_FACTORS,
+        null,
+        Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"));
+  }
+
+  /**
+   * Issues a token for a platform operator from a refresh: it names the account's token version
+   * (KAN-249) and keeps the time the session's authenticator code was entered, so a refresh never
+   * counts as a fresh code (KAN-242).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles, read again at the refresh
+   * @param tokenVersion the account's current token version
+   * @param codeEnteredAt when the operator last entered an authenticator code
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, long tokenVersion, Instant codeEnteredAt) {
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        roles,
+        OPERATOR_FACTORS,
+        tokenVersion,
+        Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"));
   }
 
   /**
@@ -153,7 +205,7 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD), null);
+    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD), null, null);
   }
 
   /**
@@ -166,6 +218,7 @@ public final class AccessTokenIssuer {
    * @param factors how the caller proved who they are, or none for a tenant token
    * @param tokenVersion the account's token version, or {@code null} for a token that is not
    *     rechecked against the account (the password step, and tokens tests issue directly)
+   * @param codeEnteredAt when an operator last entered an authenticator code, or {@code null}
    * @return the signed token
    */
   private IssuedAccessToken issue(
@@ -174,7 +227,8 @@ public final class AccessTokenIssuer {
       UUID tenantId,
       Collection<String> roles,
       List<String> factors,
-      Long tokenVersion) {
+      Long tokenVersion,
+      Instant codeEnteredAt) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
     Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
@@ -194,6 +248,9 @@ public final class AccessTokenIssuer {
     }
     if (tokenVersion != null) {
       claims.claim(TOKEN_VERSION_CLAIM, tokenVersion);
+    }
+    if (codeEnteredAt != null) {
+      claims.claim(AUTH_TIME_CLAIM, codeEnteredAt.getEpochSecond());
     }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =

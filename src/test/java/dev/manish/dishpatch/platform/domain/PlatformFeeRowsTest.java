@@ -26,10 +26,10 @@ class PlatformFeeRowsTest {
   void tier_beforeItStarts_canBeCorrected() {
     PlatformFeeTier tier = tier("25.00", "1.00", LATER);
 
-    tier.change(usd("30.00"), usd("1.25"), LATER.plusSeconds(60), NOW);
+    tier.change(usd("30.00"), Optional.of(usd("1.25")), LATER.plusSeconds(60), NOW);
 
     assertThat(tier.getFoodSubtotalFrom()).isEqualTo(usd("30.00"));
-    assertThat(tier.getDishpatchFee()).isEqualTo(usd("1.25"));
+    assertThat(tier.getDishpatchFee()).contains(usd("1.25"));
     assertThat(tier.getEffectiveFrom()).isEqualTo(LATER.plusSeconds(60));
     assertThat(tier.isInEffect(NOW)).isFalse();
     assertThat(tier.getCreatedBy()).contains(OPERATOR);
@@ -41,8 +41,29 @@ class PlatformFeeRowsTest {
 
     assertThat(tier.isInEffect(LATER)).isTrue();
     assertRefused(
-        () -> tier.change(usd("30.00"), usd("1.25"), LATER.plusSeconds(60), LATER),
+        () -> tier.change(usd("30.00"), Optional.of(usd("1.25")), LATER.plusSeconds(60), LATER),
         PlatformFeeErrorCode.FEE_ROW_IN_EFFECT);
+  }
+
+  @Test
+  void tierWithoutFee_isOnlyForOneLocation_goingBackToTheDefault() {
+    assertRefused(
+        () ->
+            new PlatformFeeTier(
+                Optional.empty(), usd("0.00"), Optional.empty(), LATER, OPERATOR, NOW),
+        PlatformFeeErrorCode.FEE_ROW_INVALID);
+
+    PlatformFeeTier back =
+        new PlatformFeeTier(
+            Optional.of(new LocationRef(UUID.randomUUID(), UUID.randomUUID())),
+            usd("0.00"),
+            Optional.empty(),
+            LATER,
+            OPERATOR,
+            NOW);
+
+    assertThat(back.getDishpatchFee()).isEmpty();
+    assertThat(back.getLocation()).isPresent();
   }
 
   @Test
@@ -52,7 +73,7 @@ class PlatformFeeRowsTest {
         PlatformFeeErrorCode.FEE_EFFECTIVE_DATE_PAST);
     PlatformFeeTier tier = tier("25.00", "1.00", LATER);
     assertRefused(
-        () -> tier.change(usd("25.00"), usd("1.00"), NOW.minusSeconds(1), NOW),
+        () -> tier.change(usd("25.00"), Optional.of(usd("1.00")), NOW.minusSeconds(1), NOW),
         PlatformFeeErrorCode.FEE_EFFECTIVE_DATE_PAST);
   }
 

@@ -27,7 +27,10 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * <p>Tokens without a version claim pass: the operator password-step token (which opens only the
  * second step and is checked there) and tokens issued before this change, which expire within
  * minutes. It runs after the tenant filter and the tenant-match filter, so the bound tenant is the
- * token's own.
+ * token's own. A tenant token on a request with no tenant bound also passes: those routes are the
+ * operator API, health, docs and webhooks, where the tenant token grants nothing and method
+ * security or the webhook signature decides, and there is no bound tenant to check the account
+ * against. Operator tokens are checked on every request, tenant bound or not.
  */
 class TokenVersionFilter extends OncePerRequestFilter {
 
@@ -74,8 +77,8 @@ class TokenVersionFilter extends OncePerRequestFilter {
     }
     boolean tenantToken = token.getClaims().containsKey(AccessTokenIssuer.TENANT_CLAIM);
     if (tenantToken) {
-      return TenantContext.current().isPresent()
-          && versions.isCurrentForUser(subject, version.longValue());
+      return TenantContext.current().isEmpty()
+          || versions.isCurrentForUser(subject, version.longValue());
     }
     return versions.isCurrentForOperator(subject, version.longValue());
   }

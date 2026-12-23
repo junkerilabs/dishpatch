@@ -2,11 +2,14 @@ package dev.manish.dishpatch.loyalty.api;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.loyalty.application.LedgerPosition;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Adjusted;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Adjustment;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Outcome;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Pending;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.LedgerPage;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin;
-import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.Adjusted;
-import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.Adjustment;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberDetail;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberFilter;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberPage;
@@ -16,6 +19,7 @@ import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
+import dev.manish.dishpatch.shared.web.CsvExport;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
@@ -97,6 +101,7 @@ public class LoyaltyMemberAdminController {
           "Left");
 
   private final LoyaltyMemberAdmin admin;
+  private final LoyaltyAdjustments adjustments;
   private final LoyaltyLedgerReports ledger;
   private final Clock clock;
 
@@ -104,12 +109,17 @@ public class LoyaltyMemberAdminController {
    * Creates the controller.
    *
    * @param admin reads and changes members
+   * @param adjustments adjusts members' points
    * @param ledger reads a member's history
    * @param clock the date in an export's file name
    */
   public LoyaltyMemberAdminController(
-      LoyaltyMemberAdmin admin, LoyaltyLedgerReports ledger, Clock clock) {
+      LoyaltyMemberAdmin admin,
+      LoyaltyAdjustments adjustments,
+      LoyaltyLedgerReports ledger,
+      Clock clock) {
     this.admin = admin;
+    this.adjustments = adjustments;
     this.ledger = ledger;
     this.clock = clock;
   }
@@ -179,8 +189,8 @@ public class LoyaltyMemberAdminController {
     MemberFilter filter = query.filter();
     admin.beginExport(filter);
     return CsvExport.response(
-        "members",
-        LocalDate.now(clock.withZone(ZoneOffset.UTC)),
+        "loyalty-members-%s.csv".formatted(LocalDate.now(clock.withZone(ZoneOffset.UTC))),
+        LoyaltyLedgerReports.EXPORT_ROWS,
         MEMBER_COLUMNS,
         table ->
             admin.eachMember(
@@ -276,18 +286,27 @@ public class LoyaltyMemberAdminController {
   }
 
   /**
-   * Adds or removes points by hand. Owners may move up to a million points at once, managers up to
-   * {@value AdjustmentLimit#MANAGER_POINTS}; the balance never goes below zero.
+   * Adds or removes points by hand. Nobody adjusts their own points. Owners may move up to a
+   * million points at once. Managers may move up to {@value AdjustmentLimit#MANAGER_POINTS} at once
+   * and add up to {@value AdjustmentLimit#MANAGER_DAILY_POINTS} in 24 hours; a larger adjustment is
+   * kept for an owner to approve (202). The balance never goes below zero.
    *
    * @param userId the user; they become a member if they are not one yet
    * @param request the points and texts
-   * @param authentication the caller, whose role sets the limit
-   * @return the ledger row posted and the balance it left
+   * @param authentication the caller, whose role sets the limits
+   * @return the ledger row posted (200), or the request kept for an owner (202)
    */
   @PostMapping("/{userId}/adjustments")
   @PreAuthorize(LoyaltySettingsController.READERS)
   @Operation(operationId = "adjustLoyaltyPoints", summary = "Add or remove a member's points")
-  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "200",
+      description = "Posted",
+      content = @Content(schema = @Schema(implementation = Adjusted.class)))
+  @ApiResponse(
+      responseCode = "202",
+      description = "Over the manager's limits: kept for an owner to approve",
+      content = @Content(schema = @Schema(implementation = Pending.class)))
   @ApiResponse(
       responseCode = "404",
       description = "No such user",
@@ -297,23 +316,32 @@ public class LoyaltyMemberAdminController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "422",
-      description = "Over the caller's limit, or more than the balance",
+      description =
+          """
+          One of three codes. LOYALTY_ADJUSTMENT_SELF: the user is the caller; nobody adjusts \
+          their own points. LOYALTY_ADJUSTMENT_OVER_LIMIT: more than a million points either \
+          way. LOYALTY_INSUFFICIENT_POINTS: removing more than the balance.\
+          """,
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public Adjusted adjust(
+  public ResponseEntity<Object> adjust(
       @PathVariable UUID userId,
       @Valid @RequestBody AdjustmentRequest request,
       Authentication authentication) {
     boolean owner =
         AuthorityUtils.authorityListToSet(authentication.getAuthorities())
             .contains(OWNER_AUTHORITY);
-    return admin.adjust(
-        userId,
-        new Adjustment(request.points(), request.reason(), request.internalNote()),
-        UUID.fromString(authentication.getName()),
-        owner ? AdjustmentLimit.OWNER : AdjustmentLimit.MANAGER);
+    Outcome outcome =
+        adjustments.adjust(
+            userId,
+            new Adjustment(request.points(), request.reason(), request.internalNote()),
+            UUID.fromString(authentication.getName()),
+            owner ? AdjustmentLimit.OWNER : AdjustmentLimit.MANAGER);
+    return outcome.posted() != null
+        ? ResponseEntity.ok(outcome.posted())
+        : ResponseEntity.status(HttpStatus.ACCEPTED).body(outcome.waiting());
   }
 
   /**

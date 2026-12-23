@@ -2,8 +2,12 @@ package dev.manish.dishpatch.order.domain;
 
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.pricing.DishpatchFee;
+import dev.manish.dishpatch.pricing.FeeBreakdown;
+import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
@@ -30,7 +34,8 @@ import java.util.UUID;
 
 /**
  * A placed order: who ordered, how it is fulfilled and paid, its money parts and its lines as they
- * were when it was placed. The total is stored and always equals the sum of the parts (BR-013).
+ * were when it was placed. The total is stored and always equals the sum of the parts, the online
+ * ordering fee included (BR-013, KAN-230).
  *
  * <p>Status changes come with the state machine (KAN-98); payments and refunds with Phase 6.
  *
@@ -95,8 +100,34 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private BigDecimal tip;
 
+  @Column(nullable = false, updatable = false)
+  private BigDecimal onlineOrderingFee;
+
   @Column(nullable = false)
   private BigDecimal total;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, updatable = false)
+  private FeePayer feePayer;
+
+  @Column(nullable = false, updatable = false)
+  private BigDecimal dishpatchFee;
+
+  @Enumerated(EnumType.STRING)
+  @Column(updatable = false)
+  private DishpatchFee.NoFee noDishpatchFeeReason;
+
+  @Column(updatable = false)
+  private UUID planId;
+
+  @Column(nullable = false, updatable = false)
+  private BigDecimal processingRate;
+
+  @Column(nullable = false, updatable = false)
+  private BigDecimal processingFixedFee;
+
+  @Column(nullable = false, updatable = false)
+  private BigDecimal estimatedProcessingFee;
 
   @Column(nullable = false)
   private BigDecimal refundedAmount;
@@ -151,7 +182,16 @@ public class Order extends TenantOwnedEntity {
     this.serviceFee = breakdown.serviceFee().amount();
     this.deliveryFee = breakdown.deliveryFee().amount();
     this.tip = breakdown.tip().amount();
-    this.total = breakdown.total().amount();
+    FeeBreakdown fees = order.fees();
+    this.onlineOrderingFee = fees.serviceFee().amount();
+    this.total = fees.charge().amount();
+    this.feePayer = fees.payer();
+    this.dishpatchFee = fees.dishpatchFee().amount();
+    this.noDishpatchFeeReason = fees.noDishpatchFee().orElse(null);
+    this.planId = order.planId().orElse(null);
+    this.processingRate = fees.processing().rate();
+    this.processingFixedFee = fees.processing().fixedFee().amount();
+    this.estimatedProcessingFee = fees.estimatedProcessingFee().amount();
     this.refundedAmount = BigDecimal.ZERO.setScale(2);
     order
         .coupon()
@@ -264,7 +304,7 @@ public class Order extends TenantOwnedEntity {
   /**
    * The order's money parts as stored.
    *
-   * @return the breakdown, whose total equals the stored total
+   * @return the breakdown, whose total plus the online ordering fee equals the stored total
    */
   public PriceBreakdown getBreakdown() {
     return new PriceBreakdown(
@@ -277,7 +317,44 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
-   * What the customer pays.
+   * What the customer paid on top of the breakdown's total for ordering online, shown as "Service
+   * fee" (KAN-230).
+   *
+   * @return the online ordering fee; zero when there is none
+   */
+  public Money getOnlineOrderingFee() {
+    return money(onlineOrderingFee);
+  }
+
+  /**
+   * The fees as they were worked out when the order was placed (KAN-230). Refunds and the
+   * application fee read these, never the location's current setting.
+   *
+   * @return the fee snapshot
+   */
+  public FeeBreakdown getFees() {
+    return new FeeBreakdown(
+        feePayer,
+        money(onlineOrderingFee),
+        money(dishpatchFee),
+        Optional.ofNullable(noDishpatchFeeReason),
+        new ProcessingFee(processingRate.stripTrailingZeros(), money(processingFixedFee)),
+        // The base is what the order cost before the online ordering fee, so it is not stored.
+        money(total.subtract(onlineOrderingFee)),
+        money(estimatedProcessingFee));
+  }
+
+  /**
+   * The location's plan when the order was placed.
+   *
+   * @return the plan, or empty when it had none
+   */
+  public Optional<UUID> getPlanId() {
+    return Optional.ofNullable(planId);
+  }
+
+  /**
+   * What the customer pays: the breakdown's total plus the online ordering fee.
    *
    * @return the total
    */

@@ -91,6 +91,9 @@ public class Mailer {
       helper.setFrom(fromAddress, fromName);
       helper.setTo(message.to());
       helper.setSubject(message.subject());
+      if (message.replyTo() != null) {
+        helper.setReplyTo(message.replyTo());
+      }
       helper.setText(text, html);
     } catch (MessagingException | UnsupportedEncodingException e) {
       throw new MailPreparationException("Could not build the email", e);

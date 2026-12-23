@@ -121,7 +121,8 @@ class TokenFamiliesTest {
         Instant familyExpiresAt) {
       byHash.put(
           tokenHash,
-          new OperatorRefreshToken(subjectId, familyId, tokenHash, expiresAt, familyExpiresAt));
+          new OperatorRefreshToken(
+              subjectId, familyId, tokenHash, expiresAt, familyExpiresAt, true, expiresAt));
     }
 
     @Override

@@ -5,7 +5,6 @@ import dev.manish.dishpatch.identity.application.SignInService.SignIn;
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
-import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
@@ -25,6 +24,7 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -42,14 +42,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public class OperatorSignInService {
 
-  private static final List<String> ROLES = List.of(OperatorRole.OPERATOR.name());
-
   private final AuthenticationManager authenticationManager;
   private final OperatorAccounts accounts;
   private final OperatorRepository operators;
   private final OperatorLockouts lockouts;
   private final SignInProperties.Lockout lockout;
   private final AccessTokenIssuer accessTokens;
+  private static final String ROLE_PREFIX = "ROLE_";
+
   private final OperatorRefreshTokens sessions;
   private final OperatorAuthenticators authenticators;
   private final ApplicationEventPublisher events;
@@ -213,6 +213,31 @@ public class OperatorSignInService {
   }
 
   /**
+   * Checks a fresh authenticator code from a signed-in operator, for a sensitive action such as
+   * inviting an owner (KAN-242). The session stays as it is; only the new access token shows the
+   * fresh code.
+   *
+   * @param operatorId the signed-in operator
+   * @param code the code from the app; each code works once
+   * @return an access token that shows the code was just entered
+   * @throws DomainException with {@code INVALID_SECOND_FACTOR_CODE} for a wrong or reused code, or
+   *     {@code INVALID_CREDENTIALS} when the operator may no longer sign in
+   */
+  public IssuedAccessToken stepUp(UUID operatorId, String code) {
+    Operator operator = signingIn(operatorId);
+    if (!authenticators.isEnrolled(operatorId)) {
+      throw outOfOrder(operatorId, notSetUp());
+    }
+    if (!authenticators.verify(operatorId, code)) {
+      throw wrongCode("OPERATOR_STEP_UP_FAILED", operator);
+    }
+    transactions.executeWithoutResult(status -> lockouts.clear(operatorId));
+    auditOperator("OPERATOR_STEPPED_UP", Outcome.SUCCESS, operatorId, operatorId);
+    return accessTokens.issueForOperator(
+        operatorId, operator.getRole().tokenRoles(), operator.getTokenVersion());
+  }
+
+  /**
    * Uses a recovery code in place of the authenticator, for an operator without their device.
    *
    * @param operatorId the operator whose password was right
@@ -269,28 +294,49 @@ public class OperatorSignInService {
    * @param refreshToken the token from the cookie, or {@code null}
    * @return the new access token and refresh token
    * @throws DomainException with {@code INVALID_REFRESH_TOKEN} when the token is missing, unknown,
-   *     expired, revoked or reused, or the operator was disabled or locked
+   *     expired, revoked or reused, the operator was disabled or locked, or the session did not
+   *     pass the authenticator app step
    */
   public SignIn refresh(String refreshToken) {
     if (refreshToken == null || refreshToken.isBlank()) {
       throw invalidRefreshToken();
     }
+    // A token written by code from before the authenticator step (a rolling deploy or a rollback)
+    // never refreshes into a token that claims both steps (KAN-244).
+    Optional<UUID> unmarked = sessions.operatorWithoutSecondStep(refreshToken);
+    if (unmarked.isPresent()) {
+      sessions.endSession(refreshToken);
+      throw refusedRefresh("OPERATOR_REFRESH_WITHOUT_SECOND_STEP", unmarked.get());
+    }
     RefreshTokens.Rotation rotation =
         sessions.rotate(refreshToken).orElseThrow(OperatorSignInService::invalidRefreshToken);
-    boolean allowed =
+    Optional<UserDetails> account =
         accounts
             .loadById(rotation.subjectId())
             .filter(UserDetails::isEnabled)
-            .filter(UserDetails::isAccountNonLocked)
-            .isPresent();
-    if (!allowed) {
+            .filter(UserDetails::isAccountNonLocked);
+    if (account.isEmpty()) {
       sessions.endSession(rotation.familyId());
       throw invalidRefreshToken();
     }
+    // An operator without a confirmed authenticator, such as one reset while the reset's own end
+    // of their sessions was still on its way, never refreshes into a token that claims both steps.
+    if (!authenticators.isEnrolled(rotation.subjectId())) {
+      sessions.endSession(rotation.familyId());
+      throw refusedRefresh("OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR", rotation.subjectId());
+    }
+    // The roles and token version are read again, so a changed role applies at the next refresh
+    // and the token names the account's current version (KAN-249), and the token keeps the time
+    // the session's code was entered, so a refresh never counts as a fresh code.
     long tokenVersion =
         operators.findById(rotation.subjectId()).map(Operator::getTokenVersion).orElse(0L);
     return new SignIn(
-        accessTokens.issueForOperator(rotation.subjectId(), ROLES, tokenVersion), rotation.next());
+        accessTokens.issueForOperator(
+            rotation.subjectId(),
+            roles(account.get()),
+            tokenVersion,
+            sessions.startedAt(rotation.familyId()).orElseThrow()),
+        rotation.next());
   }
 
   /**
@@ -362,13 +408,12 @@ public class OperatorSignInService {
             return Optional.empty();
           }
           lockouts.clear(operatorId);
-          operators.findById(operatorId).ifPresent(operator -> operator.signedIn(clock.instant()));
+          Operator operator = operators.findById(operatorId).orElseThrow();
+          operator.signedIn(clock.instant());
           return Optional.of(
               new SignIn(
                   accessTokens.issueForOperator(
-                      operatorId,
-                      ROLES,
-                      operators.findById(operatorId).map(Operator::getTokenVersion).orElse(0L)),
+                      operatorId, operator.getRole().tokenRoles(), operator.getTokenVersion()),
                   sessions.startSession(operatorId)));
         });
     SignIn started = signIn.orElseThrow(() -> signInAgain(operatorId));
@@ -407,12 +452,20 @@ public class OperatorSignInService {
         IdentityErrorCode.SECOND_FACTOR_NOT_SET_UP, "Set up an authenticator app first.");
   }
 
+  /** The roles an operator's token carries, read from their account. */
+  private static List<String> roles(UserDetails account) {
+    return account.getAuthorities().stream()
+        .map(GrantedAuthority::getAuthority)
+        .map(authority -> authority.substring(ROLE_PREFIX.length()))
+        .toList();
+  }
+
   private void auditOperator(String action, Outcome outcome, UUID actorId, UUID operatorId) {
     audit(action, outcome, "operator", operatorId.toString(), actorId);
   }
 
   private DomainException refused(String action, String email) {
-    audit(action, Outcome.FAILURE, "email", email.isEmpty() ? "-" : email, null);
+    audit(action, Outcome.FAILURE, "email", email, null);
     return new DomainException(
         IdentityErrorCode.INVALID_CREDENTIALS, "The email or password is incorrect.");
   }
@@ -422,6 +475,12 @@ public class OperatorSignInService {
     events.publishEvent(
         new OperatorAuditEvent(
             new AuditEvent(action, outcome, operatorId, targetType, targetId), operatorId));
+  }
+
+  /** Refuses a refresh for a missing second step, recording why in the platform audit log. */
+  private DomainException refusedRefresh(String action, UUID operatorId) {
+    auditOperator(action, Outcome.DENIED, operatorId, operatorId);
+    return invalidRefreshToken();
   }
 
   private static DomainException invalidRefreshToken() {

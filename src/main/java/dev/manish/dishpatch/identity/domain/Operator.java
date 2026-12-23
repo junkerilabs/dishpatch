@@ -68,12 +68,13 @@ public class Operator extends AuditedEntity {
    * @param email the email address, in any case; it is stored normalized
    * @param passwordHash the encoded password, with its scheme prefix
    * @param name the name people read
+   * @param role what the operator may do
    */
-  public Operator(String email, String passwordHash, String name) {
+  public Operator(String email, String passwordHash, String name, OperatorRole role) {
     this.email = User.normalizeEmail(Objects.requireNonNull(email, "email"));
     this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
     this.name = Objects.requireNonNull(name, "name").strip();
-    this.role = OperatorRole.OPERATOR;
+    this.role = Objects.requireNonNull(role, "role");
     this.status = UserStatus.ACTIVE;
   }
 
