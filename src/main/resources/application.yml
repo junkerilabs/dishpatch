@@ -146,7 +146,14 @@ dishpatch:
     fees:
       # Whether operators may set option 3, where the customer pays the service fee and a credit
       # card surcharge (KAN-228, KAN-238). Off by default; turning it off changes no location.
-      customer-pays-all-enabled: ${FEES_CUSTOMER_PAYS_ALL_ENABLED:false}
+      credit-card-surcharge-enabled: ${FEES_CREDIT_CARD_SURCHARGE_ENABLED:false}
+      # Card-network and state rules for the surcharge (KAN-238), as Toast and Clover apply them
+      # (Dec 2026). Caps are fractions: 0.03 is 3%. Change them here when a rule changes.
+      surcharge:
+        network-cap: 0.03
+        blocked-regions: CT, ME, MA, CO, KS, NY, PR
+        region-caps:
+          OK: 0.02
   database:
     # Statements that run at least this long are logged with their duration, without parameters.
     slow-query-threshold: ${DATABASE_SLOW_QUERY_THRESHOLD:500ms}
