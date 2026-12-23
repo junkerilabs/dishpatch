@@ -117,7 +117,8 @@ class CheckoutTest {
                     ADDRESS,
                     "+12125550123",
                     ZoneId.of("America/New_York"),
-                    Currency.getInstance("USD"))));
+                    Currency.getInstance("USD"),
+                    true)));
     when(numbers.next(eq(LOCATION), any(), any(), eq(NOW))).thenReturn("MS-7");
     Order order = mock();
     when(order.getId()).thenReturn(ORDER);
