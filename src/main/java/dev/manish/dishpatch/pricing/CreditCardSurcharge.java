@@ -71,4 +71,19 @@ public record CreditCardSurcharge(CardFunding funding, BigDecimal rate, Money ba
             .setScale(base.currency().getDefaultFractionDigits(), RoundingMode.HALF_UP);
     return new CreditCardSurcharge(funding, rate, base, new Money(amount, base.currency()));
   }
+
+  /**
+   * What the checkout says before the customer pays, in the words the big point-of-sale providers
+   * use (KAN-238): the rate, that it is not above the cost of acceptance, and that debit and
+   * prepaid cards pay none.
+   *
+   * @param rate the rate a credit card pays, such as {@code 0.029}
+   * @return the disclosure, such as "A 2.9% surcharge is added to credit card payments..."
+   */
+  public static String disclosure(BigDecimal rate) {
+    String percent = rate.movePointRight(2).stripTrailingZeros().toPlainString();
+    return ("A %s%% surcharge is added to credit card payments. It is not greater than our cost of"
+            + " accepting credit cards. Debit and prepaid cards are not surcharged.")
+        .formatted(percent);
+  }
 }

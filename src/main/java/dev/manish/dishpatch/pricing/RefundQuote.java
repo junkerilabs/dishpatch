@@ -11,6 +11,8 @@ import java.util.UUID;
  * @param itemValue for an item refund, the value of the units; zero for an amount refund
  * @param taxShare for an item refund, the units' share of the order's tax; zero otherwise
  * @param discountShare for an item refund, the units' share of the order's discount; zero otherwise
+ * @param creditCardSurchargeShare for an item refund, the units' share of the credit card surcharge
+ *     the order paid (KAN-238); zero otherwise
  * @param units for an item refund, the units per line; empty otherwise
  * @param allItemsRefunded for an item refund, whether every unit of the order is then refunded;
  *     false for an amount refund
@@ -22,6 +24,7 @@ public record RefundQuote(
     Money itemValue,
     Money taxShare,
     Money discountShare,
+    Money creditCardSurchargeShare,
     Map<UUID, Integer> units,
     boolean allItemsRefunded,
     boolean paidBackInFull) {
@@ -33,6 +36,7 @@ public record RefundQuote(
    * @param itemValue the units' value
    * @param taxShare their share of tax
    * @param discountShare their share of discount
+   * @param creditCardSurchargeShare their share of the credit card surcharge
    * @param units the units per line
    * @param allItemsRefunded whether every unit is then refunded
    * @param paidBackInFull whether everything is then paid back
