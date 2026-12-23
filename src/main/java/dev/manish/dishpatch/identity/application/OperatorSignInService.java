@@ -381,6 +381,9 @@ public class OperatorSignInService {
       target.revokeAccessTokens();
       authenticators.reset(operatorId);
       sessions.endAllSessions(operatorId);
+      // A sign-in already past its password could otherwise set up a new authenticator with the
+      // attempt it holds; after a reset, set-up starts from a fresh sign-in only.
+      steps.spendAllForOperator(operatorId, clock.instant());
     });
     auditOperator("OPERATOR_TOTP_RESET", Outcome.SUCCESS, actorId, operatorId);
   }

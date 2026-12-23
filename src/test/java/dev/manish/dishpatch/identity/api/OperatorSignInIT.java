@@ -1004,6 +1004,34 @@ class OperatorSignInIT {
   }
 
   @Test
+  void authenticatorReset_endsSignInsWaitingForTheirSecondStep() throws Exception {
+    signInFirstTime();
+    String waiting = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    Operator admin =
+        operators.saveAndFlush(
+            new Operator(
+                TestData.email(),
+                passwordEncoder.encode(OPERATOR_PASSWORD),
+                TestData.fullName(),
+                OperatorRole.ADMIN));
+    String colleague =
+        tokens.issueForOperator(admin.getId(), OperatorRole.ADMIN.tokenRoles()).value();
+
+    mvc.perform(
+            delete("/api/v1/platform/operators/{id}/totp", operator.getId())
+                .with(csrf())
+                .header("Authorization", bearer(colleague)))
+        .andExpect(status().isNoContent());
+
+    // The attempt from before the reset cannot set up a new authenticator; a fresh sign-in can.
+    secondStep("/enrolment", waiting, null)
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    String fresh = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
+    secondStep("/enrolment", fresh, null).andExpect(status().isOk());
+  }
+
+  @Test
   void passwordReset_endsSignInsWaitingForTheirSecondStep() throws Exception {
     final AuthenticatorApp app = signInFirstTime();
     String waiting = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
