@@ -99,8 +99,9 @@ Setting up the staging host, once:
 1. Install a Docker engine with the Compose plugin (v2.24 or later), plus `git` and `curl`
    (macOS has both): OrbStack on the Mac, Docker Engine on Linux. The image is built for `linux/amd64`; on Apple silicon OrbStack runs it
    through Rosetta, which is slower to start but needs no setting.
-2. Pick the account the runner runs as. On the Mac it is the owner's own login, because OrbStack
-   runs per user. On Linux, create a user for it, for example `dishpatch`, and add it to the
+2. Pick the account the runner runs as. On the staging Mac it is the owner's own login, because
+   OrbStack runs per user (owner's decision, 2026-12-23). Before production, move the runner to a
+   separate macOS user with its own OrbStack, so a workflow can't reach the owner's files. On Linux, create a user for it, for example `dishpatch`, and add it to the
    `docker` group. Docker access is root access on that machine, so use a machine or account that
    holds nothing else important.
 3. Make the deploy directory, owned by that account: `/Users/manish/dishpatch-staging` on the
