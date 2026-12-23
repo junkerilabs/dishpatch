@@ -81,7 +81,7 @@ public class LocationFeeController {
    * @return the setting and its new {@code ETag}
    */
   @PutMapping(OPERATOR_PATH)
-  @PreAuthorize("hasRole('OPERATOR')")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(
       operationId = "changeLocationFeeSetting",
       summary = "Change who pays a location's fees")
