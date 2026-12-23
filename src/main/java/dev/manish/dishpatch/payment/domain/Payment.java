@@ -253,11 +253,12 @@ public class Payment extends TenantOwnedEntity {
 
   /**
    * Notes Stripe's id for the application fee once Stripe created it with the charge. A repeat
-   * changes nothing.
+   * changes nothing. Stripe is the record of which fee it created, so the id is kept even on a
+   * payment that sent none; refusing it would only make Stripe retry the event.
    *
    * @param feeId the application fee's id, such as {@code fee_123}
    * @return true if the id was new
-   * @throws IllegalStateException if the payment has no application fee or already has another id
+   * @throws IllegalStateException if the payment already has another id
    */
   public boolean recordApplicationFeeId(String feeId) {
     Objects.requireNonNull(feeId, "feeId");
