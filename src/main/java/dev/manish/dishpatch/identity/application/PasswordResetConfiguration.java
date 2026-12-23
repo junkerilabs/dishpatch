@@ -12,17 +12,18 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
- * Wires password reset and the account emails. The two email tasks depend only on {@link
- * PasswordEmails} and {@link AccountMail}, never on {@link SchedulerClient}, because db-scheduler
- * builds its scheduler from the task beans.
+ * Wires password reset, email verification (KAN-241) and the account emails. The email tasks depend
+ * only on {@link PasswordEmails} and {@link AccountMail}, never on {@link SchedulerClient}, because
+ * db-scheduler builds its scheduler from the task beans.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(PasswordResetProperties.class)
+@EnableConfigurationProperties({PasswordResetProperties.class, EmailVerificationProperties.class})
 public class PasswordResetConfiguration {
 
   private static final Clock CLOCK = Clock.systemUTC();
@@ -119,5 +120,62 @@ public class PasswordResetConfiguration {
             emails
                 .passwordChanged(instance.getData().userId())
                 .ifPresent(mail::sendPasswordChanged));
+  }
+
+  /**
+   * Email verification for customer accounts.
+   *
+   * @param users the user table
+   * @param tokens the reset token table, which also holds verification tokens
+   * @param emails schedules the emails
+   * @param properties the hourly cap on emails with a link
+   * @param events publishes audit events
+   * @return the use cases
+   */
+  @Bean
+  EmailVerifications emailVerifications(
+      UserRepository users,
+      PasswordResetTokenRepository tokens,
+      AccountEmails emails,
+      PasswordResetProperties properties,
+      ApplicationEventPublisher events) {
+    return new EmailVerifications(users, tokens, emails, properties, events, CLOCK);
+  }
+
+  /**
+   * Sends a verification link: issues a fresh token and emails it, retried with backoff.
+   *
+   * @param emails issues the token and builds the email
+   * @param mail sends it
+   * @param verification the verification page and link lifetime
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<UserEmail> emailVerificationEmailTask(
+      PasswordEmails emails, AccountMail mail, EmailVerificationProperties verification) {
+    return Tasks.oneTime(AccountEmails.EMAIL_VERIFICATION)
+        .onFailure(SideEffectRetries.<UserEmail>retryThenKeep())
+        .execute((instance, context) ->
+            emails
+                .issueVerification(instance.getData().userId(), verification)
+                .ifPresent(mail::sendEmailVerification));
+  }
+
+  /**
+   * Tells an account's owner that someone tried to sign up with its address, with a reset link,
+   * retried with backoff.
+   *
+   * @param emails issues the token and builds the email
+   * @param mail sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<UserEmail> accountExistsEmailTask(PasswordEmails emails, AccountMail mail) {
+    return Tasks.oneTime(AccountEmails.ACCOUNT_EXISTS)
+        .onFailure(SideEffectRetries.<UserEmail>retryThenKeep())
+        .execute((instance, context) ->
+            emails
+                .issueAccountExists(instance.getData().userId())
+                .ifPresent(mail::sendAccountExists));
   }
 }

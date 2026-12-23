@@ -56,11 +56,12 @@ public interface PayableOrders {
    * @param orderId the order
    * @param amount what went back
    * @param units the units per order line for an item refund; empty otherwise
-   * @param paidBackInFull whether the customer now has everything back
+   * @return whether the customer now has everything back, as the order itself decides from its
+   *     settled total
    * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
-  void recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull);
+  boolean recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units);
 
   /**
    * Online orders of the current tenant still waiting for their payment, placed before a time,

@@ -398,7 +398,9 @@ class LoyaltyCampaignsIT {
             ? (tenant.equals(tenants.owner()) ? ownerId : otherOwnerId)
             : UUID.randomUUID();
     String token =
-        tokens.issueForTenant(TokenAudience.STAFF, subject, tenant.getId(), List.of(role)).value();
+        tokens
+            .issueForTenant(TokenAudience.STAFF, subject, tenant.getId(), List.of(role), true)
+            .value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

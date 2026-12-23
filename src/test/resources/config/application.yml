@@ -63,5 +63,10 @@ dishpatch:
     keyset: '{"primaryKeyId":2054698522,"key":[{"keyData":{"typeUrl":"type.googleapis.com/google.crypto.tink.AesGcmKey","value":"GiB1UPEQCTfoxgA/SGrKQKH3IWro7D5+1+Il6Xz2ZJov2w==","keyMaterialType":"SYMMETRIC"},"status":"ENABLED","keyId":2054698522,"outputPrefixType":"TINK"}]}'
   # The abandoned order job would sweep every restaurant in the test database while other tests
   # count their queries. AbandonedOrderE2eIT and AbandonedOrderSweepTest run the sweep themselves.
+  # A low manager refund limit, so RefundE2eIT can prove split refunds hit it (KAN-254).
+  refunds:
+    owner-approval-above: 2.00
   abandoned-orders:
+    enabled: false
+  processing-fees:
     enabled: false

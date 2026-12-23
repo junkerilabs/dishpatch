@@ -22,6 +22,7 @@ import org.springframework.security.authentication.AuthenticationManagerResolver
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.FactorGrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -63,6 +64,12 @@ public class AccessTokenConfiguration {
   public static final String TOTP_AUTHORITY = "FACTOR_TOTP";
 
   /**
+   * The authority of a customer or staff member who proved they own their sign-in email, from the
+   * token's {@code email_verified} claim (KAN-241).
+   */
+  public static final String EMAIL_VERIFIED_AUTHORITY = "EMAIL_VERIFIED";
+
+  /**
    * Signs access tokens for the sign-in flows.
    *
    * @param properties the issuer, lifetime and signing keys
@@ -101,8 +108,9 @@ public class AccessTokenConfiguration {
 
   /**
    * Turns the token's {@code roles} claim into Spring Security roles, so {@code OWNER} becomes the
-   * authority {@code ROLE_OWNER} that {@code hasRole('OWNER')} checks. The principal's name is the
-   * token's subject, the user or operator id.
+   * authority {@code ROLE_OWNER} that {@code hasRole('OWNER')} checks, adds {@link
+   * #EMAIL_VERIFIED_AUTHORITY} when the token says the email is verified, and adds an operator's
+   * factors. The principal's name is the token's subject, the user or operator id.
    *
    * @return the converter from a verified token to an authentication
    */
@@ -114,6 +122,9 @@ public class AccessTokenConfiguration {
     converter.setJwtGrantedAuthoritiesConverter(jwt -> {
       Collection<GrantedAuthority> authorities = new ArrayList<>(roles.convert(jwt));
       authorities.addAll(factors(jwt));
+      if (Boolean.TRUE.equals(jwt.getClaimAsBoolean(AccessTokenIssuer.EMAIL_VERIFIED_CLAIM))) {
+        authorities.add(new SimpleGrantedAuthority(EMAIL_VERIFIED_AUTHORITY));
+      }
       return authorities;
     });
     return converter;
