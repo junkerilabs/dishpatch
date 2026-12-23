@@ -48,8 +48,8 @@ class PrinterSightingsIT {
     cpuId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     jdbc.sql(
             """
-            insert into printers (id, tenant_id, location_id, cpu_id, name, role)
-            values (:id, :tenantId, :locationId, :cpuId, 'Kitchen', 'KITCHEN')
+            insert into printers (id, tenant_id, location_id, cpu_id, name, role, claimed_at)
+            values (:id, :tenantId, :locationId, :cpuId, 'Kitchen', 'KITCHEN', now())
             """)
         .param("id", UUID.randomUUID())
         .param("tenantId", tenantId)
