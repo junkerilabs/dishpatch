@@ -266,7 +266,18 @@ to their events (ADR 0002). Every method is safe to repeat. Loyalty keeps its ow
 member order in `loyalty_orders` (V442.1): the order, member and location, what was spent and taken
 off, the earn breakdown as worked out at placement (`jsonb`, the rules engine's `EarnBreakdown`),
 whether it was the member's first order, and a status, `PLACED`, `EARNED` or `REVERSED`. The
-order table needs no loyalty columns.
+order table needs no loyalty columns: the order's discount is the coupon's and loyalty's together,
+taken off before tax (BR-017), and loyalty's own record says how much of it was loyalty's.
+
+Wiring (KAN-123/124): checkout prices the order with what a quote says the customer's choice takes
+off, writes the order, then calls `place`; if `place` takes off a different amount (the balance or
+reward changed in between), the order is rolled back with `LOYALTY_DISCOUNT_CHANGED` (409) and the
+customer checks out again. A choice the quote cannot use is priced without it and `place` refuses
+it with loyalty's own code. `OrderStatuses` calls `earn` when an online order's payment is
+recorded and when a cash order is delivered or picked up, and `cancel` on every cancel, an
+abandoned online order included. The payment module calls `refund` from a listener on
+`RefundSucceeded` in the settling transaction, so a refund made in Dishpatch and one reported by
+the provider both take points back.
 
 - **`place`, at checkout, in the order's transaction** (`Propagation.MANDATORY`, after the order
   row is written). Guests, members who left and locations where the program does not run record

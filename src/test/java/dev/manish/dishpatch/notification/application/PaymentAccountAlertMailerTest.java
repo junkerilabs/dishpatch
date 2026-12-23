@@ -83,7 +83,8 @@ class PaymentAccountAlertMailerTest {
         null,
         "+1617555" + TestData.digits(4),
         ZoneId.of("America/New_York"),
-        Currency.getInstance("USD"));
+        Currency.getInstance("USD"),
+        true);
   }
 
   private PaymentAccountAlertTask task(Reason reason) {
