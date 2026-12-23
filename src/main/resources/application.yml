@@ -363,8 +363,14 @@ dishpatch:
     interval: 1h
     enabled: true
 
-  # refunds.owner-approval-above: refunds above this amount, in the order's currency, need an
-  # owner (KAN-117). Left unset, managers refund any amount at their own locations.
+  # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
+  # before the nightly job empties it (KAN-260). Defaults to 90d.
+  refunds:
+    # The most a manager may refund, in the order's currency, counting their pending and
+    # succeeded refunds on one order and across one UTC day; above it an owner must ask
+    # (KAN-117, KAN-254). Defaults to 50.00; 0 sends every manager refund to an owner.
+    owner-approval-above: ${REFUND_OWNER_APPROVAL_ABOVE:50.00}
+
   stripe:
     # Dishpatch's own Stripe account, which reaches each location's connected account (KAN-213,
     # ADR 0019). No defaults: the application does not start without them. Tests set throwaway

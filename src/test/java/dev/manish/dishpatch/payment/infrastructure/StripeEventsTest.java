@@ -127,6 +127,30 @@ class StripeEventsTest {
   }
 
   @Test
+  void refundEvents_readTheOrderIdFromTheMetadata() {
+    UUID refundId = UUID.randomUUID();
+    UUID orderId = UUID.randomUUID();
+
+    StripeEvents.Data data =
+        events.read(
+            "refund.updated",
+            payload(
+                """
+                {"id":"re_4","object":"refund","status":"succeeded",\
+                "metadata":{"refundId":"%s","orderId":"%s"}}\
+                """
+                    .formatted(refundId, orderId)));
+
+    assertThat(data)
+        .isInstanceOfSatisfying(
+            StripeEvents.Data.RefundUpdate.class,
+            update -> {
+              assertThat(update.refund().refundId()).contains(refundId);
+              assertThat(update.orderId()).contains(orderId);
+            });
+  }
+
+  @Test
   void refundsMadeElsewhere_haveNoIdOfOurs() {
     Refund elsewhere = new Refund();
     elsewhere.setId("re_2");
