@@ -161,6 +161,7 @@ class OrderAnalyticsTest {
         new LocationProfiles.Address("1 Pier", "", "Los Angeles", "CA", "90001", "US"),
         "+13105550123",
         zone,
-        Currency.getInstance("USD"));
+        Currency.getInstance("USD"),
+        true);
   }
 }

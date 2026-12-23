@@ -31,9 +31,12 @@ COPY --from=build /extracted/application/ ./
 # can be mounted read-only with a tmpfs on /tmp.
 USER 65532:65532
 EXPOSE 8080
-# Heap is a share of the container memory limit, leaving room for metaspace, thread stacks and
-# direct buffers on a 512 MB instance. Override with JAVA_TOOL_OPTIONS if a host needs otherwise.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
+# Heap is a share of the container memory limit. The rest holds about 230 MB of class metadata,
+# compiled code and symbols, plus the health check's own small JVM, on a 512 MB instance
+# (docs/operations/container-image.md). Metaspace and the code cache are capped so the process
+# stops with an OutOfMemoryError, and restarts, before the kernel kills it. Override with
+# JAVA_TOOL_OPTIONS if a host needs otherwise.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=35 -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m -XX:+ExitOnOutOfMemoryError"
 # Deployments run the prod profile: the application refuses to start without its database
 # settings or with a weak password (docs/operations/environments.md).
 ENV SPRING_PROFILES_ACTIVE=prod

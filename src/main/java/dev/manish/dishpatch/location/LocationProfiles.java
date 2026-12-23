@@ -29,9 +29,17 @@ public interface LocationProfiles {
    * @param phone the phone number in E.164 form
    * @param timeZone the zone its times are shown in
    * @param currency the currency its prices are in
+   * @param sendsOrderEmails whether its customers get order confirmation and status emails; a
+   *     cancellation is emailed either way
    */
   record LocationProfile(
-      UUID id, String name, Address address, String phone, ZoneId timeZone, Currency currency) {}
+      UUID id,
+      String name,
+      Address address,
+      String phone,
+      ZoneId timeZone,
+      Currency currency,
+      boolean sendsOrderEmails) {}
 
   /**
    * A street address.

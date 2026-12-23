@@ -65,6 +65,11 @@ jobs:
           scripts/check-migration-order-test.sh
           scripts/check-migration-order.sh "$BASE_SHA"
 
+      # The launch rehearsal script deletes staging data, so its guards are tested on every build
+      # with a fake docker command (docs/operations/launch-rehearsal.md).
+      - name: Test the launch rehearsal script's guards
+        run: scripts/staging-rehearsal-test.sh
+
       - name: Format, style, bug checks, tests and coverage
         run: ./mvnw -B -ntp verify
 

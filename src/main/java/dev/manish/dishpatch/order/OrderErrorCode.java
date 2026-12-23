@@ -30,6 +30,12 @@ public enum OrderErrorCode implements ErrorCode {
    */
   PAYMENT_METHOD_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Payment method not accepted"),
 
+  /**
+   * The customer's loyalty balance or reward changed between pricing the order and spending the
+   * points, so the order was not placed; checking out again prices it afresh (KAN-124).
+   */
+  LOYALTY_DISCOUNT_CHANGED(HttpStatus.CONFLICT, "Loyalty discount changed"),
+
   /** A delivery order without a street address to deliver to (KAN-193). */
   DELIVERY_ADDRESS_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery address is missing"),
 
