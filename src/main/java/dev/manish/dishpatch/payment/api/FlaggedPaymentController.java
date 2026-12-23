@@ -92,6 +92,13 @@ public class FlaggedPaymentController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "Someone else resolved it at the same time; read the queue again",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public FlaggedPaymentResponse resolvePaymentFlag(
       @PathVariable UUID paymentId,
       @Valid @RequestBody ResolutionBody body,

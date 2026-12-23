@@ -12757,6 +12757,16 @@
             },
             "description" : "No such flagged payment"
           },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Someone else resolved it at the same time; read the queue again"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {
