@@ -66,6 +66,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Secret values never reach logs or `toString` | `SensitiveDataMaskerTest`, the `toString` tests of each settings and token class | Met |
 | Restaurants' SMTP passwords are encrypted in the database | `TenantMailSettingsTest`, `TenantMailSettingsServiceTest` | Met |
 | A stored SMTP password is never reused for a changed host, port, TLS mode or user name, and mail-settings changes are audited | `TenantMailSettingsServiceTest` (KAN-265; no endpoint yet) | Met |
+| Stripe webhooks are stored without billing names, emails, addresses or card details, and finished events lose their payload after 90 days (KAN-260) | `StripePayloadRedactorTest` (also proves every handled event reads the same after redaction), `PaymentE2eIT.unknownPaymentWebhookForOwnOrder_isRetriedNotIgnored_andStoredWithoutPii`, `StripeEventRetentionTest` | Met |
 | Payment and integration keys are encrypted in the database | KAN-143 (in progress) | Open |
 | Secrets live only in environment variables and `deploy/.env`; the whole Git history is scanned for secrets in CI | `docs/operations/security-scanning.md`, required check "Scan history for secrets" | Met |
 | The application's database login can't change the schema, the audit log or Flyway's history | `RuntimeLoginIT` (KAN-209) | Met |

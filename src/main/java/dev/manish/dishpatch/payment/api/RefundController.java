@@ -126,6 +126,7 @@ public class RefundController {
    * @param itemValue for an item refund, the units' value
    * @param taxShare for an item refund, their share of tax
    * @param discountShare for an item refund, their share of discount
+   * @param feeShare for an item refund, their share of the online ordering fee
    * @param creditCardSurchargeShare for an item refund, their share of the credit card surcharge
    * @param items for an item refund, the units per order line
    * @param paidBackInFull whether the customer would then have everything back
@@ -137,6 +138,7 @@ public class RefundController {
       BigDecimal itemValue,
       BigDecimal taxShare,
       BigDecimal discountShare,
+      BigDecimal feeShare,
       BigDecimal creditCardSurchargeShare,
       List<RefundBody.Item> items,
       boolean paidBackInFull,
@@ -150,6 +152,7 @@ public class RefundController {
           quote.itemValue().amount(),
           quote.taxShare().amount(),
           quote.discountShare().amount(),
+          quote.feeShare().amount(),
           quote.creditCardSurchargeShare().amount(),
           quote.units().entrySet().stream()
               .map(entry -> new RefundBody.Item(entry.getKey(), entry.getValue()))

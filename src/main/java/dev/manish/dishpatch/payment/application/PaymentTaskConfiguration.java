@@ -11,7 +11,8 @@ import org.springframework.context.annotation.Configuration;
 class PaymentTaskConfiguration {
 
   /**
-   * Processes a stored Stripe event, retried with backoff.
+   * Processes a stored Stripe event, retried with backoff. An event its task gives up on is
+   * counted, so an alert can fire (KAN-255).
    *
    * @param processor does the work
    * @return the task
@@ -19,7 +20,7 @@ class PaymentTaskConfiguration {
   @Bean
   OneTimeTask<StripeEventTask> stripeEventTask(StripeEventProcessor processor) {
     return Tasks.oneTime(StripeEventTask.TASK)
-        .onFailure(SideEffectRetries.<StripeEventTask>retryThenKeep())
+        .onFailure(SideEffectRetries.<StripeEventTask>retryThenKeep(complete -> processor.gaveUp()))
         .execute((instance, context) -> processor.process(instance.getData().eventId()));
   }
 

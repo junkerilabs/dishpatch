@@ -94,6 +94,7 @@ public class MenuModifiers {
       StaffMember staff, UUID locationId, String name, Limits limits, List<ChoiceDraft> choices) {
     access.requireEditor(staff, locationId);
     access.lock(locationId);
+    MenuLimits.requireModifierGroupRoom(activeCount(locationId));
     ModifierGroup group =
         locationId == null
             ? ModifierGroup.brandWide(name)
@@ -159,6 +160,7 @@ public class MenuModifiers {
     if (archived) {
       group.archive(clock.instant());
     } else {
+      MenuLimits.requireModifierGroupRoom(activeCount(group.getLocationId().orElse(null)));
       group.restore();
     }
     return save(group);
@@ -357,6 +359,12 @@ public class MenuModifiers {
     MenuItem saved = items.saveAndFlush(item);
     access.changed(location);
     return saved;
+  }
+
+  private long activeCount(UUID locationId) {
+    return locationId == null
+        ? groups.countByLocationIdIsNullAndArchivedAtIsNull()
+        : groups.countByLocationIdAndArchivedAtIsNull(locationId);
   }
 
   private void applyLimits(ModifierGroup group, Limits limits) {

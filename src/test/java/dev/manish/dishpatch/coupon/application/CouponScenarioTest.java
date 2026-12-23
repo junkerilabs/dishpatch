@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
 import org.junit.jupiter.params.provider.CsvFileSource;
@@ -38,6 +39,7 @@ class CouponScenarioTest {
 
   private static final String DISCOUNTS = "/scenarios/coupons/discounts.csv";
   private static final String ELIGIBILITY = "/scenarios/coupons/eligibility.csv";
+  private static final String DISCOUNTS_CORRECTED = "/scenarios/coupons/discounts-corrected.csv";
   private static final Instant NOW = OffsetDateTime.parse("2027-03-15T12:00:00-04:00").toInstant();
   private static final UUID LOCATION = UUID.randomUUID();
   private static final UUID CUSTOMER = UUID.randomUUID();
@@ -76,6 +78,62 @@ class CouponScenarioTest {
 
     assertThat(CouponRules.discount(terms, CouponScopes.OPEN, List.of(line)))
         .isEqualTo(Money.of(columns.get(row, "expected_discount"), "USD"));
+  }
+
+  @ParameterizedTest(name = "{0} (BR-024)")
+  @CsvFileSource(resources = DISCOUNTS_CORRECTED, numLinesToSkip = 1)
+  @Tag("corrected-expectation")
+  void zeroDiscount_isRefusedInsteadOfSpendingOneUse(ArgumentsAccessor row) {
+    ScenarioColumns columns = ScenarioColumns.of(DISCOUNTS_CORRECTED);
+    CouponType type = CouponType.valueOf(columns.get(row, "type"));
+    UUID freeItem = UUID.randomUUID();
+    CouponErrorCode expected = CouponErrorCode.valueOf(columns.get(row, "expected_refusal"));
+    CouponTerms terms;
+    try {
+      terms =
+          new CouponTerms(
+              type,
+              decimal(columns, row, "percentage_off").orElse(null),
+              decimal(columns, row, "fixed_amount_off")
+                  .or(() -> decimal(columns, row, "get_amount_off"))
+                  .orElse(null),
+              decimal(columns, row, "minimum_spend").orElse(null),
+              type == CouponType.FREE_ITEM ? freeItem : null,
+              decimal(columns, row, "maximum_discount_amount").orElse(null),
+              null,
+              NOW,
+              null,
+              1,
+              null,
+              false);
+    } catch (DomainException refusedAtSave) {
+      // A coupon that takes nothing off (0%, $0) never gets saved (KAN-264). Each row names the
+      // refusal it expects, so a row meant to reach the check cannot pass by failing here.
+      assertThat(refusedAtSave.code()).isEqualTo(expected);
+      return;
+    }
+    assertThat(expected).isEqualTo(CouponErrorCode.COUPON_NO_DISCOUNT);
+    Money subtotal = Money.of(columns.get(row, "subtotal"), "USD");
+    boolean freeItemInCart =
+        columns.find(row, "free_item_in_cart").map(Boolean::parseBoolean).orElse(false);
+    Money basePrice =
+        columns
+            .find(row, "free_item_base_price")
+            .map(price -> Money.of(price, "USD"))
+            .orElse(subtotal);
+    CouponCheck check =
+        new CouponCheck(
+            "SAVE",
+            LOCATION,
+            Optional.of(CUSTOMER),
+            true,
+            List.of(
+                new CouponLine(freeItemInCart ? freeItem : ITEM, CATEGORY, basePrice, subtotal)));
+
+    assertThat(CouponRules.discount(terms, CouponScopes.OPEN, check.lines()))
+        .isEqualTo(Money.of(columns.get(row, "expected_discount"), "USD"));
+    assertThat(CouponRules.refusal(false, terms, CouponScopes.OPEN, 0, 0, check, NOW))
+        .contains(CouponErrorCode.COUPON_NO_DISCOUNT);
   }
 
   @ParameterizedTest(name = "{0}")
