@@ -1,12 +1,18 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.identity.AuditTrail;
+import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.domain.LocationSubscription;
+import dev.manish.dishpatch.location.domain.SubscriptionStatus;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
+import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.ProcessingFee;
@@ -21,7 +27,10 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
@@ -32,10 +41,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Who pays the fees at a location (KAN-221, KAN-228). Platform operators read and change it, with a
  * preview of each option on a $40.00 order; owners only read it. A change applies to orders placed
- * after it and is audited under the location's tenant with the old and new option.
+ * after it and is audited under the location's tenant with the old and new option. Checkout reads
+ * an order's fees here (KAN-230).
  */
 @Service
-public class LocationFees {
+public class LocationFees implements LocationOrderFees {
 
   /** The order the preview prices, as the plan compares the options. */
   static final BigDecimal PREVIEW_ORDER = new BigDecimal("40.00");
@@ -43,10 +53,24 @@ public class LocationFees {
   /** Audit target: the location id, then the old and the new fee payer. */
   static final String AUDIT_TARGET = "location_fee_payer";
 
+  /** The audited action for a change of fee payer. */
+  static final String CHANGED_ACTION = "LOCATION_FEE_PAYER_CHANGED";
+
+  /** How many past changes the operator console shows. */
+  static final int HISTORY_SIZE = 50;
+
   private final LocationRepository locations;
+
+  /** Billing states whose plan still applies to new orders; a paused or ended plan doesn't. */
+  private static final Set<SubscriptionStatus> PLAN_IN_FORCE =
+      EnumSet.of(
+          SubscriptionStatus.TRIALING, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE);
+
+  private final LocationSubscriptionRepository subscriptions;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
+  private final AuditTrail audit;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -54,23 +78,29 @@ public class LocationFees {
    * Creates the service.
    *
    * @param locations the locations
+   * @param subscriptions the locations' plans
    * @param schedules the fee tiers and processing rates in effect
    * @param properties whether option 3 may be chosen
    * @param events publishes audit events
+   * @param audit reads past changes back from the audit log
    * @param transactions runs an operator's request once the tenant is bound
    * @param clock the current time
    */
   public LocationFees(
       LocationRepository locations,
+      LocationSubscriptionRepository subscriptions,
       FeeSchedules schedules,
       FeeProperties properties,
       ApplicationEventPublisher events,
+      AuditTrail audit,
       TransactionTemplate transactions,
       Clock clock) {
     this.locations = locations;
+    this.subscriptions = subscriptions;
     this.schedules = schedules;
     this.properties = properties;
     this.events = events;
+    this.audit = audit;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -118,12 +148,32 @@ public class LocationFees {
           Location saved = locations.saveAndFlush(location);
           events.publishEvent(
               new AuditEvent(
-                  "LOCATION_FEE_PAYER_CHANGED",
+                  CHANGED_ACTION,
                   AuditEvent.Outcome.SUCCESS,
                   operatorId,
                   AUDIT_TARGET,
                   "%s:%s>%s".formatted(locationId, old, feePayer)));
           return setting(saved);
+        });
+  }
+
+  /**
+   * The location's past fee payer changes, newest first, read back from the audit log.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @return up to {@value #HISTORY_SIZE} changes; an entry that can't be read as one, such as one
+   *     naming an option that no longer exists, is left out rather than failing the whole history
+   */
+  public List<FeePayerChange> history(UUID tenantId, UUID locationId) {
+    return asTenant(
+        tenantId,
+        () -> {
+          load(locationId);
+          String prefix = locationId + ":";
+          return audit.recent(CHANGED_ACTION, AUDIT_TARGET, prefix, HISTORY_SIZE).stream()
+              .flatMap(entry -> FeePayerChange.of(entry, prefix).stream())
+              .toList();
         });
   }
 
@@ -137,6 +187,28 @@ public class LocationFees {
   public OwnerFees forOwner(UUID locationId) {
     Location location = load(locationId);
     return new OwnerFees(location.getFeePayer(), tiers(location));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public OrderFees fees(UUID locationId, Money foodSubtotal, Money baseTotal, boolean card) {
+    Location location = load(locationId);
+    UUID tenantId = TenantContext.require();
+    Instant now = clock.instant();
+    DishpatchFee fee =
+        schedules.dishpatchFee(tenantId, locationId, foodSubtotal, baseTotal, card, now);
+    ProcessingFee rate =
+        card
+            ? schedules.processingFee(
+                tenantId, locationId, FeeSchedules.CARD, baseTotal.currency(), now)
+            : new ProcessingFee(BigDecimal.ZERO, Money.zero(baseTotal.currency()));
+    return new OrderFees(
+        ServiceFees.calculate(location.getFeePayer(), fee, rate, baseTotal),
+        subscriptions
+            .findByLocationId(locationId)
+            .map(LocationSubscription::getBilling)
+            .filter(billing -> PLAN_IN_FORCE.contains(billing.status()))
+            .map(LocationSubscription.Billing::planId));
   }
 
   private FeeSetting setting(Location location) {
@@ -236,4 +308,42 @@ public class LocationFees {
    * @param available false for option 3 while its flag is off
    */
   public record Option(FeePayer feePayer, boolean available) {}
+
+  /**
+   * One change of fee payer.
+   *
+   * @param at when it was made
+   * @param changedBy the operator who made it
+   * @param from the fee payer before
+   * @param to the fee payer after
+   */
+  public record FeePayerChange(Instant at, UUID changedBy, FeePayer from, FeePayer to) {
+
+    /**
+     * Reads a change from its audit entry, whose target is the location id, old{@code >}new.
+     *
+     * @param entry the audit entry
+     * @param prefix the location id and separator the target starts with
+     * @return the change, or empty when the entry names no operator or no two known options
+     */
+    static Optional<FeePayerChange> of(AuditTrail.Entry entry, String prefix) {
+      String[] payers = entry.targetId().substring(prefix.length()).split(">", 2);
+      if (entry.actorId().isEmpty() || payers.length != 2) {
+        return Optional.empty();
+      }
+      Optional<FeePayer> from = feePayer(payers[0]);
+      Optional<FeePayer> to = feePayer(payers[1]);
+      if (from.isEmpty() || to.isEmpty()) {
+        return Optional.empty();
+      }
+      return Optional.of(
+          new FeePayerChange(entry.at(), entry.actorId().get(), from.get(), to.get()));
+    }
+
+    private static Optional<FeePayer> feePayer(String name) {
+      return Arrays.stream(FeePayer.values())
+          .filter(payer -> payer.name().equals(name))
+          .findFirst();
+    }
+  }
 }

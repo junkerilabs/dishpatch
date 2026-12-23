@@ -37,4 +37,25 @@ public interface AuditEntryRepository extends Repository<AuditEntry, UUID> {
         and e.createdAt >= :from and e.createdAt < :to
       """)
   Page<AuditEntry> search(String action, UUID actorId, Instant from, Instant to, Pageable pageable);
+
+  /**
+   * Pages the current tenant's successful entries for one action on targets whose id matches a
+   * {@code like} pattern, with a backslash as its escape character.
+   *
+   * @param action the action
+   * @param targetType the kind of target
+   * @param targetIdPattern the pattern the target id must match
+   * @param pageable the page, with its order
+   * @return one page of entries
+   */
+  @Query(
+      """
+      select e from AuditEntry e
+      where e.action = :action
+        and e.outcome = dev.manish.dishpatch.shared.security.AuditEvent.Outcome.SUCCESS
+        and e.targetType = :targetType
+        and e.targetId like :targetIdPattern escape '\\'
+      """)
+  Page<AuditEntry> findForTargets(
+      String action, String targetType, String targetIdPattern, Pageable pageable);
 }

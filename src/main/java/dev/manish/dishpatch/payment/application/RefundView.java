@@ -2,6 +2,7 @@ package dev.manish.dishpatch.payment.application;
 
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
+import dev.manish.dishpatch.payment.domain.RefundSource;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,7 +21,8 @@ import java.util.UUID;
  * @param paidBackInFull whether the customer then has everything back
  * @param units the units per order line, for an item refund
  * @param reason why
- * @param requestedBy who asked
+ * @param requestedBy who asked, or {@code null} for a refund made in the Stripe Dashboard
+ * @param source where the refund was made
  * @param requestedAt when
  * @param failureReason why the provider refused it, or {@code null}
  */
@@ -35,6 +37,7 @@ public record RefundView(
     Map<UUID, Integer> units,
     String reason,
     UUID requestedBy,
+    RefundSource source,
     Instant requestedAt,
     String failureReason) {
 
@@ -49,7 +52,8 @@ public record RefundView(
         refund.isPaidBackInFull(),
         refund.getUnits(),
         refund.getReason(),
-        refund.getRequestedBy(),
+        refund.getRequestedBy().orElse(null),
+        refund.getSource(),
         refund.getCreatedAt(),
         refund.getFailureReason().orElse(null));
   }
