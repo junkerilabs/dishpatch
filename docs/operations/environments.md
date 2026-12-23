@@ -27,6 +27,8 @@ staging (see "Deploy runner"):
   "Managed database").
 - **mailpit (staging only):** catches every email the app sends; its web page is on the host's
   loopback interface, port `MAIL_UI_PORT` (8025).
+- **stripe-forward (staging only):** forwards Stripe's test events to the app (see "Staging
+  extras").
 
 Logs rotate at 10 MB, five files per container, so they can't fill the disk. Both containers
 restart automatically unless stopped by hand. Production starts with the same shape; its sizes
@@ -65,7 +67,10 @@ environment, only the newest deploys, since it holds every earlier change.
    `deploy/` and `docker/mosquitto/` files into the deploy directory and runs `deploy/deploy.sh`
    with the digest. The host's `.env`, certificates and `deploys.log` are not in the repository and
    are left as they are.
-3. **Production:** the same digest, only after the owner approves the `production` environment on
+3. **Staging check:** on the same runner, once the repository variable `STAGING_CHECK` is `true`,
+   drives the deployed API from a new restaurant to a printed kitchen ticket
+   ([staging check](staging-check.md), KAN-201). Production waits for it when it runs.
+4. **Production:** the same digest, only after the owner approves the `production` environment on
    the run, and only once the repository variable `PRODUCTION_DEPLOYS` is `true` and a production
    host has a runner labelled `dishpatch-production`.
 
@@ -108,7 +113,7 @@ Setting up the staging host, once:
    staging Mac, `/opt/dishpatch/` by default on Linux. The pipeline writes `deploy/`,
    `docker/mosquitto/` and `.previous-deploy-files/` inside it. Copy `deploy/.env.example` to
    `deploy/.env` there, fill it in and `chmod 600` it. On staging set
-   `COMPOSE_PROFILES=local-db,printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
+   `COMPOSE_PROFILES=local-db,printing,mailpit,stripe-forward` and send mail to Mailpit (see `.env.example`), so test
    orders never email anyone real, and give test restaurants no SMTP account of their own.
 4. The repository belongs to the `junkerilabs` organization, so the runner is registered in a
    runner group that only the deploy workflow can use. In the organization's Settings, Actions, Runner groups,
@@ -140,6 +145,39 @@ Setting up the staging host, once:
 
 No repository secrets are needed for deploys. The application's own secrets stay in the host's
 `.env`.
+
+## Staging extras
+
+Staging needs three things production doesn't, so the staging check (KAN-201) can sign up a
+customer, take a test payment and print a kitchen ticket. Run the commands in the deploy directory.
+
+1. **Stripe events.** Staging sits behind a home router that Stripe can't reach, so the
+   `stripe-forward` service (the Stripe CLI) keeps a connection open to Stripe and forwards the test
+   events the app handles: connected accounts' events to `/webhooks/stripe/connect`, the platform's
+   own to `/webhooks/stripe/platform`. It uses `STRIPE_SECRET_KEY`, which must be a test key.
+   1. Add `stripe-forward` to `COMPOSE_PROFILES` in `deploy/.env`.
+   2. Print the CLI's signing secret:
+      `docker compose -f compose.yaml run --rm stripe-forward listen --print-secret`.
+   3. Put that `whsec_...` value in both `STRIPE_WEBHOOK_SECRET` and
+      `STRIPE_CONNECT_WEBHOOK_SECRET`, since the CLI signs everything it forwards with one secret.
+   4. `docker compose -f compose.yaml up -d` starts the forwarder and restarts the app with the
+      secrets.
+
+   The secret stays the same across restarts. Staging needs no webhook endpoints in the Stripe
+   Dashboard. If the forwarder is down, events are not replayed; the abandoned-order job still
+   settles paid orders with Stripe.
+2. **Turnstile.** Use Cloudflare's public test keys, which always pass and accept only the test
+   widget's dummy token: `TURNSTILE_SITE_KEY=1x00000000000000000000AA` and
+   `TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA`. They are not secrets. Production
+   keeps its real keys.
+3. **Test printer account.** The staging check connects a fake printer to the broker over TLS as
+   its own account:
+   1. Pick an id for it, such as `STAGINGCHECK01` (letters, digits, `-` or `_`).
+   2. Make its password: `openssl rand -base64 24`.
+   3. Add `id:password` to `MQTT_PRINTER_ACCOUNTS` in `deploy/.env`, space-separated from the other
+      printers, and restart the broker: `docker compose -f compose.yaml up -d mosquitto`.
+   4. Save the id as the `staging` environment's `STAGING_PRINTER_CPU_ID` secret on GitHub, and the
+      password as `STAGING_PRINTER_PASSWORD`.
 
 ## Proxy trust and CORS
 

@@ -4,6 +4,7 @@ import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3BlockingClient;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3ClientBuilder;
 import com.hivemq.client.mqtt.mqtt3.message.publish.Mqtt3Publish;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
@@ -26,7 +27,25 @@ public final class FakePrinter implements AutoCloseable {
   private final List<Job> jobs = new CopyOnWriteArrayList<>();
 
   /**
-   * Connects and starts answering.
+   * Where and how a printer signs in to its broker.
+   *
+   * @param host the broker's host
+   * @param port its port
+   * @param password the printer account's password; the account is the printer's id
+   * @param tls whether to connect over TLS, trusting the JVM's certificate authorities as the
+   *     application does
+   */
+  public record Broker(String host, int port, String password, boolean tls) {
+
+    /** A test broker's plain listener, with the shared printer password. */
+    static Broker of(MosquittoContainer broker) {
+      return new Broker(
+          broker.getHost(), broker.getMappedPort(1883), MosquittoContainer.PRINTER_PASSWORD, false);
+    }
+  }
+
+  /**
+   * Connects to a test broker and starts answering.
    *
    * @param answers for the n-th job (counted from 1) and its ticket id, the payloads to publish on
    *     the job's reply topic, in order
@@ -35,14 +54,30 @@ public final class FakePrinter implements AutoCloseable {
       MosquittoContainer broker,
       String printerId,
       BiFunction<Integer, String, List<String>> answers) {
+    this(Broker.of(broker), printerId, answers);
+  }
+
+  /**
+   * Connects to any broker, such as staging's over TLS, and starts answering.
+   *
+   * @param broker where to sign in
+   * @param printerId the printer's id, which is also its broker account
+   * @param answers for the n-th job (counted from 1) and its ticket id, the payloads to publish on
+   *     the job's reply topic, in order
+   */
+  public FakePrinter(
+      Broker broker, String printerId, BiFunction<Integer, String, List<String>> answers) {
     this.printerId = printerId;
-    this.client =
+    Mqtt3ClientBuilder builder =
         MqttClient.builder()
             .useMqttVersion3()
             .identifier("fake-" + printerId)
-            .serverHost(broker.getHost())
-            .serverPort(broker.getMappedPort(1883))
-            .buildBlocking();
+            .serverHost(broker.host())
+            .serverPort(broker.port());
+    if (broker.tls()) {
+      builder = builder.sslWithDefaultConfig();
+    }
+    this.client = builder.buildBlocking();
     client
         .toAsync()
         .publishes(
@@ -63,7 +98,7 @@ public final class FakePrinter implements AutoCloseable {
         .connectWith()
         .simpleAuth()
         .username(printerId)
-        .password(MosquittoContainer.PRINTER_PASSWORD.getBytes(StandardCharsets.UTF_8))
+        .password(broker.password().getBytes(StandardCharsets.UTF_8))
         .applySimpleAuth()
         .send();
     client.subscribeWith().topicFilter("Prn" + printerId).qos(MqttQos.EXACTLY_ONCE).send();

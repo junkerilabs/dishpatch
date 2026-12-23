@@ -17,6 +17,7 @@ import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
@@ -80,10 +81,24 @@ class PayableOrderAccess implements PayableOrders {
 
   @Override
   @Transactional(readOnly = true)
-  public List<PayableOrder> awaitingPaymentSince(Instant placedBefore, int limit) {
-    return orders.findAwaitingPaymentPlacedBefore(placedBefore, Limit.of(limit)).stream()
+  public List<PayableOrder> awaitingPaymentSince(Instant placedBefore, Instant now, int limit) {
+    return orders.findAwaitingPaymentPlacedBefore(placedBefore, now, Limit.of(limit)).stream()
         .map(PayableOrderAccess::payable)
         .toList();
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public int deferAbandonedCheck(
+      UUID orderId, Instant now, Duration baseDelay, Duration maxDelay, boolean backoff) {
+    Order order =
+        orders
+            .findById(orderId)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    int attempts = order.deferSweepCheck(now, baseDelay, maxDelay, backoff);
+    orders.saveAndFlush(order);
+    return attempts;
   }
 
   @Override

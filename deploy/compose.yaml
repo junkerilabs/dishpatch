@@ -282,6 +282,37 @@ services:
     security_opt: [no-new-privileges:true]
     logging: *logging
 
+  stripe-forward:
+    # Staging only. Staging sits behind a home router that Stripe can't reach, so the Stripe CLI
+    # holds a connection open to Stripe and forwards the test events the app handles: events on
+    # connected accounts to /webhooks/stripe/connect, events on the platform's own account to
+    # /webhooks/stripe/platform. It runs only where COMPOSE_PROFILES includes "stripe-forward" in
+    # deploy/.env, set on staging and never in production, and uses the test-mode STRIPE_SECRET_KEY.
+    # The CLI signs everything it forwards with one secret that stays the same across restarts:
+    # STRIPE_WEBHOOK_SECRET and STRIPE_CONNECT_WEBHOOK_SECRET both take it (environments.md,
+    # "Staging extras").
+    profiles: [stripe-forward]
+    image: stripe/stripe-cli:v1.57.0
+    restart: unless-stopped
+    command:
+      - listen
+      - --events
+      - >-
+        payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,payment_intent.processing,payment_intent.requires_action,payment_intent.amount_capturable_updated,charge.succeeded,charge.updated,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.refund.updated,refund.created,refund.updated,refund.failed,account.updated,account.application.deauthorized,application_fee.created,application_fee.refunded
+      - --forward-to
+      - http://app:8080/webhooks/stripe/platform
+      - --forward-connect-to
+      - http://app:8080/webhooks/stripe/connect
+    environment:
+      STRIPE_API_KEY: ${STRIPE_SECRET_KEY:?Set STRIPE_SECRET_KEY in deploy/.env}
+      # A fixed device name, so the one-off --print-secret run and the service are the same
+      # device to Stripe.
+      STRIPE_DEVICE_NAME: dishpatch-staging
+    mem_limit: 64m
+    memswap_limit: 64m
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+
 # A fixed subnet keeps the gateway address, which TRUSTED_PROXIES names, the same across restarts.
 networks:
   default:

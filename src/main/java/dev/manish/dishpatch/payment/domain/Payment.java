@@ -27,6 +27,9 @@ public class Payment extends TenantOwnedEntity {
 
   static final int MAX_FLAG_REASON = 500;
 
+  /** Joins a dispute to the earlier reason it keeps after it. */
+  private static final String EARLIER = " Earlier: ";
+
   /** Why a cancelled attempt that Stripe later reports as succeeded is flagged. */
   public static final String SUCCEEDED_AFTER_CANCEL =
       """
@@ -80,6 +83,12 @@ public class Payment extends TenantOwnedEntity {
   private String flagReason;
 
   private Instant flaggedAt;
+
+  private Instant flagResolvedAt;
+
+  private UUID flagResolvedBy;
+
+  private String flagResolution;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -331,7 +340,9 @@ public class Payment extends TenantOwnedEntity {
 
   /**
    * Flags the payment for staff, such as when the provider's report does not match the order or the
-   * customer disputed it. The first flag is kept, so a repeat changes nothing.
+   * customer disputed it. The first flag is kept, so a repeat changes nothing, and the same report
+   * arriving again after staff resolved it does not reopen it (KAN-257): only a different reason
+   * reopens a resolved flag.
    *
    * @param reason why, in words for staff
    * @param at when it was found
@@ -339,12 +350,28 @@ public class Payment extends TenantOwnedEntity {
    */
   public boolean flag(String reason, Instant at) {
     requireReason(reason);
-    if (flagReason != null) {
+    if (hasOpenFlag() || reportedBefore(reason)) {
+      // Already open, or a report staff already resolved: neither reopens (KAN-257).
       return false;
     }
     this.flagReason = reason;
     this.flaggedAt = Objects.requireNonNull(at, "at");
+    this.flagResolvedAt = null;
+    this.flagResolvedBy = null;
+    this.flagResolution = null;
     return true;
+  }
+
+  /**
+   * Whether the reason is one of the reports the flag holds: the lead one, or one a dispute kept
+   * after it as "Earlier:". A report cut short to fit is not matched, so it can reopen the flag.
+   */
+  private boolean reportedBefore(String reason) {
+    if (flagReason == null) {
+      return false;
+    }
+    String reports = "%s%s%s".formatted(EARLIER, flagReason, EARLIER);
+    return reports.contains("%s%s%s".formatted(EARLIER, reason, EARLIER));
   }
 
   /**
@@ -369,17 +396,46 @@ public class Payment extends TenantOwnedEntity {
    * @return true if the flag changed
    */
   public boolean flagDispute(String reason, Instant at) {
-    if (flagReason == null) {
+    if (!hasOpenFlag()) {
+      if (flagReason != null && flagReason.startsWith(reason)) {
+        // The same dispute staff already resolved does not reopen the flag (KAN-257).
+        return false;
+      }
       return flag(reason, at);
     }
     if (flagReason.startsWith(reason)) {
       return false;
     }
     requireReason(reason);
-    String combined = "%s Earlier: %s".formatted(reason, flagReason);
+    String combined = "%s%s%s".formatted(reason, EARLIER, flagReason);
     this.flagReason = combined.substring(0, Math.min(combined.length(), MAX_FLAG_REASON));
     this.flaggedAt = Objects.requireNonNull(at, "at");
     return true;
+  }
+
+  /**
+   * Resolves the flag, recording who dealt with it and how (KAN-257). The flag reason is kept, so
+   * the record of what was wrong stays.
+   *
+   * @param resolution what staff did, in words
+   * @param by the staff member
+   * @param at when
+   * @return true if this resolved an open flag; false when there is none or it was resolved
+   */
+  public boolean resolveFlag(String resolution, UUID by, Instant at) {
+    if (flagReason == null || flagResolvedAt != null) {
+      return false;
+    }
+    requireReason(resolution);
+    this.flagResolution = resolution.strip();
+    this.flagResolvedBy = Objects.requireNonNull(by, "by");
+    this.flagResolvedAt = Objects.requireNonNull(at, "at");
+    return true;
+  }
+
+  /** Whether the payment has a flag staff still have to deal with. */
+  public boolean hasOpenFlag() {
+    return flagReason != null && flagResolvedAt == null;
   }
 
   private static void requireReason(String reason) {
@@ -404,6 +460,21 @@ public class Payment extends TenantOwnedEntity {
    */
   public Optional<Instant> getFlaggedAt() {
     return Optional.ofNullable(flaggedAt);
+  }
+
+  /** When the flag was resolved, or empty while it is open or was never raised. */
+  public Optional<Instant> getFlagResolvedAt() {
+    return Optional.ofNullable(flagResolvedAt);
+  }
+
+  /** Who resolved the flag, or empty while it is open. */
+  public Optional<UUID> getFlagResolvedBy() {
+    return Optional.ofNullable(flagResolvedBy);
+  }
+
+  /** How staff resolved the flag, or empty while it is open. */
+  public Optional<String> getFlagResolution() {
+    return Optional.ofNullable(flagResolution);
   }
 
   /**

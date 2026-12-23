@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
 import org.junit.jupiter.params.provider.CsvFileSource;
@@ -155,6 +156,58 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
         stripeApi.verify(0, postRequestedFor(urlPathEqualTo(cancelPath(intent))));
       }
     }
+  }
+
+  @Test
+  void stuckOrders_areDeferredWithBackoff_soTheyLeaveTheBatch() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    Instant now = Instant.now();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql("update orders set placed_at = ? where id = ?")
+        .params(Timestamp.from(now.minus(Duration.ofHours(13))), order)
+        .update();
+    // A succeeded payment that never marked the order paid: the sweep leaves it for staff.
+    stripeOrders.started(
+        tenant, order, "pi_%s".formatted(TestData.hex(24)), PaymentStatus.SUCCEEDED);
+
+    var first = TwoTenants.as(tenant, () -> sweep.sweep(now));
+    assertThat(first).containsEntry(AbandonedOrderSweep.Outcome.LEFT, 1);
+    assertThat(
+            jdbc.sql("select sweep_attempts from orders where id = ?")
+                .param(order)
+                .query(Integer.class)
+                .single())
+        .isEqualTo(1);
+    assertThat(
+            jdbc.sql("select sweep_next_check_at > ? from orders where id = ?")
+                .params(Timestamp.from(now), order)
+                .query(Boolean.class)
+                .single())
+        .isTrue();
+
+    // Not due again at the same instant, so it cannot fill the next batch (KAN-258): the due
+    // query skips it before the batch limit, and a newer abandoned order is reached instead.
+    UUID newer =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
+    jdbc.sql("update orders set placed_at = ? where id = ?")
+        .params(Timestamp.from(now.minus(Duration.ofHours(12).plusMinutes(1))), newer)
+        .update();
+    var second = TwoTenants.as(tenant, () -> sweep.sweep(now));
+    assertThat(second).containsExactly(Map.entry(AbandonedOrderSweep.Outcome.CANCELLED, 1));
+    assertThat(
+            jdbc.sql("select status from orders where id = ?")
+                .param(newer)
+                .query(String.class)
+                .single())
+        .isEqualTo("CANCELLED");
   }
 
   private long paidEvents(UUID order) {

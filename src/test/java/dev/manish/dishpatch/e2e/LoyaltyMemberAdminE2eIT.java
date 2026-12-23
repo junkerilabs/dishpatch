@@ -5,12 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -59,15 +61,23 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
         .isEqualTo(0)
         .jsonPath("$.members[0].pointsOwed")
         .isEqualTo(0);
-    manager
-        .post(
-            "%s/adjustments".formatted(member),
-            Map.of("points", 200, "reason", "Sorry for the wait"))
-        .expectStatus()
-        .isOk()
-        .expectBody()
-        .jsonPath("$.balanceAfter")
-        .isEqualTo(200);
+    byte[] adjusted =
+        manager
+            .post(
+                "%s/adjustments".formatted(member),
+                Map.of("points", 200, "reason", "Sorry for the wait"))
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .jsonPath("$.balanceAfter")
+            .isEqualTo(200)
+            .returnResult()
+            .getResponseBody();
+    // Neither the adjustment's answer nor the member page, nested parts included, shows a manager
+    // the member's full email (KAN-262).
+    assertThat(text(adjusted)).doesNotContain(customerEmail);
+    assertThat(text(manager.get(member).expectStatus().isOk().expectBody().returnResult()))
+        .doesNotContain(customerEmail);
     manager
         .get("%s/transactions".formatted(member))
         .expectStatus()
@@ -157,7 +167,8 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
             .expectBody()
             .returnResult()
             .getResponseBody();
-    assertThat(waiting).isNotNull();
+    // No address at all, the customer's or anyone else's.
+    assertThat(text(waiting)).doesNotContain("@");
     final String request = JsonMapper.shared().readTree(waiting).get("id").asString();
     owner
         .get(LOYALTY + "/pending-adjustments")
@@ -230,5 +241,15 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
             .getResponseBody();
     assertThat(response).isNotNull();
     return JsonMapper.shared().readTree(response).get("id").asString();
+  }
+
+  /** A response body as text, for checks on everything it holds. */
+  private static String text(byte[] body) {
+    assertThat(body).isNotNull();
+    return new String(body, StandardCharsets.UTF_8);
+  }
+
+  private static String text(EntityExchangeResult<byte[]> result) {
+    return text(result.getResponseBody());
   }
 }

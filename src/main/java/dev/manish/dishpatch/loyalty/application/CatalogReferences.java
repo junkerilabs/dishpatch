@@ -49,14 +49,22 @@ class CatalogReferences {
   }
 
   /**
-   * Checks that a minimum tier a change names exists and is not archived.
+   * Checks that a minimum tier a change names exists, is switched on and is not archived. A tier
+   * that is off is refused too: no member can reach it, so a rule gated on it would match nobody.
    *
    * @param tierId the tier, or {@code null} for none
-   * @throws DomainException {@code LOYALTY_TIER_UNKNOWN} when it does not
+   * @throws DomainException {@code LOYALTY_TIER_UNKNOWN} when it does not, or is off or archived
    */
   void requireTier(UUID tierId) {
-    if (tierId != null && tiers.findById(tierId).filter(tier -> !tier.isArchived()).isEmpty()) {
-      throw new DomainException(LoyaltyErrorCode.LOYALTY_TIER_UNKNOWN, "That tier doesn't exist.");
+    // Locked, so a tier being switched off or archived at the same moment waits for this save and
+    // then sees the new reference (KAN-263).
+    if (tierId != null
+        && tiers
+            .findLockedById(tierId)
+            .filter(tier -> !tier.isArchived() && tier.isActive())
+            .isEmpty()) {
+      throw new DomainException(
+          LoyaltyErrorCode.LOYALTY_TIER_UNKNOWN, "That tier doesn't exist or is switched off.");
     }
   }
 

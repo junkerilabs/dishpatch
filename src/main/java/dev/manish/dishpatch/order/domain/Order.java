@@ -24,6 +24,7 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -156,6 +157,11 @@ public class Order extends TenantOwnedEntity {
 
   @Column(nullable = false)
   private Instant placedAt;
+
+  @Column(nullable = false)
+  private int sweepAttempts;
+
+  private Instant sweepNextCheckAt;
 
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
   @OrderBy("lineNumber")
@@ -485,6 +491,57 @@ public class Order extends TenantOwnedEntity {
    */
   public Instant getPlacedAt() {
     return placedAt;
+  }
+
+  /**
+   * How many times the abandoned-order sweep left this order for staff or a later check (KAN-258).
+   *
+   * @return the count
+   */
+  public int getSweepAttempts() {
+    return sweepAttempts;
+  }
+
+  /**
+   * When the abandoned-order sweep may check this order again, or empty when it is due now.
+   *
+   * @return the next check time
+   */
+  public Optional<Instant> getSweepNextCheckAt() {
+    return Optional.ofNullable(sweepNextCheckAt);
+  }
+
+  /**
+   * Defers the next abandoned-order check, so an order the sweep cannot close leaves the head of
+   * the batch and newer orders are reached (KAN-258). An order the sweep left backs off
+   * exponentially; one skipped only because its location's provider did not answer waits one base
+   * delay, or longer if it already waits longer, and keeps its attempt count, since nothing is
+   * wrong with the order itself.
+   *
+   * @param now the current time
+   * @param baseDelay the first wait; each further attempt doubles it
+   * @param maxDelay the longest wait
+   * @param backoff whether this counts as an attempt and backs off
+   * @return the attempt count after this deferral
+   */
+  public int deferSweepCheck(Instant now, Duration baseDelay, Duration maxDelay, boolean backoff) {
+    if (!backoff) {
+      // A skip never shortens a longer wait the order already has, so a stuck order that is
+      // skipped stays out of the head of the batch.
+      Instant oneDelay = now.plus(baseDelay);
+      if (sweepNextCheckAt == null || oneDelay.isAfter(sweepNextCheckAt)) {
+        sweepNextCheckAt = oneDelay;
+      }
+      return sweepAttempts;
+    }
+    sweepAttempts++;
+    long multiplier = 1L << Math.min(sweepAttempts - 1, 20);
+    Duration delay = baseDelay.multipliedBy(multiplier);
+    if (delay.compareTo(maxDelay) > 0) {
+      delay = maxDelay;
+    }
+    sweepNextCheckAt = now.plus(delay);
+    return sweepAttempts;
   }
 
   /**
