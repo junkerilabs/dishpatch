@@ -8,6 +8,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
@@ -338,5 +340,58 @@ class OrderTest {
         order.coupon(),
         order.specialInstructions(),
         order.placedAt());
+  }
+
+  @Test
+  void creditCardSurcharge_isChargedOnlyForCreditCards_andFollowsTheCardTriedLast() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerPickupPaidOnline(
+                LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+    order.offerCreditCardSurcharge(new BigDecimal("0.03"));
+    assertThat(order.getCreditCardSurchargeRate()).contains(new BigDecimal("0.03"));
+    assertThat(order.getCreditCardSurcharge()).isEmpty();
+
+    order.chargeCreditCardSurcharge(CardFunding.CREDIT);
+    assertThat(order.getTotal()).isEqualTo(Money.of("2.58", "USD"));
+    assertThat(order.getCreditCardSurcharge().orElseThrow())
+        .isEqualTo(
+            new CreditCardSurcharge(
+                CardFunding.CREDIT,
+                new BigDecimal("0.03"),
+                Money.of("2.50", "USD"),
+                Money.of("0.08", "USD")));
+
+    order.chargeCreditCardSurcharge(CardFunding.DEBIT);
+    assertThat(order.getTotal()).isEqualTo(Money.of("2.50", "USD"));
+    assertThat(order.getCreditCardSurcharge().orElseThrow().amount())
+        .isEqualTo(Money.of("0.00", "USD"));
+    assertThat(order.getCreditCardSurcharge().orElseThrow().rate()).isZero();
+
+    order.recordPaymentReceived();
+    assertThatIllegalStateException()
+        .isThrownBy(() -> order.chargeCreditCardSurcharge(CardFunding.CREDIT));
+  }
+
+  @Test
+  void creditCardSurcharge_isOfferedOnceOnCardOrders_atRatesBelowOne() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerPickupPaidOnline(
+                LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+    assertThatIllegalStateException()
+        .isThrownBy(() -> order.chargeCreditCardSurcharge(CardFunding.CREDIT));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> order.offerCreditCardSurcharge(BigDecimal.ONE));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> order.offerCreditCardSurcharge(BigDecimal.ZERO));
+    order.offerCreditCardSurcharge(new BigDecimal("0.029"));
+    assertThatIllegalStateException()
+        .isThrownBy(() -> order.offerCreditCardSurcharge(new BigDecimal("0.029")));
+    Order cash =
+        Order.place(
+            OrderFixtures.customerDelivery(LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-2"));
+    assertThatIllegalStateException()
+        .isThrownBy(() -> cash.offerCreditCardSurcharge(new BigDecimal("0.029")));
   }
 }

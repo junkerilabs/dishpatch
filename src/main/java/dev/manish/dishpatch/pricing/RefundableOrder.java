@@ -17,6 +17,7 @@ import java.util.UUID;
  * @param lines the order's lines with the units already refunded
  * @param onlineOrderingFee the online ordering fee the order kept when it was placed (KAN-230);
  *     item refunds give back its share (KAN-226)
+ * @param creditCardSurcharge the credit card surcharge the order paid (KAN-238), zero for none
  */
 public record RefundableOrder(
     Money subtotal,
@@ -25,7 +26,31 @@ public record RefundableOrder(
     Money total,
     Money refunded,
     List<Line> lines,
-    Money onlineOrderingFee) {
+    Money onlineOrderingFee,
+    Money creditCardSurcharge) {
+
+  /**
+   * An order that kept no online ordering fee and paid no credit card surcharge.
+   *
+   * @param subtotal the order's item value before discount, tax and fees
+   * @param tax the order's tax
+   * @param discount the order's discount
+   * @param total what the customer paid
+   * @param refunded what was already paid back, by any kind of refund
+   * @param lines the order's lines with the units already refunded
+   */
+  public RefundableOrder(
+      Money subtotal, Money tax, Money discount, Money total, Money refunded, List<Line> lines) {
+    this(
+        subtotal,
+        tax,
+        discount,
+        total,
+        refunded,
+        lines,
+        total == null ? null : Money.zero(total.currency()),
+        total == null ? null : Money.zero(total.currency()));
+  }
 
   /**
    * Checks the parts and keeps a copy of the lines.
@@ -39,26 +64,12 @@ public record RefundableOrder(
     Objects.requireNonNull(discount, "discount");
     Objects.requireNonNull(total, "total");
     Objects.requireNonNull(refunded, "refunded");
+    Objects.requireNonNull(creditCardSurcharge, "creditCardSurcharge");
     lines = List.copyOf(lines);
     Objects.requireNonNull(onlineOrderingFee, "onlineOrderingFee");
     if (refunded.isNegative() || refunded.isGreaterThan(total)) {
       throw new IllegalArgumentException("refunded must be between zero and the total");
     }
-  }
-
-  /**
-   * An order with no online ordering fee.
-   *
-   * @param subtotal the order's item value
-   * @param tax the order's tax
-   * @param discount the order's discount
-   * @param total what the customer paid
-   * @param refunded what was already paid back
-   * @param lines the order's lines
-   */
-  public RefundableOrder(
-      Money subtotal, Money tax, Money discount, Money total, Money refunded, List<Line> lines) {
-    this(subtotal, tax, discount, total, refunded, lines, Money.zero(total.currency()));
   }
 
   /**

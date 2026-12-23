@@ -37,6 +37,18 @@ public enum PaymentErrorCode implements ErrorCode {
   /** The location already has a Stripe account, so another cannot be connected to it. */
   PAYMENT_ACCOUNT_EXISTS(HttpStatus.CONFLICT, "Location already has a Stripe account"),
 
+  /**
+   * The card was declined, or its details expired or were never entered, so the customer enters
+   * them again or tries another card.
+   */
+  PAYMENT_CARD_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "The card was not accepted"),
+
+  /**
+   * The payment is already being confirmed or is waiting for the customer's bank, so it cannot take
+   * another card now.
+   */
+  PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "The payment is already being confirmed"),
+
   /** Stripe could not be reached or refused the call; trying again later may work. */
   PAYMENT_PROVIDER_FAILED(HttpStatus.BAD_GATEWAY, "The payment provider did not answer"),
 

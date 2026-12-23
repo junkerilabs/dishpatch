@@ -234,4 +234,19 @@ class PaymentTest {
     assertThat(payment.getProcessingFeeDifference()).contains(new java.math.BigDecimal("0.60"));
     assertThat(payment.getEstimatedProcessingFee()).isEqualTo(Money.of("1.46", "USD"));
   }
+
+  @Test
+  void reprice_changesTheAmount_onlyWhileTheAttemptWaitsForItsCard() {
+    Payment waiting = payment(PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    waiting.reprice(Money.of("1.03", "USD"));
+    assertThat(waiting.getAmount()).isEqualTo(Money.of("1.03", "USD"));
+    payment(PaymentStatus.REQUIRES_CONFIRMATION).reprice(Money.of("1.03", "USD"));
+
+    assertThatThrownBy(() -> payment(PaymentStatus.REQUIRES_ACTION).reprice(Money.of("1", "USD")))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> payment(PaymentStatus.SUCCEEDED).reprice(Money.of("1", "USD")))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> waiting.reprice(Money.of("1", "EUR")))
+        .isInstanceOf(IllegalStateException.class);
+  }
 }

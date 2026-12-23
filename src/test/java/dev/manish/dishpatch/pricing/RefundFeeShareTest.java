@@ -80,6 +80,7 @@ class RefundFeeShareTest {
         subtotal.plus(FEE),
         refunded,
         List.of(new RefundableOrder.Line(LINE, unitPrice, quantity, refundedUnits)),
-        FEE);
+        FEE,
+        zero);
   }
 }
