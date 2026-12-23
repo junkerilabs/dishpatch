@@ -161,8 +161,9 @@ class UserManagementIT {
 
     String mail = text(new Mailbox(SMTP).await("You're invited to join the team", email));
     assertThat(mail)
-        .contains("https://%s/accept-invite?token=".formatted(domain))
+        .contains("https://%s/accept-invite?".formatted(domain))
         .doesNotContain("localhost:5173");
+    assertThat(Mailbox.find(TOKEN_PARAM, mail)).isNotBlank();
   }
 
   @Test

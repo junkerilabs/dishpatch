@@ -160,7 +160,7 @@ class EmailVerificationIT {
 
     String link = text(awaitMail(VERIFY_SUBJECT, email));
     assertThat(link)
-        .contains("https://%s/verify-email?token=".formatted(domain))
+        .contains("https://%s/verify-email?".formatted(domain))
         .doesNotContain("localhost:5173");
     verify(Mailbox.find(TOKEN_PARAM, link)).andExpect(status().isNoContent());
   }

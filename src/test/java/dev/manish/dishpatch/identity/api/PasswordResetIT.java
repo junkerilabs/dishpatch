@@ -143,7 +143,7 @@ class PasswordResetIT {
     String link = text(awaitMail("Reset your password"));
 
     assertThat(link)
-        .contains("https://%s/reset-password?token=".formatted(verified))
+        .contains("https://%s/reset-password?".formatted(verified))
         .doesNotContain("localhost:5173")
         .doesNotContain(unverified);
     reset(token(link), newPassword).andExpect(status().isNoContent());
