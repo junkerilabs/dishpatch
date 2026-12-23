@@ -129,12 +129,13 @@ class StagingApiCheck {
           .isEqualTo(location);
     } finally {
       // Each run makes a restaurant; suspending it keeps staging's storefronts to the real ones.
+      String version = etag(operator.get(platform).expectStatus().isOk());
       operator
           .send(
               HttpMethod.POST,
               "%s/suspend".formatted(platform),
               null,
-              headers -> headers.setIfMatch("\"0\""))
+              headers -> headers.set(HttpHeaders.IF_MATCH, version))
           .expectStatus()
           .isOk();
     }
@@ -396,6 +397,8 @@ class StagingApiCheck {
                 .formatted(orderId))
         .atMost(PAYMENT_WAIT)
         .pollInterval(Duration.ofSeconds(3))
+        // A brief error while staging settles after a deploy is retried until the time is up.
+        .ignoreExceptions()
         .until(
             () ->
                 json(customer.get("/api/v1/orders/%s".formatted(orderId)).expectStatus().isOk())
@@ -426,6 +429,8 @@ class StagingApiCheck {
     Awaitility.await("the kitchen ticket for order %s to print".formatted(orderId))
         .atMost(PRINT_WAIT)
         .pollInterval(Duration.ofSeconds(3))
+        // A brief error while staging settles after a deploy is retried until the time is up.
+        .ignoreExceptions()
         .until(() ->
             stream(json(staff.get(path).expectStatus().isOk()).path("content"))
                 .anyMatch(job ->

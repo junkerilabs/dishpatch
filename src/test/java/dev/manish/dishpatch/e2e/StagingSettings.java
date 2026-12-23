@@ -130,8 +130,9 @@ record StagingSettings(
       }
       try {
         URI uri = URI.create(value.endsWith("/") ? value.substring(0, value.length() - 1) : value);
-        if (uri.getScheme() == null || uri.getHost() == null) {
-          throw new IllegalArgumentException("no scheme or host");
+        if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+            || uri.getHost() == null) {
+          throw new IllegalArgumentException("not http(s) or no host");
         }
         return uri;
       } catch (IllegalArgumentException e) {

@@ -44,6 +44,8 @@ final class MailpitInbox {
         Awaitility.await("an email to %s titled %s".formatted(recipient, subject))
             .atMost(WAIT)
             .pollInterval(Duration.ofSeconds(2))
+            // Mailpit can answer with an error while staging settles after a deploy; keep waiting.
+            .ignoreExceptions()
             .until(
                 () ->
                     newestId(

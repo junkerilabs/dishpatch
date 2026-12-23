@@ -37,6 +37,7 @@ class StagingSettingsTest {
     env.put(StagingSettings.LOCATION_ID_KEY, "not-a-uuid");
     env.put(StagingSettings.MQTT_PORT_KEY, "99999");
     env.put(StagingSettings.URL_KEY, "nowhere");
+    env.put(StagingSettings.MAILPIT_URL_KEY, "ftp://127.0.0.1:8025");
 
     assertThatThrownBy(() -> StagingSettings.from(env))
         .isInstanceOf(IllegalStateException.class)
@@ -44,6 +45,7 @@ class StagingSettingsTest {
         .hasMessageContaining("STAGING_LOCATION_ID is not a UUID")
         .hasMessageContaining("STAGING_MQTT_PORT is not a port")
         .hasMessageContaining("STAGING_URL is not an http(s) address")
+        .hasMessageContaining("STAGING_MAILPIT_URL is not an http(s) address")
         .hasMessageNotContaining(ownerPassword);
   }
 
