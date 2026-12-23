@@ -291,7 +291,7 @@ class AuthorizationMatrixIT {
        "address": {"line1": "200 W 79th St", "city": "New York", "region": "NY",
                    "postalCode": "10024", "countryCode": "US"},
        "phone": "+12125550199", "timeZone": "America/New_York",
-       "taxRate": "0.08875", "serviceFee": "1.50", "deliveryFee": "4.99",
+       "taxRate": "0.08875", "restaurantFee": "1.50", "deliveryFee": "4.99",
        "minOrderAmount": "10.00", "preparationMinutes": 25, "lastOrderBufferMinutes": 30,
        "acceptsPickup": true, "acceptsDelivery": true, "acceptingOrders": true,
        "paymentMethods": {"online": true, "cashOnDelivery": false, "cashOnPickup": true},
@@ -941,8 +941,17 @@ class AuthorizationMatrixIT {
               EnumSet.of(
                   Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/{orderId}/payment/confirmation",
+              EnumSet.of(Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER, Caller.MANAGER, Caller.OWNER),
+              "{\"confirmationToken\":\"ctoken_matrix\"}"),
+          new Endpoint(
               HttpMethod.GET,
               "/api/v1/orders/{orderId}/refunds",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}/disputes",
               EnumSet.of(Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
@@ -1021,6 +1030,10 @@ class AuthorizationMatrixIT {
               OPERATORS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/fees/surcharge-acknowledgement",
+              EnumSet.of(Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/lookup",

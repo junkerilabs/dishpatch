@@ -29,7 +29,7 @@ import java.util.UUID;
  * @param currency the ISO 4217 currency of its prices
  * @param orderPrefix the text order numbers start with
  * @param taxRate the tax rate as a fraction
- * @param serviceFee the fee added to every order
+ * @param restaurantFee the fee added to every order
  * @param deliveryFee the default delivery fee
  * @param minOrderAmount the smallest subtotal taken
  * @param pickupMinOrderAmount the smallest pickup subtotal, left out for the general one
@@ -63,7 +63,7 @@ public record AdminLocationResponse(
     @Schema(example = "USD") String currency,
     String orderPrefix,
     @Schema(type = "string") BigDecimal taxRate,
-    @Schema(type = "string") BigDecimal serviceFee,
+    @Schema(type = "string") BigDecimal restaurantFee,
     @Schema(type = "string") BigDecimal deliveryFee,
     @Schema(type = "string") BigDecimal minOrderAmount,
     @Schema(type = "string") BigDecimal pickupMinOrderAmount,
@@ -98,7 +98,7 @@ public record AdminLocationResponse(
         location.currency().getCurrencyCode(),
         location.orderPrefix(),
         rules.taxRate(),
-        rules.serviceFee(),
+        rules.restaurantFee(),
         rules.deliveryFee(),
         rules.minOrderAmount(),
         rules.pickupMinOrderAmount(),

@@ -179,14 +179,14 @@ class LocationOrderingIT {
   void charges_giveTheTaxRateServiceFeePrefixAndPaymentMethods() {
     UUID id = location(null);
     JdbcClient.create(dataSource)
-        .sql("update locations set tax_rate = 0.08875, service_fee = 1.50 where id = ?")
+        .sql("update locations set tax_rate = 0.08875, restaurant_fee = 1.50 where id = ?")
         .params(id)
         .update();
 
     Charges charges = TwoTenants.as(tenants.owner(), () -> ordering.charges(id));
 
     assertThat(charges.taxRate()).isEqualByComparingTo("0.08875");
-    assertThat(charges.serviceFee()).isEqualTo(Money.of("1.50", "USD"));
+    assertThat(charges.restaurantFee()).isEqualTo(Money.of("1.50", "USD"));
     assertThat(charges.orderPrefix()).isEqualTo("M-");
     assertThat(charges.acceptsOnline()).isTrue();
     assertThat(charges.acceptsCashOnPickup()).isFalse();

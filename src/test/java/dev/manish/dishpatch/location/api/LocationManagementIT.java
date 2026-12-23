@@ -447,7 +447,7 @@ class LocationManagementIT {
        "address": {"line1": "200 W 79th St", "city": "New York", "region": "NY",
                    "postalCode": "10024", "countryCode": "US"},
        "phone": "+12125550199", "email": "%s", "timeZone": "America/New_York",
-       "taxRate": "0.08875", "serviceFee": "1.50", "deliveryFee": "4.99",
+       "taxRate": "0.08875", "restaurantFee": "1.50", "deliveryFee": "4.99",
        "minOrderAmount": "10.00", "preparationMinutes": 25, "lastOrderBufferMinutes": 30,
        "acceptsPickup": true, "acceptsDelivery": true, "acceptingOrders": true,
        "paymentMethods": {"online": true, "cashOnDelivery": false, "cashOnPickup": true},

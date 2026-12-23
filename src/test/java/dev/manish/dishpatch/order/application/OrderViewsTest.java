@@ -75,7 +75,9 @@ class OrderViewsTest {
                 .subtotal()
                 .minus(totals.discount())
                 .plus(totals.tax())
+                .plus(totals.restaurantFee())
                 .plus(totals.serviceFee())
+                .plus(totals.creditCardSurcharge())
                 .plus(totals.deliveryFee())
                 .plus(totals.tip()))
         .isEqualTo(totals.total());

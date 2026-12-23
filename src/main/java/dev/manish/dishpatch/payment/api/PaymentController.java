@@ -7,6 +7,7 @@ import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +16,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -58,6 +60,32 @@ public class PaymentController {
   public ResponseEntity<PaymentResponse> startOrderPayment(
       @PathVariable UUID orderId, @AuthenticationPrincipal Jwt accessToken) {
     return ResponseEntity.ok(PaymentResponse.of(intents.start(orderId, payer(accessToken))));
+  }
+
+  /**
+   * Pays for an order with the card the customer entered, confirmed on the server (KAN-238). Stripe
+   * reports whether the card is a credit card first, so the order adds the credit card surcharge
+   * its checkout disclosed only for a credit card; the amount in the answer is the total charged.
+   * When the status is {@code REQUIRES_ACTION}, the checkout page finishes with Stripe.js's {@code
+   * handleNextAction} and the client secret.
+   *
+   * @param orderId the order
+   * @param body the confirmation token Stripe.js made
+   * @param accessToken the signed-in customer, manager or owner
+   * @return the payment after the confirmation
+   */
+  @PostMapping("/api/v1/orders/{orderId}/payment/confirmation")
+  @PreAuthorize("hasAnyRole('CUSTOMER', 'MANAGER', 'OWNER')")
+  @Operation(
+      operationId = "confirmOrderPayment",
+      summary = "Pay for an order with the card the customer entered")
+  @ApiResponse(responseCode = "200", description = "OK")
+  public ResponseEntity<PaymentResponse> confirmOrderPayment(
+      @PathVariable UUID orderId,
+      @Valid @RequestBody PaymentConfirmationBody body,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return ResponseEntity.ok(
+        PaymentResponse.of(intents.confirm(orderId, payer(accessToken), body.confirmationToken())));
   }
 
   private Payer payer(Jwt accessToken) {

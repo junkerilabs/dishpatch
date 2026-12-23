@@ -90,7 +90,7 @@ class StripeRefundsTest {
                         {"id":"re_1","object":"refund","amount":325,"status":"pending"}\
                         """)));
 
-    StripeRefunds.ProviderRefund sent = refunds.create(tenantId, refund, "pi_1");
+    StripeRefunds.ProviderRefund sent = refunds.create(tenantId, refund, "pi_1", true);
 
     assertThat(sent).isEqualTo(new StripeRefunds.ProviderRefund("re_1", "pending", null));
     STRIPE.verify(
@@ -99,6 +99,7 @@ class StripeRefundsTest {
             .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID))
             .withRequestBody(containing("payment_intent=pi_1"))
             .withRequestBody(containing("amount=325"))
+            .withRequestBody(containing("refund_application_fee=true"))
             .withRequestBody(containing("metadata[refundId]=%s".formatted(refund.getId())))
             .withRequestBody(containing("metadata[tenantId]=%s".formatted(tenantId))));
   }
@@ -113,7 +114,7 @@ class StripeRefundsTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody("{\"error\":{\"type\":\"api_error\",\"message\":\"down\"}}")));
 
-    assertThatThrownBy(() -> refunds.create(tenantId, refund, "pi_1"))
+    assertThatThrownBy(() -> refunds.create(tenantId, refund, "pi_1", false))
         .isInstanceOfSatisfying(
             DomainException.class,
             error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_PROVIDER_FAILED));

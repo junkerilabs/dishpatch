@@ -3,17 +3,26 @@ package dev.manish.dishpatch.payment.infrastructure;
 import com.google.gson.JsonParseException;
 import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Account;
+import com.stripe.model.ApplicationFee;
+import com.stripe.model.Charge;
 import com.stripe.model.Dispute;
 import com.stripe.model.Event;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import com.stripe.net.ApiResource;
+import dev.manish.dishpatch.payment.domain.DisputeStatus;
 import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
+import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Currency;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -24,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads a stored Stripe event with the SDK's own models (KAN-115), so the handlers see only what
- * they act on: a PaymentIntent's or a refund's latest state, or a new dispute.
+ * they act on: a PaymentIntent's, a refund's or a dispute's latest state.
  */
 @Component
 public class StripeEvents {
@@ -39,12 +48,19 @@ public class StripeEvents {
           "payment_intent.requires_action",
           "payment_intent.amount_capturable_updated");
 
-  /** A customer disputed a charge with their bank. */
-  static final String DISPUTE_CREATED = "charge.dispute.created";
+  /** The events that report a dispute's new stage, from opening to its outcome (KAN-223). */
+  static final Set<String> DISPUTE_EVENTS =
+      Set.of("charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed");
 
   /** The events that report a refund's new state (KAN-118). */
   static final Set<String> REFUND_EVENTS =
       Set.of("refund.created", "refund.updated", "refund.failed", "charge.refund.updated");
+
+  /** The events that report a charge, with the application fee Stripe created for it (KAN-222). */
+  static final Set<String> CHARGE_EVENTS = Set.of("charge.succeeded", "charge.updated");
+
+  /** Stripe took Dishpatch's application fee from a charge, on the platform account (KAN-225). */
+  static final String APPLICATION_FEE_CREATED = "application_fee.created";
 
   /** Stripe changed what a connected account can do (KAN-219). */
   static final String ACCOUNT_UPDATED = "account.updated";
@@ -76,15 +92,28 @@ public class StripeEvents {
       return new Data.PaymentUpdate(
           StripePaymentIntents.reported(object(payload, PaymentIntent.class)));
     }
-    if (DISPUTE_CREATED.equals(eventType)) {
-      Dispute dispute = object(payload, Dispute.class);
-      return new Data.DisputeOpened(
-          Objects.requireNonNull(dispute.getPaymentIntent(), "payment_intent"),
-          dispute.getId(),
-          Objects.toString(dispute.getReason(), "unknown"));
+    if (DISPUTE_EVENTS.contains(eventType)) {
+      return new Data.DisputeUpdate(reported(object(payload, Dispute.class)));
     }
     if (REFUND_EVENTS.contains(eventType)) {
-      return new Data.RefundUpdate(reported(object(payload, Refund.class)));
+      Refund refund = object(payload, Refund.class);
+      return new Data.RefundUpdate(reported(refund), orderId(refund));
+    }
+    if (CHARGE_EVENTS.contains(eventType)) {
+      Charge charge = object(payload, Charge.class);
+      if (charge.getPaymentIntent() == null) {
+        return new Data.Other();
+      }
+      return new Data.ChargeUpdate(
+          charge.getPaymentIntent(),
+          required(charge.getId(), "charge id"),
+          Optional.ofNullable(charge.getApplicationFee()),
+          Optional.ofNullable(charge.getBalanceTransaction()));
+    }
+    if (APPLICATION_FEE_CREATED.equals(eventType)) {
+      ApplicationFee fee = object(payload, ApplicationFee.class);
+      return new Data.ApplicationFeeCreated(
+          required(fee.getCharge(), "charge"), required(fee.getId(), "application fee id"));
     }
     if (ACCOUNT_UPDATED.equals(eventType)) {
       Event event = event(payload);
@@ -120,7 +149,53 @@ public class StripeEvents {
         refundId,
         refund.getId(),
         RefundStatus.fromStripe(refund.getStatus()),
-        Optional.ofNullable(refund.getFailureReason()));
+        Optional.ofNullable(refund.getFailureReason()),
+        charged(refund));
+  }
+
+  /**
+   * What Stripe says about a dispute.
+   *
+   * @param dispute Stripe's dispute
+   * @return the report
+   * @throws IllegalArgumentException when a field the report needs is missing
+   */
+  static ReportedDispute reported(Dispute dispute) {
+    return new ReportedDispute(
+        required(dispute.getId(), "dispute id"),
+        required(dispute.getPaymentIntent(), "payment_intent"),
+        required(dispute.getCharge(), "charge"),
+        required(dispute.getAmount(), "amount"),
+        Currency.getInstance(required(dispute.getCurrency(), "currency").toUpperCase(Locale.ROOT)),
+        Objects.toString(dispute.getReason(), "unknown"),
+        DisputeStatus.fromStripe(dispute.getStatus()),
+        Optional.ofNullable(dispute.getEvidenceDetails())
+            .map(Dispute.EvidenceDetails::getDueBy)
+            .map(Instant::ofEpochSecond));
+  }
+
+  private static Optional<ReportedRefund.Charged> charged(Refund refund) {
+    if (refund.getPaymentIntent() == null
+        || refund.getCharge() == null
+        || refund.getAmount() == null
+        || refund.getCurrency() == null) {
+      return Optional.empty();
+    }
+    Currency currency = Currency.getInstance(refund.getCurrency().toUpperCase(Locale.ROOT));
+    return Optional.of(
+        new ReportedRefund.Charged(
+            refund.getPaymentIntent(),
+            refund.getCharge(),
+            new Money(
+                BigDecimal.valueOf(refund.getAmount(), currency.getDefaultFractionDigits()),
+                currency)));
+  }
+
+  /** The order id this application put in the refund's metadata, if it is there and readable. */
+  private static Optional<UUID> orderId(Refund refund) {
+    return Optional.ofNullable(refund.getMetadata())
+        .map(metadata -> metadata.get(PaymentVerification.ORDER_ID))
+        .flatMap(StripeEvents::uuid);
   }
 
   private static Optional<UUID> uuid(String text) {
@@ -183,20 +258,29 @@ public class StripeEvents {
     record PaymentUpdate(ReportedPayment payment) implements Data {}
 
     /**
-     * A customer disputed a payment with their bank.
+     * A dispute's latest stage (KAN-223).
      *
-     * @param paymentIntentId the disputed PaymentIntent
-     * @param disputeId Stripe's id for the dispute
-     * @param reason Stripe's reason code, such as {@code fraudulent}
+     * @param dispute the report
      */
-    record DisputeOpened(String paymentIntentId, String disputeId, String reason) implements Data {}
+    record DisputeUpdate(ReportedDispute dispute) implements Data {}
 
     /**
      * A refund's latest state.
      *
      * @param refund the report
+     * @param orderId the order this application named in the refund's metadata, if any
      */
-    record RefundUpdate(ReportedRefund refund) implements Data {}
+    record RefundUpdate(ReportedRefund refund, Optional<UUID> orderId) implements Data {
+
+      /**
+       * A refund report with no order id in its metadata.
+       *
+       * @param refund the report
+       */
+      public RefundUpdate(ReportedRefund refund) {
+        this(refund, Optional.empty());
+      }
+    }
 
     /**
      * What a connected account can do now (KAN-219).
@@ -214,6 +298,30 @@ public class StripeEvents {
      * @param at when Stripe created the event
      */
     record AccountDisconnected(String accountId, Instant at) implements Data {}
+
+    /**
+     * A charge of a PaymentIntent, with the application fee Stripe created for it (KAN-222) and its
+     * balance transaction once Stripe has one (KAN-225).
+     *
+     * @param paymentIntentId the PaymentIntent the charge belongs to
+     * @param chargeId Stripe's id for the charge
+     * @param applicationFeeId Stripe's id for the application fee, or empty when it has none
+     * @param balanceTransactionId the charge's balance transaction, or empty while Stripe has none
+     */
+    record ChargeUpdate(
+        String paymentIntentId,
+        String chargeId,
+        Optional<String> applicationFeeId,
+        Optional<String> balanceTransactionId)
+        implements Data {}
+
+    /**
+     * Stripe took Dishpatch's application fee from a charge (KAN-225).
+     *
+     * @param chargeId the charge, on the connected account
+     * @param applicationFeeId Stripe's id for the fee
+     */
+    record ApplicationFeeCreated(String chargeId, String applicationFeeId) implements Data {}
 
     /** An event type with no handler. */
     record Other() implements Data {}

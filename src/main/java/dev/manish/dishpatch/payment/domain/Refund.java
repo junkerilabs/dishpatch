@@ -32,6 +32,9 @@ public class Refund extends TenantOwnedEntity {
 
   static final int MAX_REASON = 500;
 
+  /** The reason recorded for a refund made in the restaurant's Stripe Dashboard. */
+  static final String STRIPE_DASHBOARD_REASON = "Refunded in the Stripe Dashboard";
+
   @Column(nullable = false, updatable = false)
   private UUID orderId;
 
@@ -51,7 +54,9 @@ public class Refund extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private String currency;
 
-  @Column(nullable = false, updatable = false)
+  // Decided at settlement from the cumulative settled total (KAN-256); the quote-time value is
+  // only a prediction while other refunds are still pending.
+  @Column(nullable = false)
   private boolean paidBackInFull;
 
   @Column(nullable = false, updatable = false)
@@ -65,8 +70,17 @@ public class Refund extends TenantOwnedEntity {
 
   private String failureReason;
 
-  @Column(nullable = false, updatable = false)
+  @Column(updatable = false)
   private UUID requestedBy;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, updatable = false)
+  private RefundSource source;
+
+  @Column(nullable = false)
+  private BigDecimal feeReturned;
+
+  private String feeRefundId;
 
   @OneToMany(mappedBy = "refund", cascade = CascadeType.ALL)
   @BatchSize(size = 100)
@@ -78,27 +92,52 @@ public class Refund extends TenantOwnedEntity {
   protected Refund() {}
 
   private Refund(Payment payment, RefundKind kind, Request request) {
+    this(
+        payment,
+        kind,
+        request.amount(),
+        request.units(),
+        request.paidBackInFull(),
+        request.reason(),
+        request.requestedBy(),
+        RefundSource.DISHPATCH);
+  }
+
+  private Refund(
+      Payment payment,
+      RefundKind kind,
+      Money amount,
+      Map<UUID, Integer> units,
+      boolean paidBackInFull,
+      String reason,
+      UUID requestedBy,
+      RefundSource source) {
     this.orderId = payment.getOrderId();
     this.paymentId = Objects.requireNonNull(payment.getId(), "payment id");
     this.locationId = payment.getLocationId();
     this.kind = Objects.requireNonNull(kind, "kind");
-    if (!request.amount().isGreaterThan(Money.zero(request.amount().currency()))) {
+    if (!amount.isGreaterThan(Money.zero(amount.currency()))) {
       throw new IllegalArgumentException("A refund gives back more than nothing");
     }
-    this.amount = request.amount().amount();
-    this.currency = request.amount().currency().getCurrencyCode();
-    this.paidBackInFull = request.paidBackInFull();
-    String trimmed = request.reason().strip();
+    this.amount = amount.amount();
+    this.currency = amount.currency().getCurrencyCode();
+    this.paidBackInFull = paidBackInFull;
+    String trimmed = reason.strip();
     if (trimmed.isEmpty() || trimmed.length() > MAX_REASON) {
       throw new IllegalArgumentException("A refund needs a reason of at most 500 characters");
     }
     this.reason = trimmed;
-    this.requestedBy = Objects.requireNonNull(request.requestedBy(), "requestedBy");
+    this.source = Objects.requireNonNull(source, "source");
+    if ((source == RefundSource.DISHPATCH) != (requestedBy != null)) {
+      throw new IllegalArgumentException("A Dishpatch refund names who asked; no other does");
+    }
+    this.requestedBy = requestedBy;
     this.status = RefundStatus.PENDING;
-    if (kind == RefundKind.ITEMS && request.units().isEmpty()) {
+    this.feeReturned = BigDecimal.ZERO.setScale(amount.currency().getDefaultFractionDigits());
+    if (kind == RefundKind.ITEMS && units.isEmpty()) {
       throw new IllegalArgumentException("An item refund names its items");
     }
-    request.units().forEach((line, units) -> items.add(new RefundItem(this, line, units)));
+    units.forEach((line, count) -> items.add(new RefundItem(this, line, count)));
   }
 
   /**
@@ -111,6 +150,52 @@ public class Refund extends TenantOwnedEntity {
    */
   public static Refund request(Payment payment, RefundKind kind, Request request) {
     return new Refund(payment, kind, request);
+  }
+
+  /**
+   * Records a refund someone made in the restaurant's Stripe Dashboard (KAN-224), which Dishpatch
+   * learns of from Stripe's events. It names no staff member and gives back an amount.
+   *
+   * @param payment the payment the money went back to
+   * @param amount what went back
+   * @param paidBackInFull whether the customer now has everything back
+   * @param externalId the provider's id for the refund
+   * @return the refund, pending until settled from the provider's status, not yet saved
+   */
+  public static Refund madeInStripe(
+      Payment payment, Money amount, boolean paidBackInFull, String externalId) {
+    Refund refund =
+        new Refund(
+            payment,
+            RefundKind.AMOUNT,
+            amount,
+            Map.of(),
+            paidBackInFull,
+            STRIPE_DASHBOARD_REASON,
+            null,
+            RefundSource.STRIPE_DASHBOARD);
+    refund.recordProviderId(externalId);
+    return refund;
+  }
+
+  /**
+   * Records what Dishpatch returned of its fee for this refund. It is recorded once; a repeat
+   * changes nothing.
+   *
+   * @param returned what went back to the restaurant
+   * @param refundId the provider's id for the fee refund, empty when nothing went back
+   * @return true if nothing was recorded before
+   */
+  public boolean recordFeeReturn(Money returned, Optional<String> refundId) {
+    if (feeRefundId != null || feeReturned.signum() > 0) {
+      return false;
+    }
+    if (!returned.currency().getCurrencyCode().equals(currency) || returned.isNegative()) {
+      throw new IllegalArgumentException("The returned fee is in the refund's currency");
+    }
+    feeReturned = returned.amount();
+    feeRefundId = refundId.orElse(null);
+    return true;
   }
 
   /**
@@ -215,6 +300,16 @@ public class Refund extends TenantOwnedEntity {
   }
 
   /**
+   * Records whether this settled refund left the customer with everything back, decided from the
+   * cumulative settled total at settlement time rather than the quote (KAN-256).
+   *
+   * @param paidBackInFull whether everything is now paid back
+   */
+  public void recordPaidBackInFull(boolean paidBackInFull) {
+    this.paidBackInFull = paidBackInFull;
+  }
+
+  /**
    * Why staff gave the money back.
    *
    * @return the reason
@@ -253,10 +348,28 @@ public class Refund extends TenantOwnedEntity {
   /**
    * Who asked for the refund.
    *
-   * @return the staff member's user id
+   * @return the staff member's user id, or empty for a refund made in the Stripe Dashboard
    */
-  public UUID getRequestedBy() {
-    return requestedBy;
+  public Optional<UUID> getRequestedBy() {
+    return Optional.ofNullable(requestedBy);
+  }
+
+  /**
+   * Where the refund was made.
+   *
+   * @return in Dishpatch or in the restaurant's Stripe Dashboard
+   */
+  public RefundSource getSource() {
+    return source;
+  }
+
+  /**
+   * What Dishpatch returned of its fee for this refund.
+   *
+   * @return the amount; zero when none
+   */
+  public Money getFeeReturned() {
+    return new Money(feeReturned, Currency.getInstance(currency));
   }
 
   /**
