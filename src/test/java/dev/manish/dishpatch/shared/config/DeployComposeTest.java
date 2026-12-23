@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -25,6 +26,39 @@ class DeployComposeTest {
   private static final Pattern LOCAL_DEFAULT =
       Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*):[^}]*localhost[^}]*}");
 
+  /**
+   * Settings the application refuses to start without in the prod profile, or that would send
+   * emails or Stripe to a developer's machine. The compose file must stop when one is unset ({@code
+   * ${NAME:?...}}) rather than pass an empty value.
+   */
+  private static final List<String> REQUIRED =
+      List.of(
+          "DATABASE_USERNAME",
+          "DATABASE_PASSWORD",
+          "ACCESS_TOKEN_ISSUER",
+          "ACCESS_TOKEN_CUSTOMER_KEYS",
+          "ACCESS_TOKEN_STAFF_KEYS",
+          "ACCESS_TOKEN_OPERATOR_KEYS",
+          "TURNSTILE_SECRET_KEY",
+          "TURNSTILE_SITE_KEY",
+          "MAIL_HOST",
+          "MAIL_FROM_ADDRESS",
+          "SECRETS_KEYSET",
+          "STRIPE_SECRET_KEY",
+          "STRIPE_PUBLISHABLE_KEY",
+          "STRIPE_WEBHOOK_SECRET",
+          "STRIPE_CONNECT_WEBHOOK_SECRET",
+          "STRIPE_ONBOARDING_RETURN_URL",
+          "STRIPE_ONBOARDING_REFRESH_URL",
+          "STRIPE_OAUTH_REDIRECT_URL",
+          "PASSWORD_RESET_URL",
+          "INVITATION_URL",
+          "EMAIL_CHANGE_URL");
+
+  /** The app service's block: from {@code app:} to the next service at the same indent. */
+  private static final Pattern APP_SERVICE =
+      Pattern.compile("(?ms)^  app:\\n(.*?)(?=^  [A-Za-z0-9_-]+:\\n|\\z)");
+
   /** A variable in the app service's environment block. */
   private static final Pattern PASSED = Pattern.compile("(?m)^ {6}([A-Z][A-Z0-9_]*):");
 
@@ -41,12 +75,21 @@ class DeployComposeTest {
     assertThat(passed).containsAll(needed);
   }
 
+  @Test
+  void deployCompose_stopsWhenRequiredSettingIsUnset() throws IOException {
+    String app = appService(Files.readString(Path.of("deploy/compose.yaml")));
+
+    assertThat(REQUIRED)
+        .allSatisfy(name ->
+            assertThat(app)
+                .as("%s must be passed as ${%s:?...}", name, name)
+                .contains("%s: ${%s:?".formatted(name, name)));
+  }
+
   private static String appService(String compose) {
-    int start = compose.indexOf("\n  app:\n");
-    int end = compose.indexOf("\n  postgres:\n", start);
-    assertThat(start).isNotNegative();
-    assertThat(end).isGreaterThan(start);
-    return compose.substring(start, end);
+    Matcher matcher = APP_SERVICE.matcher(compose);
+    assertThat(matcher.find()).as("deploy/compose.yaml has an app service").isTrue();
+    return matcher.group(1);
   }
 
   private static void collect(Pattern pattern, String text, Set<String> into) {
