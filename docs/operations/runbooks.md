@@ -85,7 +85,8 @@ keep that window closed:
   on-call before running it, since every signed-in operator is signed out.
 
 Keep the previous digest in the deploy notes of each release so a rollback never has to search
-for it. The steps for the launch itself are rehearsed in KAN-170.
+for it. The steps for the launch itself, rollback included, are rehearsed in staging with the
+[launch rehearsal](launch-rehearsal.md) (KAN-170).
 
 ## Restore from backup
 
