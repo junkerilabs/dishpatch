@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
 /**
- * Over real HTTP (KAN-128, KAN-262): a manager gives a member points and reads the ledger and the
- * redemptions with the member's email masked in the list, but only the owner downloads the ledger,
- * member and redemption exports as CSV files.
+ * Over real HTTP (KAN-128, KAN-262): a manager gives a member points and reads the ledger, the
+ * member page and the redemptions with the member's email masked everywhere, but only the owner
+ * sees full addresses and downloads the ledger, member and redemption exports as CSV files.
  */
 class LoyaltyLedgerE2eIT extends ApiE2eTest {
 
@@ -43,6 +43,8 @@ class LoyaltyLedgerE2eIT extends ApiE2eTest {
         .expectStatus()
         .isOk();
 
+    String maskedEmail =
+        customerEmail.charAt(0) + "***" + customerEmail.substring(customerEmail.indexOf('@'));
     manager
         .get("%s/transactions?userId=%s".formatted(LOYALTY, customerId))
         .expectStatus()
@@ -50,6 +52,27 @@ class LoyaltyLedgerE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.transactions[0].reason")
         .isEqualTo("Birthday treat")
+        .jsonPath("$.transactions[0].member.email")
+        .isEqualTo(maskedEmail);
+    manager
+        .get("%s/members/%s".formatted(LOYALTY, customerId))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.email")
+        .isEqualTo(maskedEmail);
+    manager
+        .get("%s/members/%s/transactions".formatted(LOYALTY, customerId))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.transactions[0].member.email")
+        .isEqualTo(maskedEmail);
+    owner
+        .get("%s/transactions?userId=%s".formatted(LOYALTY, customerId))
+        .expectStatus()
+        .isOk()
+        .expectBody()
         .jsonPath("$.transactions[0].member.email")
         .isEqualTo(customerEmail);
     manager
@@ -66,8 +89,7 @@ class LoyaltyLedgerE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.members[0].email")
-        .isEqualTo(
-            customerEmail.charAt(0) + "***" + customerEmail.substring(customerEmail.indexOf('@')));
+        .isEqualTo(maskedEmail);
     manager.get(LOYALTY + "/members/export").expectStatus().isForbidden();
     manager.get(LOYALTY + "/transactions/export").expectStatus().isForbidden();
     manager.get(LOYALTY + "/redemptions/export").expectStatus().isForbidden();

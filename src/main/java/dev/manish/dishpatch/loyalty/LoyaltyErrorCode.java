@@ -85,6 +85,16 @@ public enum LoyaltyErrorCode implements ErrorCode {
   LOYALTY_ADJUSTMENT_OVER_LIMIT(
       HttpStatus.UNPROCESSABLE_CONTENT, "That adjustment is over your limit"),
 
+  /** A member of staff tries to adjust their own points, or approve an adjustment of them. */
+  LOYALTY_ADJUSTMENT_SELF(HttpStatus.UNPROCESSABLE_CONTENT, "You can't adjust your own points"),
+
+  /** No adjustment waiting for an owner has that id here. */
+  LOYALTY_PENDING_ADJUSTMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Adjustment request not found"),
+
+  /** The adjustment request was already approved or declined. */
+  LOYALTY_PENDING_ADJUSTMENT_DECIDED(
+      HttpStatus.CONFLICT, "That adjustment request was already decided"),
+
   /** A tier override would end in the past. */
   LOYALTY_OVERRIDE_END_PAST(HttpStatus.UNPROCESSABLE_CONTENT, "The end date must be in the future"),
 

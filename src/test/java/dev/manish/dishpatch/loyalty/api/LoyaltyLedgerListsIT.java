@@ -275,7 +275,7 @@ class LoyaltyLedgerListsIT {
   }
 
   @Test
-  void exports_areOwnerOnly_andManagerListMasksEmails() throws Exception {
+  void exports_areOwnerOnly_andManagerReadsMaskEmailsEverywhere() throws Exception {
     mvc.perform(get(LOYALTY + "/transactions/export").header("X-Tenant", tenant.getSlug()))
         .andExpect(status().isUnauthorized());
     staffIn(tenant, manager, "STAFF", get(LOYALTY + "/transactions/export"))
@@ -290,14 +290,51 @@ class LoyaltyLedgerListsIT {
     staff(get(LOYALTY + "/redemptions/export")).andExpect(status().isForbidden());
     UUID ana = user(tenant, "Ana %s".formatted(token));
     give(ana, Type.EARN, 10);
+    redeem(ana, 5, null);
+    // Every manager-readable surface masks the address (KAN-262): the list, the member page,
+    // both transaction lists and the redemptions.
     staff(get(LOYALTY + "/members"))
         .andExpect(status().isOk())
         .andExpect(
             jsonPath("$.members[0].email").value(org.hamcrest.Matchers.containsString("***@")));
+    staff(get("%s/members/%s".formatted(LOYALTY, ana)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email").value(org.hamcrest.Matchers.containsString("***@")));
+    staff(get("%s/members/%s/transactions".formatted(LOYALTY, ana)))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.transactions[0].member.email")
+                .value(org.hamcrest.Matchers.containsString("***@")));
+    staff(get(LOYALTY + "/transactions"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.transactions[0].member.email")
+                .value(org.hamcrest.Matchers.containsString("***@")));
+    staff(get(LOYALTY + "/redemptions"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.redemptions[0].member.email")
+                .value(org.hamcrest.Matchers.containsString("***@")));
+    // Owners still see the full address on the same surfaces.
     owner(get(LOYALTY + "/members"))
         .andExpect(status().isOk())
         .andExpect(
             jsonPath("$.members[0].email")
+                .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("***"))));
+    owner(get("%s/members/%s".formatted(LOYALTY, ana)))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.email")
+                .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("***"))));
+    owner(get(LOYALTY + "/transactions"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.transactions[0].member.email")
+                .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("***"))));
+    owner(get(LOYALTY + "/redemptions"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.redemptions[0].member.email")
                 .value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("***"))));
     assertThat(auditActions()).isEmpty();
   }

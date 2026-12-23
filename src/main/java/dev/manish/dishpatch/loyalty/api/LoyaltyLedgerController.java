@@ -8,6 +8,7 @@ import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.RedemptionF
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.RedemptionPage;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.Redemption;
+import dev.manish.dishpatch.shared.web.CsvExport;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -28,6 +29,7 @@ import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -36,9 +38,9 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 /**
  * The points ledger and the redemptions in it, for staff (KAN-128): every member's rows, newest
- * first and paged by cursor, and the same lists as CSV files of at most {@value CsvExport#MAX_ROWS}
- * rows. Owners and managers read them; only owners export them (KAN-262), and each export is
- * audited.
+ * first and paged by cursor, and the same lists as CSV files of at most {@value
+ * LoyaltyLedgerReports#EXPORT_ROWS} rows. Owners and managers read them, with member emails masked
+ * for managers; only owners export them with full addresses (KAN-262), and each export is audited.
  *
  * <p>A redemption is a {@code REDEEM} ledger row, on a reward or as pay with points, with whether
  * it was given back. Loyalty may not read orders (ADR 0002), so order numbers, totals and discounts
@@ -90,6 +92,7 @@ public class LoyaltyLedgerController {
    * @param search part of the member's name or email
    * @param cursor the previous page's {@code nextCursor}
    * @param size the most rows on the page
+   * @param authentication the caller; only an owner sees full email addresses
    * @return one page
    */
   @GetMapping("/transactions")
@@ -117,12 +120,14 @@ public class LoyaltyLedgerController {
           @Size(max = 200) String cursor,
       @Parameter(description = "The most rows on the page")
           @RequestParam(defaultValue = "" + LoyaltyMemberAdminController.DEFAULT_SIZE)
-          @Min(1) @Max(LoyaltyMemberAdminController.MAX_SIZE) int size) {
+          @Min(1) @Max(LoyaltyMemberAdminController.MAX_SIZE) int size,
+      Authentication authentication) {
     return LedgerPageResponse.from(
         ledger.transactions(
             query.filter(userId, search),
             cursor == null ? null : PageCursor.position(cursor),
-            size));
+            size),
+        MemberEmails.isOwner(authentication));
   }
 
   /**
@@ -159,8 +164,8 @@ public class LoyaltyLedgerController {
     LedgerFilter filter = query.filter(userId, search);
     ledger.beginTransactionExport(filter);
     return CsvExport.response(
-        "transactions",
-        today(),
+        exportName("transactions"),
+        LoyaltyLedgerReports.EXPORT_ROWS,
         TRANSACTION_COLUMNS,
         table ->
             ledger.eachTransaction(
@@ -187,6 +192,7 @@ public class LoyaltyLedgerController {
    * @param query the filters
    * @param cursor the previous page's {@code nextCursor}
    * @param size the most rows on the page
+   * @param authentication the caller; only an owner sees full email addresses
    * @return one page
    */
   @GetMapping("/redemptions")
@@ -209,13 +215,16 @@ public class LoyaltyLedgerController {
           @Size(max = 200) String cursor,
       @Parameter(description = "The most rows on the page")
           @RequestParam(defaultValue = "" + LoyaltyMemberAdminController.DEFAULT_SIZE)
-          @Min(1) @Max(LoyaltyMemberAdminController.MAX_SIZE) int size) {
+          @Min(1) @Max(LoyaltyMemberAdminController.MAX_SIZE) int size,
+      Authentication authentication) {
     RedemptionPage page =
         ledger.redemptions(
             query.filter(), cursor == null ? null : PageCursor.position(cursor), size);
     LedgerPosition next = page.next();
+    boolean owner = MemberEmails.isOwner(authentication);
     return new RedemptionPageResponse(
-        page.redemptions(), next == null ? null : PageCursor.write(next));
+        page.redemptions().stream().map(row -> MemberEmails.shown(row, owner)).toList(),
+        next == null ? null : PageCursor.write(next));
   }
 
   /**
@@ -245,8 +254,8 @@ public class LoyaltyLedgerController {
     RedemptionFilter filter = query.filter();
     ledger.beginRedemptionExport(filter);
     return CsvExport.response(
-        "redemptions",
-        today(),
+        exportName("redemptions"),
+        LoyaltyLedgerReports.EXPORT_ROWS,
         REDEMPTION_COLUMNS,
         table ->
             ledger.eachRedemption(
@@ -262,8 +271,9 @@ public class LoyaltyLedgerController {
                         row.reversedAt())));
   }
 
-  private LocalDate today() {
-    return LocalDate.now(clock.withZone(ZoneOffset.UTC));
+  /** The file name of an export, such as {@code loyalty-transactions-2026-12-22.csv}. */
+  private String exportName(String name) {
+    return "loyalty-%s-%s.csv".formatted(name, LocalDate.now(clock.withZone(ZoneOffset.UTC)));
   }
 
   /**

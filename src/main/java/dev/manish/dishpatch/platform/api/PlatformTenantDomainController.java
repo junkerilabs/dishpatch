@@ -57,6 +57,7 @@ public class PlatformTenantDomainController {
    * @param request the host name
    * @return the new domain with the TXT record the tenant publishes
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PostMapping
   @Operation(operationId = "addTenantDomain", summary = "Add a domain to a tenant")
   @ApiResponse(
@@ -111,6 +112,7 @@ public class PlatformTenantDomainController {
    * @param domainId the domain
    * @return no content
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @DeleteMapping("/{domainId}")
   @Operation(operationId = "removeTenantDomain", summary = "Remove a tenant's domain")
   @ApiResponse(responseCode = "204", description = "Removed")

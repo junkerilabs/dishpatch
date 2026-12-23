@@ -2,11 +2,14 @@ package dev.manish.dishpatch.loyalty.api;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.loyalty.application.LedgerPosition;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Adjusted;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Adjustment;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Outcome;
+import dev.manish.dishpatch.loyalty.application.LoyaltyAdjustments.Pending;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports;
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.LedgerPage;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin;
-import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.Adjusted;
-import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.Adjustment;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberDetail;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberFilter;
 import dev.manish.dishpatch.loyalty.application.LoyaltyMemberAdmin.MemberPage;
@@ -16,6 +19,7 @@ import dev.manish.dishpatch.loyalty.domain.AdjustmentLimit;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
+import dev.manish.dishpatch.shared.web.CsvExport;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,7 +49,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -63,10 +66,10 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
  * Loyalty members for staff (KAN-127, KAN-128): the member list and its CSV export, one member's
  * page and points history, manual adjustments, and the tier staff set for a member. Members are
  * named by their user id. Owners and managers read every member and adjust points, managers within
- * a smaller limit; only owners set or clear a tier, export members, or see full email addresses in
- * the member list (KAN-262): members belong to the whole restaurant, not one location, so a
- * manager's list masks emails instead of scoping by location. A tier change needs the {@code ETag}
- * from the member's page in {@code If-Match}.
+ * a smaller limit; only owners set or clear a tier, export members, or see full email addresses
+ * (KAN-262): members belong to the whole restaurant, not one location, so a manager's member list,
+ * member page and transaction lists mask emails instead of scoping by location. A tier change needs
+ * the {@code ETag} from the member's page in {@code If-Match}.
  */
 @RestController
 @RequestMapping(LoyaltyMemberAdminController.PATH)
@@ -78,7 +81,6 @@ public class LoyaltyMemberAdminController {
   static final int DEFAULT_SIZE = 25;
   static final int MAX_SIZE = 100;
 
-  private static final String OWNER_AUTHORITY = "ROLE_OWNER";
   private static final String ETAG_DESCRIPTION = "Send it back in If-Match";
   private static final String NOT_A_MEMBER = "The user is not a loyalty member";
   private static final String SORT_HELP =
@@ -99,6 +101,7 @@ public class LoyaltyMemberAdminController {
           "Left");
 
   private final LoyaltyMemberAdmin admin;
+  private final LoyaltyAdjustments adjustments;
   private final LoyaltyLedgerReports ledger;
   private final Clock clock;
 
@@ -106,12 +109,17 @@ public class LoyaltyMemberAdminController {
    * Creates the controller.
    *
    * @param admin reads and changes members
+   * @param adjustments adjusts members' points
    * @param ledger reads a member's history
    * @param clock the date in an export's file name
    */
   public LoyaltyMemberAdminController(
-      LoyaltyMemberAdmin admin, LoyaltyLedgerReports ledger, Clock clock) {
+      LoyaltyMemberAdmin admin,
+      LoyaltyAdjustments adjustments,
+      LoyaltyLedgerReports ledger,
+      Clock clock) {
     this.admin = admin;
+    this.adjustments = adjustments;
     this.ledger = ledger;
     this.clock = clock;
   }
@@ -145,9 +153,7 @@ public class LoyaltyMemberAdminController {
           @RequestParam(defaultValue = "" + DEFAULT_SIZE)
           @Min(1) @Max(MAX_SIZE) int size,
       Authentication authentication) {
-    boolean owner =
-        AuthorityUtils.authorityListToSet(authentication.getAuthorities())
-            .contains(OWNER_AUTHORITY);
+    boolean owner = MemberEmails.isOwner(authentication);
     MemberOrder order = MemberOrder.parse(query.sort());
     MemberPage page =
         admin.members(
@@ -186,8 +192,8 @@ public class LoyaltyMemberAdminController {
     MemberFilter filter = query.filter();
     admin.beginExport(filter);
     return CsvExport.response(
-        "members",
-        LocalDate.now(clock.withZone(ZoneOffset.UTC)),
+        "loyalty-members-%s.csv".formatted(LocalDate.now(clock.withZone(ZoneOffset.UTC))),
+        LoyaltyLedgerReports.EXPORT_ROWS,
         MEMBER_COLUMNS,
         table ->
             admin.eachMember(
@@ -215,6 +221,7 @@ public class LoyaltyMemberAdminController {
    * Reads a member's page with its {@code ETag}.
    *
    * @param userId the user who is the member
+   * @param authentication the caller; only an owner sees the full email address
    * @return the member
    */
   @GetMapping("/{userId}")
@@ -232,8 +239,9 @@ public class LoyaltyMemberAdminController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<MemberDetail> get(@PathVariable UUID userId) {
-    return respond(admin.member(userId));
+  public ResponseEntity<MemberDetail> get(
+      @PathVariable UUID userId, Authentication authentication) {
+    return respond(MemberEmails.shown(admin.member(userId), MemberEmails.isOwner(authentication)));
   }
 
   /**
@@ -243,6 +251,7 @@ public class LoyaltyMemberAdminController {
    * @param query the filters
    * @param cursor the previous page's {@code nextCursor}
    * @param size the most rows on the page
+   * @param authentication the caller; only an owner sees full email addresses
    * @return one page
    */
   @GetMapping("/{userId}/transactions")
@@ -273,28 +282,39 @@ public class LoyaltyMemberAdminController {
           @Size(max = 200) String cursor,
       @Parameter(description = "The most rows on the page")
           @RequestParam(defaultValue = "" + DEFAULT_SIZE)
-          @Min(1) @Max(MAX_SIZE) int size) {
+          @Min(1) @Max(MAX_SIZE) int size,
+      Authentication authentication) {
     return LedgerPageResponse.from(
         ledger.memberTransactions(
             userId,
             query.filter(null, null),
             cursor == null ? null : PageCursor.position(cursor),
-            size));
+            size),
+        MemberEmails.isOwner(authentication));
   }
 
   /**
-   * Adds or removes points by hand. Owners may move up to a million points at once, managers up to
-   * {@value AdjustmentLimit#MANAGER_POINTS}; the balance never goes below zero.
+   * Adds or removes points by hand. Nobody adjusts their own points. Owners may move up to a
+   * million points at once. Managers may move up to {@value AdjustmentLimit#MANAGER_POINTS} at once
+   * and add up to {@value AdjustmentLimit#MANAGER_DAILY_POINTS} in 24 hours; a larger adjustment is
+   * kept for an owner to approve (202). The balance never goes below zero.
    *
    * @param userId the user; they become a member if they are not one yet
    * @param request the points and texts
-   * @param authentication the caller, whose role sets the limit
-   * @return the ledger row posted and the balance it left
+   * @param authentication the caller, whose role sets the limits
+   * @return the ledger row posted (200), or the request kept for an owner (202)
    */
   @PostMapping("/{userId}/adjustments")
   @PreAuthorize(LoyaltySettingsController.READERS)
   @Operation(operationId = "adjustLoyaltyPoints", summary = "Add or remove a member's points")
-  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "200",
+      description = "Posted",
+      content = @Content(schema = @Schema(implementation = Adjusted.class)))
+  @ApiResponse(
+      responseCode = "202",
+      description = "Over the manager's limits: kept for an owner to approve",
+      content = @Content(schema = @Schema(implementation = Pending.class)))
   @ApiResponse(
       responseCode = "404",
       description = "No such user",
@@ -304,23 +324,30 @@ public class LoyaltyMemberAdminController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "422",
-      description = "Over the caller's limit, or more than the balance",
+      description =
+          """
+          One of three codes. LOYALTY_ADJUSTMENT_SELF: the user is the caller; nobody adjusts \
+          their own points. LOYALTY_ADJUSTMENT_OVER_LIMIT: more than a million points either \
+          way. LOYALTY_INSUFFICIENT_POINTS: removing more than the balance.\
+          """,
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public Adjusted adjust(
+  public ResponseEntity<Object> adjust(
       @PathVariable UUID userId,
       @Valid @RequestBody AdjustmentRequest request,
       Authentication authentication) {
-    boolean owner =
-        AuthorityUtils.authorityListToSet(authentication.getAuthorities())
-            .contains(OWNER_AUTHORITY);
-    return admin.adjust(
-        userId,
-        new Adjustment(request.points(), request.reason(), request.internalNote()),
-        UUID.fromString(authentication.getName()),
-        owner ? AdjustmentLimit.OWNER : AdjustmentLimit.MANAGER);
+    boolean owner = MemberEmails.isOwner(authentication);
+    Outcome outcome =
+        adjustments.adjust(
+            userId,
+            new Adjustment(request.points(), request.reason(), request.internalNote()),
+            UUID.fromString(authentication.getName()),
+            owner ? AdjustmentLimit.OWNER : AdjustmentLimit.MANAGER);
+    return outcome.posted() != null
+        ? ResponseEntity.ok(outcome.posted())
+        : ResponseEntity.status(HttpStatus.ACCEPTED).body(outcome.waiting());
   }
 
   /**
@@ -569,7 +596,7 @@ public class LoyaltyMemberAdminController {
       return new MemberResponse(
           member.userId(),
           member.name(),
-          showEmail ? member.email() : maskEmail(member.email()),
+          MemberEmails.shown(member.email(), showEmail),
           member.accountActive(),
           member.joinedAt(),
           member.leftAt(),
@@ -582,12 +609,6 @@ public class LoyaltyMemberAdminController {
           member.tierName(),
           member.tierOverridden());
     }
-
-    /** An email with its local part hidden, for callers who do not need the full address. */
-    static String maskEmail(String email) {
-      int at = email.indexOf('@');
-      return at <= 0 ? "***" : email.charAt(0) + "***" + email.substring(at);
-    }
   }
 
   /**
@@ -598,10 +619,11 @@ public class LoyaltyMemberAdminController {
    */
   public record LedgerPageResponse(List<LedgerLine> transactions, String nextCursor) {
 
-    static LedgerPageResponse from(LedgerPage page) {
+    static LedgerPageResponse from(LedgerPage page, boolean owner) {
       LedgerPosition next = page.next();
       return new LedgerPageResponse(
-          page.transactions(), next == null ? null : PageCursor.write(next));
+          page.transactions().stream().map(row -> MemberEmails.shown(row, owner)).toList(),
+          next == null ? null : PageCursor.write(next));
     }
   }
 

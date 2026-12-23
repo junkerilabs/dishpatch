@@ -13,6 +13,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.http.server.ServletServerHttpResponse;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
+import org.springframework.security.authorization.FactorAuthorizationDecision;
+import org.springframework.security.authorization.RequiredFactorError;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -68,12 +72,31 @@ final class SecurityProblems {
     BearerTokenAccessDeniedHandler challenge = new BearerTokenAccessDeniedHandler();
     return (request, response, exception) -> {
       challenge.handle(request, response, exception);
+      if (codeTooOld(exception)) {
+        write(
+            request,
+            response,
+            SecurityErrorCode.STEP_UP_REQUIRED,
+            "Enter a fresh code from your authenticator app, then try again.");
+        return;
+      }
       write(
           request,
           response,
           PlatformErrorCode.ACCESS_DENIED,
           "You do not have permission to perform this action.");
     };
+  }
+
+  /**
+   * Whether the refusal was only for an authenticator code entered too long ago, so the operator
+   * can step up and retry rather than being told they lack permission (KAN-242).
+   */
+  private static boolean codeTooOld(AccessDeniedException exception) {
+    return exception instanceof AuthorizationDeniedException denied
+        && denied.getAuthorizationResult() instanceof FactorAuthorizationDecision factors
+        && !factors.getFactorErrors().isEmpty()
+        && factors.getFactorErrors().stream().allMatch(RequiredFactorError::isExpired);
   }
 
   /**
