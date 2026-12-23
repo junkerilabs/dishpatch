@@ -207,6 +207,31 @@ class RefundSettlementTest {
     verify(fees, never()).returnShare(any(), any(), anyLong(), anyLong());
   }
 
+  @Test
+  void aPendingStripeRefund_waitsForStripesNextReport_andReturnsNoFeeYet() {
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+
+    assertThat(settlement.settle(dashboard(RefundStatus.PENDING, "4"))).isEqualTo(Outcome.UNKNOWN);
+
+    verify(payments, never()).findByExternalId(any());
+    verify(refunds, never()).saveAndFlush(any());
+    verify(fees, never()).returnShare(any(), any(), anyLong(), anyLong());
+  }
+
+  @Test
+  void aStripeRefundOfAnOrderThatCannotBeRefundedHere_isLeftAlone() {
+    Payment payment = payment();
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(orders.refundable(payment.getOrderId())).thenReturn(Optional.empty());
+
+    assertThat(settlement.settle(dashboard(RefundStatus.SUCCEEDED, "4")))
+        .isEqualTo(Outcome.UNKNOWN);
+
+    verify(refunds, never()).saveAndFlush(any());
+    verify(fees, never()).returnShare(any(), any(), anyLong(), anyLong());
+  }
+
   private static ReportedRefund dashboard(RefundStatus status, String amount) {
     return new ReportedRefund(
         Optional.empty(),

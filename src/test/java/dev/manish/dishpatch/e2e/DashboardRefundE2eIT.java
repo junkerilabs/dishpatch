@@ -15,7 +15,9 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -49,7 +51,7 @@ class DashboardRefundE2eIT extends ApiE2eTest {
   void dashboardRefund_isRecordedOnTheOrder_andReturnsTheFeeShare() {
     Paid paid = paidOrder(newTenant());
     stubFee(0);
-    stubFeeReturn();
+    stubFeeReturn(100);
     ApiSession owner = signedIn(paid.tenant(), Role.OWNER);
 
     deliver(paid, refundEvent(paid, "refund.created", "re_" + TestData.hex(24), 250));
@@ -72,13 +74,14 @@ class DashboardRefundE2eIT extends ApiE2eTest {
         .doesNotExist();
     stripeApi.verify(
         1, postRequestedFor(urlPathEqualTo(FEE_REFUNDS)).withRequestBody(containing("amount=100")));
+    assertThat(feeReturned(paid)).containsExactly(new BigDecimal("1.00"));
   }
 
   @Test
   void theSameRefundDeliveredAgain_isRecordedOnce() {
     Paid paid = paidOrder(newTenant());
     stubFee(0);
-    stubFeeReturn();
+    stubFeeReturn(40);
     String refundId = "re_" + TestData.hex(24);
 
     String created = refundEvent(paid, "refund.created", refundId, 100);
@@ -96,6 +99,7 @@ class DashboardRefundE2eIT extends ApiE2eTest {
         postRequestedFor(urlPathEqualTo(FEE_REFUNDS))
             .withHeader("Idempotency-Key", equalTo("refund-fee-" + refundId))
             .withRequestBody(containing("amount=40")));
+    assertThat(feeReturned(paid)).containsExactly(new BigDecimal("0.40"));
   }
 
   @Test
@@ -125,7 +129,7 @@ class DashboardRefundE2eIT extends ApiE2eTest {
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(paymentStatus(paid)).isEqualTo("PARTIALLY_REFUNDED"));
     stubFee(40);
-    stubFeeReturn();
+    stubFeeReturn(60);
 
     deliver(paid, refundEvent(paid, "refund.created", "re_" + TestData.hex(24), 150));
 
@@ -135,6 +139,7 @@ class DashboardRefundE2eIT extends ApiE2eTest {
     assertThat(refundCount(paid)).isEqualTo(2);
     stripeApi.verify(
         1, postRequestedFor(urlPathEqualTo(FEE_REFUNDS)).withRequestBody(containing("amount=60")));
+    assertThat(feeReturned(paid)).contains(new BigDecimal("0.60"));
   }
 
   @Test
@@ -193,7 +198,7 @@ class DashboardRefundE2eIT extends ApiE2eTest {
                     .withBody("{\"object\":\"list\",\"has_more\":false,\"data\":[]}")));
   }
 
-  private void stubFeeReturn() {
+  private void stubFeeReturn(long amount) {
     stripeApi.stubFor(
         post(urlPathEqualTo(FEE_REFUNDS))
             .willReturn(
@@ -201,9 +206,18 @@ class DashboardRefundE2eIT extends ApiE2eTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                        {"id":"fr_%s","object":"fee_refund","amount":40,"currency":"usd"}\
+                        {"id":"fr_%s","object":"fee_refund","amount":%d,"currency":"usd"}\
                         """
-                            .formatted(TestData.hex(12)))));
+                            .formatted(TestData.hex(12), amount))));
+  }
+
+  /** What each of the order's refunds returned of the Dishpatch fee, as stored. */
+  private List<BigDecimal> feeReturned(Paid paid) {
+    return JdbcClient.create(dataSource)
+        .sql("select fee_returned from refunds where order_id = ? order by created_at")
+        .param(paid.order())
+        .query(BigDecimal.class)
+        .list();
   }
 
   private String paymentStatus(Paid paid) {
