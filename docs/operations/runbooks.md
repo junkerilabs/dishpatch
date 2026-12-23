@@ -136,9 +136,11 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    ([background jobs](jobs.md#failed-side-effect-tasks)), or ask the restaurant to reprint from the
    order screen.
 5. **Dropped printer traffic.** The app bounds what printers can make it do (KAN-272): messages
-   over 1 KB, ids that are not a claimed printer, more than 500 messages a second in all, or more
-   than 60 status updates a minute for one printer are dropped, with at most one warning a minute
-   in `dc logs app | grep 'Dropping printer traffic'`. `/actuator/prometheus` shows
+   over 1 KB, more than 500 messages a second in all, more than 60 status updates a minute for one
+   printer, replies past a job's limit and messages past a full listener queue are dropped and
+   counted, with at most one warning a minute in `dc logs app | grep 'Dropping printer traffic'`.
+   Messages naming a printer that isn't claimed are ignored without being counted, because a
+   printer heartbeats while it is being set up. `/actuator/prometheus` shows
    `dishpatch_printer_messages_dropped` (a count since start), `dishpatch_printer_messages_queued`
    and `dishpatch_printer_broker_subscribed` (0 while the subscriptions are missing). A rising
    drop count with every printer still online is one printer misbehaving; remove or rotate its

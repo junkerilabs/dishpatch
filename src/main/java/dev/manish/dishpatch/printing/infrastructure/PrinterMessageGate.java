@@ -108,7 +108,11 @@ final class PrinterMessageGate {
             .tryConsume(1);
   }
 
-  private boolean isClaimed(String cpuId) {
+  /**
+   * Whether the id is a claimed printer of any tenant: cached, and looked up at most {@link
+   * #LOOKUPS_PER_SECOND} times a second, so an id the budget leaves unchecked counts as unknown.
+   */
+  boolean isClaimed(String cpuId) {
     if (claimedIds.getIfPresent(cpuId) != null) {
       return true;
     }

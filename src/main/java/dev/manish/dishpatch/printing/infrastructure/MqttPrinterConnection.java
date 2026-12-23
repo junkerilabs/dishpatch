@@ -301,9 +301,24 @@ public final class MqttPrinterConnection implements SmartLifecycle {
           if (queue != null && !queue.offer(message)) {
             drop("a print job got more replies than any printer sends");
           }
+          String cpuId = Printer.cpuIdOf(message.printerId());
+          boolean claimed;
+          try {
+            claimed = gate.isClaimed(cpuId);
+          } catch (RuntimeException e) {
+            // The lookup runs on the client's thread; a failing database must not escape it.
+            drop("checking whether a printer is claimed failed");
+            return;
+          }
+          // A printer not claimed yet heartbeats while it is being set up: ignored, not counted.
+          if (!claimed) {
+            return;
+          }
           boolean signOff = message.type() == PrinterMessage.Type.OFFLINE;
-          if (gate.record(Printer.cpuIdOf(message.printerId()), signOff)) {
+          if (gate.record(cpuId, signOff)) {
             messages.execute(() -> notifyListener(message));
+          } else {
+            drop("a printer sent more status updates than any printer needs");
           }
         });
   }

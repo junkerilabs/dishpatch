@@ -2,6 +2,8 @@ package dev.manish.dishpatch.printing.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.equalTo;
 
 import com.github.benmanes.caffeine.cache.Ticker;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
@@ -15,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
@@ -66,10 +69,39 @@ class MqttPrinterConnectionTest {
         .build();
   }
 
-  private static void awaitMessages(List<PrinterMessage> heard, int count) throws Exception {
-    for (int i = 0; i < 100 && heard.size() < count; i++) {
-      Thread.sleep(10);
-    }
+  /**
+   * Sends a heartbeat from a claimed printer and waits until the listener has it. The listener
+   * hears messages in arrival order, so anything sent before it has been handled by then.
+   */
+  private static void barrier(MqttPrinterConnection connection, List<PrinterMessage> heard) {
+    connection.onMessage(publish("heartbeat", "2;[BARRIER];9800"));
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> heard.stream().anyMatch(m -> m.printerId().equals("BARRIER")));
+  }
+
+  /** A gate whose budgets never refill while a test sends, so counts are exact. */
+  private static PrinterMessageGate stoppedClockGate() {
+    TimeMeter stopped =
+        new TimeMeter() {
+          @Override
+          public long currentTimeNanos() {
+            return Duration.ofDays(1).toNanos();
+          }
+
+          @Override
+          public boolean isWallClockBased() {
+            return false;
+          }
+        };
+    return new PrinterMessageGate(id -> true, stopped, Ticker.systemTicker());
+  }
+
+  private static List<String> printersHeard(List<PrinterMessage> heard) {
+    return heard.stream()
+        .map(PrinterMessage::printerId)
+        .filter(id -> !id.equals("BARRIER"))
+        .toList();
   }
 
   @Test
@@ -84,8 +116,8 @@ class MqttPrinterConnectionTest {
           .get()
           .extracting(PrinterMessage::type)
           .isEqualTo(PrinterMessage.Type.PRINTED);
-      awaitMessages(heard, 2);
-      assertThat(heard).extracting(PrinterMessage::printerId).containsOnly("PRINTER1");
+      barrier(connection, heard);
+      assertThat(printersHeard(heard)).containsExactly("PRINTER1", "PRINTER1");
     }
   }
 
@@ -93,15 +125,17 @@ class MqttPrinterConnectionTest {
   void onMessage_fromAnUnclaimedId_isIgnored_butItsJobStillGetsTheReply() throws Exception {
     List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
     MqttPrinterConnection connection =
-        new MqttPrinterConnection(settings(false), heard::add, cpuId -> false);
+        new MqttPrinterConnection(settings(false), heard::add, "BARRIER"::equals);
     try (MqttPrinterConnection.Replies replies = connection.expect("ticket-1")) {
       connection.onMessage(publish("heartbeat", "2;[STRANGER];9800"));
       connection.onMessage(publish("PrintSuccess", "4;[STRANGER];9800;ticket-1"));
 
       // A waiting job always matches its own ticket id; only status writes need a claimed id.
       assertThat(replies.next(Duration.ofSeconds(2))).isPresent();
-      Thread.sleep(100);
-      assertThat(heard).isEmpty();
+      barrier(connection, heard);
+      assertThat(printersHeard(heard)).isEmpty();
+      // A printer that is still being set up is expected traffic, not a drop.
+      assertThat(connection.droppedMessages()).isZero();
     }
   }
 
@@ -114,8 +148,8 @@ class MqttPrinterConnectionTest {
     connection.onMessage(publish("heartbeat", ""));
     connection.onMessage(publish("heartbeat", "not a printer message"));
 
-    Thread.sleep(150);
-    assertThat(heard).isEmpty();
+    barrier(connection, heard);
+    assertThat(printersHeard(heard)).isEmpty();
     assertThat(connection.queuedMessages()).isZero();
     assertThat(connection.droppedMessages()).isEqualTo(1);
   }
@@ -123,21 +157,8 @@ class MqttPrinterConnectionTest {
   @Test
   void onMessage_pastThePlatformBudget_isDropped() {
     List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
-    // A clock that stands still, so the budget does not refill while the test sends.
-    TimeMeter stopped =
-        new TimeMeter() {
-          @Override
-          public long currentTimeNanos() {
-            return Duration.ofDays(1).toNanos();
-          }
-
-          @Override
-          public boolean isWallClockBased() {
-            return false;
-          }
-        };
-    PrinterMessageGate gate = new PrinterMessageGate(id -> true, stopped, Ticker.systemTicker());
-    MqttPrinterConnection connection = new MqttPrinterConnection(settings(false), heard::add, gate);
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), heard::add, stoppedClockGate());
 
     for (int i = 0; i < PrinterMessageGate.MESSAGES_PER_SECOND + 50; i++) {
       connection.onMessage(publish("heartbeat", "9;[PRINTER1];9800"));
@@ -159,15 +180,57 @@ class MqttPrinterConnectionTest {
   }
 
   @Test
-  void onMessage_whenTheListenerFails_isLoggedNotThrown() throws Exception {
+  void onMessage_whenTheListenerFails_isLoggedNotThrown_andLaterMessagesArrive() {
+    AtomicInteger calls = new AtomicInteger();
     MqttPrinterConnection connection =
         connection(message -> {
+          calls.incrementAndGet();
           throw new IllegalStateException("database down");
         });
 
     assertThatNoException()
         .isThrownBy(() -> connection.onMessage(publish("heartbeat", "2;[PRINTER1];9800")));
-    Thread.sleep(150);
+    connection.onMessage(publish("heartbeat", "2;[PRINTER2];9800"));
+
+    await().atMost(Duration.ofSeconds(5)).untilAtomic(calls, equalTo(2));
+  }
+
+  @Test
+  void onMessage_whenTheClaimedLookupFails_isDroppedAndCounted_notThrown() {
+    List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(
+            settings(false),
+            heard::add,
+            cpuId -> {
+              if (cpuId.equals("PRINTER1")) {
+                throw new IllegalStateException("database down");
+              }
+              return true;
+            });
+
+    assertThatNoException()
+        .isThrownBy(() -> connection.onMessage(publish("heartbeat", "2;[PRINTER1];9800")));
+
+    barrier(connection, heard);
+    assertThat(printersHeard(heard)).isEmpty();
+    assertThat(connection.droppedMessages()).isEqualTo(1);
+  }
+
+  @Test
+  void onMessage_chattyPrinter_pastItsStatusBudget_isDroppedAndCounted() {
+    List<PrinterMessage> heard = new CopyOnWriteArrayList<>();
+    MqttPrinterConnection connection =
+        new MqttPrinterConnection(settings(false), heard::add, stoppedClockGate());
+    int extra = 5;
+
+    for (int i = 0; i < PrinterMessageGate.SIGHTINGS_PER_MINUTE + extra; i++) {
+      connection.onMessage(publish("heartbeat", "2;[PRINTER1];9800"));
+    }
+
+    barrier(connection, heard);
+    assertThat(printersHeard(heard)).hasSize((int) PrinterMessageGate.SIGHTINGS_PER_MINUTE);
+    assertThat(connection.droppedMessages()).isEqualTo(extra);
   }
 
   @Test
