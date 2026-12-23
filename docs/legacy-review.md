@@ -35,7 +35,7 @@ Improvements that are not needed for go-live are in the future improvements epic
 Nothing in the go-live plan depends on it.
 
 Outcomes were checked on 2026-12-22 against each story's Jira status and the code on `main`:
-15 fixed (five of them with a smaller part deferred, dropped or left for after launch), 1 deferred
+15 fixed (six of them with a smaller part deferred, dropped or left for after launch), 1 deferred
 and 1 dropped. Issues found in the new code by the code review of
 2026-12-22 are not legacy findings; they are tracked as their own stories (KAN-241 to KAN-292).
 
@@ -138,6 +138,8 @@ restaurant or a customer notices a difference.
 - An online order that is not paid cannot be confirmed or prepared; staff can only wait or
   cancel it.
 - A menu for an unknown or closed location answers "not found" instead of an empty menu.
+- The location list takes no city or state filter. The legacy app accepted those filters but
+  ignored them; a filter is added when a screen needs one.
 - Customers' text (names, notes, instructions) is kept exactly as typed.
 
 **Accounts and staff**
