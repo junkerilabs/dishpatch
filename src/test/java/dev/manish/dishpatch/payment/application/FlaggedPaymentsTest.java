@@ -71,7 +71,16 @@ class FlaggedPaymentsTest {
 
     assertThat(payment.hasOpenFlag()).isFalse();
     assertThat(payment.getFlagResolution()).contains("Refunded the customer");
-    verify(events).publishEvent(any(AuditEvent.class));
+    assertThat(payment.getFlagResolvedBy()).contains(manager.userId());
+    assertThat(payment.getFlagResolvedAt()).contains(NOW);
+    verify(events)
+        .publishEvent(
+            new AuditEvent(
+                "PAYMENT_FLAG_RESOLVED",
+                AuditEvent.Outcome.SUCCESS,
+                manager.userId(),
+                "payment",
+                payment.getId().toString()));
     // A resolved flag cannot be resolved again.
     assertThatThrownBy(() -> queue.resolve(payment.getId(), "Again", owner))
         .isInstanceOf(DomainException.class);

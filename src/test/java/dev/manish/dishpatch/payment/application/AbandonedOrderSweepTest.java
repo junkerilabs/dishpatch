@@ -222,9 +222,11 @@ class AbandonedOrderSweepTest {
   }
 
   @Test
-  void aBatchOfStuckOrders_isDeferred_soNewerOrdersAreReachedNextRun() {
-    // More stuck orders than one batch (50): each is left and deferred (KAN-258), so the next
-    // run's due list no longer starts with them and a newer order is processed.
+  void aFullBatchOfStuckOrders_isEveryOneDeferred() {
+    // A whole batch (50) of stuck orders: each is left and deferred with backoff (KAN-258). That
+    // the database's due query then skips them before the batch limit is proven against
+    // PostgreSQL in AbandonedOrderE2eIT.stuckOrders_areDeferredWithBackoff_soTheyLeaveTheBatch;
+    // here the mocked due list only shows the next run carrying on with a newer order.
     List<PayableOrder> stuck = new ArrayList<>();
     for (int i = 0; i < 50; i++) {
       PayableOrder order = due(location);
