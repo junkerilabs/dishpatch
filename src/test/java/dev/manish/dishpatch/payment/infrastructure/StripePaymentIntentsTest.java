@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
@@ -21,6 +22,7 @@ import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.NewInten
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -38,6 +40,8 @@ class StripePaymentIntentsTest {
       {"id":"pi_1","object":"payment_intent","amount":1250,"currency":"usd",\
       "status":"requires_payment_method","client_secret":"pi_1_secret_x"}\
       """;
+
+  private static final Duration SHORT = Duration.ofSeconds(1);
 
   private final UUID tenantId = UUID.randomUUID();
   private final UUID location = UUID.randomUUID();
@@ -170,9 +174,63 @@ class StripePaymentIntentsTest {
   }
 
   @Test
+  void slowStripe_isCutOffAtTheReadTimeout_asProviderFailure() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents")).willReturn(json(INTENT).withFixedDelay(3_000)));
+    StripePaymentIntents impatient =
+        intents(new StripeProperties(SHORT, Duration.ofMillis(300), 0, STRIPE.baseUrl()));
+    long started = System.nanoTime();
+
+    assertProviderFailure(() ->
+        impatient.create(
+            new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+  }
+
+  @Test
+  void stripeAskingForRetry_isRetried_withTheSameIdempotencyKey() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents"))
+            .inScenario("retry")
+            .whenScenarioStateIs(Scenario.STARTED)
+            .willReturn(
+                aResponse()
+                    .withStatus(503)
+                    .withHeader("Content-Type", "application/json")
+                    .withHeader("Stripe-Should-Retry", "true")
+                    .withBody("{\"error\":{\"type\":\"api_error\",\"message\":\"busy\"}}"))
+            .willSetStateTo("answered"));
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents"))
+            .inScenario("retry")
+            .whenScenarioStateIs("answered")
+            .willReturn(json(INTENT)));
+    StripePaymentIntents retrying =
+        intents(new StripeProperties(SHORT, Duration.ofSeconds(5), 1, STRIPE.baseUrl()));
+
+    Intent intent =
+        retrying.create(
+            new NewIntent(tenantId, order, location, "MS-7", Money.of("12.50", "USD")), "key-9");
+
+    assertThat(intent.id()).isEqualTo("pi_1");
+    STRIPE.verify(
+        2,
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withHeader("Idempotency-Key", equalTo("key-9")));
+  }
+
+  @Test
   void checkout_usesThePlatformKeyWithTheConnectedAccount() {
     assertThat(intents.publishableKey(location)).isEqualTo(ConnectedAccounts.PUBLISHABLE_KEY);
     assertThat(intents.accountId(location)).isEqualTo(ConnectedAccounts.ACCOUNT_ID);
+  }
+
+  private StripePaymentIntents intents(StripeProperties properties) {
+    return new StripePaymentIntents(
+        new StripeClients(
+            ConnectedAccounts.platformWith(properties),
+            ConnectedAccounts.holding(
+                ConnectedAccounts.charging(location, ConnectedAccounts.ACCOUNT_ID))));
   }
 
   private static ResponseDefinitionBuilder json(String body) {
