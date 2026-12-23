@@ -81,6 +81,9 @@ Going back to the previous digest is safe because migrations are expand-then-con
 the older version still works on the migrated schema. To deploy a digest by hand, for example an
 older one, run on the host: `sh deploy.sh ghcr.io/junkerilabs/dishpatch@sha256:<digest>`.
 
+Before launch, the whole path from an empty staging host, through this deploy, to a restore from
+backup is rehearsed with the [launch rehearsal](launch-rehearsal.md) (KAN-170).
+
 ## Deploy runner
 
 GitHub-hosted runners can't reach a host behind a home router, so each deploy host runs its own

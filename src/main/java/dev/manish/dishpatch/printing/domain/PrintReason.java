@@ -7,5 +7,10 @@ public enum PrintReason {
   /** A staff member asked to print an order again. */
   REPRINT,
   /** A manager asked for a test page. */
-  TEST
+  TEST,
+  /**
+   * A manager added a printer or asked for a new claim code (KAN-269). The page is never recorded
+   * as a print job, since how it went would say whether the printer exists.
+   */
+  CLAIM_CODE
 }

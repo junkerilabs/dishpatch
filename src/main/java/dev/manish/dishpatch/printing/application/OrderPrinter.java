@@ -4,6 +4,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.printing.domain.ClaimCodePage;
 import dev.manish.dishpatch.printing.domain.CustomerReceipt;
 import dev.manish.dishpatch.printing.domain.DueTime;
 import dev.manish.dishpatch.printing.domain.EscPosRenderer;
@@ -23,7 +24,9 @@ import dev.manish.dishpatch.printing.domain.ReceiptWriter;
 import dev.manish.dishpatch.printing.domain.TestPage;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -31,6 +34,9 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Runs print tasks (KAN-141): builds each document, sends it to the location's printers and keeps
@@ -49,6 +55,11 @@ public class OrderPrinter {
   /** Every location prints on the HS-C830ULWB profile, checked on a real printer (KAN-142). */
   private static final PrinterProfile PROFILE = PrinterProfile.HSPOS_HS_C830ULWB;
 
+  /** How long a printed claim code works. */
+  static final Duration CLAIM_CODE_LIFETIME = Duration.ofMinutes(15);
+
+  private static final SecureRandom RANDOM = new SecureRandom();
+
   private final OrderLookup orders;
   private final LocationProfiles locations;
   private final PrintSettings settings;
@@ -56,6 +67,8 @@ public class OrderPrinter {
   private final PrintJobRepository jobs;
   private final PrinterBrokers brokers;
   private final Clock clock;
+  private final TransactionTemplate inTransaction;
+  private final PasswordEncoder passwordEncoder;
 
   /**
    * Creates the runner.
@@ -67,6 +80,8 @@ public class OrderPrinter {
    * @param jobs the print job history
    * @param brokers picks the broker for a location
    * @param clock the time source
+   * @param transactions saves a new claim code in a transaction of its own
+   * @param passwordEncoder hashes a new claim code before it is saved
    */
   public OrderPrinter(
       OrderLookup orders,
@@ -75,7 +90,9 @@ public class OrderPrinter {
       PrinterRepository printers,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
-      Clock clock) {
+      Clock clock,
+      PlatformTransactionManager transactions,
+      PasswordEncoder passwordEncoder) {
     this.orders = orders;
     this.locations = locations;
     this.settings = settings;
@@ -83,6 +100,8 @@ public class OrderPrinter {
     this.jobs = jobs;
     this.brokers = brokers;
     this.clock = clock;
+    this.inTransaction = new TransactionTemplate(transactions);
+    this.passwordEncoder = passwordEncoder;
   }
 
   /**
@@ -102,9 +121,14 @@ public class OrderPrinter {
     }
     PrintOptions options = settings.current(task.locationId());
     Sender sender = new Sender(broker.get(), task);
+    if (task.reason() == PrintReason.CLAIM_CODE) {
+      printClaimCode(broker.get(), task, options);
+      return;
+    }
     if (task.reason() == PrintReason.TEST) {
       printers
           .findByIdAndLocationId(task.printerId(), task.locationId())
+          .filter(Printer::isClaimed)
           .ifPresent(printer -> sender.send(printer, testPage(location.get(), printer, options)));
       return;
     }
@@ -122,7 +146,7 @@ public class OrderPrinter {
         OrderDocuments.from(
             order.get(), profile.timeZone(), locale(profile), new DueTime.Unknown());
     PrintableStore store = store(profile);
-    List<Printer> available = printers.findAllByLocationId(task.locationId());
+    List<Printer> available = printers.findAllByLocationIdAndClaimedAtIsNotNull(task.locationId());
     for (PrintDocument kind : documents(task, options)) {
       int copies = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
       for (Printer printer : printersFor(kind, available)) {
@@ -178,6 +202,40 @@ public class OrderPrinter {
             TestPage.lines(
                 location.name(), printer.getName(), clock.instant(), location.timeZone(), writer));
   }
+
+  /**
+   * Makes a new claim code, keeps its hash and prints it (KAN-269). How the print went is not
+   * recorded or retried: whether a printer answers would tell whoever added it that the printer
+   * exists. If the page doesn't come out, the manager asks for a new code, which replaces this one.
+   *
+   * <p>The printer's row is locked while the code is saved, so a claim made at the same moment is
+   * never overwritten, and the code is printed only once it is saved.
+   */
+  private void printClaimCode(PrintJobs broker, PrintTask task, PrintOptions options) {
+    Optional<ClaimCode> started =
+        inTransaction.execute(status ->
+            printers
+                .lockByIdAndLocationId(task.printerId(), task.locationId())
+                .filter(printer -> !printer.isClaimed())
+                .map(this::startClaim));
+    started.ifPresent(claim ->
+        broker.print(
+            claim.topic(),
+            bytes(
+                options,
+                writer ->
+                    ClaimCodePage.lines(claim.code(), CLAIM_CODE_LIFETIME.toMinutes(), writer))));
+  }
+
+  private ClaimCode startClaim(Printer printer) {
+    String code = "%08d".formatted(RANDOM.nextInt(100_000_000));
+    printer.startClaim(passwordEncoder.encode(code), clock.instant().plus(CLAIM_CODE_LIFETIME));
+    printers.saveAndFlush(printer);
+    return new ClaimCode(printer.commandTopic(), code);
+  }
+
+  /** A saved claim code and the printer topic it is printed on. */
+  private record ClaimCode(String topic, String code) {}
 
   private static byte[] bytes(
       PrintOptions options, Function<ReceiptWriter, List<ReceiptLine>> lay) {
