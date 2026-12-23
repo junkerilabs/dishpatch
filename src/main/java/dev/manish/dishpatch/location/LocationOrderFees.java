@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location;
 
 import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,21 @@ public interface LocationOrderFees {
    *     no fee tier or processing rate
    */
   OrderFees fees(UUID locationId, Money foodSubtotal, Money baseTotal, boolean card);
+
+  /**
+   * The rate a credit card is surcharged at the location now (KAN-238): the lowest of its
+   * processing rate, the card networks' cap, its state's cap and its cost of acceptance. Checkout
+   * discloses it before payment and keeps it on the order, so the card is surcharged at the rate
+   * the customer was shown.
+   *
+   * @param locationId the location
+   * @return the rate as a fraction, such as {@code 0.029}; empty when the location's orders carry
+   *     no surcharge, such as on options 1 and 2, with surcharges switched off, or before its card
+   *     processing rate is configured
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for a location
+   *     the bound tenant does not have
+   */
+  Optional<BigDecimal> creditCardSurchargeRate(UUID locationId);
 
   /**
    * An order's fees as the location charges them now.

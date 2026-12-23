@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class StripeEventInbox {
 
   private final IntegrationEventRepository events;
+  private final StripePayloadRedactor redactor;
   private final SchedulerClient scheduler;
   private final Clock clock;
 
@@ -25,12 +26,17 @@ public class StripeEventInbox {
    * Creates the inbox.
    *
    * @param events stores events
+   * @param redactor drops billing and card details before storage (KAN-260)
    * @param scheduler schedules their processing
    * @param clock when the task runs
    */
   public StripeEventInbox(
-      IntegrationEventRepository events, SchedulerClient scheduler, Clock clock) {
+      IntegrationEventRepository events,
+      StripePayloadRedactor redactor,
+      SchedulerClient scheduler,
+      Clock clock) {
     this.events = events;
+    this.redactor = redactor;
     this.scheduler = scheduler;
     this.clock = clock;
   }
@@ -41,7 +47,7 @@ public class StripeEventInbox {
    * @param locationId the location whose account sent it
    * @param eventId Stripe's id for the event
    * @param type Stripe's event type
-   * @param payload the event as Stripe sent it
+   * @param payload the event as Stripe sent it; only handler fields are stored (KAN-260)
    * @throws org.springframework.dao.DataIntegrityViolationException when the event id is already
    *     stored, so the delivery is a duplicate
    */
@@ -50,7 +56,7 @@ public class StripeEventInbox {
     IntegrationEvent event =
         events.saveAndFlush(
             IntegrationEvent.received(
-                locationId, IntegrationProvider.STRIPE, eventId, type, payload));
+                locationId, IntegrationProvider.STRIPE, eventId, type, redactor.redact(payload)));
     scheduler.scheduleIfNotExists(
         StripeEventTask.TASK
             .instance(event.getId().toString())

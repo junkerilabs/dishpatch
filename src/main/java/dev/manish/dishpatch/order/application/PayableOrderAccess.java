@@ -11,6 +11,8 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
@@ -133,15 +135,30 @@ class PayableOrderAccess implements PayableOrders {
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void recordRefund(
-      UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
+  public boolean recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units) {
     Order order =
         orders
             .findById(orderId)
             .orElseThrow(
                 () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
-    order.recordRefund(amount, units, paidBackInFull);
+    boolean paidBackInFull = order.recordRefund(amount, units);
     orders.saveAndFlush(order);
+    return paidBackInFull;
+  }
+
+  @Override
+  @Transactional
+  public Money chargeCreditCardSurcharge(UUID orderId, CardFunding funding) {
+    Order order =
+        orders
+            .findById(orderId)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    if (order.getCreditCardSurchargeRate().isPresent()) {
+      order.chargeCreditCardSurcharge(funding);
+      orders.saveAndFlush(order);
+    }
+    return order.getTotal();
   }
 
   private static RefundableOrder refundableFrom(Order order) {
@@ -160,7 +177,11 @@ class PayableOrderAccess implements PayableOrders {
                     new Money(line.getUnitPrice(), currency),
                     line.getQuantity(),
                     line.getRefundedQuantity()))
-            .toList());
+            .toList(),
+        order
+            .getCreditCardSurcharge()
+            .map(CreditCardSurcharge::amount)
+            .orElse(Money.zero(currency)));
   }
 
   private static PayableOrder payable(Order order) {

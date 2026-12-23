@@ -18,7 +18,8 @@ import java.util.UUID;
 
 /**
  * One attempt to collect an order's total through the location's payment provider (KAN-111). The
- * amount is copied from the order when the attempt starts and never changes.
+ * amount is copied from the order when the attempt starts, and changes only when a credit card
+ * surcharge is charged just before the payment is confirmed (KAN-238).
  */
 @Entity
 @Table(name = "payments")
@@ -53,7 +54,8 @@ public class Payment extends TenantOwnedEntity {
   @Column(nullable = false)
   private PaymentStatus status;
 
-  @Column(nullable = false, updatable = false)
+  // Changes only when a credit card surcharge is charged before confirmation (KAN-238).
+  @Column(nullable = false)
   private BigDecimal amount;
 
   @Column(nullable = false, updatable = false)
@@ -113,6 +115,26 @@ public class Payment extends TenantOwnedEntity {
       PaymentStatus status,
       Money amount) {
     return new Payment(orderId, locationId, attempt, intentId, status, amount);
+  }
+
+  /**
+   * Collects a new amount, the order's total once the paying card's surcharge is known (KAN-238).
+   * Only an attempt still waiting for its card can change.
+   *
+   * @param latest the order's total
+   * @throws IllegalStateException if the attempt is no longer waiting for a card, or the currency
+   *     differs
+   */
+  public void reprice(Money latest) {
+    Objects.requireNonNull(latest, "latest");
+    if (!latest.currency().getCurrencyCode().equals(currency)) {
+      throw new IllegalStateException("A payment keeps its currency");
+    }
+    if (status != PaymentStatus.REQUIRES_PAYMENT_METHOD
+        && status != PaymentStatus.REQUIRES_CONFIRMATION) {
+      throw new IllegalStateException("Only a payment waiting for its card can change its amount");
+    }
+    amount = latest.amount();
   }
 
   /**
