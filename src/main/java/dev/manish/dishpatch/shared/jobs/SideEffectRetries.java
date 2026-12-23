@@ -4,6 +4,7 @@ import com.github.kagkarlsson.scheduler.task.ExecutionComplete;
 import com.github.kagkarlsson.scheduler.task.FailureHandler;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,11 +44,27 @@ public final class SideEffectRetries {
    * @return the failure handler to pass to the task builder's {@code onFailure}
    */
   public static <T> FailureHandler<T> retryThenKeep() {
+    return retryThenKeep(complete -> {});
+  }
+
+  /**
+   * Retries with backoff, then keeps the task as failed and tells the caller it gave up, for
+   * example to count it.
+   *
+   * @param <T> the task's data type
+   * @param gaveUp runs, in the task's request and tenant context, once the task is kept
+   * @return the failure handler to pass to the task builder's {@code onFailure}
+   */
+  public static <T> FailureHandler<T> retryThenKeep(Consumer<ExecutionComplete> gaveUp) {
     return FailureHandler.<T>maxRetries(MAX_RETRIES)
         .withBackoff(FIRST_RETRY_DELAY, 2.0)
         .then(
             (complete, operations) -> operations.reschedule(complete, KEPT_UNTIL),
-            SideEffectRetries::logGaveUp);
+            complete -> {
+              logGaveUp(complete);
+              TaskContextInterceptor.withContextOf(
+                  complete.getExecution().taskInstance, () -> gaveUp.accept(complete));
+            });
   }
 
   /**

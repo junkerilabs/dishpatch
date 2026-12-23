@@ -25,6 +25,7 @@ import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripeEvents;
 import dev.manish.dishpatch.shared.integration.IntegrationProvider;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -54,6 +55,7 @@ class StripeEventProcessorTest {
 
   private final IntegrationEventRepository events = mock(IntegrationEventRepository.class);
   private final StripeEvents stripeEvents = mock(StripeEvents.class);
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final RefundSettlement refunds = mock(RefundSettlement.class);
   private final PaymentAccountSync accounts = mock(PaymentAccountSync.class);
@@ -68,6 +70,7 @@ class StripeEventProcessorTest {
           disputes,
           accounts,
           orders,
+          meters,
           Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID id = UUID.randomUUID();
   private TenantContext.Scope tenant;
@@ -131,12 +134,53 @@ class StripeEventProcessorTest {
         new ReportedRefund(
             Optional.of(UUID.randomUUID()), "re_2", RefundStatus.SUCCEEDED, Optional.empty());
     final IntegrationEvent retry = stored("refund.updated");
-    when(stripeEvents.read(any(), any())).thenReturn(new StripeEvents.Data.RefundUpdate(ours));
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.RefundUpdate(ours, Optional.of(ORDER_ID)));
     when(refunds.settle(ours)).thenReturn(RefundSettlement.Outcome.UNKNOWN);
+    when(orders.find(ORDER_ID)).thenReturn(Optional.of(mock(PayableOrder.class)));
     assertThatThrownBy(() -> processor.process(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(UnknownStripeObjectException.class)
         .hasMessageContaining("not stored yet");
     assertThat(retry.getStatus()).isEqualTo(IntegrationEvent.Status.RECEIVED);
+    assertThat(unknownEvents("retry")).isEqualTo(1);
+  }
+
+  @Test
+  void unknownRefundOfAnotherRestaurant_isIgnoredNotRetried() {
+    // A refund id of this application, but the order belongs to another restaurant: this tenant
+    // can never store that refund, so retrying would only storm (KAN-255).
+    ReportedRefund theirs =
+        new ReportedRefund(
+            Optional.of(UUID.randomUUID()), "re_3", RefundStatus.SUCCEEDED, Optional.empty());
+    final IntegrationEvent foreign = stored("refund.updated");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.RefundUpdate(theirs, Optional.of(ORDER_ID)));
+    when(refunds.settle(theirs)).thenReturn(RefundSettlement.Outcome.UNKNOWN);
+    when(orders.find(ORDER_ID)).thenReturn(Optional.empty());
+    processor.process(id);
+
+    // No order id in the metadata at all: same.
+    final IntegrationEvent anonymous = stored("refund.updated");
+    when(stripeEvents.read(any(), any())).thenReturn(new StripeEvents.Data.RefundUpdate(theirs));
+    processor.process(id);
+
+    assertThat(foreign.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    assertThat(anonymous.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    assertThat(unknownEvents("ignored")).isEqualTo(2);
+    assertThat(unknownEvents("retry")).isZero();
+  }
+
+  @Test
+  void gaveUp_countsTheDeadLetter() {
+    processor.gaveUp();
+
+    assertThat(unknownEvents("dead_letter")).isEqualTo(1);
+  }
+
+  private double unknownEvents(String outcome) {
+    var counter =
+        meters.find(StripeEventProcessor.UNKNOWN_EVENTS).tag("outcome", outcome).counter();
+    return counter == null ? 0 : counter.count();
   }
 
   @Test
@@ -174,7 +218,8 @@ class StripeEventProcessorTest {
     when(orders.find(ORDER_ID)).thenReturn(Optional.of(mock(PayableOrder.class)));
 
     // Ours but not stored yet: throw, so the task retries it with backoff (KAN-255).
-    assertThatThrownBy(() -> processor.process(id)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> processor.process(id))
+        .isInstanceOf(UnknownStripeObjectException.class);
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.RECEIVED);
 
     // The retry after the payment record commits settles it; a further run changes nothing.

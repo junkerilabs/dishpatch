@@ -19,7 +19,11 @@ public class StripePayloadRedactor {
   private static final Set<String> EVENT_FIELDS =
       Set.of("id", "object", "type", "created", "livemode", "account");
 
-  /** Fields of the reported object the payment, dispute and refund handlers read. */
+  /**
+   * Fields of the reported object the payment, dispute, refund and connected account handlers read.
+   * A handler that reads a new field adds it here; StripePayloadRedactorTest reads every handled
+   * event type before and after redaction and fails if anything a handler reads is dropped.
+   */
   private static final Set<String> OBJECT_FIELDS =
       Set.of(
           "id",
@@ -35,6 +39,11 @@ public class StripePayloadRedactor {
           "charge",
           "failure_reason",
           "reason",
+          "evidence_details",
+          "charges_enabled",
+          "payouts_enabled",
+          "details_submitted",
+          "requirements",
           "created",
           "livemode");
 

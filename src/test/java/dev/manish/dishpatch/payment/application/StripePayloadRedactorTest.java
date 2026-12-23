@@ -2,12 +2,59 @@ package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.payment.infrastructure.StripeEvents;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 class StripePayloadRedactorTest {
 
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+
   private final StripePayloadRedactor redactor = new StripePayloadRedactor();
+  private final StripeEvents events = new StripeEvents(JSON);
+
+  /**
+   * Every event type a handler acts on reads the same after redaction as before, so the allowlist
+   * never drops a field a handler needs.
+   */
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "payment_intent.succeeded | {\"id\":\"pi_1\",\"object\":\"payment_intent\","
+            + "\"amount\":1250,\"currency\":\"usd\",\"status\":\"succeeded\","
+            + "\"receipt_email\":\"guest@example.org\",\"metadata\":{\"orderId\":\"o-1\"}}",
+        "charge.dispute.created | {\"id\":\"dp_1\",\"object\":\"dispute\","
+            + "\"payment_intent\":\"pi_1\",\"charge\":\"ch_1\",\"amount\":4000,"
+            + "\"currency\":\"usd\",\"reason\":\"fraudulent\",\"status\":\"needs_response\","
+            + "\"evidence_details\":{\"due_by\":1805212800}}",
+        "refund.updated | {\"id\":\"re_1\",\"object\":\"refund\",\"status\":\"failed\","
+            + "\"amount\":250,\"currency\":\"usd\",\"payment_intent\":\"pi_1\","
+            + "\"charge\":\"ch_1\",\"failure_reason\":\"lost_or_stolen_card\","
+            + "\"metadata\":{\"refundId\":\"01a2a0fa-0ae4-7d3a-b2c7-9de67dbf016e\","
+            + "\"orderId\":\"01a2a0fa-0ae8-7b9b-affd-12f8b8bb67d2\"}}",
+        "account.updated | {\"id\":\"acct_1\",\"object\":\"account\",\"charges_enabled\":true,"
+            + "\"payouts_enabled\":false,\"details_submitted\":true,"
+            + "\"email\":\"owner@example.org\",\"requirements\":{\"past_due\":[],"
+            + "\"currently_due\":[\"external_account\"]}}",
+        "account.application.deauthorized | {\"id\":\"ca_1\",\"object\":\"application\"}"
+      })
+  void redact_keepsEverythingTheHandlersRead(String type, String object) {
+    Map<String, Object> payload =
+        JSON.readValue(
+            """
+            {"id":"evt_1","object":"event","type":"%s","account":"acct_1","created":1805212800,\
+            "data":{"object":%s}}\
+            """
+                .formatted(type, object),
+            new TypeReference<Map<String, Object>>() {});
+
+    assertThat(events.read(type, redactor.redact(payload))).isEqualTo(events.read(type, payload));
+  }
 
   @Test
   void redact_keepsHandlerFields_andDropsBillingAndCardDetails() {
