@@ -77,6 +77,9 @@ class OperatorSignInE2eIT extends ApiE2eTest {
         .post("/api/v1/platform/operators/%s/revoke-sessions".formatted(saved.getId()), null)
         .expectStatus()
         .isNoContent();
+    // Ending the sessions refuses the access token at once (KAN-249) and the refresh token too.
+    operator.get("/api/v1/platform/plans").expectStatus().isUnauthorized();
+    operator.useAccessToken(null);
     operator.post("/api/v1/platform/auth/refresh", null).expectStatus().isUnauthorized();
   }
 

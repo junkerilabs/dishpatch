@@ -307,7 +307,8 @@ public class OperatorSignInService {
     }
     transactions.executeWithoutResult(status -> lockouts.clear(operatorId));
     auditOperator("OPERATOR_STEPPED_UP", Outcome.SUCCESS, operatorId, operatorId);
-    return accessTokens.issueForOperator(operatorId, operator.getRole().tokenRoles());
+    return accessTokens.issueForOperator(
+        operatorId, operator.getRole().tokenRoles(), operator.getTokenVersion());
   }
 
   /**
@@ -372,9 +373,12 @@ public class OperatorSignInService {
     // Under the operator's row lock, like setting up and signing in, so a reset never lands in the
     // middle of a confirmation or a sign-in that is finishing.
     transactions.executeWithoutResult(status -> {
-      if (operators.findLockedById(operatorId).isEmpty()) {
-        throw new DomainException(PlatformErrorCode.NOT_FOUND, "No such operator.");
-      }
+      Operator target =
+          operators
+              .findLockedById(operatorId)
+              .orElseThrow(
+                  () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such operator."));
+      target.revokeAccessTokens();
       authenticators.reset(operatorId);
       sessions.endAllSessions(operatorId);
     });
@@ -424,7 +428,8 @@ public class OperatorSignInService {
         accessTokens.issueForOperator(
             rotation.subjectId(),
             roles(account.get()),
-            sessions.startedAt(rotation.familyId()).orElseThrow()),
+            sessions.startedAt(rotation.familyId()).orElseThrow(),
+            tokenVersion(rotation.subjectId())),
         rotation.next());
   }
 
@@ -520,7 +525,8 @@ public class OperatorSignInService {
     Operator operator = operators.findById(operatorId).orElseThrow();
     operator.signedIn(clock.instant());
     return new SignIn(
-        accessTokens.issueForOperator(operatorId, operator.getRole().tokenRoles()),
+        accessTokens.issueForOperator(
+            operatorId, operator.getRole().tokenRoles(), operator.getTokenVersion()),
         sessions.startSession(operatorId));
   }
 
@@ -534,6 +540,10 @@ public class OperatorSignInService {
       return signInAgain(operatorId);
     }
     return outOfOrder(operatorId, refusal);
+  }
+
+  private long tokenVersion(UUID operatorId) {
+    return operators.findById(operatorId).map(Operator::getTokenVersion).orElseThrow();
   }
 
   private DomainException wrongCode(String action, Operator operator) {

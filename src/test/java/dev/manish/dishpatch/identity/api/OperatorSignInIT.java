@@ -109,6 +109,7 @@ class OperatorSignInIT {
   private JdbcClient jdbc;
   private Operator operator;
   private Cookie lastSession;
+  private String lastAccess;
   private String enrolmentToken;
 
   @BeforeEach
@@ -980,6 +981,29 @@ class OperatorSignInIT {
   }
 
   @Test
+  void operatorAccessToken_afterDisableOrSessionRevoke_isRefusedAtOnce() throws Exception {
+    signInFirstTime();
+    String access = lastAccess;
+    mvc.perform(get("/api/v1/platform/plans").header("Authorization", bearer(access)))
+        .andExpect(status().isOk());
+    Operator admin =
+        operators.saveAndFlush(
+            new Operator(
+                TestData.email(),
+                passwordEncoder.encode(OPERATOR_PASSWORD),
+                TestData.fullName(),
+                OperatorRole.ADMIN));
+    String colleague =
+        tokens.issueForOperator(admin.getId(), OperatorRole.ADMIN.tokenRoles()).value();
+
+    // Ending the sessions refuses the access token too, not only the refresh token (KAN-249).
+    lifecycle(colleague, "/revoke-sessions").andExpect(status().isNoContent());
+    mvc.perform(get("/api/v1/platform/plans").header("Authorization", bearer(access)))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("ACCESS_TOKEN_OUTDATED"));
+  }
+
+  @Test
   void passwordReset_endsSignInsWaitingForTheirSecondStep() throws Exception {
     final AuthenticatorApp app = signInFirstTime();
     String waiting = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
@@ -1145,10 +1169,10 @@ class OperatorSignInIT {
   private AuthenticatorApp signInFirstTime() throws Exception {
     String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
     AuthenticatorApp app = enrol(passwordStep);
-    lastSession =
-        refreshCookie(
-            secondStep("/enrolment/confirm", enrolmentToken, app.nextCode())
-                .andExpect(status().isOk()));
+    ResultActions confirmed =
+        secondStep("/enrolment/confirm", enrolmentToken, app.nextCode()).andExpect(status().isOk());
+    lastAccess = accessToken(confirmed.andReturn());
+    lastSession = refreshCookie(confirmed);
     return app;
   }
 

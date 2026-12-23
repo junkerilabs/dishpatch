@@ -33,6 +33,12 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The refresh cookie is missing, unknown, expired, ended or was already used. */
   INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Session expired"),
 
+  /**
+   * An access token from before the account's access changed: a role, status or password change, or
+   * signing out everywhere (KAN-249). The client refreshes or signs in again.
+   */
+  ACCESS_TOKEN_OUTDATED(HttpStatus.UNAUTHORIZED, "Session expired"),
+
   /** The password reset token is unknown, expired or already used. */
   INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
 

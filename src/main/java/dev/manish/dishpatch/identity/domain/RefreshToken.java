@@ -30,6 +30,10 @@ public class RefreshToken extends TenantOwnedEntity implements RotatingToken {
   @Column(nullable = false, updatable = false)
   private Instant expiresAt;
 
+  /** Null on tokens written before KAN-250 or by the previous version; see the getter. */
+  @Column(updatable = false)
+  private Instant familyExpiresAt;
+
   private Instant usedAt;
 
   private Instant revokedAt;
@@ -45,11 +49,13 @@ public class RefreshToken extends TenantOwnedEntity implements RotatingToken {
    * @param tokenHash the SHA-256 hash of the token value, as 64 lower-case hex digits
    * @param expiresAt when the token stops being accepted
    */
-  public RefreshToken(UUID userId, UUID familyId, String tokenHash, Instant expiresAt) {
+  public RefreshToken(
+      UUID userId, UUID familyId, String tokenHash, Instant expiresAt, Instant familyExpiresAt) {
     this.userId = Objects.requireNonNull(userId, "userId");
     this.familyId = Objects.requireNonNull(familyId, "familyId");
     this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash");
     this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+    this.familyExpiresAt = Objects.requireNonNull(familyExpiresAt, "familyExpiresAt");
   }
 
   /**
@@ -93,6 +99,13 @@ public class RefreshToken extends TenantOwnedEntity implements RotatingToken {
   @Override
   public Instant getExpiresAt() {
     return expiresAt;
+  }
+
+  @Override
+  public Instant getFamilyExpiresAt() {
+    // A token written without a family expiry, by the previous version during a rolling deploy
+    // or after a rollback, caps its family at its own expiry.
+    return familyExpiresAt != null ? familyExpiresAt : expiresAt;
   }
 
   /**

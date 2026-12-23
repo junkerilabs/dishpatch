@@ -39,6 +39,13 @@ public final class AccessTokenIssuer {
   public static final String ROLES_CLAIM = "roles";
 
   /**
+   * The claim that holds the account's token version (KAN-249): it rises on every role, status or
+   * password change, and a token naming an older version is refused at once instead of living out
+   * its lifetime.
+   */
+  public static final String TOKEN_VERSION_CLAIM = "tv";
+
+  /**
    * The claim that lists how an operator proved who they are (RFC 8176 method names): the password
    * alone, or the password and an authenticator app code (KAN-199).
    */
@@ -97,6 +104,30 @@ public final class AccessTokenIssuer {
   }
 
   /**
+   * Issues a token for a customer or a member of staff, naming the account's token version so a
+   * later role, status or password change refuses it immediately (KAN-249).
+   *
+   * @param audience {@link TokenAudience#CUSTOMER} or {@link TokenAudience#STAFF}
+   * @param userId the signed-in user
+   * @param tenantId the tenant the user signed in to
+   * @param roles the user's roles in that tenant
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForTenant(
+      TokenAudience audience,
+      UUID userId,
+      UUID tenantId,
+      Collection<String> roles,
+      long tokenVersion) {
+    if (!audience.isTenantScoped()) {
+      throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
+    }
+    Objects.requireNonNull(tenantId, "tenantId");
+    return issue(audience, userId, tenantId, roles, List.of(), Extras.version(tokenVersion));
+  }
+
+  /**
    * Issues a token for a platform operator. It carries no tenant and is accepted only on platform
    * routes.
    *
@@ -125,7 +156,44 @@ public final class AccessTokenIssuer {
         null,
         roles,
         OPERATOR_FACTORS,
-        new Extras(Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null));
+        new Extras(Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, null));
+  }
+
+  /**
+   * Issues a token for a platform operator who just entered an authenticator code, naming the
+   * account's token version so a later disable, role or password change refuses it at once
+   * (KAN-249).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, long tokenVersion) {
+    return issueForOperator(operatorId, roles, clock.instant(), tokenVersion);
+  }
+
+  /**
+   * Issues a token for a platform operator who entered an authenticator code at a given time, such
+   * as when their session started, naming the account's token version (KAN-242, KAN-249).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @param codeEnteredAt when the operator last entered an authenticator code
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, Instant codeEnteredAt, long tokenVersion) {
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        roles,
+        OPERATOR_FACTORS,
+        new Extras(
+            Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, tokenVersion));
   }
 
   /**
@@ -161,7 +229,7 @@ public final class AccessTokenIssuer {
         null,
         List.of(),
         List.of(AMR_PWD),
-        new Extras(null, stepId, Objects.requireNonNull(timeToLive, "timeToLive")));
+        new Extras(null, stepId, Objects.requireNonNull(timeToLive, "timeToLive"), null));
   }
 
   /**
@@ -207,6 +275,9 @@ public final class AccessTokenIssuer {
     if (extras.stepId() != null) {
       claims.id(extras.stepId().toString());
     }
+    if (extras.tokenVersion() != null) {
+      claims.claim(TOKEN_VERSION_CLAIM, extras.tokenVersion());
+    }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =
         encoders
@@ -222,10 +293,20 @@ public final class AccessTokenIssuer {
    * @param codeEnteredAt when an operator last entered an authenticator code (KAN-242)
    * @param stepId the sign-in attempt a password-step token belongs to, its {@code jti} (KAN-245)
    * @param timeToLive how long this token lasts, or {@code null} for the audience's lifetime
+   * @param tokenVersion the account's token version, rechecked on every request (KAN-249), or
+   *     {@code null} for a token that is not rechecked: the password step, which opens only the
+   *     second step and is checked there, and tokens tests issue directly
    */
   private record Extras(
-      @Nullable Instant codeEnteredAt, @Nullable UUID stepId, @Nullable Duration timeToLive) {
+      @Nullable Instant codeEnteredAt,
+      @Nullable UUID stepId,
+      @Nullable Duration timeToLive,
+      @Nullable Long tokenVersion) {
 
-    static final Extras NONE = new Extras(null, null, null);
+    static final Extras NONE = new Extras(null, null, null, null);
+
+    static Extras version(long tokenVersion) {
+      return new Extras(null, null, null, tokenVersion);
+    }
   }
 }

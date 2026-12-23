@@ -32,7 +32,7 @@ class TokenFamiliesTest {
   @Test
   void rotate_exchangesTheTokenForTheNextInTheSameFamily() {
     UUID subject = UUID.randomUUID();
-    RefreshTokens.IssuedRefreshToken first = families.start(subject);
+    RefreshTokens.IssuedRefreshToken first = families.start(subject, Duration.ofDays(30));
 
     RefreshTokens.Rotation rotation = families.rotate(first.value()).orElseThrow();
 
@@ -44,7 +44,7 @@ class TokenFamiliesTest {
 
   @Test
   void rotate_sameTokenWithinGrace_isParallelRefresh() {
-    RefreshTokens.IssuedRefreshToken first = families.start(UUID.randomUUID());
+    RefreshTokens.IssuedRefreshToken first = families.start(UUID.randomUUID(), Duration.ofDays(30));
     families.rotate(first.value());
     clock.move(GRACE);
 
@@ -54,7 +54,7 @@ class TokenFamiliesTest {
 
   @Test
   void rotate_sameTokenAfterGrace_endsTheWholeFamily() {
-    RefreshTokens.IssuedRefreshToken first = families.start(UUID.randomUUID());
+    RefreshTokens.IssuedRefreshToken first = families.start(UUID.randomUUID(), Duration.ofDays(30));
     RefreshTokens.Rotation rotation = families.rotate(first.value()).orElseThrow();
     clock.move(GRACE.plusSeconds(1));
 
@@ -65,9 +65,10 @@ class TokenFamiliesTest {
 
   @Test
   void rotate_unknownExpiredOrEndedToken_isRefused() {
-    RefreshTokens.IssuedRefreshToken ended = families.start(UUID.randomUUID());
+    RefreshTokens.IssuedRefreshToken ended = families.start(UUID.randomUUID(), Duration.ofDays(30));
     families.end(ended.value());
-    final RefreshTokens.IssuedRefreshToken expired = families.start(UUID.randomUUID());
+    final RefreshTokens.IssuedRefreshToken expired =
+        families.start(UUID.randomUUID(), Duration.ofDays(30));
     families.end("not a token");
     clock.move(Duration.ofHours(8));
 
@@ -78,12 +79,28 @@ class TokenFamiliesTest {
 
   @Test
   void end_byFamily_endsEveryTokenInIt() {
-    RefreshTokens.IssuedRefreshToken first = families.start(UUID.randomUUID());
+    RefreshTokens.IssuedRefreshToken first = families.start(UUID.randomUUID(), Duration.ofDays(30));
     RefreshTokens.Rotation rotation = families.rotate(first.value()).orElseThrow();
 
     families.end(rotation.familyId());
 
     assertThat(families.rotate(rotation.next().value())).isEmpty();
+  }
+
+  @Test
+  void rotate_activeUseCannotExtendTheFamilyPastItsAbsoluteCap() {
+    RefreshTokens.IssuedRefreshToken first =
+        families.start(UUID.randomUUID(), Duration.ofHours(10));
+    String value = first.value();
+    // Refresh every hour: each token slides, but the family still ends at the cap (KAN-250).
+    for (int hour = 0; hour < 9; hour++) {
+      clock.move(Duration.ofHours(1));
+      RefreshTokens.Rotation rotation = families.rotate(value).orElseThrow();
+      value = rotation.next().value();
+      assertThat(rotation.next().expiresAt()).isBeforeOrEqualTo(START.plus(Duration.ofHours(10)));
+    }
+    clock.move(Duration.ofHours(1));
+    assertThat(families.rotate(value)).isEmpty();
   }
 
   private final class MemoryStore implements TokenFamilies.Store {
@@ -96,10 +113,16 @@ class TokenFamiliesTest {
     }
 
     @Override
-    public void save(UUID subjectId, UUID familyId, String tokenHash, Instant expiresAt) {
+    public void save(
+        UUID subjectId,
+        UUID familyId,
+        String tokenHash,
+        Instant expiresAt,
+        Instant familyExpiresAt) {
       byHash.put(
           tokenHash,
-          new OperatorRefreshToken(subjectId, familyId, tokenHash, expiresAt, true, expiresAt));
+          new OperatorRefreshToken(
+              subjectId, familyId, tokenHash, expiresAt, familyExpiresAt, true, expiresAt));
     }
 
     @Override

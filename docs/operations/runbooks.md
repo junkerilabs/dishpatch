@@ -67,6 +67,18 @@ history it doesn't know. So before rolling back:
   image. Fix forward with a new release, or, when data is wrong, restore the logical export taken
   before the migration ([backup and restore](backup-and-restore.md)).
 
+### Token versions and session caps across a rollback
+
+V544 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:
+
+- `users.token_version` and `platform_operators.token_version` default to 0. The previous version
+  doesn't read or raise them, so after a rollback a role, status or password change takes effect
+  at access token expiry again, as before. After the upgrade that follows, tokens issued by the
+  previous version carry no version and pass until they expire, within minutes.
+- `family_expires_at` on both refresh token tables stays nullable for this release. A family the
+  previous version wrote without it ends when its current token does. Make it `NOT NULL` in a later
+  release, once no instance of the previous version can run.
+
 ### Operator sessions across a rollback
 
 Operator sessions started by code from before the authenticator app step (V453) are marked as

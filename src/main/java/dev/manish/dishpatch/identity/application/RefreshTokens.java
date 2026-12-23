@@ -21,6 +21,7 @@ public class RefreshTokens {
 
   private final RefreshTokenRepository tokens;
   private final TokenFamilies families;
+  private final SignInProperties properties;
   private final Clock clock;
 
   /**
@@ -37,6 +38,7 @@ public class RefreshTokens {
       SignInProperties properties,
       Clock clock) {
     this.tokens = tokens;
+    this.properties = properties;
     this.clock = clock;
     this.families =
         new TokenFamilies(
@@ -47,8 +49,14 @@ public class RefreshTokens {
               }
 
               @Override
-              public void save(UUID userId, UUID familyId, String tokenHash, Instant expiresAt) {
-                tokens.save(new RefreshToken(userId, familyId, tokenHash, expiresAt));
+              public void save(
+                  UUID userId,
+                  UUID familyId,
+                  String tokenHash,
+                  Instant expiresAt,
+                  Instant familyExpiresAt) {
+                tokens.save(
+                    new RefreshToken(userId, familyId, tokenHash, expiresAt, familyExpiresAt));
               }
 
               @Override
@@ -73,7 +81,11 @@ public class RefreshTokens {
    */
   @Transactional
   public IssuedRefreshToken startSession(SignInUser user) {
-    return families.start(user.getId());
+    return families.start(
+        user.getId(),
+        user.isStaff()
+            ? properties.staffAbsoluteSessionTimeToLive()
+            : properties.customerAbsoluteSessionTimeToLive());
   }
 
   /**

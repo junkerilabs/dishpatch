@@ -204,6 +204,10 @@ dishpatch:
       # How long a used refresh token is still exchanged, so two tabs refreshing together stay
       # signed in; after that, presenting it again ends the session as a likely stolen copy.
       refresh-token-reuse-grace: ${REFRESH_TOKEN_REUSE_GRACE:10s}
+      # Absolute session caps (KAN-250): refreshing can never extend a session past these, so a
+      # stolen refresh token cannot be kept alive forever. Staff get the shorter cap.
+      customer-absolute-session-time-to-live: ${CUSTOMER_ABSOLUTE_SESSION_TTL:30d}
+      staff-absolute-session-time-to-live: ${STAFF_ABSOLUTE_SESSION_TTL:7d}
     operator-sign-in:
       # Platform operators lock sooner and for longer than tenant users.
       lockout:
@@ -212,6 +216,8 @@ dishpatch:
         max-lock: ${OPERATOR_LOCKOUT_MAX:24h}
       # How long an operator session lasts without a refresh (1h to 1d).
       refresh-token-time-to-live: ${OPERATOR_REFRESH_TOKEN_TTL:8h}
+      # The longest an operator session can live however actively it refreshes (KAN-250).
+      absolute-session-time-to-live: ${OPERATOR_ABSOLUTE_SESSION_TTL:12h}
     password-reset:
       # The web app page that takes the new password; the email links to it with ?token=...
       url: ${PASSWORD_RESET_URL:http://localhost:5173/reset-password}

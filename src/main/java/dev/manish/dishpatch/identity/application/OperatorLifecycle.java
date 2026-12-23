@@ -220,7 +220,7 @@ public class OperatorLifecycle {
   public void revokeSessions(UUID actorId, UUID operatorId) {
     requireActiveActor(actorId);
     transactions.executeWithoutResult(status -> {
-      lockedTarget(operatorId);
+      lockedTarget(operatorId).revokeAccessTokens();
       endSessionsAndAttempts(operatorId);
     });
     audit("OPERATOR_SESSIONS_REVOKED", Outcome.SUCCESS, actorId, operatorId);

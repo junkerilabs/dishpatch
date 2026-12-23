@@ -178,12 +178,14 @@ public class SignInService {
   }
 
   /**
-   * Ends every session of a user on every device. Access tokens already issued keep working until
-   * they expire a few minutes later.
+   * Ends every session of a user on every device, and refuses the access tokens already issued, so
+   * a stolen one stops working at once rather than at its expiry (KAN-249).
    *
    * @param userId the signed-in user
    */
+  @Transactional
   public void signOutEverywhere(UUID userId) {
+    users.findById(userId).ifPresent(User::revokeAccessTokens);
     refreshTokens.endAllSessions(userId);
   }
 
@@ -196,7 +198,7 @@ public class SignInService {
   private IssuedAccessToken issueAccessToken(SignInUser user) {
     TokenAudience audience = user.isStaff() ? TokenAudience.STAFF : TokenAudience.CUSTOMER;
     return accessTokens.issueForTenant(
-        audience, user.getId(), user.getTenantId(), user.roleNames());
+        audience, user.getId(), user.getTenantId(), user.roleNames(), user.getTokenVersion());
   }
 
   /**
