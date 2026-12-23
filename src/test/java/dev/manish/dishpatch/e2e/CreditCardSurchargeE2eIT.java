@@ -33,8 +33,10 @@ import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Currency;
 import java.util.HashMap;
@@ -92,6 +94,10 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
         () ->
             transactions.execute(status -> {
               Location saved = openLocation();
+              // Option 3 applies only once the notice is recorded and the owner acknowledged the
+              // gap.
+              saved.recordSurchargeNotice(LocalDate.now(ZoneOffset.UTC).minusDays(1), null);
+              saved.acknowledgeSurchargeGap(UUID.randomUUID(), Instant.now());
               saved.changeFeePayer(FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE);
               location = locations.save(saved).getId();
               PaymentAccount account = new PaymentAccount(location, StripeStub.accountId(location));
