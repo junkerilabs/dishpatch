@@ -100,4 +100,21 @@ class DeployComposeTest {
       into.add(matcher.group(1));
     }
   }
+
+  @Test
+  void deployEnvExample_listsEverySettingTheComposeFileRequires() throws IOException {
+    Set<String> required = new TreeSet<>();
+    collect(
+        Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*):\\?"),
+        Files.readString(Path.of("deploy/compose.yaml")),
+        required);
+    Set<String> listed = new TreeSet<>();
+    collect(
+        Pattern.compile("(?m)^([A-Z][A-Z0-9_]*)="),
+        Files.readString(Path.of("deploy/.env.example")),
+        listed);
+
+    assertThat(required).contains("GUEST_ORDER_URL");
+    assertThat(listed).containsAll(required);
+  }
 }

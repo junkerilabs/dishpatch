@@ -1016,6 +1016,10 @@ class AuthorizationMatrixIT {
               BILLING_OPERATORS,
               json("feePayer", "RESTAURANT")),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees/history",
+              OPERATORS),
+          new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
