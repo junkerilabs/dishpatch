@@ -165,11 +165,11 @@ if start "$IMAGE"; then
 fi
 
 echo "The new image failed its health check or smoke test." >&2
-# Also when the image didn't change: a commit that changed only the deploy files still needs those
-# put back, and the same image started again with them.
+# The previous deploy files go back in every case. When there is a previous image, it starts again
+# with them, also when the image didn't change and only the deploy files did.
+restore_previous_files
 if [ -n "$previous" ]; then
   echo "Rolling back to $previous" >&2
-  restore_previous_files
   if start "$previous"; then
     record rolled-back "$IMAGE"
     echo "Rolled back to $previous; the failed image was $IMAGE" >&2

@@ -186,7 +186,7 @@ class RuntimeLoginIT {
             "sh",
             "-c",
             "APP_DB_USERNAME=\"$POSTGRES_USER\" APP_DB_PASSWORD=unused sh"
-                + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
+                + " sh /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
 
     assertThat(result.getExitCode()).isEqualTo(1);
     assertThat(result.getStderr()).contains("must differ from POSTGRES_USER");
@@ -213,7 +213,7 @@ class RuntimeLoginIT {
               "APP_DB_USERNAME="
                   + role
                   + " APP_DB_PASSWORD=strip-test-password"
-                  + " /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
+                  + " sh /docker-entrypoint-initdb.d/10-create-runtime-login.sh");
       assertThat(result.getExitCode()).isZero();
 
       Boolean powerful =

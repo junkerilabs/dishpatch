@@ -46,6 +46,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,7 @@ class OrderStatusesIT {
                   "order_status_history",
                   "order_item_modifiers",
                   "order_items",
+                  "guest_order_links",
                   "orders",
                   "coupons"),
               OrderMenu.TABLES,
@@ -130,6 +132,28 @@ class OrderStatusesIT {
   @AfterEach
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
+    // A status change schedules the customer's email, which runs on its own thread and may add a
+    // guest link while this cleanup runs: drop tasks not yet picked and wait for picked ones,
+    // whose row goes only once their transaction has committed.
+    List<String> orderTasks =
+        jdbc
+            .sql("select id from orders where tenant_id in (:ids)")
+            .param("ids", ids)
+            .query(UUID.class)
+            .list()
+            .stream()
+            .map(order -> "%s%%".formatted(order))
+            .toList();
+    for (String task : orderTasks) {
+      Awaitility.await()
+          .atMost(Duration.ofSeconds(30))
+          .until(() -> {
+            jdbc.sql("delete from scheduled_tasks where task_instance like :task and not picked")
+                .param("task", task)
+                .update();
+            return remainingTasks(task) == 0;
+          });
+    }
     for (String table : TABLES) {
       schemaOwner
           .jdbc()
@@ -138,6 +162,13 @@ class OrderStatusesIT {
           .update();
     }
     schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+  }
+
+  private long remainingTasks(String task) {
+    return jdbc.sql("select count(*) from scheduled_tasks where task_instance like :task")
+        .param("task", task)
+        .query(Long.class)
+        .single();
   }
 
   @Test

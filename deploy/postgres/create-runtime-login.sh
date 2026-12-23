@@ -3,6 +3,8 @@
 # already exists. The PostgreSQL image runs this once, when the database volume is first created;
 # run it by hand to add the login to an existing database or to change its password:
 #   docker compose exec postgres sh /docker-entrypoint-initdb.d/10-create-runtime-login.sh
+# On a managed cluster (production), the database-setup service runs it with the cluster's address:
+#   docker compose run --rm database-setup
 #
 # POSTGRES_USER owns the schema and runs the migrations. APP_DB_USERNAME gets no rights here: the
 # Flyway migration V24 grants it read and write access to the tables and nothing more, and V513

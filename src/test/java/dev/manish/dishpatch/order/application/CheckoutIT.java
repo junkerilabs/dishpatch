@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.location.domain.Location;
@@ -57,7 +58,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Checkout against the real schema (KAN-193): the order, its lines, its first status and its coupon
  * use are written together with price snapshots; a retry with the same key places nothing new; and
  * concurrent orders against one coupon place no more orders than it has uses, the rest rolling back
- * whole.
+ * whole. Retries sent at the same moment with one key also place one order, and another tenant
+ * cannot order from this tenant's location.
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
@@ -138,12 +140,13 @@ class CheckoutIT {
     assertThat(again.detail().order().id()).isEqualTo(orderId);
     assertThat(count("orders")).isOne();
     // Two burgers at 9.50 and a cola at 2.50 make 21.50; the coupon takes 2.00; tax is 8% of
-    // 19.50, 1.56; the service fee is 1.00; the tip is 3.00; so the total is 25.06.
+    // 19.50, 1.56; the restaurant's service fee is 1.00; the tip is 3.00; that is 25.06, and the
+    // customer pays the $1.00 Dishpatch fee on top (option 2, KAN-230), so the total is 26.06.
     assertThat(
             jdbc.sql(
                     """
                     select subtotal, discount, tax, service_fee, tip, total, order_number,
-                           coupon_code
+                           coupon_code, online_ordering_fee, dishpatch_fee, fee_payer
                     from orders where id = ?
                     """)
                 .param(orderId)
@@ -156,9 +159,23 @@ class CheckoutIT {
                         rs.getBigDecimal("tip").toPlainString(),
                         rs.getBigDecimal("total").toPlainString(),
                         rs.getString("order_number"),
-                        rs.getString("coupon_code")))
+                        rs.getString("coupon_code"),
+                        rs.getBigDecimal("online_ordering_fee").toPlainString(),
+                        rs.getBigDecimal("dishpatch_fee").toPlainString(),
+                        rs.getString("fee_payer")))
                 .single())
-        .containsExactly("21.50", "2.00", "1.56", "1.00", "3.00", "25.06", "MS-1", code);
+        .containsExactly(
+            "21.50",
+            "2.00",
+            "1.56",
+            "1.00",
+            "3.00",
+            "26.06",
+            "MS-1",
+            code,
+            "1.00",
+            "1.00",
+            "CUSTOMER_PLATFORM_FEE");
     assertThat(
             jdbc.sql(
                     """
@@ -231,6 +248,61 @@ class CheckoutIT {
     }
   }
 
+  @Test
+  void concurrentRetries_withOneKey_placeOneOrder_andReplayItToTheRest() throws Exception {
+    int retries = 4;
+    OrderCustomer guest = guest();
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(retries);
+    try {
+      List<Future<Placed>> results = new ArrayList<>();
+      for (int i = 0; i < retries; i++) {
+        results.add(
+            pool.submit(() -> {
+              start.await();
+              return inOwner(() -> checkout.place(order(null), guest, "key-retry"));
+            }));
+      }
+      start.countDown();
+      List<Placed> placed = new ArrayList<>();
+      for (Future<Placed> result : results) {
+        placed.add(result.get());
+      }
+
+      assertThat(placed)
+          .extracting(p -> p.detail().order().id())
+          .containsOnly(placed.getFirst().detail().order().id());
+      assertThat(placed).filteredOn(p -> !p.replayed()).hasSize(1);
+      assertThat(count("orders")).isOne();
+      assertThat(count("order_status_history")).isOne();
+      assertThat(count("idempotency_keys")).isOne();
+      assertThat(placed.getFirst().detail().order().orderNumber()).isEqualTo("MS-1");
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  void anotherTenant_cannotOrderFromThisTenantsLocation_andWritesNothing() {
+    assertThatExceptionOfType(DomainException.class)
+        .isThrownBy(() ->
+            TwoTenants.as(
+                tenants.other(),
+                () ->
+                    transaction.execute(
+                        status -> checkout.place(order(null), guest(), "key-eve"))));
+
+    assertThat(count("orders")).isZero();
+    assertThat(count("order_status_history")).isZero();
+    assertThat(count("idempotency_keys")).isZero();
+    assertThat(
+            jdbc.sql("select count(*) from orders where tenant_id = ?")
+                .param(tenants.other().getId())
+                .query(Long.class)
+                .single())
+        .isZero();
+  }
+
   private PlaceOrder order(String couponCode) {
     return new PlaceOrder(
         new Cart(
@@ -244,7 +316,9 @@ class CheckoutIT {
         new BigDecimal("3.00"),
         Optional.ofNullable(couponCode),
         "",
-        null);
+        null,
+        null,
+        0);
   }
 
   private static OrderCustomer guest() {

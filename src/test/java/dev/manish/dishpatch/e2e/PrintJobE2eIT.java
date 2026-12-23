@@ -94,6 +94,12 @@ class PrintJobE2eIT extends ApiE2eTest {
             .getPath();
 
     staff.post("%s/test-print".formatted(printer), null).expectStatus().isForbidden();
+    // A printer prints test pages only once claimed with the code it printed (KAN-269).
+    manager.post("%s/test-print".formatted(printer), null).expectStatus().isEqualTo(409);
+    JdbcClient.create(dataSource)
+        .sql("update printers set claimed_at = now() where id = :id")
+        .param("id", UUID.fromString(printer.substring(printer.lastIndexOf('/') + 1)))
+        .update();
     manager.post("%s/test-print".formatted(printer), null).expectStatus().isAccepted();
     manager
         .post("%s/printers/%s/test-print".formatted(location, UUID.randomUUID()), null)

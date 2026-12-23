@@ -76,12 +76,15 @@ class OperatorRepositoriesIT {
     Operator saved =
         save(
             new Operator(
-                "%s ".formatted(email.toUpperCase(Locale.ROOT)), OPERATOR_PASSWORD_HASH, " Olga "));
+                "%s ".formatted(email.toUpperCase(Locale.ROOT)),
+                OPERATOR_PASSWORD_HASH,
+                " Olga ",
+                OperatorRole.ADMIN));
 
     Operator found = operators.findByEmail(email).orElseThrow();
     assertThat(found.getId()).isEqualTo(saved.getId());
     assertThat(found.getName()).isEqualTo("Olga");
-    assertThat(found.getRole()).isEqualTo(OperatorRole.OPERATOR);
+    assertThat(found.getRole()).isEqualTo(OperatorRole.ADMIN);
     assertThat(found.getStatus()).isEqualTo(UserStatus.ACTIVE);
     assertThat(found.getFailedLoginCount()).isZero();
     assertThat(found.getLockedUntil()).isEmpty();
@@ -92,7 +95,8 @@ class OperatorRepositoriesIT {
 
   @Test
   void operator_changesAreSavedWithNextVersion() {
-    Operator saved = save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga"));
+    Operator saved =
+        save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga", OperatorRole.ADMIN));
     String newHash = "{noop}%s".formatted(TestData.password());
 
     transaction.executeWithoutResult(status -> {
@@ -116,10 +120,12 @@ class OperatorRepositoriesIT {
   @Test
   void operator_takenEmailOrUnknownRole_isRefused() {
     String email = TestData.email();
-    save(new Operator(email, OPERATOR_PASSWORD_HASH, "Olga"));
+    save(new Operator(email, OPERATOR_PASSWORD_HASH, "Olga", OperatorRole.ADMIN));
 
-    assertThatThrownBy(
-            () -> save(new Operator(email.toUpperCase(), OPERATOR_PASSWORD_HASH, "Other")))
+    assertThatThrownBy(() ->
+            save(
+                new Operator(
+                    email.toUpperCase(), OPERATOR_PASSWORD_HASH, "Other", OperatorRole.ADMIN)))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("uq_platform_operators_email");
     assertThatThrownBy(() ->
@@ -136,17 +142,22 @@ class OperatorRepositoriesIT {
 
   @Test
   void refreshTokens_areFoundByHashAndRevokedByFamilyOrOperator() {
-    Operator operator = save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga"));
+    Operator operator =
+        save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga", OperatorRole.ADMIN));
     UUID family = UUID.randomUUID();
     String first = TestData.hex(64);
     String second = TestData.hex(64);
     String other = TestData.hex(64);
     transaction.executeWithoutResult(status -> {
-      tokens.save(new OperatorRefreshToken(operator.getId(), family, first, NOW.plusSeconds(60)));
-      tokens.save(new OperatorRefreshToken(operator.getId(), family, second, NOW.plusSeconds(60)));
       tokens.save(
           new OperatorRefreshToken(
-              operator.getId(), UUID.randomUUID(), other, NOW.plusSeconds(60)));
+              operator.getId(), family, first, NOW.plusSeconds(60), true, NOW));
+      tokens.save(
+          new OperatorRefreshToken(
+              operator.getId(), family, second, NOW.plusSeconds(60), true, NOW));
+      tokens.save(
+          new OperatorRefreshToken(
+              operator.getId(), UUID.randomUUID(), other, NOW.plusSeconds(60), true, NOW));
     });
 
     transaction.executeWithoutResult(status -> {
@@ -174,14 +185,16 @@ class OperatorRepositoriesIT {
 
   @Test
   void expiredOperatorTokens_areRemovedByTheNightlyCleanup() {
-    Operator operator = save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga"));
+    Operator operator =
+        save(new Operator(TestData.email(), OPERATOR_PASSWORD_HASH, "Olga", OperatorRole.ADMIN));
     String expired = TestData.hex(64);
     String live = TestData.hex(64);
     transaction.executeWithoutResult(status -> {
-      tokens.save(new OperatorRefreshToken(operator.getId(), UUID.randomUUID(), expired, NOW));
+      tokens.save(
+          new OperatorRefreshToken(operator.getId(), UUID.randomUUID(), expired, NOW, true, NOW));
       tokens.save(
           new OperatorRefreshToken(
-              operator.getId(), UUID.randomUUID(), live, NOW.plusSeconds(3600)));
+              operator.getId(), UUID.randomUUID(), live, NOW.plusSeconds(3600), true, NOW));
     });
 
     expiredTokens.removeExpiredBefore(NOW.plusSeconds(1));

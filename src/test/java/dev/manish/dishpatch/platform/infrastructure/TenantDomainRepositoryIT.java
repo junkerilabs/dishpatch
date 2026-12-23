@@ -22,11 +22,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Maps {@link TenantDomain} and proves the constraints of {@code tenant_domains}. Each test runs in
- * a transaction that is rolled back.
+ * a transaction that is rolled back, except the tenant-delete test, which commits and then deletes
+ * as the schema owner (the delete itself removes its rows).
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
@@ -133,6 +135,11 @@ class TenantDomainRepositoryIT {
   @Test
   void deleteTenant_withDomains_removesTheDomains() {
     insertDomain("order.pastaplace.com");
+    // Commit first, then delete outside the test transaction: the schema owner deletes on
+    // another connection, which cannot see this test's uncommitted tenant or domain, so an
+    // in-transaction delete would remove nothing and prove nothing about the cascade.
+    TestTransaction.flagForCommit();
+    TestTransaction.end();
 
     schemaOwner
         .jdbc()

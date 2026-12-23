@@ -1,0 +1,37 @@
+package dev.manish.dishpatch.payment.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.manish.dishpatch.payment.infrastructure.StripePaymentMethodDomains;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.web.StorefrontHosts;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** Every storefront host of the restaurant is registered on its account (KAN-232). */
+class PaymentDomainRegistrationTest {
+
+  private final StorefrontHosts domains = mock(StorefrontHosts.class);
+  private final StripePaymentMethodDomains stripe = mock(StripePaymentMethodDomains.class);
+  private final PaymentDomainRegistration registration =
+      new PaymentDomainRegistration(domains, stripe);
+
+  @Test
+  void registersEachHost_andCountsTheOnesStripeAccepted() {
+    UUID tenant = UUID.randomUUID();
+    when(domains.hosts(tenant)).thenReturn(List.of("order.pasta.example", "pasta.example"));
+    when(stripe.register("acct_1", "order.pasta.example")).thenReturn(true);
+    when(stripe.register("acct_1", "pasta.example")).thenReturn(false);
+
+    try (TenantContext.Scope scope = TenantContext.open(tenant)) {
+      assertThat(registration.register("acct_1")).isOne();
+    }
+
+    verify(stripe).register("acct_1", "order.pasta.example");
+    verify(stripe).register("acct_1", "pasta.example");
+  }
+}

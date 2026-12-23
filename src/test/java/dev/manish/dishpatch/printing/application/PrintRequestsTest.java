@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
@@ -23,6 +24,8 @@ import dev.manish.dishpatch.printing.domain.PrintOptions;
 import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
+import dev.manish.dishpatch.printing.domain.PrintingErrorCode;
+import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -180,8 +183,7 @@ class PrintRequestsTest {
 
     requests.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF);
 
-    PrintTask task =
-        scheduled("reprint:%s:CUSTOMER_RECEIPT:%d".formatted(ORDER, NOW.toEpochMilli()));
+    PrintTask task = scheduled("reprint:%s:CUSTOMER_RECEIPT:".formatted(ORDER));
     assertThat(task.reason()).isEqualTo(PrintReason.REPRINT);
     assertThat(task.document()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
     assertThat(task.requestedBy()).isEqualTo(STAFF);
@@ -222,14 +224,63 @@ class PrintRequestsTest {
   }
 
   @Test
-  void testPrint_onPrinterAtTheLocation_schedulesTestPageAndAuditsIt() {
+  void testPrint_onUnclaimedPrinter_isRefused_andSchedulesNothing() {
     UUID printerId = UUID.randomUUID();
     given(printers.findByIdAndLocationId(printerId, LOCATION))
         .willReturn(Optional.of(new Printer(LOCATION, "CPU1", "Kitchen", PrinterRole.KITCHEN)));
 
+    assertThatThrownBy(() -> requests.testPrint(LOCATION, printerId, STAFF))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PrintingErrorCode.PRINTER_NOT_CLAIMED));
+    verifyNoInteractions(scheduler);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void testPrint_twiceInTheSameMillisecond_schedulesTwoTasks() {
+    UUID printerId = UUID.randomUUID();
+    given(printers.findByIdAndLocationId(printerId, LOCATION))
+        .willReturn(
+            Optional.of(
+                TestPrinters.claimed(
+                    new Printer(LOCATION, "CPU1", "Kitchen", PrinterRole.KITCHEN))));
+
+    requests.testPrint(LOCATION, printerId, STAFF);
     requests.testPrint(LOCATION, printerId, STAFF);
 
-    PrintTask task = scheduled("test:%s:%d".formatted(printerId, NOW.toEpochMilli()));
+    ArgumentCaptor<SchedulableInstance<PrintTask>> captor =
+        ArgumentCaptor.forClass(SchedulableInstance.class);
+    verify(scheduler, times(2)).scheduleIfNotExists(captor.capture());
+    assertThat(captor.getAllValues())
+        .extracting(SchedulableInstance::getId)
+        .doesNotHaveDuplicates();
+  }
+
+  @Test
+  void printClaimCode_schedulesTheClaimCodeTaskForThePrinter() {
+    UUID printerId = UUID.randomUUID();
+
+    requests.printClaimCode(LOCATION, printerId, STAFF);
+
+    PrintTask task = scheduled("claim:%s:".formatted(printerId));
+    assertThat(task.reason()).isEqualTo(PrintReason.CLAIM_CODE);
+    assertThat(task.printerId()).isEqualTo(printerId);
+    assertThat(task.requestedBy()).isEqualTo(STAFF);
+  }
+
+  @Test
+  void testPrint_onPrinterAtTheLocation_schedulesTestPageAndAuditsIt() {
+    UUID printerId = UUID.randomUUID();
+    given(printers.findByIdAndLocationId(printerId, LOCATION))
+        .willReturn(
+            Optional.of(
+                TestPrinters.claimed(
+                    new Printer(LOCATION, "CPU1", "Kitchen", PrinterRole.KITCHEN))));
+
+    requests.testPrint(LOCATION, printerId, STAFF);
+
+    PrintTask task = scheduled("test:%s:".formatted(printerId));
     assertThat(task.reason()).isEqualTo(PrintReason.TEST);
     assertThat(task.document()).isEqualTo(PrintDocument.TEST_PAGE);
     assertThat(task.printerId()).isEqualTo(printerId);
@@ -263,13 +314,23 @@ class PrintRequestsTest {
     given(settings.current(LOCATION)).willReturn(options);
   }
 
+  /**
+   * The one task scheduled. A task asked for by a person ends in a random UUID, so two asked for in
+   * the same millisecond are still two tasks (KAN-271).
+   */
   @SuppressWarnings("unchecked")
-  private PrintTask scheduled(String instanceId) {
+  private PrintTask scheduled(String instanceIdPrefix) {
     ArgumentCaptor<SchedulableInstance<PrintTask>> captor =
         ArgumentCaptor.forClass(SchedulableInstance.class);
     verify(scheduler).scheduleIfNotExists(captor.capture());
     SchedulableInstance<PrintTask> instance = captor.getValue();
-    assertThat(instance.getId()).isEqualTo(instanceId);
+    if (instanceIdPrefix.endsWith(":")) {
+      assertThat(instance.getId()).startsWith(instanceIdPrefix);
+      assertThat(UUID.fromString(instance.getId().substring(instanceIdPrefix.length())))
+          .isNotNull();
+    } else {
+      assertThat(instance.getId()).isEqualTo(instanceIdPrefix);
+    }
     assertThat(instance.getNextExecutionTime(NOW)).isEqualTo(NOW);
     return instance.getTaskInstance().getData();
   }
