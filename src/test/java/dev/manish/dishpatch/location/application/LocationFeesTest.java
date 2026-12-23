@@ -46,6 +46,8 @@ import java.util.UUID;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionCallback;
@@ -190,6 +192,27 @@ class LocationFeesTest {
     assertThat(orderFees.breakdown().dishpatchFee()).isEqualTo(usd("1.00"));
     assertThat(orderFees.breakdown().processing().rate()).isEqualByComparingTo("0.029");
     assertThat(orderFees.planId()).contains(plan);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = SubscriptionStatus.class,
+      names = {"PAUSED", "CANCELED"})
+  @SuppressWarnings("try")
+  void aPausedOrEndedPlan_isNotKeptOnTheOrder(SubscriptionStatus status) {
+    LocationSubscription subscription = mock(LocationSubscription.class);
+    when(subscription.getBilling())
+        .thenReturn(new Billing(UUID.randomUUID(), status, null, null, null));
+    when(subscriptions.findByLocationId(LOCATION)).thenReturn(Optional.of(subscription));
+    when(schedules.dishpatchFee(TENANT, LOCATION, usd("20.00"), usd("25.60"), true, NOW))
+        .thenReturn(DishpatchFee.of(usd("1.00")));
+
+    OrderFees orderFees;
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true);
+    }
+
+    assertThat(orderFees.planId()).isEmpty();
   }
 
   @Test

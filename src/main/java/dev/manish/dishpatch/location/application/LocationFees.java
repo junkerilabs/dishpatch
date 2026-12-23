@@ -3,6 +3,8 @@ package dev.manish.dishpatch.location.application;
 import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.domain.LocationSubscription;
+import dev.manish.dishpatch.location.domain.SubscriptionStatus;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
@@ -24,7 +26,9 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
@@ -48,6 +52,12 @@ public class LocationFees implements LocationOrderFees {
   static final String AUDIT_TARGET = "location_fee_payer";
 
   private final LocationRepository locations;
+
+  /** Billing states whose plan still applies to new orders; a paused or ended plan doesn't. */
+  private static final Set<SubscriptionStatus> PLAN_IN_FORCE =
+      EnumSet.of(
+          SubscriptionStatus.TRIALING, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE);
+
   private final LocationSubscriptionRepository subscriptions;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
@@ -164,7 +174,9 @@ public class LocationFees implements LocationOrderFees {
         ServiceFees.calculate(location.getFeePayer(), fee, rate, baseTotal),
         subscriptions
             .findByLocationId(locationId)
-            .map(subscription -> subscription.getBilling().planId()));
+            .map(LocationSubscription::getBilling)
+            .filter(billing -> PLAN_IN_FORCE.contains(billing.status()))
+            .map(LocationSubscription.Billing::planId));
   }
 
   private FeeSetting setting(Location location) {
