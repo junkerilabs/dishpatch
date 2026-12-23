@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.stripe.model.Refund;
+import dev.manish.dishpatch.payment.domain.DisputeStatus;
 import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import java.time.Instant;
+import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -49,15 +52,56 @@ class StripeEventsTest {
   }
 
   @Test
-  void disputes_nameTheDisputedIntentAndReason() {
-    assertThat(
+  void disputeEvents_readTheDisputeAtEachStage() {
+    String dispute =
+        """
+        {"id":"dp_1","object":"dispute","payment_intent":"pi_1","charge":"ch_1","amount":4000,\
+        "currency":"usd","reason":"fraudulent","status":"%s",\
+        "evidence_details":{"due_by":1805212800}}\
+        """;
+
+    for (String type :
+        List.of("charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed")) {
+      assertThat(events.read(type, payload(dispute.formatted("lost"))))
+          .isEqualTo(
+              new StripeEvents.Data.DisputeUpdate(
+                  new ReportedDispute(
+                      "dp_1",
+                      "pi_1",
+                      "ch_1",
+                      4000,
+                      Currency.getInstance("USD"),
+                      "fraudulent",
+                      DisputeStatus.LOST,
+                      Optional.of(Instant.ofEpochSecond(1_805_212_800L)))));
+    }
+    assertThat(events.read("charge.dispute.created", payload(dispute.formatted("needs_response"))))
+        .isInstanceOfSatisfying(
+            StripeEvents.Data.DisputeUpdate.class,
+            update ->
+                assertThat(update.dispute().status()).isEqualTo(DisputeStatus.NEEDS_RESPONSE));
+  }
+
+  @Test
+  void disputesMissingTheirChargeOrWithAnUnknownStatus_cannotBeRead() {
+    assertThatThrownBy(() ->
             events.read(
-                "charge.dispute.created",
+                "charge.dispute.closed",
                 payload(
                     """
-                    {"id":"dp_1","object":"dispute","payment_intent":"pi_1","reason":"fraudulent"}\
+                    {"id":"dp_1","object":"dispute","payment_intent":"pi_1","amount":4000,\
+                    "currency":"usd","status":"lost"}\
                     """)))
-        .isEqualTo(new StripeEvents.Data.DisputeOpened("pi_1", "dp_1", "fraudulent"));
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            events.read(
+                "charge.dispute.closed",
+                payload(
+                    """
+                    {"id":"dp_1","object":"dispute","payment_intent":"pi_1","charge":"ch_1",\
+                    "amount":4000,"currency":"usd","status":"made_up"}\
+                    """)))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
