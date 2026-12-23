@@ -307,6 +307,38 @@ class PaymentIntentsTest {
   }
 
   @Test
+  void aGuest_paysOnlyForTheOrderTheirLinkOpens_andNeverForCustomersOrders() {
+    when(orders.find(orderId))
+        .thenReturn(
+            Optional.of(
+                new PayableOrder(
+                    orderId,
+                    locationId,
+                    "MS-1",
+                    Optional.empty(),
+                    OrderStatus.PENDING,
+                    true,
+                    true,
+                    TOTAL)));
+
+    assertRefused(new Payer.Guest(UUID.randomUUID()), OrderErrorCode.ORDER_NOT_FOUND);
+    assertThat(new Payer.Guest(orderId).mayPayFor(payable(OrderStatus.PENDING))).isFalse();
+    assertThat(
+            new Payer.Guest(orderId)
+                .mayPayFor(
+                    new PayableOrder(
+                        orderId,
+                        locationId,
+                        "MS-1",
+                        Optional.empty(),
+                        OrderStatus.PENDING,
+                        true,
+                        true,
+                        TOTAL)))
+        .isTrue();
+  }
+
+  @Test
   void cashCancelledAndPaidOrders_takeNoCardPayment() {
     order(OrderStatus.PENDING, false, true);
     assertRefused(customer, PaymentErrorCode.PAYMENT_NOT_NEEDED);
