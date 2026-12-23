@@ -31,6 +31,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Disabled accounts can't sign in or use a token they still hold | `SignInIT.login_disabledUser_isRefused`, `ProfileIT.disabledAccount_cannotReadItsProfile` | Met |
 | Platform operators sign in with a second factor | `OperatorSignInIT`, `OperatorSignInE2eIT`, `AuthorizationMatrixIT` (KAN-199) | Met |
 | Spending an operator second-step credential and starting the session are atomic, recovery codes can be regenerated with a fresh code, and operator lifecycle controls (password change/reset, disable, revoke sessions, unlock) are audited and never bypass the second factor | `OperatorSignInIT.recover_completionRefused_*`, `OperatorSignInIT.regenerateRecoveryCodes_*`, `OperatorSignInIT.lifecycle_*`, `OperatorSignInIT.changeOwnPassword_*`, `OperatorSignInE2eIT` (KAN-247, KAN-248) | Met |
+| An operator password-step token belongs to one sign-in attempt, is spent once, expires in 2 minutes, and a full operator token cannot use the second-step endpoints; enrolment starts/restarts are audited, pending secrets expire and restarts are limited | `OperatorSignInIT.passwordStepToken_*`, `OperatorSignInIT.fullOperatorToken_*`, `OperatorSignInIT.enrolment_*`, `OperatorSignInE2eIT` (KAN-245, KAN-246) | Met |
 | Restaurant owners and staff can turn on a second factor | KAN-182 | After launch |
 
 ## Sessions and tokens

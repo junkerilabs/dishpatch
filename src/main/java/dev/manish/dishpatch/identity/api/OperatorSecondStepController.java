@@ -1,11 +1,13 @@
 package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.api.SignInController.TokenResponse;
-import dev.manish.dishpatch.identity.application.OperatorAuthenticators.Enrolment;
 import dev.manish.dishpatch.identity.application.OperatorSignInService;
 import dev.manish.dishpatch.identity.application.OperatorSignInService.ConfirmedSignIn;
+import dev.manish.dishpatch.identity.application.OperatorSignInService.EnrolmentStep;
 import dev.manish.dishpatch.identity.application.OperatorSignInService.RecoveredSignIn;
 import dev.manish.dishpatch.identity.application.SignInService.SignIn;
+import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.IssuedAccessToken;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -56,7 +58,7 @@ public class OperatorSecondStepController {
    * @return the secret, its otpauth link and the link as a QR code
    */
   @PostMapping(SECOND_STEP_PATH + "/enrolment")
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize("isAuthenticated() and !hasRole('OPERATOR')")
   @Operation(
       operationId = "startOperatorAuthenticatorSetup",
       summary = "Start setting up an operator's authenticator app")
@@ -69,11 +71,17 @@ public class OperatorSecondStepController {
               schema = @Schema(implementation = EnrolmentResponse.class)))
   @RateLimitedResponse
   public ResponseEntity<EnrolmentResponse> startEnrolment(@AuthenticationPrincipal Jwt token) {
-    Enrolment enrolment = signIns.startEnrolment(operatorId(token));
+    EnrolmentStep started = signIns.startEnrolment(operatorId(token), stepId(token));
+    var enrolment = started.enrolment();
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
         .body(
-            new EnrolmentResponse(enrolment.secret(), enrolment.otpauthUri(), enrolment.qrCode()));
+            new EnrolmentResponse(
+                enrolment.secret(),
+                enrolment.otpauthUri(),
+                enrolment.qrCode(),
+                started.accessToken().value(),
+                started.accessToken().expiresAt()));
   }
 
   /**
@@ -84,7 +92,7 @@ public class OperatorSecondStepController {
    * @return the access token and the recovery codes, with the refresh token in a cookie
    */
   @PostMapping(SECOND_STEP_PATH + "/enrolment/confirm")
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize("isAuthenticated() and !hasRole('OPERATOR')")
   @Operation(
       operationId = "confirmOperatorAuthenticatorSetup",
       summary = "Confirm an operator's new authenticator app and finish signing in")
@@ -95,7 +103,8 @@ public class OperatorSecondStepController {
   @RateLimitedResponse
   public ResponseEntity<ConfirmedResponse> confirmEnrolment(
       @AuthenticationPrincipal Jwt token, @Valid @RequestBody CodeRequest request) {
-    ConfirmedSignIn confirmed = signIns.confirmEnrolment(operatorId(token), request.code());
+    ConfirmedSignIn confirmed =
+        signIns.confirmEnrolment(operatorId(token), stepId(token), request.code());
     SignIn signIn = confirmed.signIn();
     return session(
         signIn,
@@ -114,7 +123,7 @@ public class OperatorSecondStepController {
    * @return the access token, with the refresh token in a cookie
    */
   @PostMapping(SECOND_STEP_PATH + "/verify")
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize("isAuthenticated() and !hasRole('OPERATOR')")
   @Operation(
       operationId = "verifyOperatorCode",
       summary = "Check an operator's authenticator code and finish signing in")
@@ -126,7 +135,7 @@ public class OperatorSecondStepController {
   public ResponseEntity<TokenResponse> verify(
       @AuthenticationPrincipal Jwt token, @Valid @RequestBody CodeRequest request) {
     return SessionResponses.session(
-        signIns.verify(operatorId(token), request.code()),
+        signIns.verify(operatorId(token), stepId(token), request.code()),
         OperatorSignInController.REFRESH_COOKIE_KEY,
         OperatorSignInController.AUTH_PATH);
   }
@@ -164,7 +173,7 @@ public class OperatorSecondStepController {
    * @return the access token and how many recovery codes are left, with the refresh cookie
    */
   @PostMapping(SECOND_STEP_PATH + "/recovery")
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize("isAuthenticated() and !hasRole('OPERATOR')")
   @Operation(
       operationId = "recoverOperatorSignIn",
       summary = "Finish an operator's sign-in with a recovery code")
@@ -175,7 +184,7 @@ public class OperatorSecondStepController {
   @RateLimitedResponse
   public ResponseEntity<RecoveredResponse> recover(
       @AuthenticationPrincipal Jwt token, @Valid @RequestBody RecoveryCodeRequest request) {
-    RecoveredSignIn recovered = signIns.recover(operatorId(token), request.code());
+    RecoveredSignIn recovered = signIns.recover(operatorId(token), stepId(token), request.code());
     SignIn signIn = recovered.signIn();
     return session(
         signIn,
@@ -219,6 +228,19 @@ public class OperatorSecondStepController {
   }
 
   /**
+   * The sign-in attempt a password-step token belongs to, from its {@code jti} claim (KAN-245). A
+   * token without one was not issued for a second step and is refused like a spent one.
+   */
+  private static UUID stepId(Jwt token) {
+    try {
+      return UUID.fromString(token.getId());
+    } catch (RuntimeException e) {
+      throw new DomainException(
+          IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
+    }
+  }
+
+  /**
    * A code from an authenticator app.
    *
    * @param code six digits
@@ -250,8 +272,16 @@ public class OperatorSecondStepController {
    * @param secret the shared secret in Base32, for typing in by hand
    * @param otpauthUri the otpauth link the QR code holds
    * @param qrCode the QR code, a PNG data URL
+   * @param accessToken the fresh password-step token for the confirmation; the presented token was
+   *     spent starting enrolment (KAN-245)
+   * @param accessTokenExpiresAt when that token stops working
    */
-  public record EnrolmentResponse(String secret, String otpauthUri, String qrCode) {
+  public record EnrolmentResponse(
+      String secret,
+      String otpauthUri,
+      String qrCode,
+      String accessToken,
+      Instant accessTokenExpiresAt) {
 
     @Override
     public String toString() {

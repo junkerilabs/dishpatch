@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.security;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -91,7 +93,7 @@ public final class AccessTokenIssuer {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), null);
+    return issue(audience, userId, tenantId, roles, List.of(), Extras.NONE);
   }
 
   /**
@@ -123,7 +125,7 @@ public final class AccessTokenIssuer {
         null,
         roles,
         OPERATOR_FACTORS,
-        Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"));
+        new Extras(Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null));
   }
 
   /**
@@ -132,10 +134,34 @@ public final class AccessTokenIssuer {
    * step's own endpoints.
    *
    * @param operatorId the operator whose password was right
+   * @param stepId the one sign-in attempt this token belongs to, named in its {@code jti} claim so
+   *     the attempt can be spent exactly once (KAN-245)
    * @return the signed token
    */
-  public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD), null);
+  public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId, UUID stepId) {
+    return issueForOperatorPasswordStep(
+        operatorId, stepId, properties.operatorPasswordStepTimeToLive());
+  }
+
+  /**
+   * Issues a password-step token that lasts as long as given, such as the one answered when
+   * authenticator set-up starts, which lives as long as the new secret can be confirmed (KAN-246).
+   *
+   * @param operatorId the operator whose password was right
+   * @param stepId the sign-in attempt the token belongs to, its {@code jti}
+   * @param timeToLive how long the token lasts
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperatorPasswordStep(
+      UUID operatorId, UUID stepId, Duration timeToLive) {
+    Objects.requireNonNull(stepId, "stepId");
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        List.of(),
+        List.of(AMR_PWD),
+        new Extras(null, stepId, Objects.requireNonNull(timeToLive, "timeToLive")));
   }
 
   /**
@@ -146,7 +172,7 @@ public final class AccessTokenIssuer {
    * @param tenantId the tenant, or {@code null} for an operator
    * @param roles the roles
    * @param factors how the caller proved who they are, or none for a tenant token
-   * @param codeEnteredAt when an operator last entered an authenticator code, or {@code null}
+   * @param extras the claims only some tokens carry
    * @return the signed token
    */
   private IssuedAccessToken issue(
@@ -155,10 +181,12 @@ public final class AccessTokenIssuer {
       UUID tenantId,
       Collection<String> roles,
       List<String> factors,
-      Instant codeEnteredAt) {
+      Extras extras) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
-    Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
+    Instant expiresAt =
+        issuedAt.plus(
+            extras.timeToLive() == null ? properties.timeToLive(audience) : extras.timeToLive());
     JwtClaimsSet.Builder claims =
         JwtClaimsSet.builder()
             .issuer(audience.issuer(properties.issuer()))
@@ -173,8 +201,11 @@ public final class AccessTokenIssuer {
     if (!factors.isEmpty()) {
       claims.claim(FACTORS_CLAIM, factors);
     }
-    if (codeEnteredAt != null) {
-      claims.claim(AUTH_TIME_CLAIM, codeEnteredAt.getEpochSecond());
+    if (extras.codeEnteredAt() != null) {
+      claims.claim(AUTH_TIME_CLAIM, extras.codeEnteredAt().getEpochSecond());
+    }
+    if (extras.stepId() != null) {
+      claims.id(extras.stepId().toString());
     }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =
@@ -183,5 +214,18 @@ public final class AccessTokenIssuer {
             .encode(JwtEncoderParameters.from(header, claims.build()))
             .getTokenValue();
     return new IssuedAccessToken(value, expiresAt);
+  }
+
+  /**
+   * The claims only some tokens carry.
+   *
+   * @param codeEnteredAt when an operator last entered an authenticator code (KAN-242)
+   * @param stepId the sign-in attempt a password-step token belongs to, its {@code jti} (KAN-245)
+   * @param timeToLive how long this token lasts, or {@code null} for the audience's lifetime
+   */
+  private record Extras(
+      @Nullable Instant codeEnteredAt, @Nullable UUID stepId, @Nullable Duration timeToLive) {
+
+    static final Extras NONE = new Extras(null, null, null);
   }
 }

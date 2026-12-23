@@ -4,6 +4,7 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
+import dev.manish.dishpatch.identity.infrastructure.OperatorPasswordStepRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -32,6 +33,7 @@ public class OperatorLifecycle {
   private final OperatorRepository operators;
   private final OperatorAuthenticators authenticators;
   private final OperatorRefreshTokens sessions;
+  private final OperatorPasswordStepRepository steps;
   private final OperatorLockouts lockouts;
   private final OperatorFailures failures;
   private final PasswordPolicy passwordPolicy;
@@ -45,6 +47,7 @@ public class OperatorLifecycle {
    * @param operators the operator table
    * @param authenticators operators' authenticator apps and recovery codes
    * @param sessions operator refresh tokens
+   * @param steps operators' password-step attempts
    * @param lockouts counts wrong codes
    * @param properties the operators' lockout limits
    * @param passwordPolicy the rules a new password must meet
@@ -58,6 +61,7 @@ public class OperatorLifecycle {
       OperatorRepository operators,
       OperatorAuthenticators authenticators,
       OperatorRefreshTokens sessions,
+      OperatorPasswordStepRepository steps,
       OperatorLockouts lockouts,
       OperatorSignInProperties properties,
       PasswordPolicy passwordPolicy,
@@ -68,6 +72,7 @@ public class OperatorLifecycle {
     this.operators = operators;
     this.authenticators = authenticators;
     this.sessions = sessions;
+    this.steps = steps;
     this.lockouts = lockouts;
     this.failures = new OperatorFailures(lockouts, properties, events, transactions, clock);
     this.passwordPolicy = passwordPolicy;
@@ -143,7 +148,7 @@ public class OperatorLifecycle {
               .findById(operatorId)
               .orElseThrow()
               .changePassword(passwordEncoder.encode(newPassword));
-          sessions.endAllSessions(operatorId);
+          endSessionsAndAttempts(operatorId);
           return true;
         });
     if (!Boolean.TRUE.equals(changed)) {
@@ -168,7 +173,7 @@ public class OperatorLifecycle {
     transactions.executeWithoutResult(status -> {
       Operator target = lockedTarget(operatorId);
       target.changePassword(passwordEncoder.encode(newPassword));
-      sessions.endAllSessions(operatorId);
+      endSessionsAndAttempts(operatorId);
     });
     audit("OPERATOR_PASSWORD_RESET", Outcome.SUCCESS, actorId, operatorId);
   }
@@ -185,7 +190,7 @@ public class OperatorLifecycle {
     requireOther(actorId, operatorId, "OPERATOR_DISABLED");
     transactions.executeWithoutResult(status -> {
       lockedTarget(operatorId).disable();
-      sessions.endAllSessions(operatorId);
+      endSessionsAndAttempts(operatorId);
     });
     audit("OPERATOR_DISABLED", Outcome.SUCCESS, actorId, operatorId);
   }
@@ -216,7 +221,7 @@ public class OperatorLifecycle {
     requireActiveActor(actorId);
     transactions.executeWithoutResult(status -> {
       lockedTarget(operatorId);
-      sessions.endAllSessions(operatorId);
+      endSessionsAndAttempts(operatorId);
     });
     audit("OPERATOR_SESSIONS_REVOKED", Outcome.SUCCESS, actorId, operatorId);
   }
@@ -238,6 +243,15 @@ public class OperatorLifecycle {
       lockouts.clear(operatorId);
     });
     audit("OPERATOR_UNLOCKED", Outcome.SUCCESS, actorId, operatorId);
+  }
+
+  /**
+   * Ends every session and every sign-in still between its password and its second step, so a
+   * password entered before the change cannot finish signing in afterwards.
+   */
+  private void endSessionsAndAttempts(UUID operatorId) {
+    sessions.endAllSessions(operatorId);
+    steps.spendAllForOperator(operatorId, clock.instant());
   }
 
   private Operator requireOperator(UUID operatorId) {

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.infrastructure.OperatorLockouts;
+import dev.manish.dishpatch.identity.infrastructure.OperatorPasswordStepRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRecoveryCodeRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRefreshTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
@@ -10,6 +11,7 @@ import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.AccessTokenProperties;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
@@ -112,6 +114,8 @@ public class SignInConfiguration {
    * @param accessTokens signs operator access tokens
    * @param sessions operator refresh tokens
    * @param authenticators operators' authenticator apps and recovery codes
+   * @param steps password-step attempts
+   * @param accessTokenProperties how long a password-step token lasts
    * @param events where audit events are published
    * @param transactions runs the writes after a sign-in
    * @return the use cases
@@ -126,6 +130,8 @@ public class SignInConfiguration {
       AccessTokenIssuer accessTokens,
       OperatorRefreshTokens sessions,
       OperatorAuthenticators authenticators,
+      OperatorPasswordStepRepository steps,
+      AccessTokenProperties accessTokenProperties,
       ApplicationEventPublisher events,
       TransactionTemplate transactions) {
     OperatorAccounts accounts = new OperatorAccounts(operators, CLOCK, transactions);
@@ -147,6 +153,8 @@ public class SignInConfiguration {
         accessTokens,
         sessions,
         authenticators,
+        steps,
+        accessTokenProperties,
         events,
         transactions,
         CLOCK);
@@ -158,6 +166,7 @@ public class SignInConfiguration {
    * @param operators the operator table
    * @param authenticators operators' authenticator apps and recovery codes
    * @param sessions operator refresh tokens
+   * @param steps operators' password-step attempts
    * @param lockouts counts wrong codes
    * @param properties the operators' lockout limits
    * @param passwordPolicy the rules a new password must meet
@@ -172,6 +181,7 @@ public class SignInConfiguration {
       OperatorRepository operators,
       OperatorAuthenticators authenticators,
       OperatorRefreshTokens sessions,
+      OperatorPasswordStepRepository steps,
       OperatorLockouts lockouts,
       OperatorSignInProperties properties,
       PasswordPolicy passwordPolicy,
@@ -182,6 +192,7 @@ public class SignInConfiguration {
         operators,
         authenticators,
         sessions,
+        steps,
         lockouts,
         properties,
         passwordPolicy,

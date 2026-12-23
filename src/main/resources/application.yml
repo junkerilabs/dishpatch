@@ -168,6 +168,8 @@ dishpatch:
       time-to-live: ${ACCESS_TOKEN_TTL:15m}
       # How long a platform operator's access token is valid (1m to 15m).
       operator-time-to-live: ${OPERATOR_ACCESS_TOKEN_TTL:5m}
+      # How long the token between an operator's password and second step is valid (30s to 5m).
+      operator-password-step-time-to-live: ${OPERATOR_PASSWORD_STEP_TTL:2m}
       # Signing secrets per audience, newest first, comma separated. No defaults: the application
       # does not start without them. Tests set throwaway values in src/test/resources/config.
       customer-keys: ${ACCESS_TOKEN_CUSTOMER_KEYS:}

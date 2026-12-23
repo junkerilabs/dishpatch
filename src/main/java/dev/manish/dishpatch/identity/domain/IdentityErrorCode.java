@@ -66,7 +66,10 @@ public enum IdentityErrorCode implements ErrorCode {
    * authenticator or password, disabling or unlocking themselves.
    */
   OPERATOR_SELF_ACTION_NOT_ALLOWED(
-      HttpStatus.FORBIDDEN, "Another operator must do this for your account");
+      HttpStatus.FORBIDDEN, "Another operator must do this for your account"),
+
+  /** An operator restarted authenticator enrolment too often (KAN-246). */
+  ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts");
 
   private final HttpStatus status;
   private final String title;

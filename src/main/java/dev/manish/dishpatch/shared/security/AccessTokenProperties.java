@@ -34,6 +34,9 @@ import org.springframework.validation.annotation.Validated;
  * @param operatorKeys signing secrets for platform operator tokens, newest first
  * @param operatorTimeToLive how long a platform operator's access token is valid, 5 minutes by
  *     default: operators can do the most, so a stolen token is useful for the least time
+ * @param operatorPasswordStepTimeToLive how long the token between an operator's password and
+ *     second step is valid, 2 minutes by default (KAN-245): it proves only the password, so it
+ *     lives just long enough to enter a code
  */
 @Validated
 @ConfigurationProperties("dishpatch.security.access-tokens")
@@ -45,7 +48,9 @@ public record AccessTokenProperties(
     @NotEmpty List<@NotBlank @Size(min = 32) String> staffKeys,
     @NotEmpty List<@NotBlank @Size(min = 32) String> operatorKeys,
     @NotNull @DurationMin(minutes = 1) @DurationMax(minutes = 15) @DefaultValue("5m")
-        Duration operatorTimeToLive) {
+        Duration operatorTimeToLive,
+    @NotNull @DurationMin(seconds = 30) @DurationMax(minutes = 5) @DefaultValue("2m")
+        Duration operatorPasswordStepTimeToLive) {
 
   /** Keeps the lists immutable and refuses a secret that two audiences share. */
   public AccessTokenProperties {
