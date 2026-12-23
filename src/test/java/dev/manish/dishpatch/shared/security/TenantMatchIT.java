@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import jakarta.annotation.security.PermitAll;
 import java.util.List;
 import java.util.UUID;
@@ -36,6 +37,7 @@ class TenantMatchIT {
   @Autowired private MockMvc mvc;
   @Autowired private AccessTokenIssuer accessTokens;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private JdbcClient jdbc;
   private UUID tenantId;
@@ -63,7 +65,9 @@ class TenantMatchIT {
 
   @AfterEach
   void removeTenants() {
-    jdbc.sql("delete from tenants where slug in (:slugs)")
+    schemaOwner
+        .jdbc()
+        .sql("delete from tenants where slug in (:slugs)")
         .param("slugs", List.of(slug, otherSlug))
         .update();
   }

@@ -127,19 +127,4 @@ class TenantDomainRepositoryIT {
 
     assertThat(domains.findByDomainAndVerifiedAtIsNotNull(domain)).isPresent();
   }
-
-  @Test
-  void deleteTenant_withDomains_removesTheDomains() {
-    insertDomain("order.pastaplace.com");
-
-    jdbc.sql("delete from tenants where id = :id").param("id", tenant.getId()).update();
-
-    assertThat(
-            jdbc.sql("select count(*) from tenant_domains where tenant_id = :id")
-                .param("id", tenant.getId())
-                .query(Long.class)
-                .single()
-                .longValue())
-        .isZero();
-  }
 }

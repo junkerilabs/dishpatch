@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.application;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.ClaimCodePage;
 import dev.manish.dishpatch.printing.domain.CustomerReceipt;
@@ -25,17 +26,27 @@ import dev.manish.dishpatch.printing.domain.ReceiptWriter;
 import dev.manish.dishpatch.printing.domain.TestPage;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,6 +60,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>A document goes to the printers whose role matches it: kitchen tickets to kitchen printers,
  * receipts to receipt printers. A location with no printer of that role prints it on all its
  * printers, so a one-printer counter still gets both.
+ *
+ * <p>Each printer gets its copies one after another, in order (kitchen ticket before receipt),
+ * while different printers print at the same time, so one slow or offline printer never holds up
+ * another (KAN-286). A printer known to be offline is recorded as not received without waiting on
+ * it. A task that waited too long is recorded as expired instead of printing late, and an automatic
+ * print for an order that was cancelled or finished meanwhile is skipped.
  */
 public class OrderPrinter {
 
@@ -62,12 +79,23 @@ public class OrderPrinter {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
+  /** How long an order's documents stay worth printing: a ticket half an hour late is noise. */
+  static final Duration ORDER_TASK_MAX_AGE = Duration.ofMinutes(30);
+
+  /** How long a test page or claim code stays worth printing: someone is waiting at the printer. */
+  static final Duration PRINTER_TASK_MAX_AGE = Duration.ofMinutes(5);
+
+  /** The order states an automatic print still makes sense in. */
+  private static final Set<OrderStatus> PRINTABLE =
+      EnumSet.of(OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PREPARING);
+
   private final OrderLookup orders;
   private final LocationProfiles locations;
   private final PrintSettings settings;
   private final PrinterRepository printers;
   private final PrintJobRepository jobs;
   private final PrinterBrokers brokers;
+  private final PrintingSettings printing;
   private final Clock clock;
   private final TransactionTemplate inTransaction;
   private final PasswordEncoder passwordEncoder;
@@ -81,6 +109,7 @@ public class OrderPrinter {
    * @param printers the printer table
    * @param jobs the print job history
    * @param brokers picks the broker for a location
+   * @param printing how long a silent printer takes to count as offline
    * @param clock the time source
    * @param transactions saves a new claim code in a transaction of its own
    * @param passwordEncoder hashes a new claim code before it is saved
@@ -92,6 +121,7 @@ public class OrderPrinter {
       PrinterRepository printers,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
+      PrintingSettings printing,
       Clock clock,
       PlatformTransactionManager transactions,
       PasswordEncoder passwordEncoder) {
@@ -101,6 +131,7 @@ public class OrderPrinter {
     this.printers = printers;
     this.jobs = jobs;
     this.brokers = brokers;
+    this.printing = printing;
     this.clock = clock;
     this.inTransaction = new TransactionTemplate(transactions);
     this.passwordEncoder = passwordEncoder;
@@ -125,38 +156,144 @@ public class OrderPrinter {
       return;
     }
     PrintOptions options = settings.current(task.locationId());
-    Sender sender = new Sender(broker.get(), taskId, task);
     if (task.reason() == PrintReason.CLAIM_CODE) {
+      if (isExpired(task)) {
+        // Not recorded, like every claim code print: the manager asks for a new code.
+        LOG.warn("Claim code task for location {} expired before it ran", task.locationId());
+        return;
+      }
       printClaimCode(broker.get(), task, options);
       return;
     }
+    List<Copy> copies = new ArrayList<>();
     if (task.reason() == PrintReason.TEST) {
       printers
           .findByIdAndLocationId(task.printerId(), task.locationId())
           .filter(Printer::isClaimed)
-          .ifPresent(printer -> sender.send(printer, testPage(location.get(), printer, options)));
+          .ifPresent(printer ->
+              copies.add(
+                  new Copy(
+                      printer,
+                      PrintDocument.TEST_PAGE,
+                      1,
+                      testPage(location.get(), printer, options))));
+    } else {
+      Optional<OrderView> order = orders.find(task.orderId());
+      if (order.isEmpty()) {
+        LOG.warn("Print task for order {} skipped: the order is gone", task.orderId());
+        return;
+      }
+      // A staff reprint is explicit, so it still runs for any order.
+      if (task.reason() == PrintReason.AUTOMATIC && !PRINTABLE.contains(order.get().status())) {
+        LOG.warn(
+            "Print task for order {} skipped: the order is {}",
+            task.orderId(),
+            order.get().status());
+        return;
+      }
+      copies.addAll(orderCopies(task, order.get(), location.get(), options));
+    }
+    Sender sender = new Sender(broker.get(), taskId, task);
+    if (isExpired(task)) {
+      LOG.warn(
+          "Print task for location {} expired before it ran (asked for at {}); {} copies recorded"
+              + " as expired",
+          task.locationId(),
+          task.requestedAt(),
+          copies.size());
+      copies.forEach(sender::expire);
       return;
     }
-    Optional<OrderView> order = orders.find(task.orderId());
-    if (order.isEmpty()) {
-      LOG.warn("Print task for order {} skipped: the order is gone", task.orderId());
-      return;
-    }
-    LocationProfile profile = location.get();
+    dispatch(sender, copies);
+  }
+
+  /** Every copy of every document an order task prints, in printing order. */
+  private List<Copy> orderCopies(
+      PrintTask task, OrderView order, LocationProfile profile, PrintOptions options) {
     PrintableOrder document =
-        OrderDocuments.from(
-            order.get(), profile.timeZone(), locale(profile), new DueTime.Unknown());
+        OrderDocuments.from(order, profile.timeZone(), locale(profile), new DueTime.Unknown());
     PrintableStore store = store(profile);
     List<Printer> available = printers.findAllByLocationIdAndClaimedAtIsNotNull(task.locationId());
+    List<Copy> copies = new ArrayList<>();
     for (PrintDocument kind : documents(task, options)) {
-      int copies = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
+      int count = task.reason() == PrintReason.REPRINT ? 1 : copies(kind, options);
+      List<byte[]> parts = render(kind, document, store, options);
       for (Printer printer : printersFor(kind, available)) {
-        for (int copy = 1; copy <= copies; copy++) {
-          sender.send(printer, kind, copy, render(kind, document, store, options));
+        for (int copy = 1; copy <= count; copy++) {
+          copies.add(new Copy(printer, kind, copy, parts));
         }
       }
     }
+    return copies;
   }
+
+  /** Whether the task waited longer than its kind allows; tasks stored without a time are fresh. */
+  private boolean isExpired(PrintTask task) {
+    if (task.requestedAt() == null) {
+      return false;
+    }
+    Duration maxAge =
+        task.reason() == PrintReason.TEST || task.reason() == PrintReason.CLAIM_CODE
+            ? PRINTER_TASK_MAX_AGE
+            : ORDER_TASK_MAX_AGE;
+    return task.requestedAt().plus(maxAge).isBefore(clock.instant());
+  }
+
+  /**
+   * Sends each printer's copies in order, and different printers at the same time on virtual
+   * threads, which carry the task's tenant and log fields. Each copy is recorded as it finishes, so
+   * a retry after a failure or an interruption resumes where this run stopped.
+   */
+  private static void dispatch(Sender sender, List<Copy> copies) {
+    Map<UUID, List<Copy>> byPrinter = new LinkedHashMap<>();
+    for (Copy copy : copies) {
+      byPrinter.computeIfAbsent(copy.printer().getId(), id -> new ArrayList<>()).add(copy);
+    }
+    if (byPrinter.size() <= 1) {
+      copies.forEach(sender::send);
+      return;
+    }
+    Optional<UUID> tenant = TenantContext.current();
+    Map<String, String> logFields = MDC.getCopyOfContextMap();
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<?>> running = new ArrayList<>();
+      for (List<Copy> forOnePrinter : byPrinter.values()) {
+        running.add(
+            threads.submit(
+                () -> inContext(tenant, logFields, () -> forOnePrinter.forEach(sender::send))));
+      }
+      try {
+        for (Future<?> printerRun : running) {
+          printerRun.get();
+        }
+      } catch (InterruptedException e) {
+        // Stops the other printers' sends too; each leaves its copy unfinished for the retry.
+        threads.shutdownNow();
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("Print task was interrupted while sending", e);
+      } catch (ExecutionException e) {
+        throw new IllegalStateException("Sending a print job failed", e.getCause());
+      }
+    }
+  }
+
+  // The tenant scope is only closed, never read, which javac's "try" lint reports.
+  @SuppressWarnings("try")
+  private static void inContext(
+      Optional<UUID> tenant, Map<String, String> logFields, Runnable action) {
+    if (logFields != null) {
+      MDC.setContextMap(logFields);
+    }
+    try (TenantContext.Scope scope =
+        tenant.isPresent() ? TenantContext.open(tenant.get()) : () -> {}) {
+      action.run();
+    } finally {
+      MDC.clear();
+    }
+  }
+
+  /** One copy of a document for one printer, in as many parts as the document takes. */
+  private record Copy(Printer printer, PrintDocument kind, int number, List<byte[]> parts) {}
 
   /** The documents a task prints: the one asked for, or each one the settings turn on. */
   private static List<PrintDocument> documents(PrintTask task, PrintOptions options) {
@@ -286,34 +423,43 @@ public class OrderPrinter {
       this.task = task;
     }
 
-    void send(Printer printer, List<byte[]> document) {
-      send(printer, PrintDocument.TEST_PAGE, 1, document);
+    /** Records a copy as expired, unless an earlier run already finished it. */
+    void expire(Copy copy) {
+      unfinished(copy)
+          .ifPresent(expired -> {
+            expired.finish(PrintOutcome.EXPIRED);
+            jobs.save(expired);
+          });
     }
 
-    void send(Printer printer, PrintDocument kind, int copy, List<byte[]> parts) {
+    void send(Copy copy) {
       Optional<PrintJob> earlier =
           jobs.findByTaskIdAndPrinterIdAndDocumentAndCopyNumber(
-              taskId, printer.getId(), kind, copy);
+              taskId, copy.printer().getId(), copy.kind(), copy.number());
       if (earlier.isPresent() && earlier.get().isFinished()) {
         return;
       }
       boolean resumed = earlier.isPresent();
-      PrintJob job =
-          earlier.orElseGet(() ->
-              jobs.save(
-                  new PrintJob(
-                      taskId,
-                      copy,
-                      task.orderId(),
-                      printer,
-                      kind,
-                      task.reason(),
-                      task.requestedBy())));
+      PrintJob job = earlier.orElseGet(() -> jobs.save(newJob(copy)));
+      Printer printer = copy.printer();
+      List<byte[]> parts = copy.parts();
+      if (isKnownOffline(printer)) {
+        // Waiting out every acknowledgement timeout would only hold up this printer's other copies.
+        LOG.warn("Printer {} is offline; recording the copy as not received", printer.getName());
+        job.finish(PrintOutcome.NOT_RECEIVED);
+        jobs.save(job);
+        return;
+      }
       PrintOutcome outcome = PrintOutcome.PRINTED;
       for (int part = 0; part < parts.size(); part++) {
         String ticketId =
             parts.size() == 1 ? job.getId().toString() : "%s-%d".formatted(job.getId(), part + 1);
         PrintOutcome sent = broker.print(printer.commandTopic(), ticketId, parts.get(part));
+        if (Thread.currentThread().isInterrupted()) {
+          // The wait was cut short, so how the copy ended is unknown. It stays unfinished, and the
+          // retry sends it again under the same ticket id, which the printer prints only once.
+          throw new IllegalStateException("Print task was interrupted while sending");
+        }
         // Sent again after a crash, a part the printer already printed comes back as discarded.
         if (resumed && sent == PrintOutcome.DISCARDED) {
           sent = PrintOutcome.PRINTED;
@@ -324,6 +470,36 @@ public class OrderPrinter {
       }
       job.finish(outcome);
       jobs.save(job);
+    }
+
+    private Optional<PrintJob> unfinished(Copy copy) {
+      Optional<PrintJob> earlier =
+          jobs.findByTaskIdAndPrinterIdAndDocumentAndCopyNumber(
+              taskId, copy.printer().getId(), copy.kind(), copy.number());
+      if (earlier.isPresent() && earlier.get().isFinished()) {
+        return Optional.empty();
+      }
+      return Optional.of(earlier.orElseGet(() -> newJob(copy)));
+    }
+
+    private PrintJob newJob(Copy copy) {
+      return new PrintJob(
+          taskId,
+          copy.number(),
+          task.orderId(),
+          copy.printer(),
+          copy.kind(),
+          task.reason(),
+          task.requestedBy());
+    }
+
+    /**
+     * Seen before and silent for longer than the offline limit. A printer never heard from is still
+     * tried: it may have been added moments ago.
+     */
+    private boolean isKnownOffline(Printer printer) {
+      return printer.getLastSeenAt().isPresent()
+          && !printer.isOnline(clock.instant(), printing.offlineAfter());
     }
   }
 }
