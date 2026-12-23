@@ -1,0 +1,17 @@
+Hi [(${name})],
+
+Thanks for your order. [(${locationName})] has it, and we will let you know when it is [(${delivery} ? 'on its way' : 'ready to pick up')].
+
+Order [(${orderNumber})]
+Placed [(${placedAt})]
+[(${delivery} ? 'Delivery' : 'Pickup')]
+
+[# th:each="line : ${lines}"][(${line['quantity']})] x [(${line['name']})]  [(${line['total']})]
+[# th:each="choice : ${line['choices']}"]  [(${choice})]
+[/][# th:if="${!#strings.isEmpty(line['note'])}"]  Note: [(${line['note']})]
+[/][/]
+[# th:each="row : ${totals}"][(${row['label']})]: [(${row['amount']})]
+[/][# th:if="${!#strings.isEmpty(link)}"]
+Check your order: [(${link})]
+[/]
+[(${brandName})]
