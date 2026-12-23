@@ -21815,6 +21815,9 @@
           "discountShare" : {
             "type" : "string"
           },
+          "feeShare" : {
+            "type" : "string"
+          },
           "itemValue" : {
             "type" : "string"
           },

@@ -63,6 +63,11 @@ public final class CouponRules {
     if (scopes.limitsItems() && eligibleLines(scopes, check.lines()).isEmpty()) {
       return Optional.of(CouponErrorCode.COUPON_NO_ELIGIBLE_ITEMS);
     }
+    // A coupon that takes nothing off (spend not reached, free item absent, zero terms) is
+    // refused rather than accepted for $0, so a limited use is never burned for nothing (BR-024).
+    if (discount(terms, scopes, check.lines()).amount().signum() == 0) {
+      return Optional.of(CouponErrorCode.COUPON_NO_DISCOUNT);
+    }
     return Optional.empty();
   }
 

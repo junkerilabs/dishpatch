@@ -41,19 +41,24 @@ public class StripeRefunds {
    * @param tenantId the restaurant
    * @param refund the pending refund
    * @param paymentIntentId the PaymentIntent the money goes back to
+   * @param withApplicationFee whether the payment sent Dishpatch an application fee, which Stripe
+   *     then gives back in proportion to the refund (KAN-226)
    * @return Stripe's answer
    * @throws DomainException with {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
-  public ProviderRefund create(UUID tenantId, Refund refund, String paymentIntentId) {
-    RefundCreateParams params =
+  public ProviderRefund create(
+      UUID tenantId, Refund refund, String paymentIntentId, boolean withApplicationFee) {
+    RefundCreateParams.Builder params =
         RefundCreateParams.builder()
             .setPaymentIntent(paymentIntentId)
             .setAmount(ReportedPayment.minorUnits(refund.getAmount()))
             .putMetadata(REFUND_ID, refund.getId().toString())
             .putMetadata(PaymentVerification.ORDER_ID, refund.getOrderId().toString())
-            .putMetadata(PaymentVerification.TENANT_ID, tenantId.toString())
-            .build();
+            .putMetadata(PaymentVerification.TENANT_ID, tenantId.toString());
+    if (withApplicationFee) {
+      params.setRefundApplicationFee(true);
+    }
     StripeClients.StripeAccount account = clients.account(refund.getLocationId());
     try {
       com.stripe.model.Refund created =
@@ -61,7 +66,7 @@ public class StripeRefunds {
               .client()
               .v1()
               .refunds()
-              .create(params, account.options(idempotencyKey(refund.getId())));
+              .create(params.build(), account.options(idempotencyKey(refund.getId())));
       return new ProviderRefund(created.getId(), created.getStatus(), created.getFailureReason());
     } catch (StripeException e) {
       LOG.warn(

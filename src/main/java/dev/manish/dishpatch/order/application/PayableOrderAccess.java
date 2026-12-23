@@ -120,15 +120,15 @@ class PayableOrderAccess implements PayableOrders {
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public void recordRefund(
-      UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
+  public boolean recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units) {
     Order order =
         orders
             .findById(orderId)
             .orElseThrow(
                 () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
-    order.recordRefund(amount, units, paidBackInFull);
+    boolean paidBackInFull = order.recordRefund(amount, units);
     orders.saveAndFlush(order);
+    return paidBackInFull;
   }
 
   @Override
@@ -163,6 +163,7 @@ class PayableOrderAccess implements PayableOrders {
                     line.getQuantity(),
                     line.getRefundedQuantity()))
             .toList(),
+        order.getOnlineOrderingFee(),
         order
             .getCreditCardSurcharge()
             .map(CreditCardSurcharge::amount)
@@ -183,6 +184,8 @@ class PayableOrderAccess implements PayableOrders {
         order.getStatus(),
         order.getPaymentMethod() == PaymentMethod.ONLINE,
         payment == PaymentStatus.PENDING || payment == PaymentStatus.FAILED,
-        order.getTotal());
+        order.getTotal(),
+        order.getFees().dishpatchFee(),
+        order.getFees().estimatedProcessingFee());
   }
 }

@@ -54,7 +54,9 @@ public class Refund extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private String currency;
 
-  @Column(nullable = false, updatable = false)
+  // Decided at settlement from the cumulative settled total (KAN-256); the quote-time value is
+  // only a prediction while other refunds are still pending.
+  @Column(nullable = false)
   private boolean paidBackInFull;
 
   @Column(nullable = false, updatable = false)
@@ -295,6 +297,16 @@ public class Refund extends TenantOwnedEntity {
    */
   public boolean isPaidBackInFull() {
     return paidBackInFull;
+  }
+
+  /**
+   * Records whether this settled refund left the customer with everything back, decided from the
+   * cumulative settled total at settlement time rather than the quote (KAN-256).
+   *
+   * @param paidBackInFull whether everything is now paid back
+   */
+  public void recordPaidBackInFull(boolean paidBackInFull) {
+    this.paidBackInFull = paidBackInFull;
   }
 
   /**

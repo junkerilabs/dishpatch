@@ -142,6 +142,50 @@ class CheckoutE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void guest_zeroDiscountCoupon_isRefusedAndSpendsNoUse() {
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    String couponId =
+        JsonMapper.shared()
+            .readTree(
+                owner
+                    .post(
+                        "/api/v1/coupons",
+                        Map.of(
+                            "code", "SPEND100",
+                            "type", "SPEND_X_GET_Y",
+                            "amountOff", "5.00",
+                            "minimumSpend", "100.00",
+                            "maxUses", 1,
+                            "validFrom", "2026-01-01T00:00:00Z"))
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+            .get("id")
+            .asString();
+
+    Map<String, Object> body = new HashMap<>(guestOrder(TestData.email()));
+    body.put("couponCode", "SPEND100");
+    place(browser(tenant), "zero-coupon-1", body)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_NO_DISCOUNT");
+    owner
+        .get("/api/v1/coupons/" + couponId)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.usesCount")
+        .isEqualTo(0);
+  }
+
+  @Test
   void customer_placesOrder_andFindsItInTheirList() {
     String email = newEmail();
     saveUser(tenant, email, Role.CUSTOMER);

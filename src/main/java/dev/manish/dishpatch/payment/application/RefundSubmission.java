@@ -69,7 +69,11 @@ public class RefundSubmission {
     Refund refund = pending.get();
     Payment payment = payments.findById(refund.getPaymentId()).orElseThrow();
     StripeRefunds.ProviderRefund sent =
-        stripe.create(TenantContext.require(), refund, payment.getExternalId());
+        stripe.create(
+            TenantContext.require(),
+            refund,
+            payment.getExternalId(),
+            payment.getApplicationFee().amount().signum() > 0);
     transactions.executeWithoutResult(status ->
         settlement.settle(
             new ReportedRefund(

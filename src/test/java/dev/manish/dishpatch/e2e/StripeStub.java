@@ -281,7 +281,9 @@ class StripeStub {
                         1,
                         intentId,
                         PaymentStatus.SUCCEEDED,
-                        order.getTotal()));
+                        order.getTotal(),
+                        order.getFees().dishpatchFee(),
+                        order.getFees().estimatedProcessingFee()));
               }));
     }
   }

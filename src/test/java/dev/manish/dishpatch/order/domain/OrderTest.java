@@ -255,11 +255,11 @@ class OrderTest {
   void recordRefund_partThenTheRest_movesToPartlyThenFullyRefunded() {
     Order order = paidOrder();
 
-    order.recordRefund(Money.of("1.00", "USD"), Map.of(), false);
+    assertThat(order.recordRefund(Money.of("1.00", "USD"), Map.of())).isFalse();
     assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
     assertThat(order.getRefundedAmount()).isEqualTo(Money.of("1.00", "USD"));
 
-    order.recordRefund(Money.of("1.50", "USD"), Map.of(), false);
+    assertThat(order.recordRefund(Money.of("1.50", "USD"), Map.of())).isTrue();
     assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
     assertThat(order.getRefundedAmount()).isEqualTo(Money.of("2.50", "USD"));
   }
@@ -269,19 +269,19 @@ class OrderTest {
     Order order = paidOrder();
     OrderLine line = order.getLines().get(0);
 
-    order.recordRefund(Money.of("2.50", "USD"), Map.of(line.getId(), 1), false);
+    assertThat(order.recordRefund(Money.of("2.50", "USD"), Map.of(line.getId(), 1))).isTrue();
 
     assertThat(line.getRefundedQuantity()).isEqualTo(1);
     assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
   }
 
   @Test
-  void recordRefund_paidBackInFull_isRefundedEvenBelowTheTotal() {
+  void recordRefund_belowTheTotal_isPartlyRefundedNotPaidBackInFull() {
     Order order = paidOrder();
 
-    order.recordRefund(Money.of("2.00", "USD"), Map.of(), true);
+    assertThat(order.recordRefund(Money.of("2.00", "USD"), Map.of())).isFalse();
 
-    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
+    assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
   }
 
   @Test
@@ -291,25 +291,25 @@ class OrderTest {
             OrderFixtures.customerPickupPaidOnline(
                 LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-3"));
     Money one = Money.of("1.00", "USD");
-    assertThatIllegalStateException().isThrownBy(() -> unpaid.recordRefund(one, Map.of(), false));
+    assertThatIllegalStateException().isThrownBy(() -> unpaid.recordRefund(one, Map.of()));
     Order cash =
         Order.place(
             OrderFixtures.customerDelivery(LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-4"));
     cash.recordPaymentReceived();
-    assertThatIllegalStateException().isThrownBy(() -> cash.recordRefund(one, Map.of(), false));
+    assertThatIllegalStateException().isThrownBy(() -> cash.recordRefund(one, Map.of()));
 
     Order order = paidOrder();
     UUID lineId = order.getLines().get(0).getId();
     assertThatIllegalStateException()
-        .isThrownBy(() -> order.recordRefund(Money.of("2.51", "USD"), Map.of(), false));
+        .isThrownBy(() -> order.recordRefund(Money.of("2.51", "USD"), Map.of()));
     assertThatIllegalStateException()
-        .isThrownBy(() -> order.recordRefund(Money.of("0", "USD"), Map.of(), false));
+        .isThrownBy(() -> order.recordRefund(Money.of("0", "USD"), Map.of()));
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> order.recordRefund(one, Map.of(UUID.randomUUID(), 1), false));
+        .isThrownBy(() -> order.recordRefund(one, Map.of(UUID.randomUUID(), 1)));
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> order.recordRefund(one, Map.of(lineId, 2), false));
+        .isThrownBy(() -> order.recordRefund(one, Map.of(lineId, 2)));
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> order.recordRefund(one, Map.of(lineId, 0), false));
+        .isThrownBy(() -> order.recordRefund(one, Map.of(lineId, 0)));
     assertThat(order.getRefundedAmount()).isEqualTo(Money.of("0", "USD"));
   }
 

@@ -18,8 +18,9 @@ import org.springframework.stereotype.Component;
  * share of its discount. Each share is the share of everything refunded by item so far, units
  * already refunded included, less what earlier item refunds already carried. So refunding a line
  * one unit at a time pays back exactly what refunding it all at once would, and the last units land
- * on the order's own tax and discount with no cent lost or invented. Fees and the tip go back only
- * with a full or amount refund.
+ * on the order's own tax and discount with no cent lost or invented. The online ordering fee is
+ * shared the same way (KAN-226), so several partial refunds add up exactly to the fee. The
+ * location's fees and the tip go back only with a full or amount refund.
  *
  * <p>No refund ever pays back more than the customer paid less earlier refunds; the database checks
  * the same on the order. Who may be refunded (online orders that were paid) is the order's rule,
@@ -109,7 +110,10 @@ public class RefundPricing {
     // the rule fee money uses for the service fee (KAN-226).
     Money surchargeShare =
         stepShare(order.creditCardSurcharge(), alreadyRefundedValue, afterValue, order.subtotal());
-    Money amount = selectedValue.plus(taxShare).plus(surchargeShare).minus(discountShare);
+    Money feeShare =
+        stepShare(order.onlineOrderingFee(), alreadyRefundedValue, afterValue, order.subtotal());
+    Money amount =
+        selectedValue.plus(taxShare).plus(surchargeShare).plus(feeShare).minus(discountShare);
     if (amount.isNegative() || amount.amount().signum() == 0) {
       throw new DomainException(
           RefundErrorCode.REFUND_NOTHING_LEFT, "The selected items have nothing left to refund");
@@ -123,7 +127,8 @@ public class RefundPricing {
         surchargeShare,
         units,
         everyUnitGone,
-        amount.equals(order.remaining()));
+        amount.equals(order.remaining()),
+        feeShare);
   }
 
   /** The share an item refund carries: the share up to now less the share already paid back. */
@@ -168,7 +173,7 @@ public class RefundPricing {
   private static RefundQuote amountRefund(RefundableOrder order, Money amount) {
     Money zero = Money.zero(amount.currency());
     return new RefundQuote(
-        amount, zero, zero, zero, zero, Map.of(), false, amount.equals(order.remaining()));
+        amount, zero, zero, zero, zero, Map.of(), false, amount.equals(order.remaining()), zero);
   }
 
   /**

@@ -9,7 +9,7 @@ ALTER TABLE orders ADD COLUMN credit_card_surcharge numeric(12, 2) NOT NULL DEFA
 
 ALTER TABLE orders DROP CONSTRAINT ck_orders_total;
 ALTER TABLE orders ADD CONSTRAINT ck_orders_total
-    CHECK (total = subtotal - discount + tax + service_fee + delivery_fee + tip
+    CHECK (total = subtotal - discount + tax + restaurant_fee + delivery_fee + tip
         + online_ordering_fee + credit_card_surcharge);
 ALTER TABLE orders ADD CONSTRAINT ck_orders_card_funding
     CHECK (card_funding IN ('CREDIT', 'DEBIT', 'PREPAID', 'UNKNOWN'));

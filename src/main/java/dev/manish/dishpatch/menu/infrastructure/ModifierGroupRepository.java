@@ -66,6 +66,21 @@ public interface ModifierGroupRepository extends Repository<ModifierGroup, UUID>
   List<ModifierGroup> findByIdIn(Collection<UUID> ids);
 
   /**
+   * Counts the rows of one location's menu that are not archived, for the menu caps (KAN-267).
+   *
+   * @param locationId the location
+   * @return the count
+   */
+  long countByLocationIdAndArchivedAtIsNull(UUID locationId);
+
+  /**
+   * Counts the brand-wide rows that are not archived, for the menu caps (KAN-267).
+   *
+   * @return the count
+   */
+  long countByLocationIdIsNullAndArchivedAtIsNull();
+
+  /**
    * The active modifier groups a location's items may offer, the shared ones and the location's
    * own, with their choices loaded in the same query.
    *

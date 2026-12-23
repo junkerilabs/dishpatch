@@ -23,11 +23,17 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentRequests;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
-import java.util.HashMap;
+import dev.manish.dishpatch.shared.security.StaffMemberLock;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
@@ -37,16 +43,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Staff preview, ask for and list refunds of card-paid orders (KAN-117). Managers refund orders at
- * the locations they manage, owners anywhere, and a refund above the managers' limit needs an
- * owner. A request carries an idempotency key, is checked again against what is left on the order
- * (counting refunds still waiting on the provider), recorded as pending and audited, and a worker
- * task sends it to the provider with its own idempotency key, all in one transaction.
+ * the locations they manage, owners anywhere, and a manager's refunds above their cumulative limit
+ * (per order and per UTC day, KAN-254) need an owner. A request carries an idempotency key, is
+ * checked again against what is left on the order (counting refunds still waiting on the provider),
+ * recorded as pending and audited, and a worker task sends it to the provider with its own
+ * idempotency key, all in one transaction.
  */
 @Service
 @EnableConfigurationProperties(RefundProperties.class)
 public class RefundRequests {
 
-  /** No order has anywhere near this many refunds. */
+  /** The most refunds a summary lists; the totals are summed in the database, never cut short. */
   static final int MAX_REFUNDS = 200;
 
   /** The reason kept with the refund a cancellation sets off (KAN-253). */
@@ -58,6 +65,8 @@ public class RefundRequests {
   private final RefundPricing pricing;
   private final RefundProperties properties;
   private final IdempotentRequests idempotentRequests;
+  private final StaffMemberLock staffLock;
+  private final Clock clock;
   private final ApplicationEventPublisher events;
 
   /**
@@ -69,6 +78,8 @@ public class RefundRequests {
    * @param pricing works out refund amounts
    * @param properties the managers' limit
    * @param idempotentRequests answers retried requests
+   * @param staffLock locks a manager while their cumulative refund total is read (KAN-254)
+   * @param clock the current day for that total
    * @param events publishes the recorded refunds and audit events
    */
   @SuppressWarnings("checkstyle:ParameterNumber") // each collaborator is a separate concern
@@ -79,6 +90,8 @@ public class RefundRequests {
       RefundPricing pricing,
       RefundProperties properties,
       IdempotentRequests idempotentRequests,
+      StaffMemberLock staffLock,
+      Clock clock,
       ApplicationEventPublisher events) {
     this.orders = orders;
     this.payments = payments;
@@ -86,6 +99,8 @@ public class RefundRequests {
     this.pricing = pricing;
     this.properties = properties;
     this.idempotentRequests = idempotentRequests;
+    this.staffLock = staffLock;
+    this.clock = clock;
     this.events = events;
   }
 
@@ -107,7 +122,7 @@ public class RefundRequests {
             .readFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
             .orElse(null));
     RefundQuote quote = price(ask, refundable(orderId));
-    return new RefundPreview(quote, needsOwner(quote, staff));
+    return new RefundPreview(quote, needsOwner(orderId, quote, staff));
   }
 
   /**
@@ -142,22 +157,17 @@ public class RefundRequests {
    */
   @Transactional(readOnly = true)
   public RefundSummary summary(UUID orderId, StaffMember staff) {
-    PayableOrder order = order(orderId, staff);
+    order(orderId, staff);
     RefundableOrder stored = orders.refundable(orderId).orElseThrow(RefundRequests::notFound);
-    List<Refund> all =
+    List<Refund> listed =
         refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, Limit.of(MAX_REFUNDS));
-    Money pending = Money.zero(order.total().currency());
-    for (Refund refund : all) {
-      if (refund.getStatus() == RefundStatus.PENDING) {
-        pending = pending.plus(refund.getAmount());
-      }
-    }
+    RefundableOrder withPending = withPending(orderId, stored);
     return new RefundSummary(
         stored.total(),
         stored.refunded(),
-        pending,
-        withPending(stored, all).remaining(),
-        all.stream().map(RefundView::of).toList());
+        withPending.refunded().minus(stored.refunded()),
+        withPending.remaining(),
+        listed.stream().map(RefundView::of).toList());
   }
 
   /**
@@ -214,16 +224,36 @@ public class RefundRequests {
                 .findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
                 .orElse(null));
     RefundQuote quote = price(ask, refundable(orderId));
-    if (needsOwner(quote, staff)) {
+    if (!staff.everyLocation()) {
+      // Lock the manager's row before summing what they already refunded, so two concurrent
+      // requests on different orders cannot both pass the daily cap (KAN-254). The lock is held
+      // until this transaction commits the pending refund the next request then counts. A quote
+      // only previews the answer, so it sums without the lock.
+      staffLock.lock(staff.userId());
+    }
+    if (needsOwner(orderId, quote, staff)) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NEEDS_OWNER,
           "Refunds above this amount need an owner. Ask an owner to give it back.");
     }
-    return save(
-        payment,
-        ask.kind(),
-        new Refund.Request(
-            quote.amount(), quote.units(), quote.paidBackInFull(), reason, staff.userId()));
+    RefundView refund =
+        save(
+            payment,
+            ask.kind(),
+            new Refund.Request(
+                quote.amount(), quote.units(), quote.paidBackInFull(), reason, staff.userId()));
+    if (staff.everyLocation() && overridesLimit(orderId)) {
+      // An owner giving back more on this order than a manager may, alone or on top of earlier
+      // refunds such as a manager's that hit the limit, overrides it (KAN-254).
+      events.publishEvent(
+          new AuditEvent(
+              "REFUND_OWNER_OVERRIDE",
+              AuditEvent.Outcome.SUCCESS,
+              staff.userId(),
+              "refund",
+              refund.id().toString()));
+    }
+    return refund;
   }
 
   /**
@@ -262,36 +292,39 @@ public class RefundRequests {
     return payment;
   }
 
-  /** The order as stored, with refunds still waiting on the provider counted as given back. */
+  /**
+   * The order as stored, with refunds still waiting on the provider counted as given back. The
+   * pending totals are summed in the database (KAN-259), so they stay exact however many refunds
+   * the order has.
+   */
   private RefundableOrder refundable(UUID orderId) {
-    RefundableOrder stored = orders.refundable(orderId).orElseThrow(RefundRequests::notFound);
-    return withPending(
-        stored, refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, Limit.of(MAX_REFUNDS)));
+    return withPending(orderId, orders.refundable(orderId).orElseThrow(RefundRequests::notFound));
   }
 
-  private static RefundableOrder withPending(RefundableOrder stored, List<Refund> all) {
-    Money refunded = stored.refunded();
-    Map<UUID, Integer> units = new HashMap<>();
-    for (Refund refund : all) {
-      if (refund.getStatus() == RefundStatus.PENDING) {
-        refunded = refunded.plus(refund.getAmount());
-        refund.getUnits().forEach((line, count) -> units.merge(line, count, Integer::sum));
-      }
-    }
+  private RefundableOrder withPending(UUID orderId, RefundableOrder stored) {
+    Money pending =
+        new Money(
+            refunds.sumForOrder(orderId, List.of(RefundStatus.PENDING)), stored.total().currency());
+    Map<UUID, Long> units =
+        refunds.sumUnitsForOrder(orderId, RefundStatus.PENDING).stream()
+            .collect(
+                Collectors.toMap(
+                    RefundRepository.LineUnits::orderLineId, RefundRepository.LineUnits::units));
     return new RefundableOrder(
         stored.subtotal(),
         stored.tax(),
         stored.discount(),
         stored.total(),
-        refunded,
+        stored.refunded().plus(pending),
         stored.lines().stream()
             .map(line ->
                 new RefundableOrder.Line(
                     line.lineId(),
                     line.unitPrice(),
                     line.quantity(),
-                    line.refundedUnits() + units.getOrDefault(line.lineId(), 0)))
+                    line.refundedUnits() + Math.toIntExact(units.getOrDefault(line.lineId(), 0L))))
             .toList(),
+        stored.onlineOrderingFee(),
         stored.creditCardSurcharge());
   }
 
@@ -309,10 +342,39 @@ public class RefundRequests {
     };
   }
 
-  private boolean needsOwner(RefundQuote quote, StaffMember staff) {
-    return properties.ownerApprovalAbove() != null
-        && !staff.everyLocation()
-        && quote.amount().amount().compareTo(properties.ownerApprovalAbove()) > 0;
+  /**
+   * Whether this refund needs an owner: the manager's pending and succeeded refunds count towards
+   * the limit both on this order and across the current UTC day in the order's currency, so
+   * splitting one refund into many cannot defeat it (KAN-254). Failed refunds gave nothing back and
+   * do not count. A request holds the manager's row lock while this sums, so concurrent requests by
+   * one manager count one after the other; a quote previews without the lock.
+   */
+  private boolean needsOwner(UUID orderId, RefundQuote quote, StaffMember staff) {
+    if (staff.everyLocation()) {
+      return false;
+    }
+    List<RefundStatus> counted = List.of(RefundStatus.PENDING, RefundStatus.SUCCEEDED);
+    LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+    Instant dayStart = today.atStartOfDay(ZoneOffset.UTC).toInstant();
+    Instant dayEnd = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+    BigDecimal alreadyToday =
+        refunds.sumRequestedBetween(
+            staff.userId(), quote.amount().currency().getCurrencyCode(), counted, dayStart, dayEnd);
+    BigDecimal alreadyOnOrder = refunds.sumRequestedForOrder(orderId, staff.userId(), counted);
+    BigDecimal already = alreadyToday.max(alreadyOnOrder);
+    return already.add(quote.amount().amount()).compareTo(properties.ownerApprovalAbove()) > 0;
+  }
+
+  /**
+   * Whether an owner's refund takes this order past the managers' limit, counting everyone's
+   * pending and succeeded refunds on it, this one included: the caller has just saved it, and the
+   * query flushes it first.
+   */
+  private boolean overridesLimit(UUID orderId) {
+    return refunds
+            .sumForOrder(orderId, List.of(RefundStatus.PENDING, RefundStatus.SUCCEEDED))
+            .compareTo(properties.ownerApprovalAbove())
+        > 0;
   }
 
   private static DomainException notFound() {
