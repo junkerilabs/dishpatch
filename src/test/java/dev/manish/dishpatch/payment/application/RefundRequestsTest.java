@@ -38,6 +38,8 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -99,7 +101,20 @@ class RefundRequestsTest {
         .thenAnswer(call -> sumRequested(call.getArgument(0)));
     when(refunds.sumRequestedForOrder(any(), any(), any()))
         .thenAnswer(call -> sumRequested(call.getArgument(1)));
-    when(refunds.sumForOrder(any(), any())).thenAnswer(call -> sumRequested(null));
+    when(refunds.sumForOrder(any(), any())).thenAnswer(call -> sumWithStatus(call.getArgument(1)));
+    when(refunds.sumUnitsForOrder(any(), any()))
+        .thenAnswer(call -> {
+          Map<UUID, Long> units = new HashMap<>();
+          stored.stream()
+              .filter(refund -> refund.getStatus() == call.getArgument(1))
+              .forEach(refund ->
+                  refund
+                      .getUnits()
+                      .forEach((line, count) -> units.merge(line, (long) count, Long::sum)));
+          return units.entrySet().stream()
+              .map(entry -> new RefundRepository.LineUnits(entry.getKey(), entry.getValue()))
+              .toList();
+        });
     when(refunds.saveAndFlush(any()))
         .thenAnswer(call -> {
           Refund refund = call.getArgument(0);
@@ -241,6 +256,30 @@ class RefundRequestsTest {
   }
 
   @Test
+  void pendingTotalsPastTwoHundredRefunds_stillCountInFull() {
+    // The database sums pending refunds (KAN-259); the service uses those sums, not a list that
+    // stops at 200, for what is left.
+    when(refunds.sumForOrder(orderId, List.of(RefundStatus.PENDING)))
+        .thenReturn(new BigDecimal("2.01"));
+    when(refunds.sumUnitsForOrder(orderId, RefundStatus.PENDING))
+        .thenReturn(List.of(new RefundRepository.LineUnits(lineId, 1)));
+    RefundRequests service = service(null);
+
+    RefundSummary summary = service.summary(orderId, manager);
+    assertThat(summary.pending()).isEqualTo(Money.of("2.01", "USD"));
+    assertThat(summary.remaining()).isEqualTo(Money.of("7.99", "USD"));
+    // One of the line's two units is already pending, so asking for both is refused.
+    assertRefused(
+        () ->
+            service.quote(
+                orderId,
+                new RefundAsk(
+                    RefundKind.ITEMS, null, List.of(new RefundPricing.Selection(lineId, 2))),
+                manager),
+        RefundErrorCode.REFUND_MORE_THAN_LEFT);
+  }
+
+  @Test
   void managersElsewhere_andMissingOrders_seeNoOrder() {
     StaffMember elsewhere = StaffMember.at(UUID.randomUUID(), Set.of(UUID.randomUUID()));
 
@@ -342,6 +381,13 @@ class RefundRequestsTest {
     assertThat(service(null).refundCancelled(orderId)).isEmpty();
 
     verify(refunds, never()).saveAndFlush(any());
+  }
+
+  private BigDecimal sumWithStatus(Collection<RefundStatus> statuses) {
+    return stored.stream()
+        .filter(refund -> statuses.contains(refund.getStatus()))
+        .map(refund -> refund.getAmount().amount())
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   /** Everyone's when requestedBy is null, as the order-wide sum counts. */
