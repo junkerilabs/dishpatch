@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.RefundSucceeded;
 import dev.manish.dishpatch.payment.application.RefundSettlement.Outcome;
 import dev.manish.dishpatch.payment.domain.Payment;
@@ -28,6 +30,7 @@ import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees;
 import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees.FeeReturn;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -230,6 +233,23 @@ class RefundSettlementTest {
 
     verify(refunds, never()).saveAndFlush(any());
     verify(fees, never()).returnShare(any(), any(), anyLong(), anyLong());
+  }
+
+  @Test
+  void aStripeRefundWhoseFeeReturnFails_isNotSaved_soStripesRetryTriesAgain() {
+    Payment payment = payment();
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(orders.refundable(payment.getOrderId()))
+        .thenReturn(Optional.of(refundable(Money.of("10", "USD"), Money.of("0", "USD"))));
+    when(fees.returnShare(any(), any(), anyLong(), anyLong()))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "Stripe is down"));
+
+    assertThatThrownBy(() -> settlement.settle(dashboard(RefundStatus.SUCCEEDED, "4")))
+        .isInstanceOf(DomainException.class);
+
+    verify(refunds, never()).saveAndFlush(any());
+    verify(orders, never()).recordRefund(any(), any(), any(), anyBoolean());
   }
 
   private static ReportedRefund dashboard(RefundStatus status, String amount) {
