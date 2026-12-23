@@ -55,7 +55,10 @@ class CatalogReferences {
    * @throws DomainException {@code LOYALTY_TIER_UNKNOWN} when it does not
    */
   void requireTier(UUID tierId) {
-    if (tierId != null && tiers.findById(tierId).filter(tier -> !tier.isArchived()).isEmpty()) {
+    // Locked, so a tier being switched off or archived at the same moment waits for this save and
+    // then sees the new reference (KAN-263).
+    if (tierId != null
+        && tiers.findLockedById(tierId).filter(tier -> !tier.isArchived()).isEmpty()) {
       throw new DomainException(LoyaltyErrorCode.LOYALTY_TIER_UNKNOWN, "That tier doesn't exist.");
     }
   }

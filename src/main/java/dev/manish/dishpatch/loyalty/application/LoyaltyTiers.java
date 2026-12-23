@@ -183,7 +183,7 @@ public class LoyaltyTiers {
   @Transactional
   @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public TierView update(UUID id, IfMatch precondition, TierDraft draft) {
-    LoyaltyTier tier = load(id);
+    LoyaltyTier tier = loadLocked(id);
     precondition.check(tier.getVersion());
     if (tier.isArchived()) {
       throw new DomainException(
@@ -213,7 +213,7 @@ public class LoyaltyTiers {
   @Transactional
   @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public void archive(UUID id, IfMatch precondition) {
-    LoyaltyTier tier = load(id);
+    LoyaltyTier tier = loadLocked(id);
     precondition.check(tier.getVersion());
     if (tier.isArchived()) {
       return;
@@ -256,6 +256,17 @@ public class LoyaltyTiers {
   private LoyaltyTier load(UUID id) {
     return tiers
         .findById(id)
+        .orElseThrow(
+            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No tier %s".formatted(id)));
+  }
+
+  /**
+   * Loads a tier with its row locked, so a reward or campaign saved at the same moment cannot name
+   * it between the reference check and the change (KAN-263).
+   */
+  private LoyaltyTier loadLocked(UUID id) {
+    return tiers
+        .findLockedById(id)
         .orElseThrow(
             () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No tier %s".formatted(id)));
   }

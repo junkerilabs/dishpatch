@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -74,17 +75,8 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
             .getResponseBody();
     // Neither the adjustment's answer nor the member page, nested parts included, shows a manager
     // the member's full email (KAN-262).
-    assertThat(new String(adjusted, StandardCharsets.UTF_8)).doesNotContain(customerEmail);
-    assertThat(
-            new String(
-                manager
-                    .get(member)
-                    .expectStatus()
-                    .isOk()
-                    .expectBody()
-                    .returnResult()
-                    .getResponseBody(),
-                StandardCharsets.UTF_8))
+    assertThat(text(adjusted)).doesNotContain(customerEmail);
+    assertThat(text(manager.get(member).expectStatus().isOk().expectBody().returnResult()))
         .doesNotContain(customerEmail);
     manager
         .get("%s/transactions".formatted(member))
@@ -175,8 +167,8 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
             .expectBody()
             .returnResult()
             .getResponseBody();
-    assertThat(waiting).isNotNull();
-    assertThat(new String(waiting, StandardCharsets.UTF_8)).doesNotContain("@");
+    // No address at all, the customer's or anyone else's.
+    assertThat(text(waiting)).doesNotContain("@");
     final String request = JsonMapper.shared().readTree(waiting).get("id").asString();
     owner
         .get(LOYALTY + "/pending-adjustments")
@@ -249,5 +241,15 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
             .getResponseBody();
     assertThat(response).isNotNull();
     return JsonMapper.shared().readTree(response).get("id").asString();
+  }
+
+  /** A response body as text, for checks on everything it holds. */
+  private static String text(byte[] body) {
+    assertThat(body).isNotNull();
+    return new String(body, StandardCharsets.UTF_8);
+  }
+
+  private static String text(EntityExchangeResult<byte[]> result) {
+    return text(result.getResponseBody());
   }
 }

@@ -159,7 +159,7 @@ class LoyaltyTiersTest {
 
   private LoyaltyTier savedTier() {
     LoyaltyTier tier = withId(LoyaltyTier.create(NAME, 100, MULTIPLIER, null));
-    given(repository.findById(tier.getId())).willReturn(java.util.Optional.of(tier));
+    given(repository.findLockedById(tier.getId())).willReturn(java.util.Optional.of(tier));
     given(repository.saveAndFlush(tier)).willReturn(tier);
     return tier;
   }
