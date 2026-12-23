@@ -72,9 +72,9 @@ class OperatorSignInIT {
       update operator_totp_enrolments set last_used_step = last_used_step - 2
        where operator_id = ?
       """;
-  private static final String MARK_CURRENT_STEP_USED =
+  private static final String MARK_STEP_USED =
       """
-      update operator_totp_enrolments set last_used_step = floor(extract(epoch from now()) / 30)
+      update operator_totp_enrolments set last_used_step = ?
        where operator_id = ?
       """;
   private static final String EXPIRE_OPEN_ATTEMPTS =
@@ -93,6 +93,7 @@ class OperatorSignInIT {
        where wait_event_type = 'Lock' and datname = current_database()
          and pid <> pg_backend_pid() and query ilike '%platform_operators%'
       """;
+  private static final long TOTP_STEP_SECONDS = 30;
   private static final String OPERATOR_PASSWORD = TestData.password();
   private static final String AUTH = OperatorSignInController.AUTH_PATH;
   private static final String SUCCEEDED = "OPERATOR_SIGN_IN_SUCCEEDED";
@@ -1177,12 +1178,16 @@ class OperatorSignInIT {
     String passwordStep = accessToken(login(operator.getEmail(), OPERATOR_PASSWORD).andReturn());
     enrol(passwordStep);
     // An earlier attempt used the current step; replacing the secret must clear it (KAN-246), or
-    // the new secret's first code reads as reused.
-    jdbc.sql(MARK_CURRENT_STEP_USED).param(operator.getId()).update();
+    // the new secret's first code reads as reused. The step comes from the same instant as the
+    // code, so the database's clock plays no part.
+    Instant now = Instant.now();
+    jdbc.sql(MARK_STEP_USED)
+        .param(now.getEpochSecond() / TOTP_STEP_SECONDS)
+        .param(operator.getId())
+        .update();
     AuthenticatorApp app = enrol(enrolmentToken);
 
-    secondStep("/enrolment/confirm", enrolmentToken, app.codeAt(Instant.now()))
-        .andExpect(status().isOk());
+    secondStep("/enrolment/confirm", enrolmentToken, app.codeAt(now)).andExpect(status().isOk());
   }
 
   private ResultActions login(String email, String password) throws Exception {
