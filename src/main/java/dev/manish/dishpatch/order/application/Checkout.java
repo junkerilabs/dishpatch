@@ -8,6 +8,8 @@ import dev.manish.dishpatch.coupon.CouponChecks;
 import dev.manish.dishpatch.coupon.CouponLine;
 import dev.manish.dishpatch.coupon.CouponQuote;
 import dev.manish.dishpatch.coupon.CouponUsage;
+import dev.manish.dishpatch.location.LocationOrderFees;
+import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.LocationOrdering;
 import dev.manish.dishpatch.location.LocationOrdering.Charges;
 import dev.manish.dishpatch.location.LocationProfiles;
@@ -26,6 +28,7 @@ import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderPricing;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.PricedLine;
 import dev.manish.dishpatch.pricing.PricedOrder;
 import dev.manish.dishpatch.pricing.PricingRequest;
@@ -64,6 +67,7 @@ public class Checkout {
   private final CartChecks carts;
   private final LocationOrdering locations;
   private final LocationProfiles profiles;
+  private final LocationOrderFees fees;
   private final CouponChecks coupons;
   private final CouponUsage couponUsage;
   private final OrderPricing pricing;
@@ -82,6 +86,7 @@ public class Checkout {
    * @param carts checks the cart
    * @param locations the location's charges and accepted payment methods
    * @param profiles the location's time zone, for the order number's day
+   * @param fees the order's online fees, kept as its snapshot
    * @param coupons works out a coupon's discount
    * @param couponUsage reserves the coupon's use
    * @param pricing prices the order
@@ -98,6 +103,7 @@ public class Checkout {
       CartChecks carts,
       LocationOrdering locations,
       LocationProfiles profiles,
+      LocationOrderFees fees,
       CouponChecks coupons,
       CouponUsage couponUsage,
       OrderPricing pricing,
@@ -112,6 +118,7 @@ public class Checkout {
     this.carts = carts;
     this.locations = locations;
     this.profiles = profiles;
+    this.fees = fees;
     this.coupons = coupons;
     this.couponUsage = couponUsage;
     this.pricing = pricing;
@@ -200,6 +207,13 @@ public class Checkout {
                 // Loyalty's discount comes off before tax, like the coupon's (ADR 0018).
                 couponDiscount.plus(loyaltyDiscount),
                 tip));
+    PriceBreakdown breakdown = priced.breakdown();
+    OrderFees orderFees =
+        fees.fees(
+            locationId,
+            breakdown.subtotal().minus(breakdown.discount()),
+            breakdown.total(),
+            request.paymentMethod() == PaymentMethod.ONLINE);
     Instant now = clock.instant();
     String orderNumber =
         numbers.next(
@@ -218,7 +232,9 @@ public class Checkout {
                 address,
                 request.paymentMethod(),
                 charges.taxRate(),
-                priced.breakdown(),
+                breakdown,
+                orderFees.breakdown(),
+                orderFees.planId(),
                 lines(checked, priced),
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
