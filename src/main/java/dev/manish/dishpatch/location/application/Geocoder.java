@@ -7,24 +7,15 @@ import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.shared.error.DomainException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * Finds where an address is. Answers are stored per restaurant, keyed by the normalized address, so
@@ -49,7 +40,7 @@ public class Geocoder {
    *
    * @param stored the stored answers
    * @param google looks addresses up
-   * @param budget the daily lookup budgets a Google call spends from
+   * @param budget the public delivery check's daily lookup budgets
    * @param properties whether lookups are set up, and how long answers are kept
    * @param clock the source of the current time
    */
@@ -67,15 +58,32 @@ public class Geocoder {
   }
 
   /**
-   * Where an address is.
+   * Where an address is, for checkout and staff: no budget refuses it.
+   *
+   * @param address the address on one line
+   * @return the coordinates, or empty when Google found no place for it
+   * @throws DomainException with {@code MAPS_NOT_CONFIGURED} when no server key is set, or {@code
+   *     MAPS_UNAVAILABLE} when Google could not answer
+   */
+  public Optional<Coordinates> locate(String address) {
+    return find(address, false);
+  }
+
+  /**
+   * Where an address is, for the public delivery check: a Google call spends from the current
+   * restaurant's and the platform's daily budgets (KAN-266).
    *
    * @param address the address on one line
    * @return the coordinates, or empty when Google found no place for it
    * @throws DomainException with {@code MAPS_NOT_CONFIGURED} when no server key is set, {@code
-   *     MAPS_BUDGET_EXHAUSTED} when today's lookup budget is spent, or {@code MAPS_UNAVAILABLE}
-   *     when Google could not answer
+   *     MAPS_BUDGET_EXHAUSTED} when today's budget is spent, or {@code MAPS_UNAVAILABLE} when
+   *     Google could not answer
    */
-  public Optional<Coordinates> locate(String address) {
+  public Optional<Coordinates> locateWithinBudget(String address) {
+    return find(address, true);
+  }
+
+  private Optional<Coordinates> find(String address, boolean budgeted) {
     if (!properties.canGeocode()) {
       throw new DomainException(
           LocationErrorCode.MAPS_NOT_CONFIGURED, "No Google Maps server key is configured");
@@ -87,7 +95,9 @@ public class Geocoder {
       return row.get().getCoordinates();
     }
     // Only a real Google call spends budget; a fresh stored answer above is free (KAN-266).
-    reserveBudget(now);
+    if (budgeted) {
+      budget.spend(TenantContext.require());
+    }
     Optional<Coordinates> found;
     try {
       found = google.lookUp(key);
@@ -96,47 +106,6 @@ public class Geocoder {
     }
     store(row, key, found, now);
     return found;
-  }
-
-  /**
-   * Spends one lookup from today's budgets. Two first lookups of a day can race to create the day's
-   * row; the loser retries once against the row the winner made.
-   */
-  private void reserveBudget(Instant now) {
-    LocalDate day = LocalDate.ofInstant(now, ZoneOffset.UTC);
-    String callerHash = callerHash();
-    try {
-      budget.reserve(day, callerHash);
-    } catch (DataIntegrityViolationException firstOfTheDay) {
-      budget.reserve(day, callerHash);
-    }
-  }
-
-  /**
-   * Who is asking, for the per-caller budget (KAN-266): the signed-in user when there is one, so
-   * signing in does not reset the count by changing address, otherwise the client address Tomcat's
-   * remote IP valve settled on, as the rate limits key on. Outside a request it is the system
-   * itself. Only the SHA-256 hash is kept, never the address.
-   */
-  static String callerHash() {
-    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
-    String who;
-    if (caller != null && caller.isAuthenticated() && !"anonymousUser".equals(caller.getName())) {
-      who = "user:" + caller.getName();
-    } else if (RequestContextHolder.getRequestAttributes()
-        instanceof ServletRequestAttributes attributes) {
-      who = "ip:" + attributes.getRequest().getRemoteAddr();
-    } else {
-      who = "system";
-    }
-    try {
-      return HexFormat.of()
-          .formatHex(
-              MessageDigest.getInstance("SHA-256").digest(who.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException e) {
-      // Every Java platform must provide SHA-256.
-      throw new IllegalStateException("SHA-256 is not available", e);
-    }
   }
 
   private void store(

@@ -95,7 +95,7 @@ public class DeliveryCheckController {
     DeliveryQuote quote =
         request.point() != null
             ? zones.quote(locationId, request.point().toCoordinates())
-            : zones.quote(locationId, request.address().toAddress());
+            : zones.quoteWithinBudget(locationId, request.address().toAddress());
     return DeliveryCheckResponse.of(quote);
   }
 }

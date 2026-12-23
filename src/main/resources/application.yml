@@ -143,13 +143,11 @@ dishpatch:
       browser-key: ${GOOGLE_MAPS_BROWSER_KEY:}
       # How long a stored lookup is reused and kept; Google's terms allow at most 30 days.
       stored-answer-lifetime: 30d
-      # Google lookups a day, per caller, per restaurant and across the platform (KAN-266).
-      # Stored answers are free; over budget the delivery check answers 429 and a point still
-      # works. The per-caller budget stops one visitor's random addresses spending the
-      # restaurant's whole day.
+      # Google lookups a day the public delivery check may spend, per restaurant and across the
+      # platform (KAN-266). Stored answers are free; over budget the check answers 429 and a point
+      # still works. Checkout and staff lookups never spend or wait on these budgets.
       daily-tenant-budget: ${GOOGLE_MAPS_DAILY_TENANT_BUDGET:1000}
       daily-global-budget: ${GOOGLE_MAPS_DAILY_GLOBAL_BUDGET:10000}
-      daily-caller-budget: ${GOOGLE_MAPS_DAILY_CALLER_BUDGET:50}
     fees:
       # Whether operators may set option 3, where the customer pays the service fee and a credit
       # card surcharge (KAN-228, KAN-238). Off by default; turning it off changes no location.

@@ -55,8 +55,8 @@ class SchemaConventionsIT {
       """
       ('tenants', 'plans', 'platform_operators', 'operator_refresh_tokens', \
       'platform_audit_events', 'platform_fee_tiers', 'processing_rates',
-      'operator_totp_enrolments', 'operator_recovery_codes', 'stripe_unrouted_events', \
-      'location_categories', 'geocode_budget_global_days')\
+      'operator_totp_enrolments', 'operator_recovery_codes', 'stripe_unrouted_events',
+      'location_categories')\
       """;
 
   /**

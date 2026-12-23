@@ -158,8 +158,7 @@ public class TenantMailSettingsService {
     if (serverChanged || usernameChanged) {
       throw new DomainException(
           NotificationErrorCode.MAIL_PASSWORD_REQUIRED,
-          "The mail server or user name changed; enter the password again so the stored one is "
-              + "not sent to a different server.");
+          "The mail server or user name changed; enter the password again.");
     }
   }
 

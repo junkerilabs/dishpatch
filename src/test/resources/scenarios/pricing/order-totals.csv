@@ -1,4 +1,4 @@
-scenario,description,verdict,subtotal,tax,service_fee,delivery_fee,discount,tip,expected_total,source
+scenario,description,verdict,subtotal,tax,restaurant_fee,delivery_fee,discount,tip,expected_total,source
 total-01,every part of a delivery order,keep,30.00,2.40,2.50,5.00,0.00,5.00,44.90,test order.service.test.ts 'should correctly calculate order total'
 total-02,a discount comes off the total,keep,30.00,2.40,2.50,5.00,5.00,5.00,39.90,test order.service.test.ts 'should correctly calculate order total with discount'
 total-03,pickup with no tip,keep,30.00,2.40,2.50,0.00,0.00,0.00,34.90,test order.service.test.ts 'should correctly calculate order total without delivery fee'

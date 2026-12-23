@@ -111,4 +111,13 @@ class CreditCardSurchargeTest {
   private static Money usd(String amount) {
     return Money.of(amount, "USD");
   }
+
+  @Test
+  void disclosure_givesTheRateAndThatDebitAndPrepaidPayNone() {
+    assertThat(CreditCardSurcharge.disclosure(new BigDecimal("0.0290")))
+        .isEqualTo(
+            "A 2.9% surcharge is added to credit card payments. It is not greater than our cost of"
+                + " accepting credit cards. Debit and prepaid cards are not surcharged.");
+    assertThat(CreditCardSurcharge.disclosure(new BigDecimal("0.03"))).startsWith("A 3% surcharge");
+  }
 }

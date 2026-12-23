@@ -202,11 +202,17 @@ class MailerIT {
       assertThat(saved.passwordSet()).isTrue();
       assertThat(saved.toString()).doesNotContain(TENANT_PASSWORD);
 
-      // An empty password keeps the stored one.
-      settingsService.save(settings(2526, ""));
+      // An empty password keeps the stored one for the same server.
+      settingsService.save(settings(2525, ""));
       assertThat(settingsService.currentAccount().orElseThrow().password())
           .isEqualTo(TENANT_PASSWORD);
-      assertThat(settingsService.find().orElseThrow().port()).isEqualTo(2526);
+      // A different port is a different server: the stored password is not sent there (KAN-265).
+      assertThatThrownBy(() -> settingsService.save(settings(2526, "")))
+          .isInstanceOfSatisfying(
+              DomainException.class,
+              error ->
+                  assertThat(error.code()).isEqualTo(NotificationErrorCode.MAIL_PASSWORD_REQUIRED));
+      assertThat(settingsService.find().orElseThrow().port()).isEqualTo(2525);
     }
 
     String stored =
@@ -262,7 +268,8 @@ class MailerIT {
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
 
     try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
-      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), ""));
+      // The working server is on another port, so the password is entered again (KAN-265).
+      settingsService.save(settings(TENANT_SMTP.getSmtp().getPort(), TENANT_PASSWORD));
     }
     schedulerClient.reschedule(
         TaskInstanceId.of(WELCOME.getTaskName(), "welcome-1"), Instant.now());

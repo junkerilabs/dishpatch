@@ -1,82 +1,72 @@
 package dev.manish.dishpatch.location.application;
 
-import dev.manish.dishpatch.location.domain.GeocodeBudgetCallerDay;
-import dev.manish.dishpatch.location.domain.GeocodeBudgetDay;
-import dev.manish.dishpatch.location.domain.GeocodeBudgetGlobalDay;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
-import dev.manish.dishpatch.location.infrastructure.GeocodeBudgetCallerDayRepository;
-import dev.manish.dishpatch.location.infrastructure.GeocodeBudgetDayRepository;
-import dev.manish.dishpatch.location.infrastructure.GeocodeBudgetGlobalDayRepository;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.shared.error.DomainException;
-import java.time.LocalDate;
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import java.time.Duration;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The daily Google geocoding budgets (KAN-266): one per caller at a restaurant, one per restaurant
- * and one for the platform, so the public delivery check cannot burn the shared Google quota and
- * one visitor asking for random addresses cannot spend a restaurant's whole day and block other
- * customers' checks and checkouts. A lookup is reserved before the Google call, in one transaction
- * for every budget; refusing any rolls all back, so a refused check spends nothing. Stored answers
- * never reach here and stay free.
+ * The daily Google geocoding budgets of the public delivery check (KAN-266): one per restaurant and
+ * one for the platform, so anonymous address checks cannot run up the Google bill. Only the public
+ * check spends them; checkout and staff lookups are never refused by a budget, so a spent budget
+ * cannot stop an order. Stored answers never reach here and stay free.
+ *
+ * <p>Bucket4j token buckets, refilled once a day. Known shortcut: they live in this instance's
+ * memory, which is right for the single instance at go-live, and a restart refills them. With a
+ * second instance, move them to Bucket4j's PostgreSQL proxy manager with the rate limits.
  */
 @Component
 public class GeocodeBudget {
 
-  private final GeocodeBudgetCallerDayRepository callerDays;
-  private final GeocodeBudgetDayRepository tenantDays;
-  private final GeocodeBudgetGlobalDayRepository globalDays;
-  private final MapsProperties properties;
+  private static final Duration DAY = Duration.ofDays(1);
+
+  /** Most restaurants kept at once; far above the number of restaurants at go-live. */
+  private static final long MAX_TENANTS = 10_000;
+
+  private final Cache<UUID, Bucket> tenants;
+  private final Bucket platform;
+  private final int perTenant;
 
   /**
-   * Creates the budget.
+   * Creates the budgets.
    *
-   * @param callerDays one caller's daily counts at the current tenant
-   * @param tenantDays the current tenant's daily counts
-   * @param globalDays the platform's daily counts
    * @param properties the daily budgets
    */
-  public GeocodeBudget(
-      GeocodeBudgetCallerDayRepository callerDays,
-      GeocodeBudgetDayRepository tenantDays,
-      GeocodeBudgetGlobalDayRepository globalDays,
-      MapsProperties properties) {
-    this.callerDays = callerDays;
-    this.tenantDays = tenantDays;
-    this.globalDays = globalDays;
-    this.properties = properties;
+  public GeocodeBudget(MapsProperties properties) {
+    this.perTenant = properties.dailyTenantBudget();
+    this.platform = daily(properties.dailyGlobalBudget());
+    // A bucket left alone for a day is full again, so dropping it then loses nothing.
+    this.tenants = Caffeine.newBuilder().maximumSize(MAX_TENANTS).expireAfterAccess(DAY).build();
   }
 
   /**
-   * Spends one lookup from every budget for a day, the caller's first.
+   * Spends one lookup from the restaurant's budget and the platform's.
    *
-   * @param day the day, in UTC
-   * @param callerHash the SHA-256 hash of who asked: the signed-in user, or the client address for
-   *     a visitor
-   * @throws DomainException with {@code MAPS_BUDGET_EXHAUSTED} when any budget is spent; the
-   *     transaction rolls back, so no budget is spent either
+   * @param tenantId the restaurant
+   * @throws DomainException with {@code MAPS_BUDGET_EXHAUSTED} when either is spent; nothing is
+   *     spent then
    */
-  @Transactional
-  public void reserve(LocalDate day, String callerHash) {
-    if (callerDays.spend(day, callerHash, properties.dailyCallerBudget()) == 0) {
-      if (callerDays.findByBudgetDayAndCallerHash(day, callerHash).isPresent()) {
-        throw exhausted();
-      }
-      callerDays.saveAndFlush(new GeocodeBudgetCallerDay(day, callerHash));
+  public void spend(UUID tenantId) {
+    Bucket tenant = tenants.get(tenantId, ignored -> daily(perTenant));
+    if (!tenant.tryConsume(1)) {
+      throw exhausted();
     }
-    if (tenantDays.spend(day, properties.dailyTenantBudget()) == 0) {
-      if (tenantDays.findByBudgetDay(day).isPresent()) {
-        throw exhausted();
-      }
-      tenantDays.saveAndFlush(new GeocodeBudgetDay(day));
+    if (!platform.tryConsume(1)) {
+      tenant.addTokens(1);
+      throw exhausted();
     }
-    if (globalDays.spend(day, properties.dailyGlobalBudget()) == 0) {
-      if (globalDays.findByBudgetDay(day).isPresent()) {
-        throw exhausted();
-      }
-      globalDays.saveAndFlush(new GeocodeBudgetGlobalDay(day));
-    }
+  }
+
+  private static Bucket daily(int lookups) {
+    return Bucket.builder()
+        .addLimit(Bandwidth.builder().capacity(lookups).refillIntervally(lookups, DAY).build())
+        .build();
   }
 
   private static DomainException exhausted() {
