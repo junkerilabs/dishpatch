@@ -28,7 +28,9 @@ Configure in **GitHub > dishpatch > Settings > Rules > Rulesets > New branch rul
 `Breaking changes` comes from `.github/workflows/api-contract.yml`. It runs on every pull request,
 so requiring it never blocks a pull request that leaves the API alone. A pull request that breaks
 the contract on purpose carries the `api-breaking-change` label, which turns the failure into a
-notice. In the merge queue the job is skipped, which GitHub counts as passing: the pull request run
+notice. The job compares with the `main` commit GitHub merged the pull request into, not the
+newest one, so endpoints that land on `main` meanwhile never read as removed by the pull request.
+In the merge queue the job is skipped, which GitHub counts as passing: the pull request run
 already compared its changes with `main`. DeepSource and CodePeel are not required checks. PR-Agent (`.github/workflows/pr-agent.yml`) is
 the code review, and CodePeel's review is advisory; their comments are answered and resolved before
 merge because conversation resolution is required.

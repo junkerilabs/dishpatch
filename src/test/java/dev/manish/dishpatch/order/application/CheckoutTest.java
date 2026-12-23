@@ -127,7 +127,8 @@ class CheckoutTest {
                     ADDRESS,
                     "+12125550123",
                     ZoneId.of("America/New_York"),
-                    Currency.getInstance("USD"))));
+                    Currency.getInstance("USD"),
+                    true)));
     when(fees.fees(eq(LOCATION), any(), any(), anyBoolean()))
         .thenAnswer(call -> optionTwo(call.getArgument(2), call.getArgument(3)));
     when(numbers.next(eq(LOCATION), any(), any(), eq(NOW))).thenReturn("MS-7");
