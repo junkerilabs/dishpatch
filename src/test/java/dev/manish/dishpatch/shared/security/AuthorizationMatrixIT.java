@@ -938,6 +938,10 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/{orderId}/refunds",
               EnumSet.of(Caller.MANAGER, Caller.OWNER)),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/{orderId}/disputes",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/refunds",
               EnumSet.of(Caller.MANAGER, Caller.OWNER),
