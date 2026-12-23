@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -16,13 +17,18 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.pricing.DishpatchFee;
+import dev.manish.dishpatch.pricing.FeePayer;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import javax.sql.DataSource;
@@ -92,7 +98,62 @@ class PaymentE2eIT extends ApiE2eTest {
             .withHeader("Idempotency-Key", equalTo("order-%s-payment-1".formatted(order)))
             .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
             .withRequestBody(containing("amount=250"))
-            .withRequestBody(containing("currency=usd")));
+            .withRequestBody(containing("currency=usd"))
+            .withRequestBody(notContaining("application_fee_amount")));
+  }
+
+  @Test
+  void theOrdersDishpatchFee_isTheApplicationFee_andStripesFeeIdIsKept() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola ->
+                OrderFixtures.withFees(
+                    OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"),
+                    FeePayer.CUSTOMER_PLATFORM_FEE,
+                    DishpatchFee.of(Money.of("1.00", "USD")),
+                    Optional.empty()));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String intentId = startPayment(ana, order);
+
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withRequestBody(containing("amount=350"))
+            .withRequestBody(containing("application_fee_amount=100")));
+    String charged =
+        event(
+            "charge.succeeded",
+            """
+            {"id":"ch_%s","object":"charge","payment_intent":"%s","amount":350,\
+            "currency":"usd","status":"succeeded","application_fee":"fee_%s"}\
+            """
+                .formatted(TestData.hex(24), intentId, TestData.hex(12)));
+    StripeStub.deliverFrom(ana, location, charged).expectStatus().isOk();
+
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            assertThat(
+                    jdbc.sql(
+                            "select coalesce(application_fee_id, '') from payments where"
+                                + " external_id = ?")
+                        .param(intentId)
+                        .query(String.class)
+                        .single())
+                .startsWith("fee_"));
+    assertThat(
+            jdbc.sql("select application_fee from payments where external_id = ?")
+                .param(intentId)
+                .query(BigDecimal.class)
+                .single())
+        .isEqualByComparingTo("1.00");
   }
 
   @Test

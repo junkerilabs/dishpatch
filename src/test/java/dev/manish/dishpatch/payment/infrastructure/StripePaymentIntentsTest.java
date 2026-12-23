@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -88,7 +89,14 @@ class StripePaymentIntentsTest {
 
     Intent intent =
         intents.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("12.50", "USD")), "key-1");
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("12.50", "USD"),
+                Money.of("1.00", "USD")),
+            "key-1");
 
     assertThat(intent.id()).isEqualTo("pi_1");
     assertThat(intent.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
@@ -104,11 +112,27 @@ class StripePaymentIntentsTest {
                 "Authorization", equalTo("Bearer %s".formatted(ConnectedAccounts.SECRET_KEY)))
             .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID))
             .withRequestBody(containing("amount=1250"))
+            .withRequestBody(containing("application_fee_amount=100"))
             .withRequestBody(containing("currency=usd"))
             .withRequestBody(containing("automatic_payment_methods[enabled]=true"))
             .withRequestBody(containing("metadata[orderId]=%s".formatted(order)))
             .withRequestBody(containing("metadata[tenantId]=%s".formatted(tenantId)))
             .withRequestBody(containing("metadata[locationId]=%s".formatted(location))));
+  }
+
+  @Test
+  void create_withNoDishpatchFee_sendsNoApplicationFee() {
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents")).willReturn(json(INTENT)));
+
+    intents.create(
+        new NewIntent(
+            tenantId, order, location, "MS-7", Money.of("12.50", "USD"), Money.of("0.00", "USD")),
+        "key-2");
+
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withHeader("Idempotency-Key", equalTo("key-2"))
+            .withRequestBody(notContaining("application_fee_amount")));
   }
 
   @Test
@@ -174,7 +198,14 @@ class StripePaymentIntentsTest {
 
     assertProviderFailure(() ->
         intents.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("1.00", "USD"),
+                Money.of("0.00", "USD")),
+            "k"));
     assertProviderFailure(() -> intents.retrieve(location, "pi_1"));
     assertProviderFailure(() -> intents.cancel(location, "pi_1"));
   }
@@ -291,7 +322,14 @@ class StripePaymentIntentsTest {
 
     assertProviderFailure(() ->
         impatient.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("1.00", "USD"),
+                Money.of("0.00", "USD")),
+            "k"));
     // Not before the 300 ms read timeout, so a failure for another reason can't pass, and well
     // before the 3 s answer.
     assertThat(Duration.ofNanos(System.nanoTime() - started))
@@ -321,7 +359,14 @@ class StripePaymentIntentsTest {
 
     Intent intent =
         retrying.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("12.50", "USD")), "key-9");
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("12.50", "USD"),
+                Money.of("0.00", "USD")),
+            "key-9");
 
     assertThat(intent.id()).isEqualTo("pi_1");
     STRIPE.verify(

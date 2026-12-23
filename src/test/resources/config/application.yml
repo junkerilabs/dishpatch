@@ -58,3 +58,5 @@ dishpatch:
     owner-approval-above: 2.00
   abandoned-orders:
     enabled: false
+  processing-fees:
+    enabled: false

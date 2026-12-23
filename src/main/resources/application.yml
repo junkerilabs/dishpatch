@@ -355,6 +355,13 @@ dishpatch:
     batch-size: 100
     interval: 5m
     enabled: true
+  processing-fees:
+    # Succeeded payments whose processing fee Stripe has not reported this long after they were
+    # created are flagged for staff (KAN-225). Each run flags at most batch-size per restaurant.
+    missing-after: 48h
+    batch-size: 100
+    interval: 1h
+    enabled: true
 
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.
