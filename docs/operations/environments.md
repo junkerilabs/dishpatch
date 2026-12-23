@@ -1,26 +1,30 @@
 # Environments
 
-Staging runs on our own Docker host, the same way the legacy backend is deployed today. The
-production host is not chosen yet, so nothing here is tied to one provider: production will run
-the same container image with the same Compose file on whichever Docker host is picked, and is
-set up only when the launch is approved. The frontend is hosted separately on Vercel.
+Staging runs on our own Docker host, the same way the legacy backend is deployed today, with its
+own database container. Production runs the same container image with the same Compose file on a
+DigitalOcean Droplet, with a DigitalOcean managed PostgreSQL cluster in place of the database
+container (KAN-196). Nothing is bought yet: production is set up only when the launch is approved.
+The frontend is hosted separately on Vercel.
 
-| Environment | Host | Set up |
-|---|---|---|
-| Local development | Your machine, `docker-compose.yml` | See the README quick start |
-| Staging | Our own Docker host, `deploy/compose.yaml` | Now |
-| Production | To be chosen, `deploy/compose.yaml` | Only when the launch is approved |
+| Environment | Host | Database | Set up |
+|---|---|---|---|
+| Local development | Your machine, `docker-compose.yml` | Container | See the README quick start |
+| Staging | Our own Docker host, `deploy/compose.yaml` | Container (`local-db` profile) | Now |
+| Production | DigitalOcean Droplet, `deploy/compose.yaml` | DigitalOcean managed PostgreSQL | Only when the launch is approved |
 
 ## Shape
 
-`deploy/compose.yaml` runs two containers, plus the printer broker where printing is on (see
-"Printer broker") and Mailpit on staging (see "Deploy runner"):
+`deploy/compose.yaml` runs the app, the database container where the `local-db` profile is on
+(staging), the broker where the `printing` profile is on (see "Printer broker"), and Mailpit on
+staging (see "Deploy runner"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
   running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
 - **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
-  all: only the app container can reach it. Data lives in a named Docker volume.
+  all: only the app container can reach it. Data lives in a named Docker volume. Runs only where
+  `COMPOSE_PROFILES` includes `local-db`; production uses the managed cluster instead (see
+  "Managed database").
 - **mailpit (staging only):** catches every email the app sends; its web page is on the host's
   loopback interface, port `MAIL_UI_PORT` (8025).
 
@@ -95,7 +99,7 @@ Setting up the staging host, once:
 3. Make the deploy directory, `/opt/dishpatch/`, owned by that user: the pipeline writes
    `deploy/`, `docker/mosquitto/` and `.previous-deploy-files/` inside it. Copy
    `deploy/.env.example` to `/opt/dishpatch/deploy/.env`, fill it in and `chmod 600` it. On staging set
-   `COMPOSE_PROFILES=printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
+   `COMPOSE_PROFILES=local-db,printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
    orders never email anyone real, and give test restaurants no SMTP account of their own.
 4. The repository belongs to the `junkerilabs` organization, so the runner is registered in a
    runner group that only the deploy workflow can use. In the organization's Settings, Actions, Runner groups,
@@ -206,6 +210,39 @@ image has no shell or HTTP client, so the check starts a small JVM that calls `/
 0 or 1. Every other actuator endpoint is switched off. Metrics come later, with the observability
 stories.
 
+## Managed database
+
+Production's database is a DigitalOcean managed PostgreSQL cluster in the same region and VPC
+network as the Droplet, so the app reaches it over the private network. The cluster runs the
+backups, minor upgrades and failover, which a database container on the Droplet would leave to
+us. Checked against DigitalOcean's documentation on Dec 21, 2026:
+
+- PostgreSQL 18 is offered, and PostGIS and `pg_stat_statements` are on its list of supported
+  extensions.
+- The smallest cluster (1 GiB of memory, 1 vCPU) allows 22 connections. The app's pool
+  (`DATABASE_POOL_MAX_SIZE`, 10) plus the migration connection fits; keep the pool at 15 or below.
+- Full backups run daily, with point-in-time recovery within the previous seven days.
+- Connections use TLS. The app checks the cluster's certificate against its CA
+  (`sslmode=verify-full`), so a connection to anything else fails.
+
+To set it up, once the owner has created the cluster and the Droplet:
+
+1. In the cluster's settings, add the Droplet as its only trusted source, and create a database
+   named `dishpatch`.
+2. Download the cluster's CA certificate from its connection details, save it on the Droplet as
+   `ca-certificate.crt` in `DATABASE_CA_DIR` (for example `/etc/dishpatch/database-ca`), and
+   make it readable by the app's user.
+3. In `deploy/.env`, leave `local-db` out of `COMPOSE_PROFILES`, set `POSTGRES_USER` and
+   `POSTGRES_PASSWORD` to the cluster's admin login (`doadmin`), `POSTGRES_DB=dishpatch`, and
+   `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_URL` and `DATABASE_CA_DIR` to the cluster's
+   private host and port, as `deploy/.env.example` shows.
+4. Create the application's own login (see "Database logins"):
+   `docker compose -f compose.yaml run --rm database-setup`.
+5. Start the app: `docker compose -f compose.yaml up -d`. The first migration creates PostGIS.
+
+If the app can't connect because of the certificate's host name, stop and tell the owner; don't
+lower `sslmode` to get around it.
+
 ## Database logins
 
 Each environment has two database logins (KAN-209):
@@ -219,6 +256,8 @@ Each environment has two database logins (KAN-209):
 
 The database container creates the application login from `DATABASE_USERNAME` and
 `DATABASE_PASSWORD` when its volume is first created (`deploy/postgres/create-runtime-login.sh`).
+On the managed cluster, `docker compose -f compose.yaml run --rm database-setup` runs the same
+script against the cluster; run it again to change that login's password.
 For a database that already exists, or to change that login's password, run the script once by
 hand: `docker compose -f compose.yaml exec postgres sh
 /docker-entrypoint-initdb.d/10-create-runtime-login.sh`, then restart the app. The app refuses to
@@ -269,8 +308,8 @@ configuration is kept as code in `deploy/mosquitto/`:
 
 The broker runs on the staging Docker host, as the `mosquitto` service in `deploy/compose.yaml`
 (owner's decision, Dec 19). It starts only on hosts whose `deploy/.env` sets
-`COMPOSE_PROFILES=printing`; production leaves it out until go-live, and each environment has
-its own accounts, certificate and data volume. To set it up on a host:
+`COMPOSE_PROFILES` with `printing` in it; production leaves it out until go-live, and each
+environment has its own accounts, certificate and data volume. To set it up on a host:
 
 1. Copy `docker/mosquitto/start.sh` beside the deploy directory, keeping the repository layout
    (`/opt/dishpatch/docker/mosquitto/start.sh` next to `/opt/dishpatch/deploy/`), along with
@@ -278,8 +317,9 @@ its own accounts, certificate and data volume. To set it up on a host:
 2. Point a DNS name at the host for the broker, get a certificate for it, and put
    `fullchain.pem` and `privkey.pem` in `MQTT_CERT_DIR`, readable by uid 1883 only. Restart the
    broker after each renewal: `docker compose -f compose.yaml restart mosquitto`.
-3. In `deploy/.env`, set `COMPOSE_PROFILES=printing`, `MQTT_HOST` to that name, the worker
-   account, one `MQTT_PRINTER_ACCOUNTS` pair per printer, and `PRINTING_ENABLED=true`.
+3. In `deploy/.env`, add `printing` to `COMPOSE_PROFILES` (`COMPOSE_PROFILES=local-db,printing`
+   on staging), and set `MQTT_HOST` to that name, the worker account, one
+   `MQTT_PRINTER_ACCOUNTS` pair per printer, and `PRINTING_ENABLED=true`.
 4. Open TCP port 8883 (`MQTT_PUBLIC_PORT`) in the host's firewall, then
    `docker compose -f compose.yaml up -d`.
 
@@ -331,8 +371,9 @@ and prints a test page on it.
 
 ## Backups
 
-The database volume is ours to back up now that staging doesn't run on a managed database.
-KAN-202 sets up and tests the backup and restore, and KAN-203 turns it into a runbook.
+Staging's database volume is ours to back up, since staging doesn't run on a managed database.
+Production's managed cluster takes daily backups with seven days of point-in-time recovery.
+KAN-202 sets up and tests the backup and restore for both, and KAN-203 turns it into a runbook.
 
 ## Still to add
 
@@ -345,9 +386,12 @@ The hosting budget is under $50 a month for everything until there are paying cu
 | Item | Monthly cost |
 |---|---|
 | Staging: the owner's own Linux machine, with its own deploy runner | No added cost |
-| Production host | Chosen at launch |
+| Production: DigitalOcean Basic Droplet, 4 GiB, 2 vCPU, 80 GiB disk | $24.00 (from launch) |
+| Production: DigitalOcean managed PostgreSQL, 1 GiB, 1 vCPU | $15.15 (from launch) |
 | GitHub Actions and the GitHub container registry | Free for this public repository |
 | Grafana Cloud free tier | Free |
 | MQTT broker (KAN-205) | Runs on the staging Docker host, no added cost |
 
-Update this table whenever a host, a plan or a price changes.
+Prices are DigitalOcean's list prices checked on Dec 21, 2026; the sizes are confirmed by the load
+test (KAN-194) before anything is bought. Update this table whenever a host, a plan or a price
+changes.
