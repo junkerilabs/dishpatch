@@ -21,6 +21,8 @@ class MemberEmailsTest {
 
   @Test
   void mask_hidesTheLocalPart_andHandlesOddAddresses() {
+    // A fixed address pins the shape independently of how the mask is built.
+    assertThat(MemberEmails.mask("ana.lopez@example.com")).isEqualTo("a***@example.com");
     assertThat(MemberEmails.mask(EMAIL)).isEqualTo(MASKED);
     assertThat(MemberEmails.mask("@example.com")).isEqualTo("***");
     assertThat(MemberEmails.mask("not-an-email")).isEqualTo("***");

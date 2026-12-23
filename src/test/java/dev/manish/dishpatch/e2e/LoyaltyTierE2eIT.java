@@ -96,6 +96,18 @@ class LoyaltyTierE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("LOYALTY_TIER_IN_USE");
+    // Switching Gold off would open the reward to everyone just the same.
+    owner
+        .send(
+            HttpMethod.PUT,
+            TIERS + "/" + gold,
+            Map.of("name", goldName, "minPoints", 50, "earnMultiplier", "1.25", "active", false),
+            headers -> headers.setIfMatch("\"1\""))
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_TIER_IN_USE");
     owner
         .send(HttpMethod.DELETE, TIERS + "/" + silver, null, headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
