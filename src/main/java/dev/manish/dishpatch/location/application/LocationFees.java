@@ -1,9 +1,12 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.domain.LocationSubscription;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.domain.SubscriptionStatus;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
@@ -30,9 +33,11 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -63,6 +68,12 @@ public class LocationFees implements LocationOrderFees {
   /** Audit target: the location id, then the old and the new fee payer. */
   static final String AUDIT_TARGET = "location_fee_payer";
 
+  /** The audited action for a change of fee payer. */
+  static final String CHANGED_ACTION = "LOCATION_FEE_PAYER_CHANGED";
+
+  /** How many past changes the operator console shows. */
+  static final int HISTORY_SIZE = 50;
+
   /** Audited when an operator records the surcharge notice date or cost of acceptance. */
   static final String NOTICE_RECORDED = "LOCATION_SURCHARGE_NOTICE_RECORDED";
 
@@ -70,10 +81,17 @@ public class LocationFees implements LocationOrderFees {
   static final String GAP_ACKNOWLEDGED = "LOCATION_SURCHARGE_GAP_ACKNOWLEDGED";
 
   private final LocationRepository locations;
+
+  /** Billing states whose plan still applies to new orders; a paused or ended plan doesn't. */
+  private static final Set<SubscriptionStatus> PLAN_IN_FORCE =
+      EnumSet.of(
+          SubscriptionStatus.TRIALING, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE);
+
   private final LocationSubscriptionRepository subscriptions;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
+  private final AuditTrail audit;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -85,6 +103,7 @@ public class LocationFees implements LocationOrderFees {
    * @param schedules the fee tiers and processing rates in effect
    * @param properties whether option 3 may be chosen, and the surcharge rules
    * @param events publishes audit events
+   * @param audit reads past changes back from the audit log
    * @param transactions runs each request once the tenant is bound
    * @param clock the current time
    */
@@ -94,6 +113,7 @@ public class LocationFees implements LocationOrderFees {
       FeeSchedules schedules,
       FeeProperties properties,
       ApplicationEventPublisher events,
+      AuditTrail audit,
       TransactionTemplate transactions,
       Clock clock) {
     this.locations = locations;
@@ -101,6 +121,7 @@ public class LocationFees implements LocationOrderFees {
     this.schedules = schedules;
     this.properties = properties;
     this.events = events;
+    this.audit = audit;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -149,11 +170,31 @@ public class LocationFees implements LocationOrderFees {
             }
             location.changeFeePayer(change.feePayer());
             audit(
-                "LOCATION_FEE_PAYER_CHANGED",
+                CHANGED_ACTION,
                 operatorId,
                 "%s:%s>%s".formatted(locationId, old, change.feePayer()));
           }
           return setting(locations.saveAndFlush(location));
+        });
+  }
+
+  /**
+   * The location's past fee payer changes, newest first, read back from the audit log.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @return up to {@value #HISTORY_SIZE} changes; an entry that can't be read as one, such as one
+   *     naming an option that no longer exists, is left out rather than failing the whole history
+   */
+  public List<FeePayerChange> history(UUID tenantId, UUID locationId) {
+    return asTenant(
+        tenantId,
+        () -> {
+          load(locationId);
+          String prefix = locationId + ":";
+          return audit.recent(CHANGED_ACTION, AUDIT_TARGET, prefix, HISTORY_SIZE).stream()
+              .flatMap(entry -> FeePayerChange.of(entry, prefix).stream())
+              .toList();
         });
   }
 
@@ -186,15 +227,16 @@ public class LocationFees implements LocationOrderFees {
   }
 
   /**
-   * Who pays the fees on an order placed now: the setting, except that option 3 in a state that no
-   * longer allows surcharging is option 2.
+   * Who pays the fees on an order placed now: the setting, except that option 3 is option 2 while
+   * the location's state does not allow surcharging, or while its notice or the owner's
+   * acknowledgement is missing, such as after an operator changed the notice or cost of acceptance.
    *
    * @param location the location
    * @return the fee payer for new orders
    */
   FeePayer effectiveFeePayer(Location location) {
     if (location.getFeePayer() == FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE
-        && !allowedHere(location)) {
+        && (!allowedHere(location) || missingSetup(location).isPresent())) {
       return FeePayer.CUSTOMER_PLATFORM_FEE;
     }
     return location.getFeePayer();
@@ -226,7 +268,9 @@ public class LocationFees implements LocationOrderFees {
         ServiceFees.calculate(effectiveFeePayer(location), fee, rate, baseTotal),
         subscriptions
             .findByLocationId(locationId)
-            .map(subscription -> subscription.getBilling().planId()));
+            .map(LocationSubscription::getBilling)
+            .filter(billing -> PLAN_IN_FORCE.contains(billing.status()))
+            .map(LocationSubscription.Billing::planId));
   }
 
   @Override
@@ -356,6 +400,13 @@ public class LocationFees implements LocationOrderFees {
     if (!allowedHere(location)) {
       return Optional.of("Credit card surcharges are not allowed in this location's state.");
     }
+    return missingSetup(location);
+  }
+
+  /**
+   * What option 3 still needs from the location's own setup: the notice and the acknowledgement.
+   */
+  private Optional<String> missingSetup(Location location) {
     Location.SurchargeSetup setup = location.getSurchargeSetup();
     LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
     if (setup.noticeCompletedOn().filter(date -> !date.isAfter(today)).isEmpty()) {
@@ -488,4 +539,45 @@ public class LocationFees implements LocationOrderFees {
       LocalDate noticeCompletedOn,
       BigDecimal costOfAcceptance,
       Instant acknowledgedAt) {}
+
+  /**
+   * One change of fee payer.
+   *
+   * @param at when it was made
+   * @param changedBy the operator who made it
+   * @param from the fee payer before
+   * @param to the fee payer after
+   */
+  public record FeePayerChange(Instant at, UUID changedBy, FeePayer from, FeePayer to) {
+
+    /**
+     * Reads a change from its audit entry, whose target is the location id, old{@code >}new.
+     *
+     * @param entry the audit entry
+     * @param prefix the location id and separator the target starts with
+     * @return the change, or empty when the entry names no operator or no two known options
+     */
+    static Optional<FeePayerChange> of(AuditTrail.Entry entry, String prefix) {
+      String[] payers = entry.targetId().substring(prefix.length()).split(">", 2);
+      if (entry.actorId().isEmpty() || payers.length != 2) {
+        return Optional.empty();
+      }
+      Optional<FeePayer> from = feePayer(payers[0]);
+      Optional<FeePayer> to = feePayer(payers[1]);
+      if (from.isEmpty() || to.isEmpty()) {
+        return Optional.empty();
+      }
+      return Optional.of(
+          new FeePayerChange(entry.at(), entry.actorId().get(), from.get(), to.get()));
+    }
+
+    private static Optional<FeePayer> feePayer(String name) {
+      // Option 3 was recorded as CUSTOMER_ALL before it was renamed (KAN-238).
+      String current =
+          "CUSTOMER_ALL".equals(name) ? FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE.name() : name;
+      return Arrays.stream(FeePayer.values())
+          .filter(payer -> payer.name().equals(current))
+          .findFirst();
+    }
+  }
 }

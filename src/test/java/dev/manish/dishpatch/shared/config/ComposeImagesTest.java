@@ -18,7 +18,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class ComposeImagesTest {
 
-  private static final Pattern POSTGIS_IMAGE = Pattern.compile("(?m)^\\s+image:\\s*(postgis/\\S+)");
+  // An anchor (&name) before the image lets other services reuse it by reference.
+  private static final Pattern POSTGIS_IMAGE =
+      Pattern.compile("(?m)^\\s+image:\\s*(?:&\\S+\\s+)?(postgis/\\S+)");
 
   @ParameterizedTest
   @ValueSource(strings = {"docker-compose.yml", "deploy/compose.yaml"})
