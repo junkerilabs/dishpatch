@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import dev.manish.dishpatch.support.TestData;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -13,6 +15,7 @@ class PrintingConfigurationTest {
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
           .withBean(PrinterSightings.class, () -> mock(PrinterSightings.class))
+          .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
           .withUserConfiguration(PrintingConfiguration.class);
 
   @Test
@@ -33,7 +36,14 @@ class PrintingConfigurationTest {
             "dishpatch.printing.tls=false",
             "dishpatch.printing.username=worker",
             "dishpatch.printing.password=" + TestData.password())
-        .run(context -> assertThat(context).hasSingleBean(MqttPrinterConnection.class));
+        .run(context -> {
+          assertThat(context).hasSingleBean(MqttPrinterConnection.class);
+          // Not started, so not subscribed, with nothing queued or dropped (KAN-272).
+          MeterRegistry meters = context.getBean(MeterRegistry.class);
+          assertThat(meters.get("dishpatch.printer.broker.subscribed").gauge().value()).isZero();
+          assertThat(meters.get("dishpatch.printer.messages.queued").gauge().value()).isZero();
+          assertThat(meters.get("dishpatch.printer.messages.dropped").gauge().value()).isZero();
+        });
   }
 
   @Test

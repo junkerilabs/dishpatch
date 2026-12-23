@@ -51,7 +51,7 @@ class PrintJobsIT {
 
   private PrintJobs printJobs(Duration ackTimeout, int maxAttempts) {
     PrintingSettings settings = BROKER.settings(ackTimeout, maxAttempts);
-    connection = new MqttPrinterConnection(settings, message -> {});
+    connection = new MqttPrinterConnection(settings, message -> {}, cpuId -> true);
     connection.start();
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
     return new PrintJobs(connection, settings, meters, Clock.systemUTC());
@@ -144,7 +144,7 @@ class PrintJobsIT {
   @Test
   void print_receivedWhenNoTimeIsLeft_isNotPrinted() {
     PrintingSettings settings = BROKER.settings(Duration.ofSeconds(5), 1);
-    connection = new MqttPrinterConnection(settings, message -> {});
+    connection = new MqttPrinterConnection(settings, message -> {}, cpuId -> true);
     connection.start();
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
     // Every reading of this clock is an hour after the last, so the deadline has always passed.
@@ -280,7 +280,8 @@ class PrintJobsIT {
             Duration.ofMillis(300),
             1,
             Duration.ofSeconds(90));
-    MqttPrinterConnection offline = new MqttPrinterConnection(unreachable, message -> {});
+    MqttPrinterConnection offline =
+        new MqttPrinterConnection(unreachable, message -> {}, cpuId -> true);
     offline.start();
     PrintJobs jobs = new PrintJobs(offline, unreachable, meters, Clock.systemUTC());
 
@@ -320,7 +321,7 @@ class PrintJobsIT {
             Duration.ofMillis(300),
             1,
             Duration.ofSeconds(90));
-    MqttPrinterConnection refused = new MqttPrinterConnection(wrong, message -> {});
+    MqttPrinterConnection refused = new MqttPrinterConnection(wrong, message -> {}, cpuId -> true);
     refused.start();
     try {
       await()

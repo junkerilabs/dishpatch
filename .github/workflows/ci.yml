@@ -69,6 +69,11 @@ jobs:
       - name: Test the launch rehearsal script's guards
         run: scripts/staging-rehearsal-test.sh
 
+      # The broker's start script builds its password file from the account lists; its refusals,
+      # its rebuild and its handling of passwords are tested with stub broker tools (KAN-272).
+      - name: Test the broker start script
+        run: scripts/mosquitto-start-test.sh
+
       - name: Format, style, bug checks, tests and coverage
         run: ./mvnw -B -ntp verify
 

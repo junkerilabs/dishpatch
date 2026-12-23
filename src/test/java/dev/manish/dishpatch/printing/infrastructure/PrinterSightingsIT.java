@@ -69,6 +69,21 @@ class PrinterSightingsIT {
   }
 
   @Test
+  void isClaimed_isTrueOnlyForClaimedPrinter() {
+    String unclaimed = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    jdbc.sql("update printers set claimed_at = null where cpu_id = :cpuId")
+        .param("cpuId", cpuId)
+        .update();
+    assertThat(sightings.isClaimed(cpuId)).isFalse();
+
+    jdbc.sql("update printers set claimed_at = now() where cpu_id = :cpuId")
+        .param("cpuId", cpuId)
+        .update();
+    assertThat(sightings.isClaimed(cpuId)).isTrue();
+    assertThat(sightings.isClaimed(unclaimed)).isFalse();
+  }
+
+  @Test
   void record_garbledStatus_keepsTheLastGoodOne() {
     sightings.record(new PrinterMessage(Type.HEARTBEAT, cpuId, "9801", ""));
     sightings.record(new PrinterMessage(Type.PRINTED, cpuId, "zz", "ticket-1"));

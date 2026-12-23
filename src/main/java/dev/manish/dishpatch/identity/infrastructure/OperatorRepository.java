@@ -1,7 +1,11 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
+import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Lock;
@@ -52,6 +56,16 @@ public interface OperatorRepository extends Repository<Operator, UUID> {
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   Optional<Operator> findLockedById(UUID id);
+
+  /**
+   * Finds the operators with a status and role, such as the active admins a security alert goes to.
+   *
+   * @param status the status
+   * @param role the role
+   * @return the operators, in no particular order
+   */
+  @BoundedResult("the platform has a handful of operators")
+  List<Operator> findByStatusAndRole(UserStatus status, OperatorRole role);
 
   /**
    * Whether any operator exists, for setting up the first one.
