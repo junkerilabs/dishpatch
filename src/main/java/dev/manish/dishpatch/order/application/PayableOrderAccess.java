@@ -11,6 +11,8 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
+import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
@@ -129,6 +131,21 @@ class PayableOrderAccess implements PayableOrders {
     return paidBackInFull;
   }
 
+  @Override
+  @Transactional
+  public Money chargeCreditCardSurcharge(UUID orderId, CardFunding funding) {
+    Order order =
+        orders
+            .findById(orderId)
+            .orElseThrow(
+                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
+    if (order.getCreditCardSurchargeRate().isPresent()) {
+      order.chargeCreditCardSurcharge(funding);
+      orders.saveAndFlush(order);
+    }
+    return order.getTotal();
+  }
+
   private static RefundableOrder refundableFrom(Order order) {
     PriceBreakdown parts = order.getBreakdown();
     Currency currency = order.getTotal().currency();
@@ -145,7 +162,11 @@ class PayableOrderAccess implements PayableOrders {
                     new Money(line.getUnitPrice(), currency),
                     line.getQuantity(),
                     line.getRefundedQuantity()))
-            .toList());
+            .toList(),
+        order
+            .getCreditCardSurcharge()
+            .map(CreditCardSurcharge::amount)
+            .orElse(Money.zero(currency)));
   }
 
   private static PayableOrder payable(Order order) {

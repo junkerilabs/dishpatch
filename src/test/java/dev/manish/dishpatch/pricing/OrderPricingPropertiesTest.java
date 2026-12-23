@@ -46,7 +46,7 @@ class OrderPricingPropertiesTest {
                 .amount()
                 .subtract(breakdown.discount().amount())
                 .add(breakdown.tax().amount())
-                .add(breakdown.serviceFee().amount())
+                .add(breakdown.restaurantFee().amount())
                 .add(breakdown.deliveryFee().amount())
                 .add(breakdown.tip().amount()));
   }
