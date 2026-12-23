@@ -477,11 +477,12 @@ class OrderPrinterTest {
   void run_slowPrinter_doesNotHoldUpAnotherPrinter() {
     ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
     CountDownLatch counterPrinted = new CountDownLatch(1);
-    // The kitchen printer answers only once the counter printer has printed: sent one after the
-    // other, kitchen first, this would wait the full five seconds and time out.
+    // The kitchen printer answers only once the counter printer has printed. Sent one after the
+    // other, kitchen first, the kitchen send would wait out this bound and time out; sent at the
+    // same time, it returns as soon as the counter's send starts.
     given(broker.print(eq(kitchen.commandTopic()), anyString(), any()))
         .willAnswer(call ->
-            counterPrinted.await(5, TimeUnit.SECONDS)
+            counterPrinted.await(30, TimeUnit.SECONDS)
                 ? PrintOutcome.PRINTED
                 : PrintOutcome.TIMED_OUT);
     given(broker.print(eq(counter.commandTopic()), anyString(), any()))
@@ -517,12 +518,12 @@ class OrderPrinterTest {
   void run_interruptedWhileSending_failsTheTask_andLeavesTheCopyForTheRetry() throws Exception {
     ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
     CountDownLatch sending = new CountDownLatch(2);
-    // As the real broker does when its wait is interrupted: it returns, with the flag set.
+    // Waits until interrupted, then returns with the flag set, as the real broker's wait does.
     given(broker.print(anyString(), anyString(), any()))
         .willAnswer(call -> {
           sending.countDown();
           try {
-            Thread.sleep(Duration.ofSeconds(10));
+            new CountDownLatch(1).await();
           } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
           }
@@ -539,10 +540,11 @@ class OrderPrinterTest {
                 failure.set(e);
               }
             });
-    assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
+    // Generous bounds: they only stop a broken build from hanging, never time a correct one.
+    assertThat(sending.await(30, TimeUnit.SECONDS)).isTrue();
 
     run.interrupt();
-    run.join(Duration.ofSeconds(5));
+    run.join(Duration.ofSeconds(30));
 
     assertThat(run.isAlive()).isFalse();
     assertThat(failure.get())
