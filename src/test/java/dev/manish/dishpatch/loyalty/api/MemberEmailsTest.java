@@ -50,10 +50,10 @@ class MemberEmailsTest {
             null,
             null);
 
-    assertThat(MemberEmails.shown(row, true)).isSameAs(row);
+    assertThat(MemberEmails.shown(row, true).member().email()).isEqualTo(EMAIL);
     assertThat(MemberEmails.shown(row, false).member().email()).isEqualTo(MASKED);
     assertThat(MemberEmails.shown(row, false).member().name()).isEqualTo("Ana");
-    assertThat(MemberEmails.shown(redemption, true)).isSameAs(redemption);
+    assertThat(MemberEmails.shown(redemption, true).member().email()).isEqualTo(EMAIL);
     assertThat(MemberEmails.shown(redemption, false).member().email()).isEqualTo(MASKED);
   }
 

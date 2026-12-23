@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -59,15 +60,32 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
         .isEqualTo(0)
         .jsonPath("$.members[0].pointsOwed")
         .isEqualTo(0);
-    manager
-        .post(
-            "%s/adjustments".formatted(member),
-            Map.of("points", 200, "reason", "Sorry for the wait"))
-        .expectStatus()
-        .isOk()
-        .expectBody()
-        .jsonPath("$.balanceAfter")
-        .isEqualTo(200);
+    byte[] adjusted =
+        manager
+            .post(
+                "%s/adjustments".formatted(member),
+                Map.of("points", 200, "reason", "Sorry for the wait"))
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .jsonPath("$.balanceAfter")
+            .isEqualTo(200)
+            .returnResult()
+            .getResponseBody();
+    // Neither the adjustment's answer nor the member page, nested parts included, shows a manager
+    // the member's full email (KAN-262).
+    assertThat(new String(adjusted, StandardCharsets.UTF_8)).doesNotContain(customerEmail);
+    assertThat(
+            new String(
+                manager
+                    .get(member)
+                    .expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody(),
+                StandardCharsets.UTF_8))
+        .doesNotContain(customerEmail);
     manager
         .get("%s/transactions".formatted(member))
         .expectStatus()
@@ -158,6 +176,7 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
             .returnResult()
             .getResponseBody();
     assertThat(waiting).isNotNull();
+    assertThat(new String(waiting, StandardCharsets.UTF_8)).doesNotContain("@");
     final String request = JsonMapper.shared().readTree(waiting).get("id").asString();
     owner
         .get(LOYALTY + "/pending-adjustments")
