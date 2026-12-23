@@ -5,6 +5,7 @@ import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
 import com.github.kagkarlsson.scheduler.task.helper.Tasks;
 import dev.manish.dishpatch.identity.AccountMail;
 import dev.manish.dishpatch.identity.application.AccountEmails.UserEmail;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetEmailRequestRepository;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -59,6 +60,7 @@ public class PasswordResetConfiguration {
    *
    * @param users the user table
    * @param tokens the reset token table
+   * @param requests accepted reset email requests
    * @param emails schedules the reset email
    * @param passwordPolicy the rules a new password must meet
    * @param passwordEncoder hashes the new password
@@ -70,13 +72,22 @@ public class PasswordResetConfiguration {
   PasswordResets passwordResets(
       UserRepository users,
       PasswordResetTokenRepository tokens,
+      PasswordResetEmailRequestRepository requests,
       AccountEmails emails,
       PasswordPolicy passwordPolicy,
       PasswordEncoder passwordEncoder,
       SignInLockouts lockouts,
       PasswordResetProperties properties) {
     return new PasswordResets(
-        users, tokens, emails, passwordPolicy, passwordEncoder, lockouts, properties, CLOCK);
+        users,
+        tokens,
+        requests,
+        emails,
+        passwordPolicy,
+        passwordEncoder,
+        lockouts,
+        properties,
+        CLOCK);
   }
 
   /**

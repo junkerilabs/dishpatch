@@ -11,6 +11,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +38,7 @@ public class StaffManagement {
   private static final String EMAIL_CONSTRAINT = "uq_users_tenant_id_email";
 
   private final UserRepository users;
+  private final InvitationLimits limits;
   private final AccountEmails emails;
   private final PasswordEncoder passwordEncoder;
   private final ApplicationEventPublisher events;
@@ -47,6 +49,7 @@ public class StaffManagement {
    * Creates the use cases.
    *
    * @param users the user table
+   * @param invitations the invitation email caps
    * @param emails schedules the invitation email
    * @param passwordEncoder hashes the random password an invited account starts with
    * @param events publishes audit events
@@ -54,12 +57,14 @@ public class StaffManagement {
    */
   public StaffManagement(
       UserRepository users,
+      InvitationProperties invitations,
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
       Clock clock,
       UnverifiedAccountRows unverifiedAccounts) {
     this.users = users;
+    this.limits = new InvitationLimits(invitations);
     this.emails = emails;
     this.passwordEncoder = passwordEncoder;
     this.events = events;
@@ -135,7 +140,7 @@ public class StaffManagement {
   @Transactional
   public User invite(UUID callerId, String email, String name, Role role) {
     requireStaffRoleWithin(role, callerRole(callerId));
-    return createInvitation(email, name, role);
+    return createInvitation(email, name, role, false);
   }
 
   /**
@@ -152,7 +157,7 @@ public class StaffManagement {
   @Transactional
   public User inviteForPlatform(String email, String name, Role role) {
     requireStaffRoleWithin(role, Role.OWNER);
-    return createInvitation(email, name, role);
+    return createInvitation(email, name, role, true);
   }
 
   /**
@@ -165,6 +170,7 @@ public class StaffManagement {
   @Transactional
   public User resendInvitation(UUID id) {
     User user = pendingInvitation(id);
+    limits.takeResend(id);
     emails.scheduleInvitation(user.getId(), clock.instant());
     events.publishEvent(AuditEvent.onUser("USER_INVITATION_RESENT", user.getId()));
     return user;
@@ -183,12 +189,13 @@ public class StaffManagement {
     events.publishEvent(AuditEvent.onUser("USER_INVITATION_REVOKED", id));
   }
 
-  private User createInvitation(String email, String name, Role role) {
+  private User createInvitation(String email, String name, Role role, boolean byPlatform) {
     String normalized = User.normalizeEmail(email);
     Optional<User> existing = users.findByEmail(normalized);
     if (existing.isPresent()) {
       return claimUnverified(existing.get(), name, role);
     }
+    limits.takeInvitation(TenantContext.require(), byPlatform);
     String unusable = passwordEncoder.encode(OpaqueTokens.generate());
     User invited = new User(normalized, unusable, name.strip(), role);
     invited.markInvited(clock.instant());

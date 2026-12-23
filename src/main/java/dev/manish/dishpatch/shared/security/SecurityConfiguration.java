@@ -424,6 +424,9 @@ public class SecurityConfiguration {
                 .anyRequest()
                 .denyAll())
         // After the access token is read, so a signed-in caller is also limited per user.
+        .addFilterBefore(
+            new FailedAuthenticationRateLimitFilter(rateLimits, problems),
+            BearerTokenAuthenticationFilter.class)
         .addFilterAfter(
             new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
         .build();

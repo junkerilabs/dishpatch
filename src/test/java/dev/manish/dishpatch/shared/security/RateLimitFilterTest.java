@@ -30,7 +30,10 @@ class RateLimitFilterTest {
           new RateLimitProperties(
               List.of(
                   new RateLimitProperties.Policy(
-                      "sign-in", HttpMethod.POST, LOGIN, 2, Duration.ofMinutes(1)))),
+                      "sign-in", HttpMethod.POST, LOGIN, 2, Duration.ofMinutes(1))),
+              new RateLimitProperties.Limit(600, Duration.ofMinutes(1)),
+              new RateLimitProperties.Limit(300, Duration.ofMinutes(1)),
+              new RateLimitProperties.Limit(60, Duration.ofMinutes(1))),
           new SecurityProblems(JsonMapper.builder().build()));
 
   @AfterEach
@@ -75,6 +78,47 @@ class RateLimitFilterTest {
     send("POST", LOGIN, otherClient);
 
     assertThat(send("POST", LOGIN, thirdClient).getStatus()).isEqualTo(429);
+  }
+
+  @Test
+  void aggregateLimit_coversEveryApiPath_perAddressAnonymously_perUserWhenSignedIn()
+      throws Exception {
+    RateLimitFilter global =
+        new RateLimitFilter(
+            new RateLimitProperties(
+                List.of(),
+                new RateLimitProperties.Limit(2, Duration.ofMinutes(1)),
+                new RateLimitProperties.Limit(3, Duration.ofMinutes(1)),
+                new RateLimitProperties.Limit(60, Duration.ofMinutes(1))),
+            new SecurityProblems(JsonMapper.builder().build()));
+
+    assertThat(send(global, "GET", "/api/v1/me", client).getStatus()).isEqualTo(200);
+    assertThat(send(global, "GET", "/api/v1/locations", client).getStatus()).isEqualTo(200);
+    assertThat(send(global, "GET", "/api/v1/me", client).getStatus()).isEqualTo(429);
+    assertThat(send(global, "GET", "/api/v1/me", otherClient).getStatus()).isEqualTo(200);
+    // Webhooks are not API paths and are not counted.
+    assertThat(send(global, "POST", "/webhooks/stripe", client).getStatus()).isEqualTo(200);
+
+    // Signed in, the caller counts against their own user bucket, not the spent address, so staff
+    // behind one shared address do not use up each other's limit.
+    SecurityContextHolder.getContext()
+        .setAuthentication(new TestingAuthenticationToken("user-1", null, "ROLE_STAFF"));
+    for (int i = 0; i < 3; i++) {
+      assertThat(send(global, "GET", "/api/v1/me", client).getStatus()).isEqualTo(200);
+    }
+    assertThat(send(global, "GET", "/api/v1/me", otherClient).getStatus()).isEqualTo(429);
+    SecurityContextHolder.getContext()
+        .setAuthentication(new TestingAuthenticationToken("user-2", null, "ROLE_STAFF"));
+    assertThat(send(global, "GET", "/api/v1/me", client).getStatus()).isEqualTo(200);
+  }
+
+  private MockHttpServletResponse send(
+      RateLimitFilter filter, String method, String path, String address) throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+    request.setRemoteAddr(address);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(request, response, new MockFilterChain());
+    return response;
   }
 
   private MockHttpServletResponse send(String method, String path, String address)

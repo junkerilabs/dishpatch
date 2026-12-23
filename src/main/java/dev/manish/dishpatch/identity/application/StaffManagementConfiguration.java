@@ -25,6 +25,7 @@ class StaffManagementConfiguration {
    * The staff management use cases.
    *
    * @param users the user table
+   * @param invitations the invitation email caps
    * @param emails schedules the invitation email
    * @param passwordEncoder hashes an invited account's random starting password
    * @param events publishes audit events
@@ -34,11 +35,13 @@ class StaffManagementConfiguration {
   @Bean
   StaffManagement staffManagement(
       UserRepository users,
+      InvitationProperties invitations,
       AccountEmails emails,
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
       UnverifiedAccountRows unverifiedAccounts) {
-    return new StaffManagement(users, emails, passwordEncoder, events, CLOCK, unverifiedAccounts);
+    return new StaffManagement(
+        users, invitations, emails, passwordEncoder, events, CLOCK, unverifiedAccounts);
   }
 
   /**

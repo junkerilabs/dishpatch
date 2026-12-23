@@ -72,7 +72,10 @@ public enum IdentityErrorCode implements ErrorCode {
   SECOND_FACTOR_NOT_SET_UP(HttpStatus.CONFLICT, "Authenticator not set up"),
 
   /** An operator tried to reset their own authenticator; another operator has to. */
-  OWN_SECOND_FACTOR_RESET(HttpStatus.FORBIDDEN, "Another operator must reset it");
+  OWN_SECOND_FACTOR_RESET(HttpStatus.FORBIDDEN, "Another operator must reset it"),
+
+  /** Too many invitation emails for this restaurant or this invitation (KAN-252). */
+  INVITATION_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many invitation emails");
 
   private final HttpStatus status;
   private final String title;

@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.InvitationMail;
 import dev.manish.dishpatch.identity.PasswordChangedMail;
 import dev.manish.dishpatch.identity.PasswordResetMail;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
@@ -26,10 +27,14 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Builds the account emails when their tasks run, in the task's tenant. An email with a link gets a
- * fresh token each time it is built, and every older unused token of the user is spent, so a
- * retried task or a second request leaves only the newest link working.
+ * fresh token each time it is built, and every older unused token of the same purpose is spent, so
+ * a retried task or a second request leaves only the newest link of that purpose working, while a
+ * pending invitation survives a reset request and the other way round (KAN-251). Verification and
+ * account-exists links are reset-purpose links: they only prove that the person reads the inbox.
  */
 public class PasswordEmails {
+
+  private static final PasswordResetTokenPurpose RESET = PasswordResetTokenPurpose.RESET;
 
   private static final Logger LOG = LoggerFactory.getLogger(PasswordEmails.class);
 
@@ -71,7 +76,7 @@ public class PasswordEmails {
     Instant now = clock.instant();
     return lockedActiveUser(userId)
         .map(user -> {
-          Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now);
+          Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now, RESET);
           return new PasswordResetMail(
               user.getEmail(), user.getName(), link.url(), link.expiresAt());
         });
@@ -94,7 +99,8 @@ public class PasswordEmails {
         .filter(user -> user.getEmailVerifiedAt().isEmpty())
         .filter(user -> underHourlyCap(user, now))
         .map(user -> {
-          Link link = issueLink(user, verification.url(), verification.tokenTimeToLive(), now);
+          Link link =
+              issueLink(user, verification.url(), verification.tokenTimeToLive(), now, RESET);
           return new EmailVerificationMail(
               user.getEmail(), user.getName(), link.url(), link.expiresAt());
         });
@@ -114,7 +120,7 @@ public class PasswordEmails {
     return lockedActiveUser(userId)
         .filter(user -> underHourlyCap(user, now))
         .map(user -> {
-          Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now);
+          Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now, RESET);
           return new AccountExistsMail(
               user.getEmail(), user.getName(), link.url(), link.expiresAt());
         });
@@ -136,7 +142,13 @@ public class PasswordEmails {
 
   private InvitationMail invitation(
       User user, Role role, InvitationProperties invitations, Instant now) {
-    Link link = newLink(user, invitations.url(), invitations.tokenTimeToLive(), now);
+    Link link =
+        newLink(
+            user,
+            invitations.url(),
+            invitations.tokenTimeToLive(),
+            now,
+            PasswordResetTokenPurpose.INVITATION);
     return new InvitationMail(
         user.getEmail(),
         user.getName(),
@@ -154,9 +166,10 @@ public class PasswordEmails {
    * @param now the time of issue
    * @return the link with the token in its {@code token} query parameter, and when it expires
    */
-  private Link newLink(User user, URI page, Duration timeToLive, Instant now) {
-    tokens.spendUnusedForUser(user.getId(), now);
-    return issueLink(user, page, timeToLive, now);
+  private Link newLink(
+      User user, URI page, Duration timeToLive, Instant now, PasswordResetTokenPurpose purpose) {
+    tokens.spendUnusedForUser(user.getId(), purpose, now);
+    return issueLink(user, page, timeToLive, now, purpose);
   }
 
   /**
@@ -168,10 +181,11 @@ public class PasswordEmails {
    * @param now the time of issue
    * @return the link with the token in its {@code token} query parameter, and when it expires
    */
-  private Link issueLink(User user, URI page, Duration timeToLive, Instant now) {
+  private Link issueLink(
+      User user, URI page, Duration timeToLive, Instant now, PasswordResetTokenPurpose purpose) {
     String value = OpaqueTokens.generate();
     Instant expiresAt = now.plus(timeToLive);
-    tokens.save(new PasswordResetToken(user.getId(), OpaqueTokens.hash(value), expiresAt));
+    tokens.save(new PasswordResetToken(user.getId(), OpaqueTokens.hash(value), expiresAt, purpose));
     String url =
         UriComponentsBuilder.fromUri(page).queryParam("token", value).build().toUriString();
     return new Link(url, expiresAt);
