@@ -41,11 +41,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Owners and managers manage menu items against the real schema (KAN-88): positions, prices,
@@ -61,6 +63,7 @@ class MenuItemsIT {
   @Autowired private MenuCategories categories;
   @Autowired private LocationRepository locations;
   @Autowired private TenantRepository tenantRepository;
+  @Autowired private DataSource dataSource;
 
   private TwoTenants tenants;
   private StaffMember owner;
@@ -307,6 +310,29 @@ class MenuItemsIT {
     assertCode(() -> create(owner, otherCategory, null, "X"), PlatformErrorCode.NOT_FOUND);
     assertCode(() -> items.list(owner, UUID.randomUUID()), PlatformErrorCode.NOT_FOUND);
     assertCode(() -> items.locationSettings(owner, UUID.randomUUID()), PlatformErrorCode.NOT_FOUND);
+  }
+
+  @Test
+  void create_atTheCap_isRefused() {
+    UUID tenantId = tenants.owner().getId();
+    // Fill the brand-wide part to one below the cap without going through the service each time.
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            insert into menu_items (id, tenant_id, category_id, location_id, name, price, sort_order)
+            select gen_random_uuid(), ?, ?, null, 'Item ' || g, 1.00, g + 100000
+            from generate_series(1, ?) g
+            """)
+        .params(tenantId, shared, MenuLimits.MAX_ITEMS - 1)
+        .update();
+
+    create(owner, shared, null, "Last one");
+    assertThatThrownBy(() -> create(owner, shared, null, "One too many"))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(MenuErrorCode.MENU_LIMIT_REACHED));
+    // The location's own part has its own room.
+    assertThat(create(owner, shared, main, "Local special").getName()).isEqualTo("Local special");
   }
 
   private MenuItem create(StaffMember staff, UUID category, UUID location, String name) {

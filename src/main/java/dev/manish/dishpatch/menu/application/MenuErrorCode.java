@@ -36,6 +36,13 @@ public enum MenuErrorCode implements ErrorCode {
   MODIFIER_GROUP_NOT_SHARED(
       HttpStatus.UNPROCESSABLE_CONTENT, "Only shared groups have location settings"),
 
+  /**
+   * A menu already holds as many active categories, items or modifier groups as it may: 200
+   * categories, 2,000 items and 500 modifier groups in the brand-wide part and in each location's
+   * own part (KAN-267). Archiving one frees a place.
+   */
+  MENU_LIMIT_REACHED(HttpStatus.UNPROCESSABLE_CONTENT, "Menu limit reached"),
+
   /** A sold-out time without sold out, or one already past. */
   INVALID_AVAILABILITY(HttpStatus.UNPROCESSABLE_CONTENT, "Availability is not valid");
 

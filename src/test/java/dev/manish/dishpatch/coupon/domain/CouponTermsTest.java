@@ -37,11 +37,38 @@ class CouponTermsTest {
   }
 
   @Test
-  void create_keepsThePercentageBetweenZeroAndHundred() {
+  void create_keepsThePercentageInRange() {
     assertInvalid()
         .isThrownBy(() -> terms(CouponType.PERCENTAGE, new BigDecimal("-1"), null, null, null));
     assertInvalid()
         .isThrownBy(() -> terms(CouponType.PERCENTAGE, new BigDecimal("100.01"), null, null, null));
+  }
+
+  @Test
+  void create_refusesCouponThatTakesNothingOff() {
+    // 0%, $0 off and a $0 maximum discount are refused at save (KAN-264).
+    assertInvalid()
+        .isThrownBy(() -> terms(CouponType.PERCENTAGE, BigDecimal.ZERO, null, null, null));
+    assertInvalid()
+        .isThrownBy(() -> terms(CouponType.FIXED_AMOUNT, null, new BigDecimal("0.00"), null, null));
+    assertInvalid()
+        .isThrownBy(
+            () -> terms(CouponType.SPEND_X_GET_Y, null, BigDecimal.ZERO, BigDecimal.TEN, null));
+    assertInvalid()
+        .isThrownBy(() ->
+            new CouponTerms(
+                CouponType.PERCENTAGE,
+                BigDecimal.TEN,
+                null,
+                null,
+                null,
+                BigDecimal.ZERO,
+                null,
+                FROM,
+                null,
+                null,
+                null,
+                false));
   }
 
   @Test

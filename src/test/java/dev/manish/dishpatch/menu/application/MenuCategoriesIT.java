@@ -295,6 +295,39 @@ class MenuCategoriesIT {
     return IfMatch.require(IfMatch.etag(category.getVersion()).formattedTag());
   }
 
+  @Test
+  void create_atTheCap_isRefused_andConcurrentCreatesCannotBothPass() throws Exception {
+    for (int i = 0; i < MenuLimits.MAX_CATEGORIES - 1; i++) {
+      int position = i;
+      as(() -> categories.create(owner, null, "Category " + position, ""));
+    }
+    CyclicBarrier start = new CyclicBarrier(2);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<String>> attempts = new ArrayList<>();
+      for (String name : List.of("Last one", "One too many")) {
+        attempts.add(
+            pool.submit(() -> {
+              start.await(10, TimeUnit.SECONDS);
+              try {
+                as(() -> categories.create(owner, null, name, ""));
+                return "created";
+              } catch (DomainException refused) {
+                return refused.code().name();
+              }
+            }));
+      }
+      List<String> outcomes = new ArrayList<>();
+      for (Future<String> attempt : attempts) {
+        outcomes.add(attempt.get(30, TimeUnit.SECONDS));
+      }
+      assertThat(outcomes).containsExactlyInAnyOrder("created", "MENU_LIMIT_REACHED");
+    } finally {
+      pool.shutdownNow();
+    }
+    assertThat(names(Optional.empty())).hasSize(MenuLimits.MAX_CATEGORIES);
+  }
+
   private UUID saveLocation(Tenant tenant, String slug) {
     return TwoTenants.as(
         tenant,
