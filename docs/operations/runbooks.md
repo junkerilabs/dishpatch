@@ -17,6 +17,7 @@ Paths and commands assume the deploy directory on the host (`/opt/dishpatch/depl
 | [Printer or broker outage](#printer-or-broker-outage) | kitchen tickets stop printing |
 | [Add a printer](#add-a-printer) | a restaurant gets a new or replacement printer |
 | [Stripe webhook failures and replays](#stripe-webhook-failures-and-replays) | Stripe shows failed deliveries, or a payment's outcome is missing |
+| [Stripe Connect](#stripe-connect) | a restaurant's onboarding is stuck, a refund stays pending, a payment is disputed, or a location's fee payer changes |
 | [Background task backlog](#background-task-backlog) | emails, print jobs or other side effects are late or missing |
 | [Rate-limit tuning](#rate-limit-tuning) | real users get 429 answers, or abuse gets through |
 
@@ -211,6 +212,131 @@ the event once, answers 200 straight away, and processes it in a background task
    Usually the account was connected outside Dishpatch, or the location's account row is missing.
    Once the account belongs to a location, resend the event from the Dashboard: it is then stored
    under that location and processed.
+
+## Stripe Connect
+
+Each location takes card payments on its own Stripe account, connected to Dishpatch's platform
+account; every Stripe call uses the platform key on that connected account
+([Stripe Connect setup](stripe-connect.md)). The app keeps each account's status in
+`payment_accounts`, updated from Stripe's `account.updated` and `account.application.deauthorized`
+events ([webhook failures](#stripe-webhook-failures-and-replays)). The Dishpatch fee on each
+payment, and its return after a lost dispute, are not built yet (KAN-222 to KAN-226); this section
+grows with them.
+
+### Onboarding stuck or Stripe needs more information
+
+1. **Where it stands.** The owner opens their payments page, which reads
+   `GET /api/v1/admin/locations/{locationId}/payments/account` live from Stripe. `state` is
+   `NOT_STARTED`, `ONBOARDING` (details not submitted), `RESTRICTED` (Stripe needs something:
+   `requirementsDue` lists it), `ACTIVE` or `DISCONNECTED`. To look without the owner, read the
+   saved status. Each `account.updated` event and each owner read refresh it, and `status_as_of`
+   says when Stripe reported it:
+
+   ```sql
+   SELECT location_id, external_id, charges_enabled, payouts_enabled, details_submitted,
+          requirements_due, status_as_of, disconnected_at
+   FROM payment_accounts WHERE location_id = '<location id>';
+   ```
+
+2. **Start again.** The owner presses the onboarding button again
+   (`POST /api/v1/admin/locations/{locationId}/payments/onboarding`). Each call returns a new
+   single-use Stripe link for the same account, so an expired or lost link is never a problem.
+   Coming back to the return page doesn't mean Stripe has everything: the status above does.
+3. **Stripe refuses.** The call answers 502 `PAYMENT_PROVIDER_FAILED` and the app log shows
+   `Stripe could not ... (request <id>, code <code>)`. Look up the request id in the platform
+   account's Dashboard (Developers > Logs). The audit log has `PAYMENT_ACCOUNT_CREATED` and
+   `PAYMENT_ONBOARDING_STARTED` for each attempt.
+
+### An account can no longer take payments
+
+When Stripe turns off charges on an account, or the restaurant disconnects it from Dishpatch, the
+app log shows `Location <id> can no longer take card payments on account <acct>: CHARGES_DISABLED`
+(or `DISCONNECTED`). The audit log records `PAYMENT_ACCOUNT_STATUS_CHANGED` or
+`PAYMENT_ACCOUNT_DISCONNECTED`. Nothing alerts the owner yet. From then on, new card payments at
+that location answer 422 `PAYMENTS_NOT_CONFIGURED`.
+
+1. **Charges turned off.** Stripe needs something from the restaurant: `requirements_due` in the
+   query above lists it, and the owner's payments page shows it. The owner opens onboarding again
+   and gives it. Payments already taken can still be refunded meanwhile. The next `account.updated`
+   event turns charging back on by itself.
+2. **Disconnected.** `disconnected_at` is set, and the owner's page shows `DISCONNECTED`. Refunds of
+   earlier payments can't be sent either: their task fails with `PAYMENTS_NOT_CONFIGURED`, is retried
+   and then kept, and the refund stays `PENDING` with no `external_id`. The restaurant can still
+   refund those payments from its own Stripe Dashboard. Connecting the account again, or a new
+   one, is not built yet: the location keeps its one account row, and connecting answers 409
+   `PAYMENT_ACCOUNT_EXISTS`.
+
+### A restaurant with its own Stripe account
+
+The owner connects it through Stripe's OAuth page instead of onboarding
+(`POST .../payments/connect-existing`, then Stripe sends them back to `STRIPE_OAUTH_REDIRECT_URL`,
+whose page calls `.../connect-existing/complete`). The page's link works for
+`STRIPE_OAUTH_STATE_LIFETIME` (15 minutes) and once.
+
+| Answer | Meaning | What to do |
+|---|---|---|
+| 422 `PAYMENTS_NOT_CONFIGURED` | `STRIPE_CONNECT_CLIENT_ID` is empty | Set it ([Stripe Connect setup](stripe-connect.md#restaurants-with-an-existing-stripe-account)) and restart |
+| 409 `PAYMENT_ACCOUNT_EXISTS` | The location already has an account, onboarded, connected or disconnected | Use the one it has; replacing an account is not built yet |
+| 422 `PAYMENT_CONNECT_REFUSED` | The owner declined on Stripe's page, the link expired, or it was used already | Start again |
+
+The audit log records `PAYMENT_ACCOUNT_CONNECT_STARTED`, `PAYMENT_ACCOUNT_CONNECTED` and
+`PAYMENT_ACCOUNT_CONNECT_FAILED`.
+
+### A refund stays pending
+
+A refund is sent to Stripe on the restaurant's connected account by a background task, and
+settles from Stripe's refund events. The money comes from the restaurant's Stripe balance. When
+the balance can't cover it, Stripe keeps it `pending` until it can, and the app shows `PENDING`
+until then.
+
+1. **Which refunds.**
+
+   ```sql
+   SELECT id, order_id, amount, status, external_id, failure_reason, created_at
+   FROM refunds WHERE status = 'PENDING' ORDER BY created_at;
+   ```
+
+   One with no `external_id` hasn't reached Stripe: its task is waiting or failing (the log shows
+   `Stripe could not refund ...`); see [background task backlog](#background-task-backlog). If the
+   location's account is disconnected, see [above](#an-account-can-no-longer-take-payments). One
+   with an `external_id` waits on Stripe.
+2. **Waiting on Stripe.** In the restaurant's Stripe Dashboard, or in Dishpatch's under Connected
+   accounts, the refund's page says why. For a low
+   balance the restaurant adds funds or waits for incoming payments; Stripe completes it on its own
+   and the refund event marks it `SUCCEEDED`. A refund Stripe gives up on becomes `FAILED` with
+   Stripe's reason in `failure_reason`; tell the restaurant what Stripe said.
+3. **Failed after it succeeded.** Stripe can fail a refund it reported as succeeded. The log shows
+   `Refund <id> failed after it succeeded; the order still shows it`, and the audit log
+   `REFUND_FAILED_AFTER_SUCCESS`. Tell the restaurant: the customer didn't get the money back.
+
+### A payment is disputed
+
+When a customer disputes a payment with their bank, the app flags the payment
+(`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
+restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows. The
+app doesn't follow the dispute after that yet (later dispute events are marked `IGNORED`), and no
+Dishpatch fee is taken on payments yet, so there is no fee to return.
+
+```sql
+SELECT id, order_id, amount, flag_reason, flagged_at FROM payments
+WHERE flagged_at IS NOT NULL ORDER BY flagged_at DESC;
+```
+
+### Change a location's fee payer
+
+Only a platform operator can, signed in with the second step and from an allowed network:
+
+1. `GET /api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees` returns the setting, a
+   preview of a sample order under each choice, and an `ETag`.
+2. `PUT` the same path with `If-Match: <ETag>` and the new `feePayer`: `CUSTOMER_PLATFORM_FEE` (the
+   default), `RESTAURANT`, or `CUSTOMER_ALL`, which needs `FEES_CUSTOMER_PAYS_ALL_ENABLED=true` and
+   otherwise answers 422 `FEE_PAYER_NOT_AVAILABLE`. A 412 means someone changed it since you read
+   it: read again.
+3. The audit log records `LOCATION_FEE_PAYER_CHANGED` with the old and new values and the operator.
+   The owner sees the setting, read-only, on their fees page.
+
+The setting is stored on the location. Order pricing starts reading it with the order fee snapshot
+(KAN-230), so until then changing it affects only the preview, not what customers pay.
 
 ## Background task backlog
 
