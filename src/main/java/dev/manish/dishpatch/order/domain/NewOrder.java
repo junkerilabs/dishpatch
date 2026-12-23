@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.domain;
 
+import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import java.math.BigDecimal;
@@ -20,6 +21,9 @@ import java.util.UUID;
  * @param paymentMethod how the customer pays
  * @param taxRate the location's tax rate the order was priced with
  * @param breakdown the priced amounts, in the location's currency
+ * @param fees the online ordering fee and the Dishpatch fee worked out on the breakdown's total,
+ *     kept as the order's snapshot (KAN-230)
+ * @param planId the location's plan when the order was placed; empty when it had none
  * @param lines the lines, in the order the customer added them
  * @param coupon the coupon used; empty for none
  * @param specialInstructions the customer's note for the whole order, saved as typed (BR-012);
@@ -35,6 +39,8 @@ public record NewOrder(
     PaymentMethod paymentMethod,
     BigDecimal taxRate,
     PriceBreakdown breakdown,
+    FeeBreakdown fees,
+    Optional<UUID> planId,
     List<NewOrderLine> lines,
     Optional<AppliedCoupon> coupon,
     String specialInstructions,
@@ -43,8 +49,9 @@ public record NewOrder(
   /**
    * Checks the parts and copies the lines.
    *
-   * @throws IllegalArgumentException if there are no lines, or a delivery order has no address or a
-   *     pickup order has one
+   * @throws IllegalArgumentException if there are no lines, a delivery order has no address or a
+   *     pickup order has one, the fees were worked out on another total, or an order paid in cash
+   *     has online fees
    */
   public NewOrder {
     Objects.requireNonNull(locationId, "locationId");
@@ -55,6 +62,16 @@ public record NewOrder(
     Objects.requireNonNull(paymentMethod, "paymentMethod");
     Objects.requireNonNull(taxRate, "taxRate");
     Objects.requireNonNull(breakdown, "breakdown");
+    Objects.requireNonNull(fees, "fees");
+    Objects.requireNonNull(planId, "planId");
+    if (!fees.baseTotal().equals(breakdown.total())) {
+      throw new IllegalArgumentException("The fees are worked out on the order's total");
+    }
+    if (paymentMethod != PaymentMethod.ONLINE
+        && (fees.serviceFee().amount().signum() != 0
+            || fees.dishpatchFee().amount().signum() != 0)) {
+      throw new IllegalArgumentException("An order paid in cash has no online fees");
+    }
     lines = List.copyOf(lines);
     Objects.requireNonNull(coupon, "coupon");
     Objects.requireNonNull(specialInstructions, "specialInstructions");

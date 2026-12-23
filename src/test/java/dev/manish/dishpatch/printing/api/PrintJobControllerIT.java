@@ -190,8 +190,8 @@ class PrintJobControllerIT {
     UUID id = UUID.randomUUID();
     jdbc.sql(
             """
-            insert into printers (id, tenant_id, location_id, cpu_id, name, role)
-            values (:id, :tenantId, :locationId, :cpuId, 'Kitchen', 'KITCHEN')
+            insert into printers (id, tenant_id, location_id, cpu_id, name, role, claimed_at)
+            values (:id, :tenantId, :locationId, :cpuId, 'Kitchen', 'KITCHEN', now())
             """)
         .param("id", id)
         .param("tenantId", tenantId)

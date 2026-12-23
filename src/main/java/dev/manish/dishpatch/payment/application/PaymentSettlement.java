@@ -35,6 +35,7 @@ public class PaymentSettlement {
 
   private final PaymentRepository payments;
   private final PayableOrders orders;
+  private final RefundRequests refunds;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -43,23 +44,26 @@ public class PaymentSettlement {
    *
    * @param payments reads and saves payments
    * @param orders reads orders and records their payments
+   * @param refunds gives back payments for cancelled orders
    * @param events publishes audit events
    * @param clock dates the flags it raises
    */
   PaymentSettlement(
       PaymentRepository payments,
       PayableOrders orders,
+      RefundRequests refunds,
       ApplicationEventPublisher events,
       Clock clock) {
     this.payments = payments;
     this.orders = orders;
+    this.refunds = refunds;
     this.events = events;
     this.clock = clock;
   }
 
   /**
    * Applies a provider's report to the stored payment and, once it succeeded and matches, to its
-   * order. A success for an order cancelled first is flagged for a refund instead, and a success
+   * order. A success for an order cancelled first is given back in full (KAN-253), and a success
    * for an attempt ended here as cancelled pays the order but is flagged, since a cancelled payment
    * stays cancelled. Reports may come late, twice or out of order: each one is checked against the
    * current stored state, so a repeat or an older status changes nothing.
@@ -91,11 +95,7 @@ public class PaymentSettlement {
       return Settlement.FLAGGED;
     }
     if (order.isCancelled()) {
-      if (payment.flag(CANCELLED_BEFORE_PAYMENT, clock.instant())) {
-        audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
-      }
-      payments.saveAndFlush(payment);
-      return Settlement.FLAGGED;
+      return settleAfterCancel(order, payment, changed);
     }
     if (payment.flagSucceededAfterCancel(clock.instant())) {
       audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
@@ -107,6 +107,32 @@ public class PaymentSettlement {
     orders.markPaid(order.id());
     audit("PAYMENT_RECEIVED", AuditEvent.Outcome.SUCCESS, payment);
     return Settlement.PAID;
+  }
+
+  /**
+   * A payment that arrived for an order cancelled first, such as one confirmed while the
+   * cancellation went through (KAN-253). The money is recorded on the order and given back in full
+   * through the refund pipeline. Only when the system cancelled the order, so nobody asked for the
+   * refund, is the payment flagged for staff instead. A repeat of a success already recorded
+   * changes nothing, so the follow-up of the cancellation and the webhook can both report it.
+   */
+  private Settlement settleAfterCancel(PayableOrder order, Payment payment, boolean changed) {
+    if (!changed && !order.awaitingPayment()) {
+      return Settlement.UNCHANGED;
+    }
+    payments.saveAndFlush(payment);
+    if (order.awaitingPayment()) {
+      orders.markPaid(order.id());
+    }
+    if (refunds.refundCancelled(order.id()).isPresent()) {
+      audit("PAYMENT_REFUNDED_AFTER_CANCEL", AuditEvent.Outcome.SUCCESS, payment);
+      return Settlement.REFUNDED;
+    }
+    if (payment.flag(CANCELLED_BEFORE_PAYMENT, clock.instant())) {
+      audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+      payments.saveAndFlush(payment);
+    }
+    return Settlement.FLAGGED;
   }
 
   /**
@@ -148,6 +174,8 @@ public class PaymentSettlement {
     UPDATED,
     /** It succeeded, matched the order, and the order is now paid. */
     PAID,
+    /** It succeeded for an order cancelled first, and a full refund is on its way (KAN-253). */
+    REFUNDED,
     /**
      * It succeeded but does not match the order, or the order was cancelled first; staff must look.
      */

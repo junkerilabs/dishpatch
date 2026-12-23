@@ -45,6 +45,23 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
   Optional<UUID> findOperatorIdOfUnmarkedToken(String tokenHash);
 
   /**
+   * When a family's session started, as its tokens carry it (KAN-242).
+   *
+   * @param familyId the family
+   * @return the start, or empty for an unknown family or one written by older code
+   */
+  @Query("select max(t.sessionStartedAt) from OperatorRefreshToken t where t.familyId = :familyId")
+  Optional<Instant> findSessionStartOfFamily(UUID familyId);
+
+  /**
+   * Whether a family has any token yet, which tells a rotation from a new session.
+   *
+   * @param familyId the family
+   * @return true once the family's first token is stored
+   */
+  boolean existsByFamilyId(UUID familyId);
+
+  /**
    * Revokes every live token in a family.
    *
    * @param familyId the family

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -120,7 +121,9 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
       case "CANCELLED" -> {
         assertThat(after).containsEntry("status", "CANCELLED");
         stripeApi.verify(
-            "none".equals(provider) ? 0 : 1, postRequestedFor(urlPathEqualTo(cancelPath(intent))));
+            "none".equals(provider) ? 0 : 1,
+            postRequestedFor(urlPathEqualTo(cancelPath(intent)))
+                .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location))));
       }
       // The payment is verified with Stripe and recorded, and the order goes straight to
       // preparing (product owner, Dec 20), as in the legacy job. The card confirmation waits for

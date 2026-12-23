@@ -50,4 +50,16 @@ class PaymentAccountTest {
     assertThat(account.report(ONBOARDING, NOON.plusSeconds(60))).isFalse();
     assertThat(account.statusAsOf()).contains(NOON.plusSeconds(60));
   }
+
+  @Test
+  void disconnect_stopsCharges_once_andNoLaterReportReconnects() {
+    account.report(ACTIVE, NOON);
+
+    assertThat(account.disconnect(NOON.plusSeconds(1))).isTrue();
+    assertThat(account.disconnect(NOON.plusSeconds(2))).isFalse();
+    account.report(ACTIVE, NOON.plusSeconds(3));
+
+    assertThat(account.canCharge()).isFalse();
+    assertThat(account.disconnectedAt()).contains(NOON.plusSeconds(1));
+  }
 }
