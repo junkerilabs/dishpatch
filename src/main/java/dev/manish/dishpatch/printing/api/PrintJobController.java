@@ -204,7 +204,8 @@ public class PrintJobController {
       UUID printerId,
       String printerName,
       PrintDocument document,
-      PrintReason reason,
+      // A claim-code page is never recorded as a print job (KAN-269), so it never appears here.
+      @Schema(allowableValues = {"AUTOMATIC", "REPRINT", "TEST"}) PrintReason reason,
       UUID requestedBy,
       PrintOutcome outcome,
       Instant createdAt) {
@@ -217,7 +218,7 @@ public class PrintJobController {
           job.getDocument(),
           job.getReason(),
           job.getRequestedBy().orElse(null),
-          job.getOutcome(),
+          job.getOutcome().orElse(null),
           job.getCreatedAt());
     }
   }

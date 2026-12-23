@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.Operator;
-import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
@@ -70,7 +69,7 @@ public class OperatorAccounts implements UserDetailsService, UserDetailsPassword
     return org.springframework.security.core.userdetails.User.withUsername(
             operator.getId().toString())
         .password(operator.getPasswordHash())
-        .roles(OperatorRole.OPERATOR.name())
+        .roles(operator.getRole().tokenRoles().toArray(String[]::new))
         .disabled(operator.getStatus() != UserStatus.ACTIVE)
         .accountLocked(
             operator.getLockedUntil().filter(until -> until.isAfter(clock.instant())).isPresent())

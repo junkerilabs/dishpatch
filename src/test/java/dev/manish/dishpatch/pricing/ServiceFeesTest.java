@@ -100,6 +100,27 @@ class ServiceFeesTest {
   }
 
   @Test
+  void waivedDishpatchFee_withCreditCardSurcharge_stillEstimatesTheCardProcessing() {
+    CreditCardSurcharge surcharge =
+        CreditCardSurcharge.on(CardFunding.CREDIT, usd("40.00"), List.of(new BigDecimal("0.029")));
+
+    FeeBreakdown fees =
+        ServiceFees.calculate(
+            FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE,
+            DishpatchFee.none(NoFee.WAIVED, usd("0.00")),
+            STRIPE,
+            usd("40.00"),
+            surcharge);
+
+    assertThat(fees.serviceFee()).isEqualTo(usd("0.00"));
+    assertThat(fees.creditCardSurcharge()).isEqualTo(usd("1.16"));
+    assertThat(fees.charge()).isEqualTo(usd("41.16"));
+    // 2.9% of 41.16 is 1.19, plus 0.30.
+    assertThat(fees.estimatedProcessingFee()).isEqualTo(usd("1.49"));
+    assertThat(fees.restaurantKeeps()).isEqualTo(usd("39.67"));
+  }
+
+  @Test
   void zeroDishpatchFee_noOptionAddsServiceFee() {
     DishpatchFee waived = DishpatchFee.none(NoFee.WAIVED, usd("0.00"));
 

@@ -87,10 +87,13 @@ public final class ServiceFees {
     long added = applied == null ? 0 : cents(applied.amount());
     boolean charged =
         base > 0 && dishpatchFee.noFee().map(DishpatchFee.NoFee::charged).orElse(true);
-    if (!charged) {
-      return breakdown(payer, dishpatchFee, processing, baseTotal, applied, zero, 0, 0, 0);
-    }
     Rate rate = new Rate(processing.rate(), cents(processing.fixedFee()));
+    if (!charged) {
+      // No Dishpatch fee, but a credit card surcharge still means a card charge to estimate.
+      long processorFee = applied == null ? 0 : rate.on(base + added);
+      return breakdown(
+          payer, dishpatchFee, processing, baseTotal, applied, zero, 0, 0, processorFee);
+    }
     long fee = cents(dishpatchFee.amount());
     long online = payer == FeePayer.RESTAURANT ? 0 : fee;
     while (fee > 0 && restaurantShare(base + online + added, fee, rate) < 0) {
