@@ -214,17 +214,17 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
     ApiSession other = browser(tenant);
     other.signIn(email, PASSWORD);
     other
-        .post(path, Map.of("confirmationToken", "ctoken_%s".formatted(TestData.hex(12))))
+        .post(path, Map.of("confirmationToken", TestData.secret("ctoken_", 12)))
         .expectStatus()
         .isNotFound();
     browser(tenant)
-        .post(path, Map.of("confirmationToken", "ctoken_%s".formatted(TestData.hex(12))))
+        .post(path, Map.of("confirmationToken", TestData.secret("ctoken_", 12)))
         .expectStatus()
         .isUnauthorized();
   }
 
   private ResponseSpec confirm(JsonNode order, String status) {
-    String token = "ctoken_%s".formatted(TestData.hex(16));
+    String token = TestData.secret("ctoken_", 16);
     stripeApi.stubFor(
         post(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(currentIntent)))
             .willReturn(json(intentJson(currentIntent, status))));
