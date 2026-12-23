@@ -297,7 +297,9 @@ class CheckoutIT {
         new BigDecimal("3.00"),
         Optional.ofNullable(couponCode),
         "",
-        null);
+        null,
+        null,
+        0);
   }
 
   private static OrderCustomer guest() {

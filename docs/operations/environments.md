@@ -163,6 +163,22 @@ fake those headers.
   restaurants' SMTP passwords. Use a different key set per environment and keep it in the secret
   store; a missing or unreadable key set stops the application at startup. How to make and rotate
   it is in [secret encryption](secret-encryption.md).
+- `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY` are the site's Cloudflare Turnstile keys; the
+  prod profile has no default for either, so a missing one stops the application at startup.
+- `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and
+  `STRIPE_CONNECT_WEBHOOK_SECRET` are the platform's Stripe account; the application refuses to
+  start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,
+  `STRIPE_ONBOARDING_REFRESH_URL` and `STRIPE_OAUTH_REDIRECT_URL` are the admin app's pages Stripe
+  sends owners back to. Where each value comes from is in [Stripe Connect setup](stripe-connect.md).
+- `APP_MEMORY_LIMIT` and `APP_MEMORY_RESERVATION` are the app container's memory limit and the
+  memory the host keeps for it: `512m` and `512m` on staging, `2g` and `512m` on production. The
+  JVM sizes its heap from the limit ([container image](container-image.md)).
+- `PASSWORD_RESET_URL`, `INVITATION_URL`, `EMAIL_CHANGE_URL` and `GUEST_ORDER_URL` are the web
+  app's pages that password-reset, staff-invitation, email-change and guest order emails link to.
+  Their defaults point at a developer's machine, so each deployment sets its own.
+- `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
+  allows any address. `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_BROWSER_KEY` and `CLOUDINARY_URL` are
+  optional; without them address lookups and image uploads answer 503.
 - `PRINTING_ENABLED` turns printing on. `MQTT_HOST`, `MQTT_PORT` (8883 by default) and
   `MQTT_TLS` (on by default) point at the printers' broker, and `MQTT_WORKER_USERNAME` and
   `MQTT_WORKER_PASSWORD` are the application's account there. With printing on, a missing host or
@@ -319,13 +335,18 @@ can't connect on 8883, the broker can also listen for printers on plain MQTT, po
 - **Off by default.** It runs only when the broker is started with
   `deploy/compose.plain-printers.yaml`, which sets `MQTT_PLAIN_PRINTER_LISTENER=true`, publishes
   port 1883 (`MQTT_PLAIN_PRINTER_PORT`) and mounts `deploy/mosquitto/printer-plain.conf`.
-- **Printers only.** The plain listener has its own password file, built from
-  `MQTT_PRINTER_ACCOUNTS` alone, so the worker can't sign in there and keeps using TLS. The topic
-  rules are the same as on 8883, so a printer still reads only its own command topic.
+- **Printers only, with their own passwords.** The plain listener has its own password file, built
+  from `MQTT_PLAIN_PRINTER_ACCOUNTS` alone (KAN-270), so the worker can't sign in there and keeps
+  using TLS. A password read off the plain port doesn't open the TLS port either: a printer on
+  the plain port gets a password no other account uses, and the broker refuses to start if a plain
+  password repeats a TLS, worker or other plain password, or a plain account takes the worker's
+  name. The topic rules are the same as on 8883, so a
+  printer still reads only its own command topic.
 - **The risk.** On this port the printer's password and every kitchen ticket, including customer
   names, phone numbers and delivery addresses, cross the internet unencrypted. Someone who can
-  watch that traffic could read the tickets and use the printer's login to read its jobs or send
-  false replies and heartbeats for it. Other printers and the worker stay out of reach.
+  watch that traffic could read the tickets and use the printer's login, on the plain port only,
+  to read its jobs or send false replies and heartbeats for it. Other printers, the TLS port and
+  the worker stay out of reach.
 - **Before turning it on**, the owner signs off this risk, recorded in KAN-205. A firewall
   outside the host then admits port 1883 only from the restaurants' public addresses: on
   DigitalOcean, a Cloud Firewall inbound rule for TCP 1883 listing those addresses (it costs

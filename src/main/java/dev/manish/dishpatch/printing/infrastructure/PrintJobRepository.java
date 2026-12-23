@@ -1,7 +1,8 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
+import dev.manish.dishpatch.printing.domain.PrintDocument;
 import dev.manish.dishpatch.printing.domain.PrintJob;
-import dev.manish.dishpatch.printing.domain.PrintReason;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,21 +20,25 @@ public interface PrintJobRepository extends Repository<PrintJob, UUID> {
   PrintJob save(PrintJob job);
 
   /**
-   * An order's jobs at a location.
+   * An order's finished jobs at a location; a copy still being sent is left out (KAN-271).
    *
    * @param locationId the location
    * @param orderId the order
    * @param pageable the page and its order
    * @return the page
    */
-  Page<PrintJob> findByLocationIdAndOrderId(UUID locationId, UUID orderId, Pageable pageable);
+  Page<PrintJob> findByLocationIdAndOrderIdAndOutcomeIsNotNull(
+      UUID locationId, UUID orderId, Pageable pageable);
 
   /**
-   * Whether an order was already printed for this reason, so a repeated event prints it once.
+   * The job for one copy a task sends, if the task recorded it before (KAN-271).
    *
-   * @param orderId the order
-   * @param reason why it was printed
-   * @return true when a job exists
+   * @param taskId the print task
+   * @param printerId the printer
+   * @param document what is printed
+   * @param copyNumber which copy, from 1
+   * @return the job, if any
    */
-  boolean existsByOrderIdAndReason(UUID orderId, PrintReason reason);
+  Optional<PrintJob> findByTaskIdAndPrinterIdAndDocumentAndCopyNumber(
+      String taskId, UUID printerId, PrintDocument document, int copyNumber);
 }

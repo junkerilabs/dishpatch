@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Your order is placed</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:if="${delivery}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is on its way.|">Thanks for your order.</p>
+    <p th:unless="${delivery}" th:text="|Thanks for your order. ${locationName} has it, and we will let you know when it is ready to pick up.|">Thanks for your order.</p>
+    <p>
+      <strong th:text="|Order ${orderNumber}|">Order MS-1</strong><br>
+      <span th:text="|Placed ${placedAt}|">Placed today</span><br>
+      <span th:text="${delivery} ? 'Delivery' : 'Pickup'">Pickup</span>
+    </p>
+    <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;">
+      <tr th:each="line : ${lines}">
+        <td style="padding:6px 0;vertical-align:top;">
+          <span th:text="|${line['quantity']} × ${line['name']}|">1 × Item</span>
+          <div th:each="choice : ${line['choices']}" style="color:#71717a;font-size:12px;" th:text="${choice}">Choice</div>
+          <div th:if="${!#strings.isEmpty(line['note'])}" style="color:#71717a;font-size:12px;" th:text="|Note: ${line['note']}|">Note</div>
+        </td>
+        <td style="padding:6px 0;text-align:right;vertical-align:top;" th:text="${line['total']}">$0.00</td>
+      </tr>
+    </table>
+    <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;margin-top:12px;border-top:1px solid #e4e4e7;">
+      <tr th:each="row : ${totals}">
+        <td style="padding:4px 0;" th:text="${row['label']}">Total</td>
+        <td style="padding:4px 0;text-align:right;" th:text="${row['amount']}">$0.00</td>
+      </tr>
+    </table>
+    <p th:if="${!#strings.isEmpty(link)}">
+      <a th:href="${link}" style="color:#2563eb;">Check your order</a>
+    </p>
+  </main>
+</body>
+</html>
