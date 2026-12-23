@@ -55,6 +55,8 @@ import org.springframework.test.context.DynamicPropertySource;
 @Import({PostgresContainerConfiguration.class, MailerIT.TestTasks.class})
 class MailerIT {
 
+  private static final Duration READ_TIMEOUT = Duration.ofSeconds(1);
+
   private static final String TENANT_USER = "pasta-smtp";
 
   /** Made up for each run, so no password is written in the source. */
@@ -89,6 +91,9 @@ class MailerIT {
   static void systemSmtp(DynamicPropertyRegistry registry) {
     registry.add("spring.mail.host", () -> "127.0.0.1");
     registry.add("spring.mail.port", () -> SYSTEM_SMTP.getSmtp().getPort());
+    // A short read timeout, which a restaurant's own server must get too, so a server that never
+    // answers is given up on quickly.
+    registry.add("spring.mail.properties[mail.smtp.timeout]", () -> READ_TIMEOUT.toMillis());
   }
 
   @BeforeEach
@@ -151,6 +156,33 @@ class MailerIT {
 
     assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
     assertThat(TENANT_SMTP.getReceivedMessages()).isEmpty();
+  }
+
+  @SuppressWarnings("try")
+  @Test
+  void send_tenantServerThatNeverAnswers_givesUpAtTheReadTimeout_withoutFallingBack()
+      throws Exception {
+    try (ServerSocket silent = new ServerSocket(0);
+        TenantContext.Scope scope = TenantContext.open(newTenant())) {
+      // Accepts the connection and never sends SMTP's greeting.
+      Thread.ofVirtual()
+          .start(() -> {
+            try (var connection = silent.accept()) {
+              Thread.sleep(READ_TIMEOUT.multipliedBy(10));
+            } catch (IOException | InterruptedException ignored) {
+              // The test is over.
+            }
+          });
+      settingsService.save(settings(silent.getLocalPort(), TENANT_PASSWORD));
+      MailMessage message = greeting(CUSTOMER, "Ann");
+      long started = System.nanoTime();
+
+      assertThatThrownBy(() -> mailer.send(message)).isInstanceOf(MailException.class);
+      assertThat(Duration.ofNanos(System.nanoTime() - started))
+          .isBetween(READ_TIMEOUT.minusMillis(200), READ_TIMEOUT.multipliedBy(5));
+    }
+
+    assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
   }
 
   @SuppressWarnings("try")
