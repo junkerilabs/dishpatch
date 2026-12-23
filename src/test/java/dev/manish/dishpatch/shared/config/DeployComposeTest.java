@@ -53,7 +53,8 @@ class DeployComposeTest {
           "STRIPE_OAUTH_REDIRECT_URL",
           "PASSWORD_RESET_URL",
           "INVITATION_URL",
-          "EMAIL_CHANGE_URL");
+          "EMAIL_CHANGE_URL",
+          "GUEST_ORDER_URL");
 
   /** The app service's block: from {@code app:} to the next service at the same indent. */
   private static final Pattern APP_SERVICE =
