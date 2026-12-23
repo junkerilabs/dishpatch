@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
@@ -22,6 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.context.ApplicationEventPublisher;
@@ -43,10 +45,17 @@ public class LocationFees {
   /** Audit target: the location id, then the old and the new fee payer. */
   static final String AUDIT_TARGET = "location_fee_payer";
 
+  /** The audited action for a change of fee payer. */
+  static final String CHANGED_ACTION = "LOCATION_FEE_PAYER_CHANGED";
+
+  /** How many past changes the operator console shows. */
+  static final int HISTORY_SIZE = 50;
+
   private final LocationRepository locations;
   private final FeeSchedules schedules;
   private final FeeProperties properties;
   private final ApplicationEventPublisher events;
+  private final AuditTrail audit;
   private final TransactionTemplate transactions;
   private final Clock clock;
 
@@ -57,6 +66,7 @@ public class LocationFees {
    * @param schedules the fee tiers and processing rates in effect
    * @param properties whether option 3 may be chosen
    * @param events publishes audit events
+   * @param audit reads past changes back from the audit log
    * @param transactions runs an operator's request once the tenant is bound
    * @param clock the current time
    */
@@ -65,12 +75,14 @@ public class LocationFees {
       FeeSchedules schedules,
       FeeProperties properties,
       ApplicationEventPublisher events,
+      AuditTrail audit,
       TransactionTemplate transactions,
       Clock clock) {
     this.locations = locations;
     this.schedules = schedules;
     this.properties = properties;
     this.events = events;
+    this.audit = audit;
     this.transactions = transactions;
     this.clock = clock;
   }
@@ -118,12 +130,32 @@ public class LocationFees {
           Location saved = locations.saveAndFlush(location);
           events.publishEvent(
               new AuditEvent(
-                  "LOCATION_FEE_PAYER_CHANGED",
+                  CHANGED_ACTION,
                   AuditEvent.Outcome.SUCCESS,
                   operatorId,
                   AUDIT_TARGET,
                   "%s:%s>%s".formatted(locationId, old, feePayer)));
           return setting(saved);
+        });
+  }
+
+  /**
+   * The location's past fee payer changes, newest first, read back from the audit log.
+   *
+   * @param tenantId the location's tenant
+   * @param locationId the location
+   * @return up to {@value #HISTORY_SIZE} changes; an entry that can't be read as one, such as one
+   *     naming an option that no longer exists, is left out rather than failing the whole history
+   */
+  public List<FeePayerChange> history(UUID tenantId, UUID locationId) {
+    return asTenant(
+        tenantId,
+        () -> {
+          load(locationId);
+          String prefix = locationId + ":";
+          return audit.recent(CHANGED_ACTION, AUDIT_TARGET, prefix, HISTORY_SIZE).stream()
+              .flatMap(entry -> FeePayerChange.of(entry, prefix).stream())
+              .toList();
         });
   }
 
@@ -236,4 +268,42 @@ public class LocationFees {
    * @param available false for option 3 while its flag is off
    */
   public record Option(FeePayer feePayer, boolean available) {}
+
+  /**
+   * One change of fee payer.
+   *
+   * @param at when it was made
+   * @param changedBy the operator who made it
+   * @param from the fee payer before
+   * @param to the fee payer after
+   */
+  public record FeePayerChange(Instant at, UUID changedBy, FeePayer from, FeePayer to) {
+
+    /**
+     * Reads a change from its audit entry, whose target is the location id, old{@code >}new.
+     *
+     * @param entry the audit entry
+     * @param prefix the location id and separator the target starts with
+     * @return the change, or empty when the entry names no operator or no two known options
+     */
+    static Optional<FeePayerChange> of(AuditTrail.Entry entry, String prefix) {
+      String[] payers = entry.targetId().substring(prefix.length()).split(">", 2);
+      if (entry.actorId().isEmpty() || payers.length != 2) {
+        return Optional.empty();
+      }
+      Optional<FeePayer> from = feePayer(payers[0]);
+      Optional<FeePayer> to = feePayer(payers[1]);
+      if (from.isEmpty() || to.isEmpty()) {
+        return Optional.empty();
+      }
+      return Optional.of(
+          new FeePayerChange(entry.at(), entry.actorId().get(), from.get(), to.get()));
+    }
+
+    private static Optional<FeePayer> feePayer(String name) {
+      return Arrays.stream(FeePayer.values())
+          .filter(payer -> payer.name().equals(name))
+          .findFirst();
+    }
+  }
 }
