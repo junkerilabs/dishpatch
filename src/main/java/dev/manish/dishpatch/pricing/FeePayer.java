@@ -16,9 +16,10 @@ public enum FeePayer {
   CUSTOMER_PLATFORM_FEE,
 
   /**
-   * Option 3: the customer pays both through the service fee, grossed up so the restaurant keeps
-   * the whole base total. Behind a platform flag; KAN-238 replaces the gross-up with a separate
-   * credit card surcharge.
+   * Option 3, "customer pays service fee + credit card surcharge" (KAN-238): the customer pays the
+   * Dishpatch fee as the service fee and, on credit cards only, a separate credit card surcharge.
+   * The restaurant covers what is left of card processing, which is all of it on debit cards.
+   * Behind a platform flag and the state and card-network rules.
    */
-  CUSTOMER_ALL
+  CUSTOMER_SERVICE_FEE_AND_SURCHARGE
 }

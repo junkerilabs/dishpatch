@@ -17,6 +17,10 @@ import java.util.Optional;
  * @param baseTotal the total before the service fee
  * @param estimatedProcessingFee the processor's estimated fee on the whole charge; zero when there
  *     is no card charge
+ * @param creditCardSurcharge the credit card surcharge added to the charge, its own line; zero when
+ *     none (options 1 and 2, debit and prepaid cards, unknown funding)
+ * @param surcharge how the surcharge was worked out, kept as the order's snapshot, or empty when
+ *     the order's fee payer adds none
  */
 public record FeeBreakdown(
     FeePayer payer,
@@ -25,15 +29,17 @@ public record FeeBreakdown(
     Optional<NoFee> noDishpatchFee,
     ProcessingFee processing,
     Money baseTotal,
-    Money estimatedProcessingFee) {
+    Money estimatedProcessingFee,
+    Money creditCardSurcharge,
+    Optional<CreditCardSurcharge> surcharge) {
 
   /**
-   * What the card is charged: the base total plus the service fee.
+   * What the card is charged: the base total plus the service fee and the credit card surcharge.
    *
    * @return the charge
    */
   public Money charge() {
-    return baseTotal.plus(serviceFee);
+    return baseTotal.plus(serviceFee).plus(creditCardSurcharge);
   }
 
   /**
