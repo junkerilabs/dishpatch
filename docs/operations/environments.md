@@ -96,8 +96,8 @@ the Linux differences noted.
 
 Setting up the staging host, once:
 
-1. Install a Docker engine with the Compose plugin (v2.24 or later): OrbStack on the Mac, Docker
-   Engine on Linux. The image is built for `linux/amd64`; on Apple silicon OrbStack runs it
+1. Install a Docker engine with the Compose plugin (v2.24 or later), plus `git` and `curl`
+   (macOS has both): OrbStack on the Mac, Docker Engine on Linux. The image is built for `linux/amd64`; on Apple silicon OrbStack runs it
    through Rosetta, which is slower to start but needs no setting.
 2. Pick the account the runner runs as. On the Mac it is the owner's own login, because OrbStack
    runs per user. On Linux, create a user for it, for example `dishpatch`, and add it to the
@@ -133,8 +133,9 @@ Setting up the staging host, once:
    request, and never one that changes `.github/` or names `self-hosted`.
 7. In the repository's Settings, Environments, create `staging` and `production`. On
    `production`, add yourself as a required reviewer and allow only the `main` branch.
-8. If the deploy directory isn't `/opt/dishpatch`, set the repository variable `DEPLOY_DIR`
-   (`/Users/manish/dishpatch-staging` for the staging Mac).
+8. If the deploy directory isn't `/opt/dishpatch`, set `DEPLOY_DIR` as a variable of that
+   host's environment, not of the repository, so the other environment keeps its own: on
+   `staging`, `/Users/manish/dishpatch-staging` for the staging Mac.
 
 No repository secrets are needed for deploys. The application's own secrets stay in the host's
 `.env`.
