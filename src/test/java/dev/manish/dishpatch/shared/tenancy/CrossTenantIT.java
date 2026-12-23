@@ -127,6 +127,14 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/reviews"),
         new CrossTenantCase(
+            "payment account of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/payments/account"),
+        new CrossTenantCase(
+            "fee setting of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/fees"),
+        new CrossTenantCase(
             "staff user read", CrossTenantIT::seedUser, "/api/v1/admin/users/{id}"));
   }
 
@@ -181,6 +189,16 @@ class CrossTenantIT {
             """),
         new CrossTenantWrite(
             "remove the image", HttpMethod.DELETE, "/api/v1/admin/locations/{id}/image", null),
+        new CrossTenantWrite(
+            "start payment onboarding",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/payments/onboarding",
+            null),
+        new CrossTenantWrite(
+            "connect an existing Stripe account",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/payments/connect-existing",
+            null),
         new CrossTenantWrite(
             "add a review",
             HttpMethod.POST,

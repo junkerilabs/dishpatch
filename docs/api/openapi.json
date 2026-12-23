@@ -20722,6 +20722,16 @@
             "type" : "string",
             "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
           },
+          "redeemPoints" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 10000000,
+            "minimum" : 0
+          },
+          "rewardId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
           "specialInstructions" : {
             "type" : "string",
             "maxLength" : 500,
