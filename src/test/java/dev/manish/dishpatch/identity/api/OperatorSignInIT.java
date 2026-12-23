@@ -93,7 +93,6 @@ class OperatorSignInIT {
        where wait_event_type = 'Lock' and datname = current_database()
          and pid <> pg_backend_pid() and query ilike '%platform_operators%'
       """;
-  private static final long TOTP_STEP_SECONDS = 30;
   private static final String OPERATOR_PASSWORD = TestData.password();
   private static final String AUTH = OperatorSignInController.AUTH_PATH;
   private static final String SUCCEEDED = "OPERATOR_SIGN_IN_SUCCEEDED";
@@ -1181,10 +1180,7 @@ class OperatorSignInIT {
     // the new secret's first code reads as reused. The step comes from the same instant as the
     // code, so the database's clock plays no part.
     Instant now = Instant.now();
-    jdbc.sql(MARK_STEP_USED)
-        .param(now.getEpochSecond() / TOTP_STEP_SECONDS)
-        .param(operator.getId())
-        .update();
+    jdbc.sql(MARK_STEP_USED).param(AuthenticatorApp.stepAt(now)).param(operator.getId()).update();
     AuthenticatorApp app = enrol(enrolmentToken);
 
     secondStep("/enrolment/confirm", enrolmentToken, app.codeAt(now)).andExpect(status().isOk());
