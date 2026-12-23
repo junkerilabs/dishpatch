@@ -2,9 +2,12 @@ package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +20,7 @@ import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
+import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
 import dev.manish.dishpatch.pricing.RefundErrorCode;
@@ -35,6 +39,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +47,9 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatusCode;
@@ -91,6 +99,7 @@ class RefundRequestsTest {
         .thenAnswer(call -> sumRequested(call.getArgument(0)));
     when(refunds.sumRequestedForOrder(any(), any(), any()))
         .thenAnswer(call -> sumRequested(call.getArgument(1)));
+    when(refunds.sumForOrder(any(), any())).thenAnswer(call -> sumRequested(null));
     when(refunds.saveAndFlush(any()))
         .thenAnswer(call -> {
           Refund refund = call.getArgument(0);
@@ -198,24 +207,37 @@ class RefundRequestsTest {
     assertThat(service.quote(orderId, three, owner).needsOwner()).isFalse();
     // Each manager request locks the manager's row before summing, so concurrent requests on
     // different orders count one after the other; quotes and owners take no lock.
-    verify(staffLock, org.mockito.Mockito.times(2)).lock(manager.userId());
+    verify(staffLock, times(2)).lock(manager.userId());
     verify(staffLock, never()).lock(owner.userId());
   }
 
   @Test
-  void unsetLimit_defaultsToFifty_andOwnerOverridesAreAudited() {
-    assertThat(new RefundProperties(null).ownerApprovalAbove())
-        .isEqualByComparingTo(RefundProperties.DEFAULT_OWNER_APPROVAL_ABOVE);
+  void unsetLimit_bindsToFifty() {
+    RefundProperties bound =
+        new Binder(new MapConfigurationPropertySource(Map.of()))
+            .bindOrCreate("dishpatch.refunds", RefundProperties.class);
 
-    service(new BigDecimal("5.00")).request(orderId, ask(RefundKind.FULL), "Cold", owner, "key-1");
+    assertThat(bound.ownerApprovalAbove()).isEqualByComparingTo("50.00");
+  }
 
-    org.mockito.ArgumentCaptor<Object> published =
-        org.mockito.ArgumentCaptor.forClass(Object.class);
-    verify(events, org.mockito.Mockito.atLeast(1)).publishEvent(published.capture());
+  @Test
+  void ownerOverrides_areAudited() {
+    RefundRequests service = service(new BigDecimal("5.00"));
+
+    assertRefused(
+        () -> service.request(orderId, ask(RefundKind.FULL), "Cold", manager, "key-1"),
+        PaymentErrorCode.REFUND_NEEDS_OWNER);
+    service.request(orderId, ask(RefundKind.FULL), "Cold", owner, "key-2");
+
+    ArgumentCaptor<Object> published = ArgumentCaptor.forClass(Object.class);
+    verify(events, atLeast(1)).publishEvent(published.capture());
     assertThat(published.getAllValues())
         .filteredOn(AuditEvent.class::isInstance)
-        .map(event -> ((AuditEvent) event).action())
-        .contains("REFUND_OWNER_OVERRIDE", "REFUND_REQUESTED");
+        .map(AuditEvent.class::cast)
+        .extracting(AuditEvent::action, AuditEvent::outcome)
+        .contains(
+            tuple("REFUND_OWNER_OVERRIDE", AuditEvent.Outcome.SUCCESS),
+            tuple("REFUND_REQUESTED", AuditEvent.Outcome.SUCCESS));
   }
 
   @Test
@@ -322,11 +344,12 @@ class RefundRequestsTest {
     verify(refunds, never()).saveAndFlush(any());
   }
 
+  /** Everyone's when requestedBy is null, as the order-wide sum counts. */
   private BigDecimal sumRequested(UUID requestedBy) {
     return stored.stream()
-        .filter(refund -> refund.getRequestedBy().equals(requestedBy))
-        .filter(
-            refund -> refund.getStatus() != dev.manish.dishpatch.payment.domain.RefundStatus.FAILED)
+        .filter(refund ->
+            requestedBy == null || refund.getRequestedBy().filter(requestedBy::equals).isPresent())
+        .filter(refund -> refund.getStatus() != RefundStatus.FAILED)
         .map(refund -> refund.getAmount().amount())
         .reduce(BigDecimal.ZERO, BigDecimal::add);
   }
@@ -337,7 +360,7 @@ class RefundRequestsTest {
         payments,
         refunds,
         new RefundPricing(),
-        new RefundProperties(limit),
+        new RefundProperties(limit == null ? new BigDecimal("50.00") : limit),
         idempotent,
         staffLock,
         Clock.systemUTC(),

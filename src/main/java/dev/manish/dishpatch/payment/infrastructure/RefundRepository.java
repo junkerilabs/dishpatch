@@ -85,4 +85,19 @@ public interface RefundRepository extends Repository<Refund, UUID> {
       """)
   BigDecimal sumRequestedForOrder(
       UUID orderId, UUID requestedBy, Collection<RefundStatus> statuses);
+
+  /**
+   * What has been asked to give back on one order by anyone, for marking an owner's refund as an
+   * override of the managers' limit (KAN-254).
+   *
+   * @param orderId the order
+   * @param statuses the statuses that count, pending and succeeded
+   * @return the total, zero when there are none
+   */
+  @Query(
+      """
+      select coalesce(sum(r.amount), 0) from Refund r
+      where r.orderId = :orderId and r.status in :statuses
+      """)
+  BigDecimal sumForOrder(UUID orderId, Collection<RefundStatus> statuses);
 }

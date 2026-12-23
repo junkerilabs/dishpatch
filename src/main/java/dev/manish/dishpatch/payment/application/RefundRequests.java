@@ -247,9 +247,9 @@ public class RefundRequests {
             ask.kind(),
             new Refund.Request(
                 quote.amount(), quote.units(), quote.paidBackInFull(), reason, staff.userId()));
-    if (staff.everyLocation()
-        && quote.amount().amount().compareTo(properties.ownerApprovalAbove()) > 0) {
-      // An owner giving back more than a manager may is an override of the limit (KAN-254).
+    if (staff.everyLocation() && overridesLimit(orderId)) {
+      // An owner giving back more on this order than a manager may, alone or on top of earlier
+      // refunds such as a manager's that hit the limit, overrides it (KAN-254).
       events.publishEvent(
           new AuditEvent(
               "REFUND_OWNER_OVERRIDE",
@@ -363,6 +363,18 @@ public class RefundRequests {
     BigDecimal alreadyOnOrder = refunds.sumRequestedForOrder(orderId, staff.userId(), counted);
     BigDecimal already = alreadyToday.max(alreadyOnOrder);
     return already.add(quote.amount().amount()).compareTo(properties.ownerApprovalAbove()) > 0;
+  }
+
+  /**
+   * Whether an owner's refund takes this order past the managers' limit, counting everyone's
+   * pending and succeeded refunds on it, this one included: the caller has just saved it, and the
+   * query flushes it first.
+   */
+  private boolean overridesLimit(UUID orderId) {
+    return refunds
+            .sumForOrder(orderId, List.of(RefundStatus.PENDING, RefundStatus.SUCCEEDED))
+            .compareTo(properties.ownerApprovalAbove())
+        > 0;
   }
 
   private static DomainException notFound() {

@@ -19,15 +19,4 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("dishpatch.refunds")
 public record RefundProperties(
-    @NotNull @PositiveOrZero @DefaultValue("50.00") BigDecimal ownerApprovalAbove) {
-
-  /** The limit that applies when none is configured. */
-  public static final BigDecimal DEFAULT_OWNER_APPROVAL_ABOVE = new BigDecimal("50.00");
-
-  /** Applies the safe default when the setting is absent. */
-  public RefundProperties {
-    if (ownerApprovalAbove == null) {
-      ownerApprovalAbove = DEFAULT_OWNER_APPROVAL_ABOVE;
-    }
-  }
-}
+    @NotNull @PositiveOrZero @DefaultValue("50.00") BigDecimal ownerApprovalAbove) {}
