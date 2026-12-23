@@ -11,13 +11,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.AuditTrail;
+import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.application.LocationFees.FeeSetting;
 import dev.manish.dishpatch.location.application.LocationFees.Option;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
+import dev.manish.dishpatch.location.domain.LocationSubscription;
+import dev.manish.dishpatch.location.domain.LocationSubscription.Billing;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.domain.SubscriptionStatus;
 import dev.manish.dishpatch.location.infrastructure.FeeProperties;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.location.infrastructure.LocationSubscriptionRepository;
 import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
@@ -29,6 +34,7 @@ import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -42,6 +48,8 @@ import java.util.UUID;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionCallback;
@@ -55,6 +63,8 @@ class LocationFeesTest {
   private static final UUID OPERATOR = UUID.randomUUID();
 
   private final LocationRepository locations = mock(LocationRepository.class);
+  private final LocationSubscriptionRepository subscriptions =
+      mock(LocationSubscriptionRepository.class);
   private final FeeSchedules schedules = mock(FeeSchedules.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final AuditTrail audit = mock(AuditTrail.class);
@@ -165,6 +175,68 @@ class LocationFeesTest {
   }
 
   @Test
+  @SuppressWarnings("try")
+  void cardOrders_payTheLocationsFees_andKeepItsPlan() {
+    UUID plan = UUID.randomUUID();
+    LocationSubscription subscription = mock(LocationSubscription.class);
+    when(subscription.getBilling())
+        .thenReturn(new Billing(plan, SubscriptionStatus.ACTIVE, null, null, null));
+    when(subscriptions.findByLocationId(LOCATION)).thenReturn(Optional.of(subscription));
+    when(schedules.dishpatchFee(TENANT, LOCATION, usd("20.00"), usd("25.60"), true, NOW))
+        .thenReturn(DishpatchFee.of(usd("1.00")));
+
+    OrderFees orderFees;
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true);
+    }
+
+    assertThat(orderFees.breakdown().payer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+    assertThat(orderFees.breakdown().serviceFee()).isEqualTo(usd("1.00"));
+    assertThat(orderFees.breakdown().dishpatchFee()).isEqualTo(usd("1.00"));
+    assertThat(orderFees.breakdown().processing().rate()).isEqualByComparingTo("0.029");
+    assertThat(orderFees.planId()).contains(plan);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = SubscriptionStatus.class,
+      names = {"PAUSED", "CANCELED"})
+  @SuppressWarnings("try")
+  void aPausedOrEndedPlan_isNotKeptOnTheOrder(SubscriptionStatus status) {
+    LocationSubscription subscription = mock(LocationSubscription.class);
+    when(subscription.getBilling())
+        .thenReturn(new Billing(UUID.randomUUID(), status, null, null, null));
+    when(subscriptions.findByLocationId(LOCATION)).thenReturn(Optional.of(subscription));
+    when(schedules.dishpatchFee(TENANT, LOCATION, usd("20.00"), usd("25.60"), true, NOW))
+        .thenReturn(DishpatchFee.of(usd("1.00")));
+
+    OrderFees orderFees;
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), true);
+    }
+
+    assertThat(orderFees.planId()).isEmpty();
+  }
+
+  @Test
+  @SuppressWarnings("try")
+  void cashOrders_oweNoOnlineFee_andNeedNoProcessingRate() {
+    when(schedules.dishpatchFee(TENANT, LOCATION, usd("20.00"), usd("25.60"), false, NOW))
+        .thenReturn(DishpatchFee.none(DishpatchFee.NoFee.CASH, usd("0.00")));
+
+    OrderFees orderFees;
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      orderFees = fees(false).fees(LOCATION, usd("20.00"), usd("25.60"), false);
+    }
+
+    assertThat(orderFees.breakdown().serviceFee()).isEqualTo(usd("0.00"));
+    assertThat(orderFees.breakdown().noDishpatchFee()).contains(DishpatchFee.NoFee.CASH);
+    assertThat(orderFees.breakdown().estimatedProcessingFee()).isEqualTo(usd("0.00"));
+    assertThat(orderFees.planId()).isEmpty();
+    verify(schedules, never()).processingFee(any(), any(), any(), any(), any());
+  }
+
+  @Test
   void history_readsEachChangeBackFromTheAuditLog() {
     UUID operator = UUID.randomUUID();
     String prefix = LOCATION + ":";
@@ -226,6 +298,7 @@ class LocationFeesTest {
   private LocationFees fees(boolean optionThree) {
     return new LocationFees(
         locations,
+        subscriptions,
         schedules,
         new FeeProperties(optionThree),
         events,

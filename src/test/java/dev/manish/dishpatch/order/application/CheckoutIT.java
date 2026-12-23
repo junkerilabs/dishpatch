@@ -136,12 +136,13 @@ class CheckoutIT {
     assertThat(again.detail().order().id()).isEqualTo(orderId);
     assertThat(count("orders")).isOne();
     // Two burgers at 9.50 and a cola at 2.50 make 21.50; the coupon takes 2.00; tax is 8% of
-    // 19.50, 1.56; the service fee is 1.00; the tip is 3.00; so the total is 25.06.
+    // 19.50, 1.56; the restaurant's service fee is 1.00; the tip is 3.00; that is 25.06, and the
+    // customer pays the $1.00 Dishpatch fee on top (option 2, KAN-230), so the total is 26.06.
     assertThat(
             jdbc.sql(
                     """
                     select subtotal, discount, tax, service_fee, tip, total, order_number,
-                           coupon_code
+                           coupon_code, online_ordering_fee, dishpatch_fee, fee_payer
                     from orders where id = ?
                     """)
                 .param(orderId)
@@ -154,9 +155,23 @@ class CheckoutIT {
                         rs.getBigDecimal("tip").toPlainString(),
                         rs.getBigDecimal("total").toPlainString(),
                         rs.getString("order_number"),
-                        rs.getString("coupon_code")))
+                        rs.getString("coupon_code"),
+                        rs.getBigDecimal("online_ordering_fee").toPlainString(),
+                        rs.getBigDecimal("dishpatch_fee").toPlainString(),
+                        rs.getString("fee_payer")))
                 .single())
-        .containsExactly("21.50", "2.00", "1.56", "1.00", "3.00", "25.06", "MS-1", code);
+        .containsExactly(
+            "21.50",
+            "2.00",
+            "1.56",
+            "1.00",
+            "3.00",
+            "26.06",
+            "MS-1",
+            code,
+            "1.00",
+            "1.00",
+            "CUSTOMER_PLATFORM_FEE");
     assertThat(
             jdbc.sql(
                     """

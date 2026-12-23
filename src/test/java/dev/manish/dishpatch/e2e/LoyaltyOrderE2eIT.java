@@ -105,7 +105,8 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
 
   @Test
   void pointsPaidAtCheckout_comeOffBeforeTax_earnOnPayment_andRefundsTakeThemBack() {
-    // 21.50 less 5.00 for 100 points: tax 8% of 16.50 is 1.32, plus the 1.00 fee and 2.40 tip.
+    // 21.50 less 5.00 for 100 points: tax 8% of 16.50 is 1.32, plus the 1.00 restaurant fee, the
+    // 1.00 Dishpatch service fee an online order pays (KAN-230) and 2.40 tip.
     String orderId =
         placed(
             place(customer, "pts-1", order("ONLINE", 100))
@@ -117,7 +118,7 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
                 .jsonPath("$.totals.tax")
                 .isEqualTo("1.32")
                 .jsonPath("$.totals.total")
-                .isEqualTo("21.22"));
+                .isEqualTo("22.22"));
     assertThat(balance()).isEqualTo(100);
 
     inTenant(() -> statuses.recordPaymentReceived(UUID.fromString(orderId)));
