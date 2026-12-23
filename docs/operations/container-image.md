@@ -64,6 +64,14 @@ the 64 MB code cache, about 70 MB of symbols and other native memory, and the he
 well inside 2 GB. Checked the same way with those two settings: healthy in about 80 seconds, about
 450 MB held after 8,000 requests, a peak of about 610 MB. Staging keeps 512 MB for both.
 
+## Maven cache in CI
+
+The build stage starts from an empty Maven home unless a `maven-home` build context is passed. CI
+passes the runner's restored Maven cache (`--build-context maven-home=$HOME/.m2`), so the image
+job reads dependencies and the Maven distribution from the same cache as the build job instead of
+downloading them from Maven Central on every run. A build without the context, such as a local
+`docker build .`, downloads as before. The image is the same either way.
+
 ## Reproducible builds
 
 The jar's entry timestamps come from `project.build.outputTimestamp` in `pom.xml`, the base images
