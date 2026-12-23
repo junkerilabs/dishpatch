@@ -104,14 +104,14 @@ public class RefundSettlement {
 
   /**
    * Records a refund made in the restaurant's Stripe Dashboard (KAN-224) the first time Stripe
-   * reports it, and returns the Dishpatch fee's share of it, since Stripe does not. Only a refund
-   * of a payment stored here, with what it gave back, is recorded; one Stripe already reports as
-   * failed gave nothing back.
+   * reports it as succeeded, and returns the Dishpatch fee's share of it, since Stripe does not.
+   * Only a refund of a payment stored here, with what it gave back, is recorded. A pending refund
+   * waits for Stripe's next report, so no fee goes back for a refund that may still fail.
    */
   private Optional<Refund> madeInStripe(ReportedRefund reported) {
     if (reported.refundId().isPresent()
         || reported.charged().isEmpty()
-        || reported.status() == RefundStatus.FAILED) {
+        || reported.status() != RefundStatus.SUCCEEDED) {
       return Optional.empty();
     }
     ReportedRefund.Charged charged = reported.charged().get();
@@ -119,7 +119,15 @@ public class RefundSettlement {
     if (payment.isEmpty()) {
       return Optional.empty();
     }
-    RefundableOrder order = orders.refundable(payment.get().getOrderId()).orElseThrow();
+    Optional<RefundableOrder> refundable = orders.refundable(payment.get().getOrderId());
+    if (refundable.isEmpty()) {
+      LOG.warn(
+          "Provider refund {} is for payment {}, whose order can't be refunded here",
+          reported.externalId(),
+          payment.get().getId());
+      return Optional.empty();
+    }
+    RefundableOrder order = refundable.get();
     boolean inFull = !order.total().isGreaterThan(order.refunded().plus(charged.amount()));
     Refund refund =
         Refund.madeInStripe(payment.get(), charged.amount(), inFull, reported.externalId());

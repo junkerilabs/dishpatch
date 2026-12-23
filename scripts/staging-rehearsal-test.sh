@@ -51,7 +51,7 @@ fail_unless() {
 
 no_docker() { [ ! -e "$dir/docker-calls" ]; }
 
-readonly STAGING='DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=printing,mailpit'
+readonly STAGING='DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=local-db,printing,mailpit'
 
 run_case help 0 "$STAGING" --help
 run_case no-step 2 "$STAGING"
@@ -60,17 +60,21 @@ run_case unknown-option 2 "$STAGING" --force fresh
 
 run_case fresh-without-flag 2 "$STAGING" fresh
 fail_unless "fresh-without-flag runs no docker" no_docker
-run_case fresh-in-production 2 'DEPLOY_ENVIRONMENT=production\nCOMPOSE_PROFILES=printing,mailpit' \
+run_case fresh-in-production 2 'DEPLOY_ENVIRONMENT=production\nCOMPOSE_PROFILES=local-db,printing,mailpit' \
   fresh --yes-delete-staging-data
 fail_unless "fresh-in-production runs no docker" no_docker
-run_case fresh-without-environment 2 'COMPOSE_PROFILES=printing,mailpit' \
+run_case fresh-without-environment 2 'COMPOSE_PROFILES=local-db,printing,mailpit' \
   fresh --yes-delete-staging-data
 fail_unless "fresh-without-environment runs no docker" no_docker
-run_case fresh-without-mailpit 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=printing' \
+run_case fresh-without-mailpit 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=local-db,printing' \
   fresh --yes-delete-staging-data
 fail_unless "fresh-without-mailpit runs no docker" no_docker
-run_case fresh-mailpit-lookalike 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=printing,mailpit-x' \
+run_case fresh-mailpit-lookalike 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=local-db,printing,mailpit-x' \
   fresh --yes-delete-staging-data
+fail_unless "fresh-mailpit-lookalike runs no docker" no_docker
+run_case fresh-without-local-db 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=printing,mailpit' \
+  fresh --yes-delete-staging-data
+fail_unless "fresh-without-local-db runs no docker" no_docker
 run_case fresh-later-line-wins 2 "$STAGING\nDEPLOY_ENVIRONMENT=production" \
   fresh --yes-delete-staging-data
 fail_unless "fresh-later-line-wins runs no docker" no_docker
@@ -81,7 +85,7 @@ fail_unless "fresh-in-staging deletes the stack's volumes" \
 fail_unless "fresh-in-staging removes the rehearsal state" test ! -e "$dir/.rehearsal-state"
 fail_unless "fresh-in-staging records its time" \
   grep -Eq $'^fresh\t[0-9TZ:-]+\t[0-9TZ:-]+\t[0-9]+\tpass' "$dir"/rehearsal-*.log
-run_case fresh-quoted-values 0 'DEPLOY_ENVIRONMENT="staging"\nCOMPOSE_PROFILES="mailpit,printing"' \
+run_case fresh-quoted-values 0 'DEPLOY_ENVIRONMENT="staging"\nCOMPOSE_PROFILES="mailpit,printing,local-db"' \
   fresh --yes-delete-staging-data
 
 run_case rollback-without-flag 2 "$STAGING" rollback

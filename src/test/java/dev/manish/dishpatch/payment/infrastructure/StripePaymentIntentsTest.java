@@ -214,7 +214,14 @@ class StripePaymentIntentsTest {
 
     assertProviderFailure(() ->
         impatient.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("1.00", "USD"),
+                Money.of("0.00", "USD")),
+            "k"));
     // Not before the 300 ms read timeout, so a failure for another reason can't pass, and well
     // before the 3 s answer.
     assertThat(Duration.ofNanos(System.nanoTime() - started))
@@ -244,7 +251,14 @@ class StripePaymentIntentsTest {
 
     Intent intent =
         retrying.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("12.50", "USD")), "key-9");
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("12.50", "USD"),
+                Money.of("0.00", "USD")),
+            "key-9");
 
     assertThat(intent.id()).isEqualTo("pi_1");
     STRIPE.verify(
