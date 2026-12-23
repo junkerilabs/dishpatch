@@ -86,6 +86,10 @@ services:
       STRIPE_ONBOARDING_RETURN_URL: ${STRIPE_ONBOARDING_RETURN_URL:?Set STRIPE_ONBOARDING_RETURN_URL in deploy/.env}
       STRIPE_ONBOARDING_REFRESH_URL: ${STRIPE_ONBOARDING_REFRESH_URL:?Set STRIPE_ONBOARDING_REFRESH_URL in deploy/.env}
       STRIPE_OAUTH_REDIRECT_URL: ${STRIPE_OAUTH_REDIRECT_URL:?Set STRIPE_OAUTH_REDIRECT_URL in deploy/.env}
+      # Web app pages that emails link to; the defaults point at a developer's machine.
+      PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:?Set PASSWORD_RESET_URL in deploy/.env}
+      INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
+      EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
       # Optional providers: without them, address lookups and image uploads answer 503.
