@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
@@ -41,7 +40,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
@@ -59,6 +57,7 @@ class AutoPrintIT {
 
   private static final UUID LOCATION = UUID.randomUUID();
   private static final UUID ORDER = UUID.randomUUID();
+  private static final String TASK_ID = "auto-print-it";
 
   private final OrderLookup orders = mock(OrderLookup.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
@@ -74,6 +73,7 @@ class AutoPrintIT {
   @BeforeEach
   void setUp() {
     tenant = TenantContext.open(UUID.randomUUID());
+    SavedPrintJobs.giveIds(jobs);
     given(locations.find(LOCATION)).willReturn(Optional.of(location()));
     given(settings.current(LOCATION)).willReturn(PrintOptions.DEFAULT);
     given(printers.findAllByLocationIdAndClaimedAtIsNotNull(LOCATION)).willReturn(List.of(counter));
@@ -95,7 +95,7 @@ class AutoPrintIT {
         new FakePrinter(
             BROKER, PRINTER, (n, ticket) -> List.of(reply(3, ticket), reply(4, ticket)))) {
 
-      printer.run(PrintTask.automatic(LOCATION, ORDER));
+      printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
 
       assertThat(device.jobs()).hasSize(1);
       String printed =
@@ -106,16 +106,16 @@ class AutoPrintIT {
     }
     PrintJob job = saved();
     assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
-    assertThat(job.getOutcome()).isEqualTo(PrintOutcome.PRINTED);
+    assertThat(job.getOutcome()).contains(PrintOutcome.PRINTED);
   }
 
   @Test
   void placedOrder_withThePrinterOffline_isRecordedAsNotReceived() {
     OrderPrinter printer = printerOver(Duration.ofMillis(300), 1);
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
 
-    assertThat(saved().getOutcome()).isEqualTo(PrintOutcome.NOT_RECEIVED);
+    assertThat(saved().getOutcome()).contains(PrintOutcome.NOT_RECEIVED);
   }
 
   private OrderPrinter printerOver(Duration ackTimeout, int maxAttempts) {
@@ -139,9 +139,9 @@ class AutoPrintIT {
   }
 
   private PrintJob saved() {
-    ArgumentCaptor<PrintJob> job = ArgumentCaptor.forClass(PrintJob.class);
-    verify(jobs).save(job.capture());
-    return job.getValue();
+    List<PrintJob> saved = SavedPrintJobs.saved(jobs);
+    assertThat(saved).hasSize(1);
+    return saved.getFirst();
   }
 
   private static String reply(int type, String ticketId) {
