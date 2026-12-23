@@ -60,6 +60,7 @@ public class PlatformLocationCategoryController {
    * @param request its name
    * @return the new category with its version
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PostMapping
   @Operation(operationId = "createLocationCategory", summary = "Add a location category")
   @ApiResponse(
@@ -84,6 +85,7 @@ public class PlatformLocationCategoryController {
    * @param request the new name
    * @return the category with its new version
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PutMapping("/{categoryId}")
   @Operation(operationId = "renameLocationCategory", summary = "Rename a location category")
   @IfMatchResponses
@@ -101,6 +103,7 @@ public class PlatformLocationCategoryController {
    * @param request every category in use, each once, in the new order
    * @return every category in the new order
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PutMapping("/order")
   @Operation(operationId = "reorderLocationCategories", summary = "Reorder location categories")
   public List<LocationCategoryResponse> reorderLocationCategories(
@@ -115,6 +118,7 @@ public class PlatformLocationCategoryController {
    * @param ifMatch the version the operator read
    * @return the category with its new version
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PostMapping("/{categoryId}/archive")
   @Operation(operationId = "archiveLocationCategory", summary = "Archive a location category")
   @IfMatchResponses

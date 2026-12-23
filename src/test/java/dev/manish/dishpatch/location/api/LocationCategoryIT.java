@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.location.application.LocationCategoryAssignments;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.platform.domain.Tenant;
@@ -69,7 +70,8 @@ class LocationCategoryIT {
 
   @BeforeEach
   void setUp() {
-    operatorToken = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    operatorToken =
+        tokens.issueForOperator(UUID.randomUUID(), OperatorRole.ADMIN.tokenRoles()).value();
     marker = UUID.randomUUID().toString().substring(0, 8);
   }
 
