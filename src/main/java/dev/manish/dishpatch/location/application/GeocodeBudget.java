@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>Bucket4j token buckets, refilled once a day. Known shortcut: they live in this instance's
  * memory, which is right for the single instance at go-live, and a restart refills them. With a
- * second instance, move them to Bucket4j's PostgreSQL proxy manager with the rate limits.
+ * second instance, move them to Bucket4j's PostgreSQL proxy manager with the rate limits (KAN-294).
  */
 @Component
 public class GeocodeBudget {
