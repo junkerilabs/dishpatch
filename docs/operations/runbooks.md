@@ -5,7 +5,8 @@ what you see, says what to check, then what to do. They link to the pages that a
 the parts in depth rather than repeating them. No secret or credential belongs on this page or
 any page it links to.
 
-Paths and commands assume the deploy directory on the host (`/opt/dishpatch/deploy`, see
+Paths and commands assume the deploy directory on the host (`/opt/dishpatch/deploy` by default,
+`/Users/manish/dishpatch-staging/deploy` on the staging Mac Studio; see
 [environments](environments.md)) and `docker compose -f compose.yaml`, shortened below to `dc`.
 
 | Runbook | Start here when |
