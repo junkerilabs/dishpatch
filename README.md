@@ -138,6 +138,12 @@ mounted to skip the prompt.
 It refuses when an operator already exists; set `DISHPATCH_OPERATOR_SETUP_FORCE=true` to add
 another. The new account is recorded in the platform audit log.
 
+Operators have one of three roles (KAN-242): `SUPPORT` reads tenants, members and billing
+settings; `BILLING` also changes plans, fees and processing rates; `ADMIN` also manages tenants,
+owner invitations, members' roles and other operators' authenticators. The first operator is
+`ADMIN`; a later one is `SUPPORT` unless `DISHPATCH_OPERATOR_SETUP_ROLE` says otherwise. Give each
+person the lowest role their job needs.
+
 ## Project layout
 
 ```

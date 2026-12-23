@@ -56,8 +56,16 @@ public class OperatorRefreshTokens {
                 // This code starts a session only after both steps, and rotates only a token that
                 // carries the mark (the refresh checks it first), so every token it writes carries
                 // it. Older code writes none, and its tokens are refused (KAN-244).
+                // A new session starts now; a rotation keeps its session's start (KAN-242). A
+                // session whose tokens carry no start (written by older code) counts as started
+                // long ago, so a refresh never passes for a freshly entered code.
+                Instant sessionStart =
+                    tokens.existsByFamilyId(familyId)
+                        ? tokens.findSessionStartOfFamily(familyId).orElse(Instant.EPOCH)
+                        : clock.instant();
                 tokens.save(
-                    new OperatorRefreshToken(operatorId, familyId, tokenHash, expiresAt, true));
+                    new OperatorRefreshToken(
+                        operatorId, familyId, tokenHash, expiresAt, true, sessionStart));
               }
 
               @Override
@@ -119,6 +127,17 @@ public class OperatorRefreshTokens {
   @Transactional(readOnly = true)
   public Optional<UUID> operatorWithoutSecondStep(String value) {
     return tokens.findOperatorIdOfUnmarkedToken(OpaqueTokens.hash(value));
+  }
+
+  /**
+   * When a session started, which is when its operator entered their authenticator code.
+   *
+   * @param familyId the session
+   * @return the start, or empty for an unknown session
+   */
+  @Transactional(readOnly = true)
+  public Optional<Instant> startedAt(UUID familyId) {
+    return tokens.findSessionStartOfFamily(familyId);
   }
 
   /**

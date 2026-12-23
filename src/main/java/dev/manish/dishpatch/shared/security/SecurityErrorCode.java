@@ -12,6 +12,12 @@ public enum SecurityErrorCode implements ErrorCode {
   /** The request has no access token, or its token is expired, tampered with or for another API. */
   UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "Authentication required"),
 
+  /**
+   * A sensitive platform action needs an authenticator code entered within the last few minutes;
+   * the operator enters one at the step-up endpoint and retries (KAN-242).
+   */
+  STEP_UP_REQUIRED(HttpStatus.FORBIDDEN, "Fresh authenticator code required"),
+
   /** The caller sent more requests to a rate-limited endpoint than its policy allows. */
   RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests"),
 
