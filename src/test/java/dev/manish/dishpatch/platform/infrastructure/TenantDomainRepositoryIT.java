@@ -94,6 +94,36 @@ class TenantDomainRepositoryIT {
   }
 
   @Test
+  void findFirstVerified_returnsTheHostVerifiedFirstAndSkipsUnverifiedOnes() {
+    Instant now = Instant.now();
+    domains.save(new TenantDomain(tenant, "aaa.pastaplace.com"));
+    TenantDomain later = new TenantDomain(tenant, "bbb.pastaplace.com");
+    later.markVerified(now);
+    domains.save(later);
+    TenantDomain first = new TenantDomain(tenant, "order.pastaplace.com");
+    first.markVerified(now.minusSeconds(3600));
+    domains.save(first);
+    entityManager.flush();
+
+    assertThat(
+            domains.findFirstByTenantIdAndVerifiedAtIsNotNullOrderByVerifiedAtAscDomainAsc(
+                tenant.getId()))
+        .map(TenantDomain::getDomain)
+        .contains("order.pastaplace.com");
+  }
+
+  @Test
+  void findFirstVerified_noVerifiedHost_isEmpty() {
+    domains.save(new TenantDomain(tenant, "order.pastaplace.com"));
+    entityManager.flush();
+
+    assertThat(
+            domains.findFirstByTenantIdAndVerifiedAtIsNotNullOrderByVerifiedAtAscDomainAsc(
+                tenant.getId()))
+        .isEmpty();
+  }
+
+  @Test
   void save_domainOfAnotherTenant_isRejected() {
     domains.save(new TenantDomain(tenant, "order.pastaplace.com"));
     entityManager.flush();

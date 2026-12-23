@@ -15,6 +15,8 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.web.StorefrontHosts;
+import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import dev.manish.dishpatch.support.TestData;
 import java.net.URI;
 import java.time.Instant;
@@ -41,7 +43,10 @@ class OrderStatusMailerTest {
           orders,
           locations,
           new OrderRecipients(
-              customers, links, new OrderEmailProperties(URI.create("https://shop.test/o"))),
+              customers,
+              links,
+              new OrderEmailProperties(URI.create("https://shop.test/o")),
+              new StorefrontLinks(mock(StorefrontHosts.class))),
           settings,
           mail,
           new TransactionTemplate(mock(PlatformTransactionManager.class)));

@@ -224,7 +224,9 @@ dishpatch:
       # The longest an operator session can live however actively it refreshes (KAN-250).
       absolute-session-time-to-live: ${OPERATOR_ABSOLUTE_SESSION_TTL:12h}
     password-reset:
-      # The web app page that takes the new password; the email links to it with ?token=...
+      # The web app page that takes the new password; the email links to it with ?token=... This
+      # and the other email page URLs are the fallback: for a restaurant with a verified storefront
+      # domain, a link keeps only the path and opens it on that domain (KAN-297).
       url: ${PASSWORD_RESET_URL:http://localhost:5173/reset-password}
       # How long a reset link works, and how many reset emails one account gets an hour.
       token-time-to-live: ${PASSWORD_RESET_TTL:30m}

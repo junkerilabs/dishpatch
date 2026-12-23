@@ -22,6 +22,7 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.StorefrontDomains;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.InternetAddress;
@@ -148,6 +149,20 @@ class EmailVerificationIT {
     addresses(accessToken(login(email, password).andReturn())).andExpect(status().isOk());
     assertThat(userByEmail().getEmailVerifiedAt()).isPresent();
     assertThat(auditActions(userByEmail().getId())).contains("EMAIL_VERIFIED");
+  }
+
+  @Test
+  void signUp_verifiedRestaurantDomain_linksToItsStorefront() throws Exception {
+    String domain = TestData.domain();
+    StorefrontDomains.add(jdbc, tenantId, domain, Instant.now());
+
+    register(email, password).andExpect(status().isAccepted());
+
+    String link = text(awaitMail(VERIFY_SUBJECT, email));
+    assertThat(link)
+        .contains("https://%s/verify-email?token=".formatted(domain))
+        .doesNotContain("localhost:5173");
+    verify(Mailbox.find(TOKEN_PARAM, link)).andExpect(status().isNoContent());
   }
 
   @Test

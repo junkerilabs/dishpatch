@@ -29,6 +29,7 @@ import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.StorefrontDomains;
 import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
 import java.util.List;
@@ -147,6 +148,21 @@ class UserManagementIT {
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.status").value("ACTIVE"));
+  }
+
+  @Test
+  void invite_verifiedRestaurantDomain_linksToItsStorefront() throws Exception {
+    String domain = TestData.domain();
+    StorefrontDomains.add(JdbcClient.create(dataSource), tenant.getId(), domain, Instant.now());
+    String email = TestData.email();
+
+    as(owner, post(INVITATIONS).content(invite(email, "Omar", "MANAGER")))
+        .andExpect(status().isCreated());
+
+    String mail = text(new Mailbox(SMTP).await("You're invited to join the team", email));
+    assertThat(mail)
+        .contains("https://%s/accept-invite?token=".formatted(domain))
+        .doesNotContain("localhost:5173");
   }
 
   @Test

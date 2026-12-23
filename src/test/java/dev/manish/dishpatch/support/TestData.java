@@ -47,6 +47,18 @@ public final class TestData {
   }
 
   /**
+   * A storefront host name on the reserved {@code .test} top-level domain, different from every
+   * other one this class has given in the run.
+   *
+   * @return the host name, in lower case
+   */
+  public static String domain() {
+    String word =
+        locked(() -> FAKER.word().noun().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""));
+    return "%s-%d.shop.test".formatted(word.isEmpty() ? "shop" : word, COUNTER.incrementAndGet());
+  }
+
+  /**
    * A short title, such as a tier, reward or campaign name, different from every other one this
    * class has given in the run.
    *

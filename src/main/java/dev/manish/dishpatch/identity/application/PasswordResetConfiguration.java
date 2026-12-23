@@ -10,6 +10,7 @@ import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
+import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
@@ -45,14 +46,16 @@ public class PasswordResetConfiguration {
    * @param users the user table
    * @param tokens the reset token table
    * @param properties the reset page and link lifetime
+   * @param links points each link at the restaurant's own domain
    * @return the builder
    */
   @Bean
   PasswordEmails passwordEmails(
       UserRepository users,
       PasswordResetTokenRepository tokens,
-      PasswordResetProperties properties) {
-    return new PasswordEmails(users, tokens, properties, CLOCK);
+      PasswordResetProperties properties,
+      StorefrontLinks links) {
+    return new PasswordEmails(users, tokens, properties, links, CLOCK);
   }
 
   /**

@@ -47,6 +47,15 @@ public interface TenantDomainRepository extends Repository<TenantDomain, UUID> {
   List<TenantDomain> findByTenantIdOrderByDomain(UUID tenantId);
 
   /**
+   * The tenant's host name that was verified first, by name when two were verified at once.
+   *
+   * @param tenantId the tenant
+   * @return the host name, or empty while none is verified
+   */
+  Optional<TenantDomain> findFirstByTenantIdAndVerifiedAtIsNotNullOrderByVerifiedAtAscDomainAsc(
+      UUID tenantId);
+
+  /**
    * How many host names a tenant has.
    *
    * @param tenantId the tenant
