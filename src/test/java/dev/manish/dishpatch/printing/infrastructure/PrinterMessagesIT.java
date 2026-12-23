@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.printing.infrastructure;
 
+import static dev.manish.dishpatch.printing.infrastructure.MosquittoContainer.OTHER_PRINTER;
 import static dev.manish.dishpatch.printing.infrastructure.MosquittoContainer.PRINTER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -10,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
@@ -26,8 +29,13 @@ class PrinterMessagesIT {
 
   private MqttPrinterConnection connection;
 
-  private void connect(java.util.function.Consumer<PrinterMessage> listener) {
-    connection = new MqttPrinterConnection(BROKER.settings(Duration.ofSeconds(5), 1), listener);
+  private void connect(Consumer<PrinterMessage> listener) {
+    connect(listener, cpuId -> true);
+  }
+
+  private void connect(Consumer<PrinterMessage> listener, Predicate<String> claimed) {
+    connection =
+        new MqttPrinterConnection(BROKER.settings(Duration.ofSeconds(5), 1), listener, claimed);
     connection.start();
     await().atMost(Duration.ofSeconds(10)).until(connection::isConnected);
   }
@@ -112,5 +120,71 @@ class PrinterMessagesIT {
           });
     }
     assertThat(connection.isConnected()).isTrue();
+  }
+
+  /** Waits until the subscriptions are in place: a heartbeat from PRINTER reaches the listener. */
+  private static void awaitHeard(FakePrinter printer, List<PrinterMessage> seen) {
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() -> {
+          printer.heartbeat("9821");
+          assertThat(seen).extracting(PrinterMessage::printerId).contains(PRINTER);
+        });
+  }
+
+  @Test
+  void heartbeat_fromPrinterNotClaimed_neverReachesTheListener() {
+    List<PrinterMessage> seen = new CopyOnWriteArrayList<>();
+    connect(seen::add, PRINTER::equals);
+
+    try (FakePrinter printer = new FakePrinter(BROKER, PRINTER, (n, ticket) -> List.of());
+        FakePrinter other = new FakePrinter(BROKER, OTHER_PRINTER, (n, ticket) -> List.of())) {
+      awaitHeard(printer, seen);
+      other.heartbeat("9821");
+      printer.heartbeat("9822");
+
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> assertThat(seen).extracting(PrinterMessage::state).contains("9822"));
+      assertThat(seen).extracting(PrinterMessage::printerId).containsOnly(PRINTER);
+    }
+  }
+
+  @Test
+  void oversizedMessage_isDroppedAndCounted_andLaterMessagesStillArrive() {
+    List<PrinterMessage> seen = new CopyOnWriteArrayList<>();
+    connect(seen::add);
+
+    try (FakePrinter printer = new FakePrinter(BROKER, PRINTER, (n, ticket) -> List.of())) {
+      awaitHeard(printer, seen);
+      printer.send("heartbeat", "2;[%s];%s".formatted(PRINTER, "9".repeat(2_000)));
+      printer.heartbeat("9823");
+
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> assertThat(seen).extracting(PrinterMessage::state).contains("9823"));
+      assertThat(connection.droppedMessages()).isEqualTo(1);
+    }
+  }
+
+  @Test
+  void chattyPrinter_isCappedPerMinute_whileAnotherPrinterIsStillSeen() {
+    List<PrinterMessage> seen = new CopyOnWriteArrayList<>();
+    connect(seen::add);
+
+    try (FakePrinter printer = new FakePrinter(BROKER, PRINTER, (n, ticket) -> List.of());
+        FakePrinter chatty = new FakePrinter(BROKER, OTHER_PRINTER, (n, ticket) -> List.of())) {
+      awaitHeard(printer, seen);
+      for (int i = 0; i < 300; i++) {
+        chatty.heartbeat("%04x".formatted(i));
+      }
+      printer.heartbeat("9824");
+
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> assertThat(seen).extracting(PrinterMessage::state).contains("9824"));
+      assertThat(seen.stream().filter(m -> m.printerId().equals(OTHER_PRINTER)))
+          .hasSizeLessThanOrEqualTo((int) PrinterMessageGate.SIGHTINGS_PER_MINUTE);
+    }
   }
 }
