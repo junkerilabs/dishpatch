@@ -47,7 +47,7 @@ class RewardTest {
           one left,             false, true,  ,   ,  ,          true,  5, 4, ,        ,       ,  ,  100,
           tier too low,         false, true,  ,   ,  ,          true,  ,  ,  Gold,    Silver, ,  ,  100, TIER_REQUIRED
           tier met,             false, true,  ,   ,  ,          true,  ,  ,  Gold,    Gold,   ,  ,  100,
-          retired minimum,      false, true,  ,   ,  ,          true,  ,  ,  Retired, ,       ,  ,  100,
+          retired minimum,      false, true,  ,   ,  ,          true,  ,  ,  Retired, ,       ,  ,  100, TIER_REQUIRED
           member limit,         false, true,  ,   ,  ,          true,  ,  ,  ,        ,       2, 2, 100, MEMBER_LIMIT
           under member limit,   false, true,  ,   ,  ,          true,  ,  ,  ,        ,       2, 1, 100,
           not enough points,    false, true,  ,   ,  ,          true,  ,  ,  ,        ,       ,  ,  99,  NOT_ENOUGH_POINTS

@@ -68,6 +68,8 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 |---|---|---|
 | Under the `prod` profile a missing or weak setting stops startup: database logins, token keys, mail encryption key, CORS origins | `DeploymentDatabaseSettingsTest`, `AccessTokenPropertiesTest`, `CorsPropertiesTest`, `ArchitectureRulesTest` (every settings class is validated) | Met |
 | Secret values never reach logs or `toString` | `SensitiveDataMaskerTest`, the `toString` tests of each settings and token class | Met |
+| Loyalty member emails: only owners see full addresses and export member, ledger and redemption CSVs; managers see masked addresses on every loyalty list and page (KAN-262). A manager can still search by email, which confirms an address exists, as Square and Toast allow staff with customer access | `MemberEmailsTest`, `LoyaltyLedgerListsIT`, `LoyaltyLedgerE2eIT` | Met |
+| A tier that a live reward or campaign names as its minimum can't be archived or switched off, so the gate never opens for everyone (KAN-263) | `LoyaltyTiersIT`, `LoyaltyTierE2eIT` | Met |
 | Restaurants' SMTP passwords are encrypted in the database | `TenantMailSettingsTest`, `TenantMailSettingsServiceTest` | Met |
 | A stored SMTP password is never reused for a changed host, port, TLS mode or user name, and mail-settings changes are audited | `TenantMailSettingsServiceTest` (KAN-265; no endpoint yet) | Met |
 | Stripe webhooks are stored without billing names, emails, addresses or card details, and finished events lose their payload after 90 days (KAN-260) | `StripePayloadRedactorTest` (also proves every handled event reads the same after redaction), `PaymentE2eIT.unknownPaymentWebhookForOwnOrder_isRetriedNotIgnored_andStoredWithoutPii`, `StripeEventRetentionTest` | Met |

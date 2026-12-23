@@ -201,6 +201,31 @@ class LoyaltyTiersIT {
   }
 
   @Test
+  void archive_tierNamedAsRewardMinimum_isConflict() throws Exception {
+    String tier = create(tenants.owner(), TestData.title(), 100);
+    as(
+            "OWNER",
+            tenants.owner(),
+            post("/api/v1/loyalty/rewards")
+                .content(
+                    """
+                    {"name": "%s", "type": "AMOUNT_OFF", "pointsCost": 100,
+                     "amountOff": "5.00", "locationIds": [], "active": true,
+                     "displayOrder": 0, "minTierId": "%s"}
+                    """
+                        .formatted(TestData.title(), tier)))
+        .andExpect(status().isCreated());
+
+    as("OWNER", tenants.owner(), delete(TIERS + "/" + tier).header(HttpHeaders.IF_MATCH, "\"0\""))
+        .andExpect(status().isConflict())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("LOYALTY_TIER_IN_USE"));
+    as("MANAGER", tenants.owner(), get(TIERS + "/" + tier))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.archivedAt").doesNotExist());
+  }
+
+  @Test
   void tiers_areKeptApartByRestaurant() throws Exception {
     String tier = create(tenants.owner(), TestData.title(), 100);
 

@@ -78,9 +78,11 @@ class TierTest {
           Gold,    Silver,   true,  false
           Gold,    ,         true,  false
           Gold,    ,         false, true
-          Retired, ,         true,  true
+          Retired, ,         true,  false
+          Retired, Platinum, true,  false
+          Retired, ,         false, true
           """)
-  void meets_ignoresMinimumsThatDoNotApply(
+  void meets_failsClosedForAnUnavailableMinimum(
       String minimum, String member, boolean tiersEnabled, boolean meets) {
     assertThat(Tier.meets(byName(minimum).orElse(null), byName(member), tiersEnabled))
         .isEqualTo(meets);

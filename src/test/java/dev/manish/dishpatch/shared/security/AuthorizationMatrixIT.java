@@ -952,7 +952,7 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/transactions", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/me/rewards", CUSTOMERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members", MANAGERS),
-          new Endpoint(HttpMethod.GET, LOYALTY + "/members/export", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/members/export", OWNERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}", MANAGERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/members/{userId}/transactions", MANAGERS),
           new Endpoint(
@@ -970,9 +970,9 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.POST, LOYALTY + "/pending-adjustments/{id}/approve", OWNERS),
           new Endpoint(HttpMethod.POST, LOYALTY + "/pending-adjustments/{id}/decline", OWNERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/transactions", MANAGERS),
-          new Endpoint(HttpMethod.GET, LOYALTY + "/transactions/export", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/transactions/export", OWNERS),
           new Endpoint(HttpMethod.GET, LOYALTY + "/redemptions", MANAGERS),
-          new Endpoint(HttpMethod.GET, LOYALTY + "/redemptions/export", MANAGERS),
+          new Endpoint(HttpMethod.GET, LOYALTY + "/redemptions/export", OWNERS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/orders/{orderId}/payment",

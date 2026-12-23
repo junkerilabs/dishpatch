@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An owner adds tiers, moves a threshold and archives a tier while a manager reads them, over real
- * HTTP (KAN-130).
+ * HTTP (KAN-130). A tier a reward names as its minimum cannot be archived (KAN-263).
  */
 class LoyaltyTierE2eIT extends ApiE2eTest {
 
@@ -66,6 +66,48 @@ class LoyaltyTierE2eIT extends ApiE2eTest {
         .send(HttpMethod.DELETE, TIERS + "/" + silver, null, headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
         .isForbidden();
+    // A reward gated by Gold keeps Gold from being archived under it (KAN-263).
+    owner
+        .post(
+            "/api/v1/loyalty/rewards",
+            Map.of(
+                "name",
+                TestData.title(),
+                "type",
+                "AMOUNT_OFF",
+                "pointsCost",
+                100,
+                "amountOff",
+                "5.00",
+                "locationIds",
+                java.util.List.of(),
+                "active",
+                true,
+                "displayOrder",
+                0,
+                "minTierId",
+                gold))
+        .expectStatus()
+        .isCreated();
+    owner
+        .send(HttpMethod.DELETE, TIERS + "/" + gold, null, headers -> headers.setIfMatch("\"1\""))
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_TIER_IN_USE");
+    // Switching Gold off would open the reward to everyone just the same.
+    owner
+        .send(
+            HttpMethod.PUT,
+            TIERS + "/" + gold,
+            Map.of("name", goldName, "minPoints", 50, "earnMultiplier", "1.25", "active", false),
+            headers -> headers.setIfMatch("\"1\""))
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_TIER_IN_USE");
     owner
         .send(HttpMethod.DELETE, TIERS + "/" + silver, null, headers -> headers.setIfMatch("\"0\""))
         .expectStatus()
@@ -85,6 +127,52 @@ class LoyaltyTierE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.archivedAt")
         .exists();
+  }
+
+  @Test
+  void tiersThatAreOff_cannotBeRewardMinimums() {
+    Tenant tenant = newTenant();
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    String name = TestData.title();
+    String bronze = create(owner, name, 10);
+    owner
+        .send(
+            HttpMethod.PUT,
+            TIERS + "/" + bronze,
+            Map.of("name", name, "minPoints", 10, "earnMultiplier", "1.25", "active", false),
+            headers -> headers.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+
+    // No member can reach a tier that is off, so a reward gated on it would match nobody.
+    owner
+        .post(
+            "/api/v1/loyalty/rewards",
+            Map.of(
+                "name",
+                TestData.title(),
+                "type",
+                "AMOUNT_OFF",
+                "pointsCost",
+                100,
+                "amountOff",
+                "5.00",
+                "locationIds",
+                java.util.List.of(),
+                "active",
+                true,
+                "displayOrder",
+                0,
+                "minTierId",
+                bronze))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_TIER_UNKNOWN");
   }
 
   private static String create(ApiSession owner, String name, int minPoints) {

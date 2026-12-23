@@ -153,7 +153,7 @@ class ProgramReads {
     return live.stream()
         .map(row -> {
           LoyaltyReward.Details details = row.details();
-          Reward reward = row.toReward(program.tier(details.minTierId()));
+          Reward reward = row.toReward(program.minimumTier(details.minTierId()));
           Reward.Check check =
               new Reward.Check(
                   program.now(),
@@ -176,7 +176,7 @@ class ProgramReads {
    */
   List<Campaign> campaigns(Program program) {
     return liveCampaigns(program).stream()
-        .map(row -> row.toCampaign(program.tier(row.details().minTierId())))
+        .map(row -> row.toCampaign(program.minimumTier(row.details().minTierId())))
         .toList();
   }
 
@@ -229,10 +229,28 @@ class ProgramReads {
      *
      * @param id the tier, or {@code null}
      * @return the tier, or {@code null} when there is no id or the tier is switched off or
-     *     archived, which the rules treat as no minimum
+     *     archived; minimum-tier gates use {@link #minimumTier} instead, which fails closed
      */
     Tier tier(UUID id) {
       return id == null ? null : tiers.get(id);
+    }
+
+    /**
+     * The minimum tier a reward or campaign names, as the rules see it. A named tier that is
+     * switched off or archived is not in {@link #tiers}; it comes back as an inactive tier nobody
+     * meets (KAN-263), never as no minimum, so the gate stays shut until staff reassign it.
+     *
+     * @param id the named tier, or {@code null} for none
+     * @return the tier, an inactive stand-in for an unavailable one, or {@code null} for none
+     */
+    Tier minimumTier(UUID id) {
+      if (id == null) {
+        return null;
+      }
+      Tier tier = tiers.get(id);
+      return tier != null
+          ? tier
+          : new Tier(id, "", Integer.MAX_VALUE, java.math.BigDecimal.ONE, false);
     }
 
     /** The tier in force: none while tiers are off; otherwise as {@link Tier#inForce} says. */
