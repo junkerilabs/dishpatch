@@ -173,7 +173,8 @@ class PaymentE2eIT extends ApiE2eTest {
                 .query(String.class)
                 .single())
         .contains("pi_unknown_")
-        .doesNotContain(billingEmail, "4242");
+        .doesNotContain(
+            billingEmail, "\"receipt_email\"", "\"payment_method_details\"", "\"last4\"");
   }
 
   @Test

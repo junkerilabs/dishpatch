@@ -66,16 +66,17 @@ class StripeEventRetentionIT {
     int emptied =
         StripeEventRetention.expire(tenantJdbc, NINETY_DAYS, Clock.fixed(now, ZoneOffset.UTC));
 
-    // Other tests' events finished just now, inside the retention, so only this test's count.
-    assertThat(emptied).isEqualTo(2);
+    // The database is shared with other tests, so count at least this test's two old events.
+    assertThat(emptied).isGreaterThanOrEqualTo(2);
     assertThat(payload(oldFinished)).isEqualTo("{}");
     assertThat(payload(otherOldFinished)).isEqualTo("{}");
     assertThat(payload(recentFinished)).contains("charge.refunded");
     assertThat(payload(waiting)).contains("charge.refunded");
-    // A second run finds nothing left to empty.
-    assertThat(
-            StripeEventRetention.expire(tenantJdbc, NINETY_DAYS, Clock.fixed(now, ZoneOffset.UTC)))
-        .isZero();
+    // A second run leaves this test's rows as they are: emptied ones stay empty, recent ones keep
+    // their payload.
+    StripeEventRetention.expire(tenantJdbc, NINETY_DAYS, Clock.fixed(now, ZoneOffset.UTC));
+    assertThat(payload(oldFinished)).isEqualTo("{}");
+    assertThat(payload(recentFinished)).contains("charge.refunded");
   }
 
   private UUID finished(Tenant tenant, UUID location, Instant at) {
