@@ -71,6 +71,7 @@ run_case fresh-without-mailpit 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=l
 fail_unless "fresh-without-mailpit runs no docker" no_docker
 run_case fresh-mailpit-lookalike 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=local-db,printing,mailpit-x' \
   fresh --yes-delete-staging-data
+fail_unless "fresh-mailpit-lookalike runs no docker" no_docker
 run_case fresh-without-local-db 2 'DEPLOY_ENVIRONMENT=staging\nCOMPOSE_PROFILES=printing,mailpit' \
   fresh --yes-delete-staging-data
 fail_unless "fresh-without-local-db runs no docker" no_docker
