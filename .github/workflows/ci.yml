@@ -96,6 +96,30 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # What analysis.yml needs to analyse this pull request without running its code: the compiled
+      # classes, the libraries they were compiled against, the test and coverage reports, and which
+      # pull request and merge commit they came from (analysis.yml checks both with GitHub).
+      - name: Collect the analysis input
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ./mvnw -B -ntp -q dependency:copy-dependencies -DincludeScope=test \
+            -DoutputDirectory=target/analysis-input/libraries
+          cp -R target/classes target/test-classes target/surefire-reports target/analysis-input/
+          cp target/site/jacoco/jacoco.xml target/analysis-input/
+          echo "$PR_NUMBER" > target/analysis-input/pull-request-number
+          echo "$GITHUB_SHA" > target/analysis-input/merge-sha
+
+      - name: Upload the analysis input
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analysis-input
+          path: target/analysis-input/
+          if-no-files-found: error
+          retention-days: 1
+
       # SonarCloud and DeepSource analyse pull requests and main, not merge queue commits. The queue
       # reads their pull request results in review-gate.yml instead, so their steps are skipped here.
       - name: SonarCloud analysis

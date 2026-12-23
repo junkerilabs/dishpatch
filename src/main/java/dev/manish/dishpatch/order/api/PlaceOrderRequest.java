@@ -1,5 +1,8 @@
 package dev.manish.dishpatch.order.api;
 
+import static dev.manish.dishpatch.shared.validation.PlainText.LINES;
+import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
+
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
@@ -44,8 +47,8 @@ record PlaceOrderRequest(
     @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid OrderLineRequest> lines,
     @NotNull PaymentMethod paymentMethod,
     @Schema(type = "string") BigDecimal tip,
-    @Size(max = 50) String couponCode,
-    @Size(max = Cart.MAX_INSTRUCTIONS) String specialInstructions,
+    @Size(max = 50) @Pattern(regexp = ONE_LINE) String couponCode,
+    @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
     @Valid GuestDetails guest,
     UUID rewardId,
     @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints) {
@@ -82,7 +85,7 @@ record PlaceOrderRequest(
       @NotNull UUID itemId,
       @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
       @Size(max = 100) List<@NotNull UUID> choiceIds,
-      @Size(max = Cart.MAX_INSTRUCTIONS) String specialInstructions) {
+      @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
 
     Cart.Line toLine() {
       return new Cart.Line(
@@ -106,7 +109,7 @@ record PlaceOrderRequest(
       @NotNull @Valid OrderAddress address,
       @DecimalMin("-90") @DecimalMax("90") Double latitude,
       @DecimalMin("-180") @DecimalMax("180") Double longitude,
-      @Size(max = 500) String instructions) {
+      @Size(max = 500) @Pattern(regexp = LINES) String instructions) {
 
     Cart.Delivery toDelivery() {
       return new Cart.Delivery(address.toAddress(), latitude, longitude);
@@ -125,11 +128,11 @@ record PlaceOrderRequest(
    */
   @Schema(name = "OrderAddressRequest")
   record OrderAddress(
-      @NotBlank @Size(max = 200) String line1,
-      @Size(max = 200) String line2,
-      @NotBlank @Size(max = 100) String city,
-      @NotBlank @Size(max = 100) String region,
-      @NotBlank @Size(max = 20) String postalCode,
+      @NotBlank @Size(max = 200) @Pattern(regexp = ONE_LINE) String line1,
+      @Size(max = 200) @Pattern(regexp = ONE_LINE) String line2,
+      @NotBlank @Size(max = 100) @Pattern(regexp = ONE_LINE) String city,
+      @NotBlank @Size(max = 100) @Pattern(regexp = ONE_LINE) String region,
+      @NotBlank @Size(max = 20) @Pattern(regexp = ONE_LINE) String postalCode,
       @NotBlank @Pattern(regexp = "[A-Z]{2}") @Schema(example = "US") String countryCode) {
 
     LocationProfiles.Address toAddress() {
@@ -148,7 +151,7 @@ record PlaceOrderRequest(
    */
   @Schema(name = "GuestDetailsRequest")
   record GuestDetails(
-      @NotBlank @Size(max = 100) String name,
+      @NotBlank @Size(max = 100) @Pattern(regexp = ONE_LINE) String name,
       @NotBlank @Email @Size(max = 254) String email,
       @NotBlank @Pattern(regexp = "\\+[1-9][0-9]{6,14}") String phone) {}
 }

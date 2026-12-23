@@ -54,7 +54,8 @@ public class OperatorSetupCommand implements ApplicationRunner {
   public void run(ApplicationArguments args) {
     String password = password();
     var operator =
-        setup.create(properties.email(), properties.name(), password, properties.force());
+        setup.create(
+            properties.email(), properties.name(), password, properties.force(), properties.role());
     LOG.info("Created platform operator {} ({})", operator.getId(), operator.getEmail());
     SpringApplication.exit(context, () -> 0);
   }
