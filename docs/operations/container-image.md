@@ -49,6 +49,14 @@ docker run --rm -p 8080:8080 \
 Checked on a 512 MB, half-CPU container: the JVM picks the serial collector and a heap of about
 310 MB, starts in under 20 seconds and stays around 240 MB of memory after 3,000 requests.
 
+## Maven cache in CI
+
+The build stage starts from an empty Maven home unless a `maven-home` build context is passed. CI
+passes the runner's restored Maven cache (`--build-context maven-home=$HOME/.m2`), so the image
+job reads dependencies and the Maven distribution from the same cache as the build job instead of
+downloading them from Maven Central on every run. A build without the context, such as a local
+`docker build .`, downloads as before. The image is the same either way.
+
 ## Reproducible builds
 
 The jar's entry timestamps come from `project.build.outputTimestamp` in `pom.xml`, the base images
