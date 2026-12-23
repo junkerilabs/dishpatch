@@ -101,9 +101,18 @@ class OrderStatusE2eIT extends ApiE2eTest {
     customerSession.signIn(customerEmail, PASSWORD);
     move(customerSession, unpaid, "CANCELLED", "\"0\"").expectStatus().isForbidden();
 
-    // A manager who does not manage this location cannot tell the order exists.
+    // A manager assigned to another location cannot tell the order exists.
+    UUID elsewhere = stripeAccounts.saveLocation(tenant);
     String managerEmail = newEmail();
-    saveUser(tenant, managerEmail, Role.MANAGER);
+    UUID managerId = saveUser(tenant, managerEmail, Role.MANAGER).getId();
+    owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/locations/%s/staff/%s".formatted(elsewhere, managerId),
+            null,
+            headers -> {})
+        .expectStatus()
+        .is2xxSuccessful();
     ApiSession manager = browser(tenant);
     manager.signIn(managerEmail, PASSWORD);
     move(manager, unpaid, "CANCELLED", "\"0\"").expectStatus().isNotFound();
