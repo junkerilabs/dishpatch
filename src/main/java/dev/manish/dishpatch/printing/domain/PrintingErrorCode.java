@@ -9,8 +9,20 @@ public enum PrintingErrorCode implements ErrorCode {
   /** The document is larger than one printer frame can carry. */
   PRINT_JOB_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "Print job too large"),
 
-  /** A printer with this CPU id has already been added, here or by another restaurant. */
-  PRINTER_ALREADY_ADDED(HttpStatus.CONFLICT, "Printer already added");
+  /** This restaurant has already added a printer with this CPU id. */
+  PRINTER_ALREADY_ADDED(HttpStatus.CONFLICT, "Printer already added"),
+
+  /** The printer has not been claimed with the code it printed yet (KAN-269). */
+  PRINTER_NOT_CLAIMED(HttpStatus.CONFLICT, "Printer not claimed"),
+
+  /** The printer has already been claimed, so it prints no new code. */
+  PRINTER_ALREADY_CLAIMED(HttpStatus.CONFLICT, "Printer already claimed"),
+
+  /**
+   * The code is not the printer's current one: wrong, expired, used up, or the printer can't be
+   * claimed. All of these look the same, so a failed claim says nothing about another restaurant.
+   */
+  PRINTER_CLAIM_CODE_REJECTED(HttpStatus.UNPROCESSABLE_CONTENT, "Printer code not accepted");
 
   private final HttpStatus status;
   private final String title;

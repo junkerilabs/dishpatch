@@ -66,6 +66,7 @@ public class PlanController {
    * @return the plan, with its {@code Location} and {@code ETag}
    */
   @PostMapping
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(operationId = "createPlan", summary = "Add a plan")
   @ApiResponse(
       responseCode = "201",
@@ -98,6 +99,7 @@ public class PlanController {
    * @return the plan with its new {@code ETag}
    */
   @PutMapping("/{planId}")
+  @PreAuthorize("hasRole('OPERATOR_BILLING')")
   @Operation(operationId = "updatePlan", summary = "Change a plan")
   @ApiResponse(
       responseCode = "200",

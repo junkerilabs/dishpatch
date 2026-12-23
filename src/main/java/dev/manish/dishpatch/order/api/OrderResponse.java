@@ -213,7 +213,7 @@ public record OrderResponse(
    *
    * @param currency the ISO 4217 code
    * @param subtotal the lines before discounts
-   * @param discount what the coupon took off
+   * @param discount what the coupon and the loyalty reward or points took off
    * @param tax the tax
    * @param restaurantFee the location's own fee, shown as "Restaurant fee"
    * @param serviceFee the Dishpatch fee the customer pays, shown as "Service fee"; zero when there

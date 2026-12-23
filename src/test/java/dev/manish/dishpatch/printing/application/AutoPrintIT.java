@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
@@ -17,6 +16,7 @@ import dev.manish.dishpatch.printing.domain.PrintOptions;
 import dev.manish.dishpatch.printing.domain.PrintOutcome;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
+import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.FakePrinter;
 import dev.manish.dishpatch.printing.infrastructure.MosquittoContainer;
 import dev.manish.dishpatch.printing.infrastructure.MqttPrinterConnection;
@@ -40,7 +40,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -56,6 +57,7 @@ class AutoPrintIT {
 
   private static final UUID LOCATION = UUID.randomUUID();
   private static final UUID ORDER = UUID.randomUUID();
+  private static final String TASK_ID = "auto-print-it";
 
   private final OrderLookup orders = mock(OrderLookup.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
@@ -63,16 +65,18 @@ class AutoPrintIT {
   private final PrinterRepository printers = mock(PrinterRepository.class);
   private final PrintJobRepository jobs = mock(PrintJobRepository.class);
   private final PrinterBrokers brokers = mock(PrinterBrokers.class);
-  private final Printer counter = new Printer(LOCATION, PRINTER, "Counter", PrinterRole.RECEIPT);
+  private final Printer counter =
+      TestPrinters.claimed(new Printer(LOCATION, PRINTER, "Counter", PrinterRole.RECEIPT));
   private MqttPrinterConnection connection;
   private TenantContext.Scope tenant;
 
   @BeforeEach
   void setUp() {
     tenant = TenantContext.open(UUID.randomUUID());
+    SavedPrintJobs.giveIds(jobs);
     given(locations.find(LOCATION)).willReturn(Optional.of(location()));
     given(settings.current(LOCATION)).willReturn(PrintOptions.DEFAULT);
-    given(printers.findAllByLocationId(LOCATION)).willReturn(List.of(counter));
+    given(printers.findAllByLocationIdAndClaimedAtIsNotNull(LOCATION)).willReturn(List.of(counter));
     given(orders.find(ORDER)).willReturn(Optional.of(order()));
   }
 
@@ -91,7 +95,7 @@ class AutoPrintIT {
         new FakePrinter(
             BROKER, PRINTER, (n, ticket) -> List.of(reply(3, ticket), reply(4, ticket)))) {
 
-      printer.run(PrintTask.automatic(LOCATION, ORDER));
+      printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
 
       assertThat(device.jobs()).hasSize(1);
       String printed =
@@ -102,16 +106,16 @@ class AutoPrintIT {
     }
     PrintJob job = saved();
     assertThat(job.getDocument()).isEqualTo(PrintDocument.CUSTOMER_RECEIPT);
-    assertThat(job.getOutcome()).isEqualTo(PrintOutcome.PRINTED);
+    assertThat(job.getOutcome()).contains(PrintOutcome.PRINTED);
   }
 
   @Test
   void placedOrder_withThePrinterOffline_isRecordedAsNotReceived() {
     OrderPrinter printer = printerOver(Duration.ofMillis(300), 1);
 
-    printer.run(PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
 
-    assertThat(saved().getOutcome()).isEqualTo(PrintOutcome.NOT_RECEIVED);
+    assertThat(saved().getOutcome()).contains(PrintOutcome.NOT_RECEIVED);
   }
 
   private OrderPrinter printerOver(Duration ackTimeout, int maxAttempts) {
@@ -123,13 +127,21 @@ class AutoPrintIT {
         new PrintJobs(connection, broker, new SimpleMeterRegistry(), Clock.systemUTC());
     given(brokers.forLocation(LOCATION)).willReturn(Optional.of(printJobs));
     return new OrderPrinter(
-        orders, locations, settings, printers, jobs, brokers, Clock.systemUTC());
+        orders,
+        locations,
+        settings,
+        printers,
+        jobs,
+        brokers,
+        Clock.systemUTC(),
+        mock(PlatformTransactionManager.class),
+        new BCryptPasswordEncoder(4));
   }
 
   private PrintJob saved() {
-    ArgumentCaptor<PrintJob> job = ArgumentCaptor.forClass(PrintJob.class);
-    verify(jobs).save(job.capture());
-    return job.getValue();
+    List<PrintJob> saved = SavedPrintJobs.saved(jobs);
+    assertThat(saved).hasSize(1);
+    return saved.getFirst();
   }
 
   private static String reply(int type, String ticketId) {
@@ -144,7 +156,8 @@ class AutoPrintIT {
         new LocationProfiles.Address("12 Main St", "", "Springfield", "IL", "62704", "US"),
         "+12175550100",
         ZoneId.of("America/Chicago"),
-        Currency.getInstance("USD"));
+        Currency.getInstance("USD"),
+        true);
   }
 
   private static OrderView order() {

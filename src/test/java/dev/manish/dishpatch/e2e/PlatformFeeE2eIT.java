@@ -40,7 +40,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
   void operator_addsAndListsTiers_andCorrectsOneBeforeItStarts() {
 
     Map<?, ?> added =
-        operator(List.of("OPERATOR"))
+        operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
             .post(TIERS, tier("GBP", "25.00", "1.00"))
             .expectStatus()
             .isCreated()
@@ -53,7 +53,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
     assertThat(added.get("inEffect")).isEqualTo(false);
     String id = added.get("id").toString();
 
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .send(
             HttpMethod.PUT,
             "%s/%s".formatted(TIERS, id),
@@ -67,7 +67,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
         .jsonPath("$.version")
         .isEqualTo(1);
 
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .get(TIERS + "?currency=GBP")
         .expectStatus()
         .isOk()
@@ -78,7 +78,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
 
   @Test
   void tierInEffect_isNeverChanged() {
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .send(
             HttpMethod.PUT,
             "%s/%s".formatted(TIERS, SEEDED_TIER),
@@ -93,7 +93,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
 
   @Test
   void newRow_cannotStartInThePast() {
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(
             TIERS,
             Map.of(
@@ -111,7 +111,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
   @Test
   void operator_correctsPlatformRateBeforeItStarts() {
     String id =
-        operator(List.of("OPERATOR"))
+        operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
             .post(RATES, rate("correct_me", "0.029", "0.30"))
             .expectStatus()
             .isCreated()
@@ -121,7 +121,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
             .get("id")
             .toString();
 
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .send(
             HttpMethod.PUT,
             "%s/%s".formatted(RATES, id),
@@ -140,14 +140,14 @@ class PlatformFeeE2eIT extends ApiE2eTest {
 
   @Test
   void unknownCurrency_andAmountFinerThanTheCurrency_areRefused() {
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .get(TIERS + "?currency=XYZ")
         .expectStatus()
         .isEqualTo(422)
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("FEE_ROW_INVALID");
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(TIERS, tier("JPY", "2500.50", "100"))
         .expectStatus()
         .isEqualTo(422)
@@ -158,14 +158,14 @@ class PlatformFeeE2eIT extends ApiE2eTest {
 
   @Test
   void rate_ofZeroIsAccepted_andOneOrMoreIsRefused() {
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(RATES, rate("zero_rate", "0", "0.00"))
         .expectStatus()
         .isCreated()
         .expectBody()
         .jsonPath("$.rate")
         .isEqualTo("0");
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(RATES, rate("whole_rate", "1", "0.00"))
         .expectStatus()
         .isBadRequest();
@@ -180,7 +180,7 @@ class PlatformFeeE2eIT extends ApiE2eTest {
         "/api/v1/platform/tenants/%s/locations/%s/processing-rates"
             .formatted(tenant.getId(), location);
 
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(path, rate("card", "0.025", "0.25"))
         .expectStatus()
         .isCreated()
@@ -189,14 +189,14 @@ class PlatformFeeE2eIT extends ApiE2eTest {
         .isEqualTo(location.toString())
         .jsonPath("$.paymentMethod")
         .isEqualTo("card");
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(
             "/api/v1/platform/tenants/%s/locations/%s/processing-rates"
                 .formatted(tenant.getId(), UUID.randomUUID()),
             rate("card", "0.025", "0.25"))
         .expectStatus()
         .isEqualTo(422);
-    operator(List.of("OPERATOR"))
+    operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(RATES, rate(null, "0.028", "0.30"))
         .expectStatus()
         .isCreated();

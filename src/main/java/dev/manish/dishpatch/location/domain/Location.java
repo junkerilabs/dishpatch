@@ -473,6 +473,8 @@ public class Location extends TenantOwnedEntity {
   /**
    * Records what a platform operator confirmed before option 3 can be set: the date the processor
    * and card-network notice or registration was completed, and the restaurant's cost of acceptance.
+   * A changed cost of acceptance changes the gap the owner acknowledged, so it clears the
+   * acknowledgement.
    *
    * @param noticeCompletedOn the date, or null when not done yet
    * @param costOfAcceptance the cost of acceptance as a fraction, or null when not documented
@@ -481,6 +483,16 @@ public class Location extends TenantOwnedEntity {
     if (costOfAcceptance != null
         && (costOfAcceptance.signum() < 0 || costOfAcceptance.compareTo(BigDecimal.ONE) >= 0)) {
       throw new IllegalArgumentException("A cost of acceptance must be from 0 up to 1");
+    }
+    boolean costChanged =
+        costOfAcceptance == null
+            ? costOfAcceptanceRate != null
+            : costOfAcceptanceRate == null || costOfAcceptanceRate.compareTo(costOfAcceptance) != 0;
+    if (costChanged) {
+      // The owner acknowledged the gap this cost of acceptance left them, so a new one needs a new
+      // acknowledgement.
+      surchargeAcknowledgedAt = null;
+      surchargeAcknowledgedBy = null;
     }
     this.surchargeNoticeCompletedOn = noticeCompletedOn;
     this.costOfAcceptanceRate = costOfAcceptance;

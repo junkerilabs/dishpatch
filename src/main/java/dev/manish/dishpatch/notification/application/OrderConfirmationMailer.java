@@ -1,0 +1,201 @@
+package dev.manish.dishpatch.notification.application;
+
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
+import dev.manish.dishpatch.notification.application.OrderRecipients.Recipient;
+import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
+import java.text.NumberFormat;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Currency;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Builds and sends an order's confirmation email when its task runs (KAN-105), from the order as it
+ * was written, never from today's menu. Amounts are shown in the order's currency and the time in
+ * the location's time zone. A guest's email links to their order; a signed-in customer reads it in
+ * their account.
+ */
+@Service
+public class OrderConfirmationMailer {
+
+  private static final Logger LOG = LoggerFactory.getLogger(OrderConfirmationMailer.class);
+  private static final Locale LOCALE = Locale.US;
+  private static final ZoneId UTC = ZoneId.of("UTC");
+  private static final DateTimeFormatter PLACED_AT =
+      DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a z", LOCALE);
+
+  private final OrderLookup orders;
+  private final LocationProfiles locations;
+  private final OrderRecipients recipients;
+  private final OrderEmailSettings settings;
+  private final Mailer mailer;
+  private final TransactionTemplate transactions;
+
+  /**
+   * Creates the mailer.
+   *
+   * @param orders reads the order
+   * @param locations reads the location's name and time zone
+   * @param recipients finds who to write to
+   * @param settings the location's reply-to address
+   * @param mailer renders and sends the email
+   * @param transactions reads the order and issues a guest's link before the email is sent
+   */
+  OrderConfirmationMailer(
+      OrderLookup orders,
+      LocationProfiles locations,
+      OrderRecipients recipients,
+      OrderEmailSettings settings,
+      Mailer mailer,
+      TransactionTemplate transactions) {
+    this.orders = orders;
+    this.locations = locations;
+    this.recipients = recipients;
+    this.settings = settings;
+    this.mailer = mailer;
+    this.transactions = transactions;
+  }
+
+  /**
+   * Sends the confirmation of an order in the bound tenant. Nothing is sent for an order that is
+   * gone, a card payment that has not arrived, a location that sends no order emails, or a customer
+   * whose account is turned off.
+   *
+   * @param orderId the order
+   */
+  public void send(UUID orderId) {
+    // The email goes out after the transaction commits, so a slow mail server holds no connection.
+    // TransactionTemplate.execute is declared nullable; prepare never returns null.
+    Objects.requireNonNullElse(
+            transactions.execute(status -> prepare(orderId)), Optional.<MailMessage>empty())
+        .ifPresent(mailer::send);
+  }
+
+  private Optional<MailMessage> prepare(UUID orderId) {
+    Optional<OrderView> found = orders.find(orderId);
+    if (found.isEmpty()) {
+      LOG.atWarn()
+          .setMessage("No confirmation sent: the order is gone")
+          .addKeyValue("orderId", orderId)
+          .log();
+      return Optional.empty();
+    }
+    OrderView order = found.get();
+    if (order.payment() == OrderView.Payment.AWAITING_CARD_PAYMENT) {
+      // Confirmed when the card payment arrives, so a failed payment never reads as an order.
+      return Optional.empty();
+    }
+    Optional<LocationProfile> location = locations.find(order.locationId());
+    if (!location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
+      return Optional.empty();
+    }
+    Optional<Recipient> recipient = recipients.of(order);
+    if (recipient.isEmpty()) {
+      LOG.atInfo()
+          .setMessage("No confirmation sent: the customer cannot be reached")
+          .addKeyValue("orderId", orderId)
+          .log();
+      return Optional.empty();
+    }
+    Map<String, Object> variables = new LinkedHashMap<>();
+    variables.put("name", recipient.get().name());
+    variables.put("orderNumber", order.orderNumber());
+    variables.put("locationName", location.map(LocationProfile::name).orElse(""));
+    variables.put("delivery", order.deliveryAddress().isPresent());
+    variables.put("placedAt", placedAt(order, location));
+    variables.put("lines", lines(order));
+    variables.put("totals", totals(order.totals()));
+    variables.put("link", recipient.get().link().orElse(""));
+    return Optional.of(
+        new MailMessage(
+            recipient.get().email(),
+            "Your order %s is placed".formatted(order.orderNumber()),
+            "order-confirmation",
+            variables,
+            settings.forLocation(order.locationId()).replyTo().orElse(null)));
+  }
+
+  /**
+   * When an order was placed, in its location's time zone, as every order email shows it.
+   *
+   * @param order the order
+   * @param location its location, if it still exists
+   * @return the time, such as "Saturday, December 19 at 12:00 PM EST"
+   */
+  static String placedAt(OrderView order, Optional<LocationProfile> location) {
+    ZoneId zone = location.map(LocationProfile::timeZone).orElse(UTC);
+    return PLACED_AT.format(order.placedAt().atZone(zone));
+  }
+
+  private static List<Map<String, Object>> lines(OrderView order) {
+    Currency currency = order.totals().total().currency();
+    List<Map<String, Object>> lines = new ArrayList<>();
+    for (OrderView.Line line : order.lines()) {
+      Map<String, Object> shown = new LinkedHashMap<>();
+      shown.put("quantity", line.quantity());
+      shown.put("name", line.itemName());
+      shown.put(
+          "choices",
+          line.modifiers().stream()
+              .map(modifier -> "%s: %s".formatted(modifier.groupName(), modifier.choiceName()))
+              .toList());
+      shown.put("note", line.specialInstructions());
+      shown.put("total", money(line.lineTotal(), currency));
+      lines.add(shown);
+    }
+    return lines;
+  }
+
+  private static List<Map<String, String>> totals(OrderView.Totals totals) {
+    List<Map<String, String>> rows = new ArrayList<>();
+    row(rows, "Subtotal", totals.subtotal(), true);
+    if (totals.discount().amount().signum() != 0) {
+      rows.add(
+          Map.of(
+              "label",
+              "Discount",
+              "amount",
+              money(totals.discount().amount().negate(), totals.discount().currency())));
+    }
+    row(rows, "Tax", totals.tax(), true);
+    // The restaurant's own fee and the Dishpatch service fee are separate lines (KAN-227), and a
+    // credit card surcharge is its own line too (KAN-238).
+    row(rows, "Restaurant fee", totals.restaurantFee(), false);
+    row(rows, "Service fee", totals.serviceFee(), false);
+    row(rows, "Credit card surcharge", totals.creditCardSurcharge(), false);
+    row(rows, "Delivery fee", totals.deliveryFee(), false);
+    row(rows, "Tip", totals.tip(), false);
+    row(rows, "Total", totals.total(), true);
+    return rows;
+  }
+
+  private static void row(
+      List<Map<String, String>> rows, String label, Money amount, boolean always) {
+    if (always || amount.amount().signum() != 0) {
+      rows.add(Map.of("label", label, "amount", money(amount.amount(), amount.currency())));
+    }
+  }
+
+  private static String money(BigDecimal amount, Currency currency) {
+    NumberFormat format = NumberFormat.getCurrencyInstance(LOCALE);
+    format.setCurrency(currency);
+    format.setMinimumFractionDigits(currency.getDefaultFractionDigits());
+    format.setMaximumFractionDigits(currency.getDefaultFractionDigits());
+    return format.format(amount);
+  }
+}

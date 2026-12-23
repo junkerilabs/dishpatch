@@ -41,30 +41,40 @@ public class PrintJob extends TenantOwnedEntity {
   @Column(updatable = false)
   private UUID requestedBy;
 
+  // KAN-271: the task that sent this copy and which copy it was, so a retried task resumes where it
+  // stopped. Empty until the copy has finished sending.
+  @Column(updatable = false)
+  private String taskId;
+
+  @Column(updatable = false)
+  private Integer copyNumber;
+
   @Enumerated(EnumType.STRING)
-  @Column(nullable = false, updatable = false)
   private PrintOutcome outcome;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected PrintJob() {}
 
   /**
-   * A job that has ended.
+   * A copy about to be sent, saved before sending so that a retried task knows about it (KAN-271).
+   * Once saved, its id is the ticket id the printer sees, so sending it again prints nothing twice.
    *
+   * @param taskId the print task sending it
+   * @param copyNumber which copy of this document on this printer, from 1
    * @param orderId the order printed, or {@code null} for a test page
    * @param printer the printer it went to
    * @param document what was printed
    * @param reason why
    * @param requestedBy the staff member who asked, or {@code null} for automatic printing
-   * @param outcome how it ended
    */
   public PrintJob(
+      String taskId,
+      int copyNumber,
       UUID orderId,
       Printer printer,
       PrintDocument document,
       PrintReason reason,
-      UUID requestedBy,
-      PrintOutcome outcome) {
+      UUID requestedBy) {
     if ((orderId == null) != (document == PrintDocument.TEST_PAGE)) {
       throw new IllegalArgumentException("Only a test page is printed without an order");
     }
@@ -75,7 +85,29 @@ public class PrintJob extends TenantOwnedEntity {
     this.document = Objects.requireNonNull(document, "document");
     this.reason = Objects.requireNonNull(reason, "reason");
     this.requestedBy = requestedBy;
-    this.outcome = Objects.requireNonNull(outcome, "outcome");
+    this.taskId = Objects.requireNonNull(taskId, "taskId");
+    if (copyNumber < 1) {
+      throw new IllegalArgumentException("copyNumber starts at 1");
+    }
+    this.copyNumber = copyNumber;
+  }
+
+  /**
+   * Records how the copy ended.
+   *
+   * @param ended the outcome
+   */
+  public void finish(PrintOutcome ended) {
+    this.outcome = Objects.requireNonNull(ended, "outcome");
+  }
+
+  /**
+   * Whether the copy finished sending; an unfinished one is sent again when its task is retried.
+   *
+   * @return whether it has an outcome
+   */
+  public boolean isFinished() {
+    return outcome != null;
   }
 
   /** The location of the printer. */
@@ -113,8 +145,8 @@ public class PrintJob extends TenantOwnedEntity {
     return Optional.ofNullable(requestedBy);
   }
 
-  /** How the job ended. */
-  public PrintOutcome getOutcome() {
-    return outcome;
+  /** How the job ended; empty while it is being sent. */
+  public Optional<PrintOutcome> getOutcome() {
+    return Optional.ofNullable(outcome);
   }
 }
