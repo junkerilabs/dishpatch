@@ -164,6 +164,14 @@ final class ApiSession {
     return accessToken();
   }
 
+  /**
+   * Uses an authenticator the operator set up earlier, such as staging's operator, whose secret
+   * comes from the environment.
+   */
+  void useAuthenticator(AuthenticatorApp app) {
+    authenticator = app;
+  }
+
   /** The operator refresh cookie the server set last, or null after it was cleared. */
   String operatorRefreshToken() {
     return operatorRefreshToken;
