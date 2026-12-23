@@ -13,10 +13,15 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.UnverifiedAccountRows;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
+import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,13 +37,17 @@ class StaffManagementTest {
 
   private final UserRepository users = mock(UserRepository.class);
   private final PasswordEncoder encoder = mock(PasswordEncoder.class);
+  private final AccountEmails emails = mock(AccountEmails.class);
   private final StaffManagement staff =
       new StaffManagement(
           users,
-          mock(AccountEmails.class),
+          new InvitationProperties(
+              URI.create("https://shop.test/invite"), Duration.ofDays(7), 50, 3),
+          emails,
           encoder,
           mock(ApplicationEventPublisher.class),
-          Clock.systemUTC());
+          Clock.systemUTC(),
+          mock(UnverifiedAccountRows.class));
 
   @Test
   void demotingOrDisablingAnActiveOwner_locksTheOwnersBeforeCounting() {
@@ -87,7 +96,7 @@ class StaffManagementTest {
 
   @Test
   void invite_racingAnotherInviteForTheSameEmail_isAlreadyExists() {
-    User caller = user(Role.OWNER);
+    final User caller = user(Role.OWNER);
     String email = TestData.email();
     given(users.findByEmail(email)).willReturn(Optional.empty());
     given(encoder.encode(any())).willReturn("{noop}x");
@@ -96,8 +105,10 @@ class StaffManagementTest {
             new DataIntegrityViolationException(
                 "duplicate key value violates unique constraint \"uq_users_tenant_id_email\""));
 
-    assertThatThrownBy(() -> staff.invite(caller.getId(), email, "New", Role.STAFF))
-        .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
+    try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
+      assertThatThrownBy(() -> staff.invite(caller.getId(), email, "New", Role.STAFF))
+          .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
+    }
   }
 
   @Test
@@ -113,7 +124,68 @@ class StaffManagementTest {
         .isEqualTo(UserStatus.DISABLED);
   }
 
+  @Test
+  void changeRole_ofAccountThatNeverConfirmedItsEmail_isRefused() {
+    User caller = user(Role.OWNER);
+    User squatted = unverified(Role.CUSTOMER);
+
+    assertThatThrownBy(() -> staff.changeRole(caller.getId(), squatted.getId(), Role.MANAGER))
+        .satisfies(e -> assertCode(e, IdentityErrorCode.STAFF_EMAIL_NOT_VERIFIED));
+    assertThat(squatted.getStaffRole()).isEmpty();
+    verify(users, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void changeRole_ofPendingInvitation_isAllowedBeforeTheEmailIsConfirmed() {
+    User caller = user(Role.OWNER);
+    User invited = unverified(Role.STAFF);
+    invited.markInvited(Instant.now());
+    given(users.saveAndFlush(any())).willAnswer(call -> call.getArgument(0));
+
+    assertThat(staff.changeRole(caller.getId(), invited.getId(), Role.MANAGER).getStaffRole())
+        .contains(Role.MANAGER);
+  }
+
+  @Test
+  void invite_addressOfUnconfirmedCustomer_takesTheAccountOverForTheInvitation() {
+    User caller = user(Role.OWNER);
+    User squatted = unverified(Role.CUSTOMER);
+    String oldHash = squatted.getPasswordHash();
+    given(users.findByEmail(squatted.getEmail())).willReturn(Optional.of(squatted));
+    given(encoder.encode(any())).willReturn("{noop}unusable");
+    given(users.saveAndFlush(any())).willAnswer(call -> call.getArgument(0));
+
+    String name = TestData.fullName();
+    User invited =
+        staff.invite(caller.getId(), squatted.getEmail(), " %s ".formatted(name), Role.STAFF);
+
+    assertThat(invited).isSameAs(squatted);
+    assertThat(invited.getPasswordHash()).isNotEqualTo(oldHash);
+    assertThat(invited.getName()).isEqualTo(name);
+    assertThat(invited.getInvitedAt()).isPresent();
+    assertThat(invited.getRoles()).containsExactlyInAnyOrder(Role.CUSTOMER, Role.STAFF);
+    verify(emails).scheduleInvitation(any(), any());
+  }
+
+  @Test
+  void invite_addressOfConfirmedAccountOrOfStaff_isAlreadyExists() {
+    User caller = user(Role.OWNER);
+    for (User existing : List.of(user(Role.CUSTOMER), unverified(Role.STAFF))) {
+      given(users.findByEmail(existing.getEmail())).willReturn(Optional.of(existing));
+
+      assertThatThrownBy(() -> staff.invite(caller.getId(), existing.getEmail(), "N", Role.STAFF))
+          .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
+    }
+    verify(emails, never()).scheduleInvitation(any(), any());
+  }
+
   private User user(Role role) {
+    User user = unverified(role);
+    user.markEmailVerified(Instant.now());
+    return user;
+  }
+
+  private User unverified(Role role) {
     User user = new User(TestData.email(), "{noop}x", "U", role);
     UUID id = UUID.randomUUID();
     ReflectionTestUtils.setField(user, "id", id);

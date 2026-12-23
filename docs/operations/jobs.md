@@ -61,6 +61,21 @@ again, but it is not the same retry: it resets `consecutive_failures` and clears
 so the task gets the full 8 retries again. It does not check that the row is still the kept task.
 No admin screen exists for this yet; until one is built it is an operator task.
 
+### Stripe events
+
+A Stripe event that names a payment or refund of this restaurant not stored yet makes its
+`payment-stripe-event` task fail on purpose, so it follows the retries above until the record
+commits (KAN-255). If it is still unknown after the last retry, `dishpatch.stripe.events.unknown`
+counts `outcome="dead_letter"` and the event stays `RECEIVED` in `integration_events`. Find the
+cause (usually a payment or refund created outside this application), then run the kept task
+again as above; its `task_instance` is the event's `id`.
+
+`stripe-event-retention` runs every night at 03:45 UTC and empties the payload of events finished
+more than `dishpatch.stripe-events.retention` ago (90 days by default), in batches of 1,000 up to
+100,000 a night. The event row stays. Payloads are already reduced to the fields the handlers read
+when they arrive (KAN-260); events stored before that change keep their full payload until this
+job empties them, and production holds none.
+
 ## Settings
 
 They are under `db-scheduler` in `application.yml`; any of them can be overridden with an
@@ -104,6 +119,8 @@ system once metrics export is set up (KAN-169), which also adds the alerts below
 Alerts to add with KAN-169:
 
 - **Failed job:** `increase(dbscheduler_task_completions_total{result="failed"}[15m]) > 0`.
+- **Stripe event given up on:** `increase(dishpatch_stripe_events_unknown_total{outcome="dead_letter"}[15m]) > 0`
+  (KAN-255).
 - **Overdue job:** `time() - dbscheduler_task_last_run_timestamp_seconds` above twice the task's
   interval, per recurring task. The "due but not running" query above catches the same thing from
   the database.

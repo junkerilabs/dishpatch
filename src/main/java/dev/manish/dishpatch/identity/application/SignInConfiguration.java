@@ -49,6 +49,7 @@ public class SignInConfiguration {
    * @param refreshTokens starts, refreshes and ends sessions
    * @param events receives the authentication events
    * @param transactions runs password upgrades
+   * @param verifications sends the verification link at sign-up
    * @return the service
    */
   @Bean
@@ -59,7 +60,8 @@ public class SignInConfiguration {
       AccessTokenIssuer accessTokens,
       RefreshTokens refreshTokens,
       ApplicationEventPublisher events,
-      TransactionTemplate transactions) {
+      TransactionTemplate transactions,
+      EmailVerifications verifications) {
     SignInAccounts accounts = new SignInAccounts(users, CLOCK, transactions);
     DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts);
     provider.setPasswordEncoder(passwordEncoder);
@@ -69,7 +71,14 @@ public class SignInConfiguration {
     ProviderManager manager = new ProviderManager(provider);
     manager.setAuthenticationEventPublisher(new DefaultAuthenticationEventPublisher(events));
     return new SignInService(
-        users, accounts, passwordPolicy, passwordEncoder, manager, accessTokens, refreshTokens);
+        users,
+        accounts,
+        passwordPolicy,
+        passwordEncoder,
+        manager,
+        accessTokens,
+        refreshTokens,
+        verifications);
   }
 
   /**

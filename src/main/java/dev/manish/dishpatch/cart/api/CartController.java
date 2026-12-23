@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.cart.api;
 
 import dev.manish.dishpatch.cart.CartChecks;
+import dev.manish.dishpatch.location.LocationOrderFees;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -20,14 +21,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class CartController {
 
   private final CartChecks carts;
+  private final LocationOrderFees fees;
 
   /**
    * Creates the controller.
    *
    * @param carts the cart checks
+   * @param fees the location's credit card surcharge, disclosed before checkout
    */
-  public CartController(CartChecks carts) {
+  public CartController(CartChecks carts, LocationOrderFees fees) {
     this.carts = carts;
+    this.fees = fees;
   }
 
   /**
@@ -35,7 +39,8 @@ public class CartController {
    *
    * @param locationId the location
    * @param request the cart
-   * @return the cart with names and prices, when it passes
+   * @return the cart with names and prices, when it passes, and the credit card surcharge a card
+   *     payment would disclose
    */
   @PostMapping("/api/v1/locations/{locationId}/cart-check")
   @PermitAll
@@ -66,6 +71,7 @@ public class CartController {
               schema = @Schema(implementation = ProblemSchema.class)))
   public CartCheckResponse checkCart(
       @PathVariable UUID locationId, @Valid @RequestBody CartCheckRequest request) {
-    return CartCheckResponse.from(carts.check(request.toCart(locationId)));
+    return CartCheckResponse.from(
+        carts.check(request.toCart(locationId)), fees.creditCardSurchargeRate(locationId));
   }
 }

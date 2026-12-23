@@ -59,7 +59,14 @@ class RefreshTokensTest {
 
   private static SignInUser user(Role role) {
     return new SignInUser(
-        UUID.randomUUID(), UUID.randomUUID(), TestData.email(), "hash", true, false, Set.of(role));
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        TestData.email(),
+        "hash",
+        true,
+        false,
+        true,
+        Set.of(role));
   }
 
   @Test

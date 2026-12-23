@@ -272,6 +272,46 @@ public class User extends TenantOwnedEntity {
   }
 
   /**
+   * Takes over an account whose owner never confirmed the email, for a staff invitation to that
+   * address (KAN-241). Whoever signed up with it may not own the inbox, so their password stops
+   * working, their sessions end, the name becomes the invited one and the account waits for the
+   * invited person to choose a password through the invitation link. A customer role is kept, so
+   * the person can still order with the same account.
+   *
+   * @param unusablePasswordHash an encoded random password nobody knows
+   * @param invitedName the name the inviter gave
+   * @param role the staff role of the invitation
+   * @param when the time of the invitation
+   * @throws IllegalStateException when the email is verified or the account already has staff
+   *     access, which an invitation must not take over
+   */
+  public void claimForInvitation(
+      String unusablePasswordHash, String invitedName, Role role, Instant when) {
+    if (emailVerifiedAt != null || getStaffRole().isPresent()) {
+      throw new IllegalStateException("Only an unverified customer account can be claimed");
+    }
+    passwordHash = Objects.requireNonNull(unusablePasswordHash, "unusablePasswordHash");
+    rename(invitedName);
+    markInvited(when);
+    changeStaffRole(role);
+    accessChanged();
+    UUID id = getId();
+    if (id != null) {
+      domainEvents.add(AuditEvent.onUser("UNVERIFIED_ACCOUNT_CLAIMED", id));
+    }
+  }
+
+  /**
+   * Whether the account may be given a staff role: its owner confirmed the email, or the account is
+   * a pending invitation whose link went to that inbox (KAN-241).
+   *
+   * @return true when the email is verified or an invitation is pending
+   */
+  public boolean mayHoldStaffRole() {
+    return emailVerifiedAt != null || invitedAt != null;
+  }
+
+  /**
    * When the person was invited, while they have not yet chosen a password.
    *
    * @return the time, or empty when no invitation is pending

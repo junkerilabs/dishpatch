@@ -160,4 +160,93 @@ class PaymentTest {
   private Payment payment(PaymentStatus status) {
     return Payment.stripe(order, location, 1, "pi_1", status, Money.of("1", "USD"));
   }
+
+  @Test
+  void applicationFee_isKept_andStripesFeeIdRecordedOnce() {
+    Payment payment =
+        Payment.stripe(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            1,
+            "pi_1",
+            PaymentStatus.REQUIRES_PAYMENT_METHOD,
+            Money.of("3.50", "USD"),
+            Money.of("1.00", "USD"),
+            Money.of("0.40", "USD"));
+
+    assertThat(payment.getApplicationFee()).isEqualTo(Money.of("1.00", "USD"));
+    assertThat(payment.getApplicationFeeId()).isEmpty();
+    assertThat(payment.recordApplicationFeeId("fee_1")).isTrue();
+    assertThat(payment.recordApplicationFeeId("fee_1")).isFalse();
+    assertThat(payment.getApplicationFeeId()).contains("fee_1");
+    assertThatThrownBy(() -> payment.recordApplicationFeeId("fee_2"))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void paymentsWithoutFees_keepZero_andFeesInAnotherCurrencyAreRefused() {
+    Payment none =
+        Payment.stripe(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            1,
+            "pi_1",
+            PaymentStatus.REQUIRES_PAYMENT_METHOD,
+            Money.of("3.50", "USD"));
+
+    assertThat(none.getApplicationFee()).isEqualTo(Money.of("0.00", "USD"));
+    assertThatThrownBy(() ->
+            Payment.stripe(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                1,
+                "pi_1",
+                PaymentStatus.REQUIRES_PAYMENT_METHOD,
+                Money.of("3.50", "USD"),
+                Money.of("1.00", "CAD"),
+                Money.of("0.00", "USD")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void processingFee_isRecordedOnce_withItsDifferenceFromTheEstimate() {
+    Payment payment =
+        Payment.stripe(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            1,
+            "pi_1",
+            PaymentStatus.SUCCEEDED,
+            Money.of("40.00", "USD"),
+            Money.of("1.00", "USD"),
+            Money.of("1.46", "USD"));
+
+    assertThat(payment.recordCharge("ch_1")).isTrue();
+    assertThat(payment.recordCharge("ch_1")).isFalse();
+    assertThatThrownBy(() -> payment.recordCharge("ch_2"))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(payment.getActualProcessingFee()).isEmpty();
+    assertThat(payment.recordProcessingFee("txn_1", Money.of("2.06", "USD"))).isTrue();
+    assertThat(payment.recordProcessingFee("txn_1", Money.of("9.99", "USD"))).isFalse();
+
+    assertThat(payment.getChargeId()).contains("ch_1");
+    assertThat(payment.getActualProcessingFee()).contains(Money.of("2.06", "USD"));
+    assertThat(payment.getProcessingFeeDifference()).contains(new java.math.BigDecimal("0.60"));
+    assertThat(payment.getEstimatedProcessingFee()).isEqualTo(Money.of("1.46", "USD"));
+  }
+
+  @Test
+  void reprice_changesTheAmount_onlyWhileTheAttemptWaitsForItsCard() {
+    Payment waiting = payment(PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    waiting.reprice(Money.of("1.03", "USD"));
+    assertThat(waiting.getAmount()).isEqualTo(Money.of("1.03", "USD"));
+    payment(PaymentStatus.REQUIRES_CONFIRMATION).reprice(Money.of("1.03", "USD"));
+
+    assertThatThrownBy(() -> payment(PaymentStatus.REQUIRES_ACTION).reprice(Money.of("1", "USD")))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> payment(PaymentStatus.SUCCEEDED).reprice(Money.of("1", "USD")))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> waiting.reprice(Money.of("1", "EUR")))
+        .isInstanceOf(IllegalStateException.class);
+  }
 }

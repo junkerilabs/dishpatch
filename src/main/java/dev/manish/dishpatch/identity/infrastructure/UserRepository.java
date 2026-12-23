@@ -73,10 +73,12 @@ public interface UserRepository extends Repository<User, UUID> {
   /**
    * Locks a user's row until the transaction ends. Deleting a user locks its row and then its
    * tokens, so code that changes a user's tokens takes this lock first and the two wait on each
-   * other in the same order instead of deadlocking.
+   * other in the same order instead of deadlocking. Code that counts and then writes rows for one
+   * user, such as the password reset email cap, takes this lock first so concurrent requests for
+   * the same account run one after the other.
    *
-   * <p>It returns the id, not the user, so the caller can load the user after changes that bypass
-   * the entity, such as clearing a sign-in lock.
+   * <p>It returns the id, not the user, so the caller can load the user after the lock or after
+   * changes that bypass the entity, such as clearing a sign-in lock.
    *
    * @param id the user id
    * @return the id, or empty when the current tenant has no such user

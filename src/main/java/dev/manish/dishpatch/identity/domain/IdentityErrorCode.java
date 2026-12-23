@@ -42,6 +42,16 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The password reset token is unknown, expired or already used. */
   INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
 
+  /** The email verification link is unknown, expired or already used (KAN-241). */
+  INVALID_VERIFICATION_TOKEN(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Verification link expired or already used"),
+
+  /**
+   * A staff role was refused because the account's owner never confirmed the email address, so it
+   * may belong to someone else (KAN-241). Invite the address instead.
+   */
+  STAFF_EMAIL_NOT_VERIFIED(HttpStatus.CONFLICT, "Email address not confirmed"),
+
   /** A password change named the wrong current password. */
   CURRENT_PASSWORD_INCORRECT(HttpStatus.UNPROCESSABLE_CONTENT, "Current password is incorrect"),
 
@@ -75,7 +85,10 @@ public enum IdentityErrorCode implements ErrorCode {
       HttpStatus.FORBIDDEN, "Another operator must do this for your account"),
 
   /** An operator restarted authenticator enrolment too often (KAN-246). */
-  ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts");
+  ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts"),
+
+  /** Too many invitation emails for this restaurant or this invitation (KAN-252). */
+  INVITATION_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many invitation emails");
 
   private final HttpStatus status;
   private final String title;

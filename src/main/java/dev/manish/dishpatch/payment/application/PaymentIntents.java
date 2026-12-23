@@ -9,6 +9,8 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
+import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.util.Optional;
@@ -91,11 +93,56 @@ public class PaymentIntents {
                 order.id(),
                 order.locationId(),
                 order.orderNumber(),
-                order.total()),
+                order.total(),
+                order.dishpatchFee()),
             idempotencyKey(orderId, attempt));
     Payment payment = record(order, attempt, intent);
     endIfCancelledMeanwhile(payment);
     return started(payment, intent);
+  }
+
+  /**
+   * Pays for an order with the card the customer entered, confirmed on the server as Stripe's
+   * server-side confirmation does (KAN-238). Stripe reports the card's funding first, so the order
+   * adds the credit card surcharge its checkout disclosed only for a credit card, a wallet's credit
+   * card included, and never for debit, prepaid or unknown funding. The intent's amount then
+   * follows the order's total and the intent is confirmed. When the customer's bank still has to
+   * approve, the answer's status says so and the checkout page finishes with the client secret.
+   *
+   * @param orderId the order
+   * @param payer the customer, or a manager or owner taking the payment for them
+   * @param confirmationToken what the customer entered, made by Stripe.js
+   * @return the payment after the confirmation
+   * @throws DomainException with the codes of {@link #start}, {@link
+   *     PaymentErrorCode#PAYMENT_IN_PROGRESS} when the payment is already being confirmed, or
+   *     {@link PaymentErrorCode#PAYMENT_CARD_REFUSED} when Stripe declines the card or its details
+   */
+  public PaymentStart confirm(UUID orderId, Payer payer, String confirmationToken) {
+    PaymentStart started = start(orderId, payer);
+    Payment payment = payments.findById(started.paymentId()).orElseThrow(PaymentIntents::notFound);
+    if (payment.getStatus() != PaymentStatus.REQUIRES_PAYMENT_METHOD
+        && payment.getStatus() != PaymentStatus.REQUIRES_CONFIRMATION) {
+      throw new DomainException(
+          PaymentErrorCode.PAYMENT_IN_PROGRESS,
+          "This payment is already being confirmed or waits for the customer's bank.");
+    }
+    UUID locationId = payment.getLocationId();
+    CardFunding funding = stripe.funding(locationId, confirmationToken);
+    Money total = orders.chargeCreditCardSurcharge(orderId, funding);
+    inTransaction(() -> {
+      Payment current = payments.findById(payment.getId()).orElseThrow(PaymentIntents::notFound);
+      current.reprice(total);
+      return payments.saveAndFlush(current);
+    });
+    Intent intent =
+        stripe.confirm(
+            locationId,
+            payment.getExternalId(),
+            total,
+            confirmationToken,
+            "%s-confirm-%s"
+                .formatted(idempotencyKey(orderId, payment.getAttempt()), confirmationToken));
+    return started(refreshed(payment.getId(), intent.status()), intent);
   }
 
   /**
@@ -176,7 +223,9 @@ public class PaymentIntents {
                   attempt,
                   intent.id(),
                   intent.status(),
-                  order.total())));
+                  order.total(),
+                  order.dishpatchFee(),
+                  order.estimatedProcessingFee())));
     } catch (DataIntegrityViolationException alreadySaved) {
       return payments
           .findFirstByOrderIdOrderByAttemptDesc(order.id())

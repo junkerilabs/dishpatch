@@ -11,6 +11,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
 import org.springframework.security.authorization.AllRequiredFactorsAuthorizationManager;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
 import org.springframework.security.authorization.AuthorityAuthorizationManager;
@@ -230,6 +232,7 @@ public class SecurityConfiguration {
     "/api/v1/auth/password/forgot",
     "/api/v1/auth/password/reset",
     "/api/v1/auth/email/confirm",
+    "/api/v1/auth/email/verify",
     // The storefront's delivery check, open to visitors and rate limited.
     "/api/v1/locations/*/delivery-check",
     // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
@@ -263,10 +266,18 @@ public class SecurityConfiguration {
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
   private static final String ADMIN_PATHS = "/api/v1/admin/**";
 
-  /** A signed-in customer's own data, such as saved addresses; staff accounts have none. */
+  /**
+   * A signed-in customer's own data, such as saved addresses and loyalty; staff accounts have none.
+   * Only a customer who verified their email gets in (KAN-241).
+   */
   private static final String[] CUSTOMER_PATHS = {
     "/api/v1/me/addresses", "/api/v1/me/addresses/**", "/api/v1/loyalty/me", "/api/v1/loyalty/me/**"
   };
+
+  /**
+   * Placing an order: open to guests, while a signed-in caller needs a verified email (KAN-241).
+   */
+  private static final String PLACE_ORDER_PATH = "/api/v1/locations/*/orders";
 
   /** Administration that creates what only an owner may: a new location. */
   private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
@@ -385,6 +396,10 @@ public class SecurityConfiguration {
                         requiredFactors(
                             FactorGrantedAuthority.PASSWORD_AUTHORITY,
                             AccessTokenConfiguration.TOTP_AUTHORITY)))
+                // Before the public paths, which also hold this one: a guest needs no account, but
+                // a signed-in caller must have verified their email (KAN-241).
+                .requestMatchers(HttpMethod.POST, PLACE_ORDER_PATH)
+                .access(guestOrVerifiedEmail())
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, PUBLIC_API_READS)
@@ -401,7 +416,9 @@ public class SecurityConfiguration {
                 .requestMatchers(ADMIN_PATHS)
                 .hasRole("MANAGER")
                 .requestMatchers(CUSTOMER_PATHS)
-                .hasRole("CUSTOMER")
+                .access(
+                    AuthorizationManagers.allOf(
+                        AuthorityAuthorizationManager.hasRole("CUSTOMER"), verifiedEmail()))
                 .requestMatchers(STRIPE_WEBHOOK_PATHS)
                 .permitAll()
                 // Deny by default: the rest of the API needs a valid access token first. Each
@@ -414,6 +431,9 @@ public class SecurityConfiguration {
                 .anyRequest()
                 .denyAll())
         // After the access token is read, so a signed-in caller is also limited per user.
+        .addFilterBefore(
+            new FailedAuthenticationRateLimitFilter(rateLimits, problems),
+            BearerTokenAuthenticationFilter.class)
         .addFilterAfter(
             new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
         .build();
@@ -520,6 +540,26 @@ public class SecurityConfiguration {
         .requireFactor(factor ->
             factor.authority(AccessTokenConfiguration.TOTP_AUTHORITY).validDuration(STEP_UP_WINDOW))
         .build();
+  }
+
+  /**
+   * A caller who proved they own their sign-in email (KAN-241). A refusal names the missing
+   * authority, so {@link SecurityProblems} can tell the caller to verify rather than that they lack
+   * permission.
+   */
+  private static AuthorizationManager<RequestAuthorizationContext> verifiedEmail() {
+    return AuthorityAuthorizationManager.hasAuthority(
+        AccessTokenConfiguration.EMAIL_VERIFIED_AUTHORITY);
+  }
+
+  /** A guest, who orders without an account, or a signed-in caller with a verified email. */
+  private static AuthorizationManager<RequestAuthorizationContext> guestOrVerifiedEmail() {
+    AuthenticationTrustResolver trust = new AuthenticationTrustResolverImpl();
+    AuthorizationManager<RequestAuthorizationContext> verified = verifiedEmail();
+    return (authentication, context) ->
+        trust.isAnonymous(authentication.get())
+            ? new AuthorizationDecision(true)
+            : verified.authorize(authentication, context);
   }
 
   /**

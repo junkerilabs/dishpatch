@@ -201,7 +201,7 @@ public class Checkout {
                 cart.fulfillment(),
                 new LocationCharges(
                     charges.taxRate(),
-                    charges.serviceFee(),
+                    charges.restaurantFee(),
                     cart.fulfillment() == Fulfillment.DELIVERY,
                     checked.deliveryFee()),
                 // Loyalty's discount comes off before tax, like the coupon's (ADR 0018).
@@ -239,6 +239,10 @@ public class Checkout {
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 now));
+    if (request.paymentMethod() == PaymentMethod.ONLINE) {
+      // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
+      fees.creditCardSurchargeRate(locationId).ifPresent(order::offerCreditCardSurcharge);
+    }
     coupon.ifPresent(quote ->
         couponUsage.reserve(quote.couponId(), order.getId(), customerId, quote.discount()));
     LoyaltyOrders.Placed spent =

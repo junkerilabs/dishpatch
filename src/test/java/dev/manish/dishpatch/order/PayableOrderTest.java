@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.shared.Money;
 import java.util.Optional;
@@ -33,5 +34,38 @@ class PayableOrderTest {
         true,
         true,
         Money.of("2.50", "USD"));
+  }
+
+  @Test
+  void dishpatchFee_isZeroByDefault_andStaysBelowTheTotalInItsCurrency() {
+    UUID id = UUID.randomUUID();
+    Money total = Money.of("3.50", "USD");
+
+    assertThat(
+            new PayableOrder(
+                    id, id, "MS-1", Optional.empty(), OrderStatus.PENDING, true, true, total)
+                .dishpatchFee())
+        .isEqualTo(Money.of("0.00", "USD"));
+    assertThatThrownBy(() -> payable(total, Money.of("3.50", "USD")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> payable(total, Money.of("1.00", "CAD")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(payable(total, Money.of("1.00", "USD")).dishpatchFee())
+        .isEqualTo(Money.of("1.00", "USD"));
+  }
+
+  private static PayableOrder payable(Money total, Money fee) {
+    UUID id = UUID.randomUUID();
+    return new PayableOrder(
+        id,
+        id,
+        "MS-1",
+        Optional.empty(),
+        OrderStatus.PENDING,
+        true,
+        true,
+        total,
+        fee,
+        Money.zero(total.currency()));
   }
 }

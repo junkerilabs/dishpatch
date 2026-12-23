@@ -101,6 +101,53 @@ class OrderConfirmationMailerTest {
   }
 
   @Test
+  void eachFee_isItsOwnLine_andOnlyWhenTheOrderHasIt() {
+    OrderView placed =
+        order(Optional.empty(), Optional.of(new OrderView.Guest("Ana", GUEST_EMAIL, "+1")), "0");
+    OrderView order =
+        new OrderView(
+            placed.id(),
+            placed.locationId(),
+            placed.orderNumber(),
+            placed.status(),
+            placed.placedAt(),
+            placed.customerId(),
+            placed.guest(),
+            placed.deliveryAddress(),
+            placed.lines(),
+            new OrderView.Totals(
+                usd("21.00"),
+                usd("0.00"),
+                usd("1.68"),
+                usd("1.50"),
+                usd("1.00"),
+                usd("0.35"),
+                usd("0.00"),
+                usd("0.00"),
+                usd("25.53"),
+                usd("0.00")),
+            placed.payment(),
+            placed.specialInstructions());
+    when(orders.find(order.id())).thenReturn(Optional.of(order));
+    when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
+    when(links.issueLink(order.id())).thenReturn("tok-en");
+    when(settings.forLocation(order.locationId()))
+        .thenReturn(new Choice(true, true, true, Optional.of(REPLY_TO)));
+
+    mailer.send(order.id());
+
+    assertThat(sent().variables().get("totals"))
+        .isEqualTo(
+            List.of(
+                Map.of("label", "Subtotal", "amount", "$21.00"),
+                Map.of("label", "Tax", "amount", "$1.68"),
+                Map.of("label", "Restaurant fee", "amount", "$1.50"),
+                Map.of("label", "Service fee", "amount", "$1.00"),
+                Map.of("label", "Credit card surcharge", "amount", "$0.35"),
+                Map.of("label", "Total", "amount", "$25.53")));
+  }
+
+  @Test
   void signedInCustomer_isWrittenToAtTheirAccountsAddress_withoutLink() {
     UUID customer = UUID.randomUUID();
     OrderView order = order(Optional.of(customer), Optional.empty(), "0.00");
@@ -225,6 +272,8 @@ class OrderConfirmationMailerTest {
             usd("21.00"),
             usd(discount),
             usd("1.52"),
+            usd("0.00"),
+            usd("0.00"),
             usd("0.00"),
             usd("0.00"),
             usd("3.00"),

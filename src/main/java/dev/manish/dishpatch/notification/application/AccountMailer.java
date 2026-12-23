@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.notification.application;
 
+import dev.manish.dishpatch.identity.AccountExistsMail;
 import dev.manish.dishpatch.identity.AccountMail;
 import dev.manish.dishpatch.identity.EmailChangeMail;
 import dev.manish.dishpatch.identity.EmailChangedMail;
+import dev.manish.dishpatch.identity.EmailVerificationMail;
 import dev.manish.dishpatch.identity.InvitationMail;
 import dev.manish.dishpatch.identity.PasswordChangedMail;
 import dev.manish.dishpatch.identity.PasswordResetMail;
@@ -13,7 +15,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Sends identity's account emails with the {@code password-reset}, {@code invitation}, {@code
- * password-changed}, {@code email-change} and {@code email-changed} templates.
+ * password-changed}, {@code email-change}, {@code email-changed}, {@code email-verification} and
+ * {@code account-exists} templates.
  */
 @Service
 public class AccountMailer implements AccountMail {
@@ -80,5 +83,27 @@ public class AccountMailer implements AccountMail {
             "Your sign-in email was changed",
             "email-changed",
             Map.of("name", mail.name())));
+  }
+
+  @Override
+  public void sendEmailVerification(EmailVerificationMail mail) {
+    long hours = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toHours());
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "Confirm your email address",
+            "email-verification",
+            Map.of("name", mail.name(), "link", mail.link(), "hours", hours)));
+  }
+
+  @Override
+  public void sendAccountExists(AccountExistsMail mail) {
+    long minutes = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toMinutes());
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "Someone tried to sign up with your email",
+            "account-exists",
+            Map.of("name", mail.name(), "link", mail.link(), "minutes", minutes)));
   }
 }

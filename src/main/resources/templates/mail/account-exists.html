@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Someone tried to sign up with your email</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p>Someone just tried to create an account with this email address, which already has one. Nothing about your account changed.</p>
+    <p>If it was you and you forgot your password, use the button below to choose a new one.</p>
+    <p style="margin:24px 0;">
+      <a th:href="${link}" style="display:inline-block;padding:12px 20px;background:#18181b;color:#ffffff;border-radius:6px;text-decoration:none;">Choose a new password</a>
+    </p>
+    <p th:text="|The link works once and expires in ${minutes} minutes.|">The link works once.</p>
+    <p>If it was not you, you can ignore this email. Your password stays the same.</p>
+  </main>
+</body>
+</html>

@@ -12,7 +12,7 @@ import java.util.UUID;
  * is used on, with at most two decimal places.
  *
  * @param type how the coupon takes money off
- * @param percentOff for {@link CouponType#PERCENTAGE}: the share off, 0 to 100
+ * @param percentOff for {@link CouponType#PERCENTAGE}: the share off, more than 0 and at most 100
  * @param amountOff for {@link CouponType#FIXED_AMOUNT} and {@link CouponType#SPEND_X_GET_Y}: the
  *     amount off
  * @param minimumSpend for {@link CouponType#SPEND_X_GET_Y}: the eligible subtotal that earns it
@@ -64,11 +64,19 @@ public record CouponTerms(
     if (!fits) {
       throw invalid("The terms do not fit a %s coupon".formatted(type));
     }
-    if (percentOff != null && (percentOff.signum() < 0 || percentOff.compareTo(HUNDRED) > 0)) {
-      throw invalid("The percentage off must be 0 to 100");
+    if (percentOff != null && (percentOff.signum() <= 0 || percentOff.compareTo(HUNDRED) > 0)) {
+      throw invalid("The percentage off must be more than 0 and at most 100");
     }
-    for (BigDecimal amount :
-        new BigDecimal[] {amountOff, minimumSpend, maximumDiscount, minimumOrder}) {
+    // A coupon that takes nothing off is refused when it is saved (KAN-264), not left to fail
+    // every order it is used on: 0% above, a $0 amount off, and a $0 maximum discount, which
+    // caps every order's discount to nothing.
+    if (amountOff != null && amountOff.signum() <= 0) {
+      throw invalid("The amount off must be more than zero");
+    }
+    if (maximumDiscount != null && maximumDiscount.signum() <= 0) {
+      throw invalid("The maximum discount must be more than zero, or no cap at all");
+    }
+    for (BigDecimal amount : new BigDecimal[] {minimumSpend, minimumOrder}) {
       if (amount != null && amount.signum() < 0) {
         throw invalid("Coupon amounts cannot be negative");
       }

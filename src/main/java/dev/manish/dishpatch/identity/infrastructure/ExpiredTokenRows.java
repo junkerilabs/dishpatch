@@ -86,4 +86,17 @@ public class ExpiredTokenRows {
         .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
         .update();
   }
+
+  /**
+   * Deletes password reset email requests older than the cutoff, in every tenant. They only count
+   * toward the hourly cap (KAN-251).
+   *
+   * @param cutoff requests created before this time are deleted
+   * @return how many were deleted
+   */
+  public int deleteResetEmailRequestsBefore(Instant cutoff) {
+    return jdbc.acrossTenants("DELETE FROM password_reset_email_requests WHERE created_at < ?")
+        .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
+        .update();
+  }
 }

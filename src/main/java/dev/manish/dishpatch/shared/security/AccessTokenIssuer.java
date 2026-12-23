@@ -63,6 +63,12 @@ public final class AccessTokenIssuer {
    */
   public static final String AUTH_TIME_CLAIM = "auth_time";
 
+  /**
+   * The claim (OpenID Connect's name) that says whether a customer or staff member proved they own
+   * their sign-in email. Ordering, saved addresses and loyalty need it (KAN-241).
+   */
+  public static final String EMAIL_VERIFIED_CLAIM = "email_verified";
+
   private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
 
   private final AccessTokenProperties properties;
@@ -91,16 +97,17 @@ public final class AccessTokenIssuer {
    * @param userId the signed-in user
    * @param tenantId the tenant the user signed in to
    * @param roles the user's roles in that tenant
+   * @param emailVerified whether the user proved they own their sign-in email
    * @return the signed token
    * @throws IllegalArgumentException if the audience is {@link TokenAudience#OPERATOR}
    */
   public IssuedAccessToken issueForTenant(
-      TokenAudience audience, UUID userId, UUID tenantId, Collection<String> roles) {
-    if (!audience.isTenantScoped()) {
-      throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
-    }
-    Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), Extras.NONE);
+      TokenAudience audience,
+      UUID userId,
+      UUID tenantId,
+      Collection<String> roles,
+      boolean emailVerified) {
+    return issueTenantToken(audience, userId, tenantId, roles, Extras.tenant(emailVerified, null));
   }
 
   /**
@@ -111,20 +118,29 @@ public final class AccessTokenIssuer {
    * @param userId the signed-in user
    * @param tenantId the tenant the user signed in to
    * @param roles the user's roles in that tenant
+   * @param emailVerified whether the user proved they own their sign-in email
    * @param tokenVersion the account's current token version
    * @return the signed token
+   * @throws IllegalArgumentException if the audience is {@link TokenAudience#OPERATOR}
    */
   public IssuedAccessToken issueForTenant(
       TokenAudience audience,
       UUID userId,
       UUID tenantId,
       Collection<String> roles,
+      boolean emailVerified,
       long tokenVersion) {
+    return issueTenantToken(
+        audience, userId, tenantId, roles, Extras.tenant(emailVerified, tokenVersion));
+  }
+
+  private IssuedAccessToken issueTenantToken(
+      TokenAudience audience, UUID userId, UUID tenantId, Collection<String> roles, Extras extras) {
     if (!audience.isTenantScoped()) {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), Extras.version(tokenVersion));
+    return issue(audience, userId, tenantId, roles, List.of(), extras);
   }
 
   /**
@@ -156,7 +172,7 @@ public final class AccessTokenIssuer {
         null,
         roles,
         OPERATOR_FACTORS,
-        new Extras(Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, null));
+        new Extras(Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, null, null));
   }
 
   /**
@@ -193,7 +209,11 @@ public final class AccessTokenIssuer {
         roles,
         OPERATOR_FACTORS,
         new Extras(
-            Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, tokenVersion));
+            Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"),
+            null,
+            null,
+            tokenVersion,
+            null));
   }
 
   /**
@@ -229,7 +249,7 @@ public final class AccessTokenIssuer {
         null,
         List.of(),
         List.of(AMR_PWD),
-        new Extras(null, stepId, Objects.requireNonNull(timeToLive, "timeToLive"), null));
+        new Extras(null, stepId, Objects.requireNonNull(timeToLive, "timeToLive"), null, null));
   }
 
   /**
@@ -278,6 +298,9 @@ public final class AccessTokenIssuer {
     if (extras.tokenVersion() != null) {
       claims.claim(TOKEN_VERSION_CLAIM, extras.tokenVersion());
     }
+    if (extras.emailVerified() != null) {
+      claims.claim(EMAIL_VERIFIED_CLAIM, extras.emailVerified());
+    }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =
         encoders
@@ -296,17 +319,18 @@ public final class AccessTokenIssuer {
    * @param tokenVersion the account's token version, rechecked on every request (KAN-249), or
    *     {@code null} for a token that is not rechecked: the password step, which opens only the
    *     second step and is checked there, and tokens tests issue directly
+   * @param emailVerified whether a tenant user proved they own their email (KAN-241), or {@code
+   *     null} for an operator
    */
   private record Extras(
       @Nullable Instant codeEnteredAt,
       @Nullable UUID stepId,
       @Nullable Duration timeToLive,
-      @Nullable Long tokenVersion) {
+      @Nullable Long tokenVersion,
+      @Nullable Boolean emailVerified) {
 
-    static final Extras NONE = new Extras(null, null, null, null);
-
-    static Extras version(long tokenVersion) {
-      return new Extras(null, null, null, tokenVersion);
+    static Extras tenant(boolean emailVerified, @Nullable Long tokenVersion) {
+      return new Extras(null, null, null, tokenVersion, emailVerified);
     }
   }
 }
