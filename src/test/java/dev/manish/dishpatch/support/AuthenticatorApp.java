@@ -15,7 +15,8 @@ import org.apache.commons.codec.binary.Base32;
  */
 public final class AuthenticatorApp {
 
-  private static final Duration STEP = Duration.ofSeconds(30);
+  /** The step the server uses too: the library's default, as {@code TotpCodes} reads it. */
+  private static final Duration STEP = new TimeBasedOneTimePasswordGenerator().getTimeStep();
 
   private final byte[] secret;
   private int nextStep;
@@ -37,6 +38,16 @@ public final class AuthenticatorApp {
    */
   public String nextCode() {
     return codeAt(Instant.now().plus(STEP.multipliedBy(nextStep++)));
+  }
+
+  /**
+   * The step a moment falls in, as the server stores it for the last code used.
+   *
+   * @param time the moment
+   * @return the step number since the epoch
+   */
+  public static long stepAt(Instant time) {
+    return time.getEpochSecond() / STEP.toSeconds();
   }
 
   /**

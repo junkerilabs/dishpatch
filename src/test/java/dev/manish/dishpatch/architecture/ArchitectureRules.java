@@ -27,14 +27,19 @@ import com.tngtech.archunit.library.GeneralCodingRules;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.persistence.GlobalEntity;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.NamedNativeQueries;
 import jakarta.persistence.NamedNativeQuery;
 import java.sql.Connection;
 import java.sql.Statement;
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.BaseStream;
 import javax.sql.DataSource;
 import org.hibernate.query.QueryProducer;
@@ -93,7 +98,38 @@ final class ArchitectureRules {
         GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS,
         GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS,
         settingsDoNotUseValueInjection(),
-        settingsClassesAreValidated());
+        settingsClassesAreValidated(),
+        accessTokensNameTheTokenVersion());
+  }
+
+  /**
+   * Every access token production code issues names the account's token version, so a role, status
+   * or password change refuses it at once (KAN-249). The issuer keeps versionless overloads only
+   * for tests, which mint tokens for accounts that do not exist.
+   */
+  static ArchRule accessTokensNameTheTokenVersion() {
+    return noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(AccessTokenIssuer.class.getName())
+        .should()
+        .callMethod(AccessTokenIssuer.class, "issueForOperator", UUID.class, Collection.class)
+        .orShould()
+        .callMethod(
+            AccessTokenIssuer.class,
+            "issueForOperator",
+            UUID.class,
+            Collection.class,
+            Instant.class)
+        .orShould()
+        .callMethod(
+            AccessTokenIssuer.class,
+            "issueForTenant",
+            TokenAudience.class,
+            UUID.class,
+            UUID.class,
+            Collection.class)
+        .because(
+            "a token without the account's version outlives a role, status or password change");
   }
 
   /** Settings arrive through typed, validated properties classes, never one value at a time. */

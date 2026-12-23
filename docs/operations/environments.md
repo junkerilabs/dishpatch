@@ -67,7 +67,10 @@ environment, only the newest deploys, since it holds every earlier change.
    `deploy/` and `docker/mosquitto/` files into the deploy directory and runs `deploy/deploy.sh`
    with the digest. The host's `.env`, certificates and `deploys.log` are not in the repository and
    are left as they are.
-3. **Production:** the same digest, only after the owner approves the `production` environment on
+3. **Staging check:** on the same runner, once the repository variable `STAGING_CHECK` is `true`,
+   drives the deployed API from a new restaurant to a printed kitchen ticket
+   ([staging check](staging-check.md), KAN-201). Production waits for it when it runs.
+4. **Production:** the same digest, only after the owner approves the `production` environment on
    the run, and only once the repository variable `PRODUCTION_DEPLOYS` is `true` and a production
    host has a runner labelled `dishpatch-production`.
 

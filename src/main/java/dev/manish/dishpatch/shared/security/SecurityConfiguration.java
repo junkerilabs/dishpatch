@@ -147,12 +147,14 @@ public class SecurityConfiguration {
 
   private static final String PLATFORM_TENANT = "/api/v1/platform/tenants/*";
   private static final String PLATFORM_MEMBER = PLATFORM_TENANT + "/members/*";
+  private static final String PLATFORM_OPERATOR = "/api/v1/platform/operators/*";
 
   /**
    * Platform actions that need an administrator who entered a code within {@link #STEP_UP_WINDOW}:
    * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
-   * removing a custom domain, deleting a location and resetting an operator's authenticator
-   * (KAN-242).
+   * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
+   * and resetting a colleague's password, disabling, enabling, unlocking them or ending their
+   * sessions (KAN-248).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -162,10 +164,15 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/suspend",
           PLATFORM_TENANT + "/archive",
           PLATFORM_TENANT + "/domains",
+          PLATFORM_OPERATOR + "/password-reset",
+          PLATFORM_OPERATOR + "/disable",
+          PLATFORM_OPERATOR + "/enable",
+          PLATFORM_OPERATOR + "/revoke-sessions",
+          PLATFORM_OPERATOR + "/unlock",
           HttpMethod.PUT,
           PLATFORM_MEMBER + "/role",
           HttpMethod.DELETE,
-          "/api/v1/platform/operators/*/totp",
+          PLATFORM_OPERATOR + "/totp",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/domains/*");
 

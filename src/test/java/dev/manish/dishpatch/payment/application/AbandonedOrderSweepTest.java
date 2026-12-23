@@ -1,8 +1,8 @@
 package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -36,8 +36,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AbandonedOrderSweepTest {
 
   private static final Instant NOW = Instant.parse("2027-03-15T16:00:00Z");
@@ -214,15 +218,105 @@ class AbandonedOrderSweepTest {
 
     verify(stripe, never()).retrieve(location, intentId(second));
     assertThat(count("skipped")).isEqualTo(2);
+    // Skipped orders wait one interval without counting an attempt: nothing is wrong with them.
+    for (PayableOrder skipped : List.of(first, second)) {
+      verify(orders)
+          .deferAbandonedCheck(
+              skipped.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, false);
+    }
   }
 
   @Test
-  void otherErrors_stopTheRun() {
-    PayableOrder order = due(location);
-    when(orders.cancelUnpaid(order.id(), AbandonedOrderSweep.NEVER_PAID))
-        .thenThrow(new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "gone"));
+  void onlyAnOrderLeftAgain_warnsStaff_notOneSkippedDuringAnOutage(CapturedOutput output) {
+    PayableOrder skipped = due(location);
+    stored(skipped, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(location, intentId(skipped)))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "down"));
+    when(orders.deferAbandonedCheck(any(), any(), any(), any(), eq(false)))
+        .thenReturn(AbandonedOrderSweep.WARN_AFTER_ATTEMPTS + 2);
 
-    assertThatThrownBy(sweep::sweep).isInstanceOf(DomainException.class);
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.SKIPPED, 1));
+    assertThat(output).doesNotContain("repeatedly left");
+
+    queue.clear();
+    PayableOrder left = due(location);
+    stored(left, PaymentStatus.SUCCEEDED);
+    when(orders.deferAbandonedCheck(any(), any(), any(), any(), eq(true)))
+        .thenReturn(AbandonedOrderSweep.WARN_AFTER_ATTEMPTS);
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
+    assertThat(output).contains("repeatedly left").contains(left.id().toString());
+  }
+
+  @Test
+  void aFullBatchOfStuckOrders_isEveryOneDeferred() {
+    // A whole batch (50) of stuck orders: each is left and deferred with backoff (KAN-258). That
+    // the database's due query then skips them before the batch limit is proven against
+    // PostgreSQL in AbandonedOrderE2eIT.stuckOrders_areDeferredWithBackoff_soTheyLeaveTheBatch;
+    // here the mocked due list only shows the next run carrying on with a newer order.
+    List<PayableOrder> stuck = new ArrayList<>();
+    for (int i = 0; i < 50; i++) {
+      PayableOrder order = due(location);
+      stored(order, PaymentStatus.SUCCEEDED);
+      stuck.add(order);
+    }
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 50));
+    for (PayableOrder order : stuck) {
+      verify(orders)
+          .deferAbandonedCheck(
+              order.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true);
+    }
+
+    queue.clear();
+    PayableOrder newer = due(location);
+    when(orders.cancelUnpaid(newer.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.CANCELLED, 1));
+  }
+
+  @Test
+  void anUnexpectedErrorOnOneOrder_leavesAndDefersIt_andTheRestStillRun() {
+    PayableOrder broken = due(location);
+    PayableOrder fine = due(location);
+    when(payments.findFirstByOrderIdOrderByAttemptDesc(broken.id()))
+        .thenThrow(new IllegalStateException("boom"));
+    when(orders.cancelUnpaid(fine.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
+
+    // The failing order is put back with backoff, not left at the head of the next batch.
+    verify(orders)
+        .deferAbandonedCheck(
+            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true);
+  }
+
+  @Test
+  void aDomainErrorOnOneOrder_isIsolatedTheSameWay() {
+    PayableOrder broken = due(location);
+    PayableOrder fine = due(location);
+    when(orders.cancelUnpaid(broken.id(), AbandonedOrderSweep.NEVER_PAID))
+        .thenThrow(new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "gone"));
+    when(orders.cancelUnpaid(fine.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
+    verify(orders)
+        .deferAbandonedCheck(
+            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true);
+  }
+
+  @Test
+  void aDeferralFailure_doesNotStopTheBatchEither() {
+    PayableOrder stuck = due(location);
+    PayableOrder fine = due(location);
+    stored(stuck, PaymentStatus.SUCCEEDED);
+    when(orders.deferAbandonedCheck(
+            stuck.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true))
+        .thenThrow(new IllegalStateException("database down"));
+    when(orders.cancelUnpaid(fine.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
+
+    assertThat(sweep.sweep())
+        .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
   }
 
   private PayableOrder due(UUID locationId) {
@@ -237,7 +331,7 @@ class AbandonedOrderSweepTest {
             true,
             Money.of("2.50", "USD"));
     queue.add(order);
-    when(orders.awaitingPaymentSince(CUTOFF, 50)).thenReturn(List.copyOf(queue));
+    when(orders.awaitingPaymentSince(CUTOFF, NOW, 50)).thenReturn(List.copyOf(queue));
     return order;
   }
 

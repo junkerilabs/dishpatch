@@ -84,6 +84,14 @@ public interface LoyaltyCampaignRepository extends Repository<LoyaltyCampaign, U
   List<LoyaltyCampaign> findLive(@Param("now") Instant now, Limit limit);
 
   /**
+   * Whether a campaign that is not archived names a tier as its minimum (KAN-263).
+   *
+   * @param minTierId the tier
+   * @return true when archiving or switching off the tier would strand the campaign
+   */
+  boolean existsByMinTierIdAndArchivedAtIsNull(UUID minTierId);
+
+  /**
    * Some campaigns by id, archived ones included, to name them in a member's history.
    *
    * @param ids the campaigns, from one page of history

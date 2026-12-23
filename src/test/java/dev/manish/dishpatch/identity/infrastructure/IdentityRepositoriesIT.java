@@ -219,7 +219,10 @@ class IdentityRepositoriesIT {
     final UUID id =
         inTenant(
             tenantId,
-            s -> refreshTokens.save(new RefreshToken(userId, family, tokenHash, later())).getId());
+            s ->
+                refreshTokens
+                    .save(new RefreshToken(userId, family, tokenHash, later(), later()))
+                    .getId());
 
     inTenant(
         tenantId,
@@ -256,7 +259,8 @@ class IdentityRepositoriesIT {
                 tenantId,
                 s ->
                     refreshTokens.save(
-                        new RefreshToken(userId, UUID.randomUUID(), "plain-token", later()))))
+                        new RefreshToken(
+                            userId, UUID.randomUUID(), "plain-token", later(), later()))))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("ck_refresh_tokens_token_hash");
   }
@@ -300,8 +304,8 @@ class IdentityRepositoriesIT {
     inTenant(
         tenantId,
         s -> {
-          refreshTokens.save(new RefreshToken(ana, family, TestData.hex(64), NOW));
-          refreshTokens.save(new RefreshToken(ana, family, keptRefresh, later()));
+          refreshTokens.save(new RefreshToken(ana, family, TestData.hex(64), NOW, NOW));
+          refreshTokens.save(new RefreshToken(ana, family, keptRefresh, later(), later()));
           resetTokens.save(new PasswordResetToken(ana, TestData.hex(64), NOW));
           resetTokens.save(new PasswordResetToken(ana, keptReset, later()));
           EmailChange expired = new EmailChange(ana, email, TestData.email(), NOW);
@@ -314,7 +318,9 @@ class IdentityRepositoriesIT {
         });
     inTenant(
         otherTenantId,
-        s -> refreshTokens.save(new RefreshToken(bo, UUID.randomUUID(), TestData.hex(64), NOW)));
+        s ->
+            refreshTokens.save(
+                new RefreshToken(bo, UUID.randomUUID(), TestData.hex(64), NOW, NOW)));
 
     // At least: the delete spans every tenant in the shared test database, not only these two.
     assertThat(expiredTokens.removeExpiredBefore(NOW.plusSeconds(1))).isGreaterThanOrEqualTo(4);
@@ -344,7 +350,7 @@ class IdentityRepositoriesIT {
         tenantId,
         s -> {
           refreshTokens.save(
-              new RefreshToken(userId, UUID.randomUUID(), TestData.hex(64), later()));
+              new RefreshToken(userId, UUID.randomUUID(), TestData.hex(64), later(), later()));
           resetTokens.save(new PasswordResetToken(userId, TestData.hex(64), later()));
           return null;
         });

@@ -76,6 +76,18 @@ public class ExpiredTokenRows {
   }
 
   /**
+   * Deletes platform operators' password-step attempts that expired before the cutoff (KAN-245).
+   *
+   * @param cutoff rows that expired before this are deleted
+   * @return how many were deleted
+   */
+  public int deleteOperatorPasswordStepsExpiredBefore(Instant cutoff) {
+    return jdbc.acrossTenants("DELETE FROM operator_password_steps WHERE expires_at < ?")
+        .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
+        .update();
+  }
+
+  /**
    * Deletes password reset email requests older than the cutoff, in every tenant. They only count
    * toward the hourly cap (KAN-251).
    *

@@ -115,6 +115,21 @@ class PaymentTest {
   }
 
   @Test
+  void resolvedFlags_areNotReopenedByReportsTheyHold() {
+    Payment payment = payment(PaymentStatus.SUCCEEDED);
+    Instant at = Instant.parse("2026-12-19T20:00:00Z");
+    payment.flag("Amount does not match.", at);
+    payment.flagDispute("Disputed (reason: fraudulent).", at.plusSeconds(60));
+    payment.resolveFlag("Refunded the difference.", UUID.randomUUID(), at.plusSeconds(120));
+
+    assertThat(payment.flag("Amount does not match.", at.plusSeconds(180))).isFalse();
+    assertThat(payment.flagDispute("Disputed (reason: fraudulent).", at.plusSeconds(180)))
+        .isFalse();
+    assertThat(payment.flag("Amount does not", at.plusSeconds(180))).isTrue();
+    assertThat(payment.getFlaggedAt()).contains(at.plusSeconds(180));
+  }
+
+  @Test
   void flagDispute_ofAnUnflaggedPayment_isPlainFlag() {
     Payment payment = payment(PaymentStatus.SUCCEEDED);
     Instant at = Instant.parse("2026-12-19T20:00:00Z");

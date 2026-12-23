@@ -4,10 +4,13 @@ import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -77,6 +80,24 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   Optional<Payment> findFirstByOrderIdAndStatusOrderByAttemptDesc(
       UUID orderId, PaymentStatus status);
+
+  /**
+   * Payments with an open flag, for the staff queue (KAN-257).
+   *
+   * @param pageable the page and sort
+   * @return one page, oldest flag first unless sorted otherwise
+   */
+  Page<Payment> findByFlagReasonIsNotNullAndFlagResolvedAtIsNull(Pageable pageable);
+
+  /**
+   * Payments with an open flag at the given locations, for a manager's queue (KAN-257).
+   *
+   * @param locationIds the locations the manager runs
+   * @param pageable the page and sort
+   * @return one page
+   */
+  Page<Payment> findByFlagReasonIsNotNullAndFlagResolvedAtIsNullAndLocationIdIn(
+      Collection<UUID> locationIds, Pageable pageable);
 
   /**
    * The payment of a charge (KAN-225).

@@ -13,6 +13,7 @@ import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.shared.error.DomainException;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -38,6 +39,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * anything else has its PaymentIntent cancelled first, so no late payment can arrive, and then the
  * order is cancelled through the state machine and its coupon use given back (BR-014). When a
  * location's provider does not answer, the rest of its orders wait for the next run.
+ *
+ * <p>An order the sweep leaves is deferred with exponential backoff (KAN-258): it carries an
+ * attempt count and a next-check time and drops out of the batch until then, so a batch full of
+ * stuck orders cannot starve newer ones. Repeatedly left orders are logged at warn. One order
+ * failing unexpectedly never stops the batch (KAN-258): it is logged, left and deferred like any
+ * other left order, and the rest are still checked.
  */
 @Service
 @EnableConfigurationProperties(AbandonedOrderProperties.class)
@@ -51,6 +58,12 @@ public class AbandonedOrderSweep {
   static final String RECOVERED = "The payment succeeded but its notice never arrived.";
 
   private static final Logger LOG = LoggerFactory.getLogger(AbandonedOrderSweep.class);
+
+  /** The longest a left order waits before the sweep checks it again (KAN-258). */
+  static final Duration MAX_DEFERRAL = Duration.ofHours(24);
+
+  /** Attempts after which a repeatedly left order is logged for staff. */
+  static final int WARN_AFTER_ATTEMPTS = 5;
 
   private final PayableOrders orders;
   private final PaymentRepository payments;
@@ -114,7 +127,7 @@ public class AbandonedOrderSweep {
    */
   public Map<Outcome, Integer> sweep(Instant now) {
     List<PayableOrder> due =
-        orders.awaitingPaymentSince(now.minus(properties.after()), properties.batchSize());
+        orders.awaitingPaymentSince(now.minus(properties.after()), now, properties.batchSize());
     Map<Outcome, Integer> counts = new EnumMap<>(Outcome.class);
     Set<UUID> unreachable = new HashSet<>();
     for (PayableOrder order : due) {
@@ -125,22 +138,74 @@ public class AbandonedOrderSweep {
         try {
           outcome = close(order);
         } catch (DomainException e) {
-          if (e.code() != PaymentErrorCode.PAYMENT_PROVIDER_FAILED
-              && e.code() != PaymentErrorCode.PAYMENTS_NOT_CONFIGURED) {
-            throw e;
+          if (e.code() == PaymentErrorCode.PAYMENT_PROVIDER_FAILED
+              || e.code() == PaymentErrorCode.PAYMENTS_NOT_CONFIGURED) {
+            LOG.warn(
+                "Location {}'s payment provider did not answer; its orders wait for the next run",
+                order.locationId());
+            unreachable.add(order.locationId());
+            outcome = Outcome.SKIPPED;
+          } else {
+            outcome = leftAfterFailure(order, e);
           }
-          LOG.warn(
-              "Location {}'s payment provider did not answer; its orders wait for the next run",
-              order.locationId());
-          unreachable.add(order.locationId());
-          outcome = Outcome.SKIPPED;
+        } catch (RuntimeException e) {
+          // Isolated per order (KAN-258): an unexpected failure on one order is logged and the
+          // order is left and deferred below, instead of stopping the sweep with the failing
+          // order never put back and every later order unchecked.
+          outcome = leftAfterFailure(order, e);
         }
+      }
+      if (outcome == Outcome.LEFT || outcome == Outcome.SKIPPED) {
+        defer(order, now, outcome == Outcome.LEFT);
       }
       counts.merge(outcome, 1, Integer::sum);
       meters.counter(METER, "outcome", outcome.tag()).increment();
     }
     meters.counter(METER, "outcome", "checked").increment(due.size());
     return counts;
+  }
+
+  /** Logs one order's unexpected failure; the caller leaves and defers it and checks the rest. */
+  private Outcome leftAfterFailure(PayableOrder order, RuntimeException failure) {
+    LOG.atWarn()
+        .setMessage("Abandoned order could not be checked; it is left for the next run")
+        .addKeyValue("orderId", order.id())
+        .addKeyValue("locationId", order.locationId())
+        .setCause(failure)
+        .log();
+    return Outcome.LEFT;
+  }
+
+  /**
+   * Defers an order the sweep could not close, in its own transaction: with backoff when it was
+   * left, by one interval without counting an attempt when its provider did not answer.
+   */
+  private void defer(PayableOrder order, Instant now, boolean backoff) {
+    Integer attempts;
+    try {
+      attempts =
+          transactions.execute(status ->
+              orders.deferAbandonedCheck(
+                  order.id(), now, properties.interval(), MAX_DEFERRAL, backoff));
+    } catch (RuntimeException e) {
+      // Deferring one order failing must not stop the batch either (KAN-258).
+      LOG.atWarn()
+          .setMessage("Abandoned order could not be deferred; the sweep carries on")
+          .addKeyValue("orderId", order.id())
+          .setCause(e)
+          .log();
+      return;
+    }
+    // A skip keeps the count it had, so only an order the sweep left again warns staff; an outage
+    // at the provider must not warn for every skipped order on every run.
+    if (backoff && attempts != null && attempts >= WARN_AFTER_ATTEMPTS) {
+      LOG.atWarn()
+          .setMessage("Abandoned order repeatedly left by the sweep; staff should look")
+          .addKeyValue("orderId", order.id())
+          .addKeyValue("locationId", order.locationId())
+          .addKeyValue("attempts", attempts)
+          .log();
+    }
   }
 
   private Outcome close(PayableOrder order) {

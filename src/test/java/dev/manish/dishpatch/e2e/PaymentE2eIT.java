@@ -21,6 +21,7 @@ import dev.manish.dishpatch.pricing.DishpatchFee;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -444,6 +445,118 @@ class PaymentE2eIT extends ApiE2eTest {
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() -> assertThat(flag(jdbc, paidIntent)).contains("disputed"));
     assertThat(paymentStatus(jdbc, shortOrder)).isEqualTo("PENDING");
+  }
+
+  @Test
+  void flaggedPayments_areListedForStaff_andCanBeResolved() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String intent = startPayment(ana, order);
+    String underpaid = succeeded(tenant, location, order, intent, 249);
+    StripeStub.deliverFrom(ana, location, underpaid).expectStatus().isOk();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> assertThat(flag(jdbc, intent)).contains("amount paid differs"));
+    String paymentId =
+        jdbc.sql("select id::text from payments where external_id = ?")
+            .param(intent)
+            .query(String.class)
+            .single();
+
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].paymentId")
+        .isEqualTo(paymentId)
+        .jsonPath("$.content[0].flagReason")
+        .value(reason -> assertThat((String) reason).contains("amount paid differs"));
+    ana.get("/api/v1/payments/flagged").expectStatus().isForbidden();
+
+    // Managers see only their own locations' flags (KAN-257): one at another location of the same
+    // restaurant gets an empty queue and a 404, one at this location sees the flag.
+    UUID elsewhere = stripeAccounts.saveLocation(tenant);
+    ApiSession farManager = manager(tenant, jdbc, elsewhere);
+    farManager
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(0);
+    farManager
+        .post(
+            "/api/v1/payments/%s/flag-resolution".formatted(paymentId),
+            Map.of("resolution", "Not my location"))
+        .expectStatus()
+        .isNotFound();
+    manager(tenant, jdbc, location)
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content[0].paymentId")
+        .isEqualTo(paymentId);
+
+    // Another restaurant's owner sees neither the queue entry nor the payment (cross-tenant),
+    // while the flag is still open, so the 404 is the tenant boundary, not the resolution.
+    Tenant other = newTenant();
+    String otherOwnerEmail = newEmail();
+    saveUser(other, otherOwnerEmail, Role.OWNER);
+    ApiSession stranger = browser(other);
+    stranger.signIn(otherOwnerEmail, PASSWORD);
+    stranger
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(0);
+    stranger
+        .post(
+            "/api/v1/payments/%s/flag-resolution".formatted(paymentId),
+            Map.of("resolution", "Not mine"))
+        .expectStatus()
+        .isNotFound();
+
+    owner
+        .post(
+            "/api/v1/payments/%s/flag-resolution".formatted(paymentId),
+            Map.of("resolution", "Refunded the customer"))
+        .expectStatus()
+        .isOk();
+    owner
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(0);
+  }
+
+  private ApiSession manager(Tenant tenant, JdbcClient jdbc, UUID location) {
+    String email = newEmail();
+    UUID id = saveUser(tenant, email, Role.MANAGER).getId();
+    TestStaff.assign(jdbc, tenant.getId(), id, location);
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
   }
 
   @Test

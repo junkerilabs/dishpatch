@@ -33,6 +33,12 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The refresh cookie is missing, unknown, expired, ended or was already used. */
   INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "Session expired"),
 
+  /**
+   * An access token from before the account's access changed: a role, status or password change, or
+   * signing out everywhere (KAN-249). The client refreshes or signs in again.
+   */
+  ACCESS_TOKEN_OUTDATED(HttpStatus.UNAUTHORIZED, "Session expired"),
+
   /** The password reset token is unknown, expired or already used. */
   INVALID_RESET_TOKEN(HttpStatus.UNPROCESSABLE_CONTENT, "Reset link expired or already used"),
 
@@ -71,8 +77,15 @@ public enum IdentityErrorCode implements ErrorCode {
   /** An operator tried the second sign-in step without a confirmed authenticator. */
   SECOND_FACTOR_NOT_SET_UP(HttpStatus.CONFLICT, "Authenticator not set up"),
 
-  /** An operator tried to reset their own authenticator; another operator has to. */
-  OWN_SECOND_FACTOR_RESET(HttpStatus.FORBIDDEN, "Another operator must reset it"),
+  /**
+   * An operator tried an action on their own account that another operator must do: resetting their
+   * authenticator or password, disabling or unlocking themselves.
+   */
+  OPERATOR_SELF_ACTION_NOT_ALLOWED(
+      HttpStatus.FORBIDDEN, "Another operator must do this for your account"),
+
+  /** An operator restarted authenticator enrolment too often (KAN-246). */
+  ENROLMENT_RESTART_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many enrolment restarts"),
 
   /** Too many invitation emails for this restaurant or this invitation (KAN-252). */
   INVITATION_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many invitation emails");

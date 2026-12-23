@@ -217,9 +217,10 @@ class ProfileIT {
   void disabledAccount_cannotReadItsProfile() throws Exception {
     jdbc.sql("update users set status = 'DISABLED' where id = ?").param(ana.getId()).update();
 
+    // The access token is refused at once, as for any access change (KAN-249).
     read()
         .andExpect(status().isUnauthorized())
-        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        .andExpect(jsonPath("$.code").value("ACCESS_TOKEN_OUTDATED"));
   }
 
   private ResultActions read() throws Exception {
