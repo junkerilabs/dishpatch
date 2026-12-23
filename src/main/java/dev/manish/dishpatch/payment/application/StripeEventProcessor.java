@@ -18,8 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
  * Processes one stored Stripe event in the worker (KAN-115). An event already finished is left
  * alone, so a task that runs twice changes nothing. Payment events go through {@link
  * PaymentSettlement}, which re-reads the stored payment and order and verifies a success before the
- * order counts as paid, so late, repeated or out-of-order events are harmless. A new dispute flags
- * the payment for staff. Refund events go through {@link RefundSettlement} (KAN-118).
+ * order counts as paid, so late, repeated or out-of-order events are harmless. Refund events go
+ * through {@link RefundSettlement} (KAN-118), dispute events through {@link Disputes} (KAN-223),
+ * and connected account events through {@link PaymentAccountSync} (KAN-219). Other types are
+ * marked ignored.
  *
  * <p>An event naming a payment or refund this application has not stored yet is not ignored when it
  * is this restaurant's own (KAN-255): a payment event carrying the id of an order of this tenant,
@@ -27,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
  * arrived, so processing throws and the task's retry policy runs it again with backoff; settlement
  * is idempotent, so a retry after the record appears settles exactly once. An unknown event with no
  * such id, or naming another restaurant's order, can never match anything here and is ignored at
- * once instead of being retried. Event types with no handler are still ignored.
+ * once instead of being retried.
  */
 @Service
 public class StripeEventProcessor {
@@ -38,6 +40,8 @@ public class StripeEventProcessor {
   private final StripeEvents stripeEvents;
   private final PaymentSettlement settlement;
   private final RefundSettlement refunds;
+  private final Disputes disputes;
+  private final PaymentAccountSync accounts;
   private final PayableOrders orders;
   private final Clock clock;
 
@@ -46,8 +50,10 @@ public class StripeEventProcessor {
    *
    * @param events reads and updates stored events
    * @param stripeEvents reads what a stored event reports
-   * @param settlement applies payment reports and disputes
+   * @param settlement applies payment reports
    * @param refunds applies refund reports
+   * @param disputes applies dispute reports
+   * @param accounts applies connected account reports
    * @param orders tells whether a payment event's order belongs to this tenant
    * @param clock when an event finished
    */
@@ -56,12 +62,16 @@ public class StripeEventProcessor {
       StripeEvents stripeEvents,
       PaymentSettlement settlement,
       RefundSettlement refunds,
+      Disputes disputes,
+      PaymentAccountSync accounts,
       PayableOrders orders,
       Clock clock) {
     this.events = events;
     this.stripeEvents = stripeEvents;
     this.settlement = settlement;
     this.refunds = refunds;
+    this.disputes = disputes;
+    this.accounts = accounts;
     this.orders = orders;
     this.clock = clock;
   }
@@ -96,14 +106,22 @@ public class StripeEventProcessor {
               settlement.settle(update.payment()) == Settlement.UNKNOWN
                   ? unknownPayment(update)
                   : Outcome.HANDLED;
-          case StripeEvents.Data.DisputeOpened dispute ->
-              settlement.dispute(dispute.paymentIntentId(), dispute.reason()) == Settlement.UNKNOWN
-                  ? Outcome.NEVER_MATCHES
-                  : Outcome.HANDLED;
+          case StripeEvents.Data.DisputeUpdate update ->
+              disputes.report(update.dispute()) ? Outcome.HANDLED : Outcome.NEVER_MATCHES;
           case StripeEvents.Data.RefundUpdate update ->
               refunds.settle(update.refund()) == RefundSettlement.Outcome.UNKNOWN
                   ? update.refund().refundId().isPresent() ? Outcome.RETRY : Outcome.NEVER_MATCHES
                   : Outcome.HANDLED;
+          case StripeEvents.Data.AccountUpdate update ->
+              accounts.report(
+                      event.getLocationId(), update.accountId(), update.status(), update.asOf())
+                  ? Outcome.HANDLED
+                  : Outcome.NEVER_MATCHES;
+          case StripeEvents.Data.AccountDisconnected disconnected ->
+              accounts.disconnect(
+                      event.getLocationId(), disconnected.accountId(), disconnected.at())
+                  ? Outcome.HANDLED
+                  : Outcome.NEVER_MATCHES;
           case StripeEvents.Data.Other other -> Outcome.OTHER;
         };
     switch (outcome) {
@@ -117,7 +135,7 @@ public class StripeEventProcessor {
       }
       case NEVER_MATCHES -> {
         LOG.info(
-            "Stripe event {} of type {} names no payment or refund of this restaurant; ignored",
+            "Stripe event {} of type {} names nothing of this restaurant; ignored",
             event.getId(),
             event.getEventType());
         event.markIgnored(clock.instant());

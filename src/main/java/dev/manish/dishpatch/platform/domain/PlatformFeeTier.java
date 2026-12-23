@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.platform.domain;
 
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
+import dev.manish.dishpatch.platform.domain.ProcessingRate.LocationRef;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.persistence.GlobalEntity;
@@ -10,6 +11,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -29,22 +31,26 @@ public class PlatformFeeTier extends EffectiveDatedRow {
   @Column(nullable = false)
   private BigDecimal foodSubtotalFrom;
 
-  @Column(nullable = false)
+  /** Empty only on a location's row that sends it back to the platform default (KAN-237). */
   private BigDecimal dishpatchFee;
+
+  @Column(updatable = false)
+  private UUID tenantId;
+
+  @Column(updatable = false)
+  private UUID locationId;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected PlatformFeeTier() {}
 
   /**
-   * A new tier.
+   * A new platform tier.
    *
    * @param foodSubtotalFrom the lowest food subtotal the tier covers
    * @param dishpatchFee the Dishpatch fee for those orders
-   * @param effectiveFrom when it takes effect, not before now
-   * @param createdBy the operator who added it
-   * @param now the current time
-   * @throws DomainException if the amounts are negative or in two currencies, or the start has
-   *     passed
+   * @param effectiveFrom when it takes effect
+   * @param createdBy the operator adding it
+   * @param now the time now
    */
   public PlatformFeeTier(
       Money foodSubtotalFrom,
@@ -52,8 +58,37 @@ public class PlatformFeeTier extends EffectiveDatedRow {
       Instant effectiveFrom,
       UUID createdBy,
       Instant now) {
+    this(
+        Optional.empty(),
+        foodSubtotalFrom,
+        Optional.of(dishpatchFee),
+        effectiveFrom,
+        createdBy,
+        now);
+  }
+
+  /**
+   * A new tier for the platform or for one location (KAN-237).
+   *
+   * @param location the location the tier is for, or empty for the platform default
+   * @param foodSubtotalFrom the lowest food subtotal the tier covers
+   * @param dishpatchFee the Dishpatch fee for those orders; empty only for a location, to go back
+   *     to the platform default from this row's start
+   * @param effectiveFrom when it takes effect
+   * @param createdBy the operator adding it
+   * @param now the time now
+   */
+  public PlatformFeeTier(
+      Optional<LocationRef> location,
+      Money foodSubtotalFrom,
+      Optional<Money> dishpatchFee,
+      Instant effectiveFrom,
+      UUID createdBy,
+      Instant now) {
     super(effectiveFrom, createdBy, now);
     this.currency = foodSubtotalFrom.currency().getCurrencyCode();
+    this.tenantId = location.map(LocationRef::tenantId).orElse(null);
+    this.locationId = location.map(LocationRef::locationId).orElse(null);
     setAmounts(foodSubtotalFrom, dishpatchFee);
   }
 
@@ -67,30 +102,30 @@ public class PlatformFeeTier extends EffectiveDatedRow {
    * @throws DomainException if the tier is in effect, or the new values are not valid
    */
   public void change(
-      Money foodSubtotalFrom, Money dishpatchFee, Instant effectiveFrom, Instant now) {
+      Money foodSubtotalFrom, Optional<Money> dishpatchFee, Instant effectiveFrom, Instant now) {
     reschedule(effectiveFrom, now);
     setAmounts(foodSubtotalFrom, dishpatchFee);
   }
 
-  private void setAmounts(Money foodSubtotalFrom, Money dishpatchFee) {
+  private void setAmounts(Money foodSubtotalFrom, Optional<Money> dishpatchFee) {
+    if (dishpatchFee.isEmpty() && locationId == null) {
+      throw new DomainException(
+          PlatformFeeErrorCode.FEE_ROW_INVALID, "A platform tier needs a Dishpatch fee.");
+    }
+    Money fee = dishpatchFee.orElse(foodSubtotalFrom);
     if (!foodSubtotalFrom.currency().getCurrencyCode().equals(currency)
-        || !dishpatchFee.currency().getCurrencyCode().equals(currency)) {
+        || !fee.currency().getCurrencyCode().equals(currency)) {
       throw new DomainException(
           PlatformFeeErrorCode.FEE_ROW_INVALID, "Every amount must be in %s.".formatted(currency));
     }
-    if (foodSubtotalFrom.isNegative() || dishpatchFee.isNegative()) {
+    if (foodSubtotalFrom.isNegative() || fee.isNegative()) {
       throw new DomainException(
           PlatformFeeErrorCode.FEE_ROW_INVALID, "Amounts cannot be negative.");
     }
     this.foodSubtotalFrom = foodSubtotalFrom.amount();
-    this.dishpatchFee = dishpatchFee.amount();
+    this.dishpatchFee = dishpatchFee.map(Money::amount).orElse(null);
   }
 
-  /**
-   * The currency the tier is for.
-   *
-   * @return the ISO 4217 code
-   */
   public String getCurrency() {
     return currency;
   }
@@ -109,7 +144,19 @@ public class PlatformFeeTier extends EffectiveDatedRow {
    *
    * @return the fee
    */
-  public Money getDishpatchFee() {
-    return new Money(dishpatchFee, Currency.getInstance(currency));
+  public Optional<Money> getDishpatchFee() {
+    return Optional.ofNullable(dishpatchFee)
+        .map(fee -> new Money(fee, Currency.getInstance(currency)));
+  }
+
+  /**
+   * The location the tier is for.
+   *
+   * @return the location, or empty for a platform tier
+   */
+  public Optional<LocationRef> getLocation() {
+    return locationId == null
+        ? Optional.empty()
+        : Optional.of(new LocationRef(tenantId, locationId));
   }
 }

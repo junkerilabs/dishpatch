@@ -1,26 +1,30 @@
 # Environments
 
-Staging runs on our own Docker host, the same way the legacy backend is deployed today. The
-production host is not chosen yet, so nothing here is tied to one provider: production will run
-the same container image with the same Compose file on whichever Docker host is picked, and is
-set up only when the launch is approved. The frontend is hosted separately on Vercel.
+Staging runs on our own Docker host, the same way the legacy backend is deployed today, with its
+own database container. Production runs the same container image with the same Compose file on a
+DigitalOcean Droplet, with a DigitalOcean managed PostgreSQL cluster in place of the database
+container (KAN-196). Nothing is bought yet: production is set up only when the launch is approved.
+The frontend is hosted separately on Vercel.
 
-| Environment | Host | Set up |
-|---|---|---|
-| Local development | Your machine, `docker-compose.yml` | See the README quick start |
-| Staging | Our own Docker host, `deploy/compose.yaml` | Now |
-| Production | To be chosen, `deploy/compose.yaml` | Only when the launch is approved |
+| Environment | Host | Database | Set up |
+|---|---|---|---|
+| Local development | Your machine, `docker-compose.yml` | Container | See the README quick start |
+| Staging | Our own Docker host, `deploy/compose.yaml` | Container (`local-db` profile) | Now |
+| Production | DigitalOcean Droplet, `deploy/compose.yaml` | DigitalOcean managed PostgreSQL | Only when the launch is approved |
 
 ## Shape
 
-`deploy/compose.yaml` runs two containers, plus the printer broker where printing is on (see
-"Printer broker") and Mailpit on staging (see "Deploy runner"):
+`deploy/compose.yaml` runs the app, the database container where the `local-db` profile is on
+(staging), the broker where the `printing` profile is on (see "Printer broker"), and Mailpit on
+staging (see "Deploy runner"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
   running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
 - **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
-  all: only the app container can reach it. Data lives in a named Docker volume.
+  all: only the app container can reach it. Data lives in a named Docker volume. Runs only where
+  `COMPOSE_PROFILES` includes `local-db`; production uses the managed cluster instead (see
+  "Managed database").
 - **mailpit (staging only):** catches every email the app sends; its web page is on the host's
   loopback interface, port `MAIL_UI_PORT` (8025).
 
@@ -77,6 +81,9 @@ Going back to the previous digest is safe because migrations are expand-then-con
 the older version still works on the migrated schema. To deploy a digest by hand, for example an
 older one, run on the host: `sh deploy.sh ghcr.io/junkerilabs/dishpatch@sha256:<digest>`.
 
+Before launch, the whole path from an empty staging host, through this deploy, to a restore from
+backup is rehearsed with the [launch rehearsal](launch-rehearsal.md) (KAN-170).
+
 ## Deploy runner
 
 GitHub-hosted runners can't reach a host behind a home router, so each deploy host runs its own
@@ -92,7 +99,7 @@ Setting up the staging host, once:
 3. Make the deploy directory, `/opt/dishpatch/`, owned by that user: the pipeline writes
    `deploy/`, `docker/mosquitto/` and `.previous-deploy-files/` inside it. Copy
    `deploy/.env.example` to `/opt/dishpatch/deploy/.env`, fill it in and `chmod 600` it. On staging set
-   `COMPOSE_PROFILES=printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
+   `COMPOSE_PROFILES=local-db,printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
    orders never email anyone real, and give test restaurants no SMTP account of their own.
 4. The repository belongs to the `junkerilabs` organization, so the runner is registered in a
    runner group that only the deploy workflow can use. In the organization's Settings, Actions, Runner groups,
@@ -156,6 +163,22 @@ fake those headers.
   restaurants' SMTP passwords. Use a different key set per environment and keep it in the secret
   store; a missing or unreadable key set stops the application at startup. How to make and rotate
   it is in [secret encryption](secret-encryption.md).
+- `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY` are the site's Cloudflare Turnstile keys; the
+  prod profile has no default for either, so a missing one stops the application at startup.
+- `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` and
+  `STRIPE_CONNECT_WEBHOOK_SECRET` are the platform's Stripe account; the application refuses to
+  start without them or with a live key beside a test key. `STRIPE_ONBOARDING_RETURN_URL`,
+  `STRIPE_ONBOARDING_REFRESH_URL` and `STRIPE_OAUTH_REDIRECT_URL` are the admin app's pages Stripe
+  sends owners back to. Where each value comes from is in [Stripe Connect setup](stripe-connect.md).
+- `APP_MEMORY_LIMIT` and `APP_MEMORY_RESERVATION` are the app container's memory limit and the
+  memory the host keeps for it: `512m` and `512m` on staging, `2g` and `512m` on production. The
+  JVM sizes its heap from the limit ([container image](container-image.md)).
+- `PASSWORD_RESET_URL`, `INVITATION_URL`, `EMAIL_CHANGE_URL` and `GUEST_ORDER_URL` are the web
+  app's pages that password-reset, staff-invitation, email-change and guest order emails link to.
+  Their defaults point at a developer's machine, so each deployment sets its own.
+- `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
+  allows any address. `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_BROWSER_KEY` and `CLOUDINARY_URL` are
+  optional; without them address lookups and image uploads answer 503.
 - `PRINTING_ENABLED` turns printing on. `MQTT_HOST`, `MQTT_PORT` (8883 by default) and
   `MQTT_TLS` (on by default) point at the printers' broker, and `MQTT_WORKER_USERNAME` and
   `MQTT_WORKER_PASSWORD` are the application's account there. With printing on, a missing host or
@@ -186,6 +209,39 @@ image has no shell or HTTP client, so the check starts a small JVM that calls `/
 0 or 1. Every other actuator endpoint is switched off. Metrics come later, with the observability
 stories.
 
+## Managed database
+
+Production's database is a DigitalOcean managed PostgreSQL cluster in the same region and VPC
+network as the Droplet, so the app reaches it over the private network. The cluster runs the
+backups, minor upgrades and failover, which a database container on the Droplet would leave to
+us. Checked against DigitalOcean's documentation on Dec 21, 2026:
+
+- PostgreSQL 18 is offered, and PostGIS and `pg_stat_statements` are on its list of supported
+  extensions.
+- The smallest cluster (1 GiB of memory, 1 vCPU) allows 22 connections. The app's pool
+  (`DATABASE_POOL_MAX_SIZE`, 10) plus the migration connection fits; keep the pool at 15 or below.
+- Full backups run daily, with point-in-time recovery within the previous seven days.
+- Connections use TLS. The app checks the cluster's certificate against its CA
+  (`sslmode=verify-full`), so a connection to anything else fails.
+
+To set it up, once the owner has created the cluster and the Droplet:
+
+1. In the cluster's settings, add the Droplet as its only trusted source, and create a database
+   named `dishpatch`.
+2. Download the cluster's CA certificate from its connection details, save it on the Droplet as
+   `ca-certificate.crt` in `DATABASE_CA_DIR` (for example `/etc/dishpatch/database-ca`), and
+   make it readable by the app's user.
+3. In `deploy/.env`, leave `local-db` out of `COMPOSE_PROFILES`, set `POSTGRES_USER` and
+   `POSTGRES_PASSWORD` to the cluster's admin login (`doadmin`), `POSTGRES_DB=dishpatch`, and
+   `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_URL` and `DATABASE_CA_DIR` to the cluster's
+   private host and port, as `deploy/.env.example` shows.
+4. Create the application's own login (see "Database logins"):
+   `docker compose -f compose.yaml run --rm database-setup`.
+5. Start the app: `docker compose -f compose.yaml up -d`. The first migration creates PostGIS.
+
+If the app can't connect because of the certificate's host name, stop and tell the owner; don't
+lower `sslmode` to get around it.
+
 ## Database logins
 
 Each environment has two database logins (KAN-209):
@@ -199,6 +255,8 @@ Each environment has two database logins (KAN-209):
 
 The database container creates the application login from `DATABASE_USERNAME` and
 `DATABASE_PASSWORD` when its volume is first created (`deploy/postgres/create-runtime-login.sh`).
+On the managed cluster, `docker compose -f compose.yaml run --rm database-setup` runs the same
+script against the cluster; run it again to change that login's password.
 For a database that already exists, or to change that login's password, run the script once by
 hand: `docker compose -f compose.yaml exec postgres sh
 /docker-entrypoint-initdb.d/10-create-runtime-login.sh`, then restart the app. The app refuses to
@@ -249,8 +307,8 @@ configuration is kept as code in `deploy/mosquitto/`:
 
 The broker runs on the staging Docker host, as the `mosquitto` service in `deploy/compose.yaml`
 (owner's decision, Dec 19). It starts only on hosts whose `deploy/.env` sets
-`COMPOSE_PROFILES=printing`; production leaves it out until go-live, and each environment has
-its own accounts, certificate and data volume. To set it up on a host:
+`COMPOSE_PROFILES` with `printing` in it; production leaves it out until go-live, and each
+environment has its own accounts, certificate and data volume. To set it up on a host:
 
 1. Copy `docker/mosquitto/start.sh` beside the deploy directory, keeping the repository layout
    (`/opt/dishpatch/docker/mosquitto/start.sh` next to `/opt/dishpatch/deploy/`), along with
@@ -258,8 +316,9 @@ its own accounts, certificate and data volume. To set it up on a host:
 2. Point a DNS name at the host for the broker, get a certificate for it, and put
    `fullchain.pem` and `privkey.pem` in `MQTT_CERT_DIR`, readable by uid 1883 only. Restart the
    broker after each renewal: `docker compose -f compose.yaml restart mosquitto`.
-3. In `deploy/.env`, set `COMPOSE_PROFILES=printing`, `MQTT_HOST` to that name, the worker
-   account, one `MQTT_PRINTER_ACCOUNTS` pair per printer, and `PRINTING_ENABLED=true`.
+3. In `deploy/.env`, add `printing` to `COMPOSE_PROFILES` (`COMPOSE_PROFILES=local-db,printing`
+   on staging), and set `MQTT_HOST` to that name, the worker account, one
+   `MQTT_PRINTER_ACCOUNTS` pair per printer, and `PRINTING_ENABLED=true`.
 4. Open TCP port 8883 (`MQTT_PUBLIC_PORT`) in the host's firewall, then
    `docker compose -f compose.yaml up -d`.
 
@@ -276,13 +335,18 @@ can't connect on 8883, the broker can also listen for printers on plain MQTT, po
 - **Off by default.** It runs only when the broker is started with
   `deploy/compose.plain-printers.yaml`, which sets `MQTT_PLAIN_PRINTER_LISTENER=true`, publishes
   port 1883 (`MQTT_PLAIN_PRINTER_PORT`) and mounts `deploy/mosquitto/printer-plain.conf`.
-- **Printers only.** The plain listener has its own password file, built from
-  `MQTT_PRINTER_ACCOUNTS` alone, so the worker can't sign in there and keeps using TLS. The topic
-  rules are the same as on 8883, so a printer still reads only its own command topic.
+- **Printers only, with their own passwords.** The plain listener has its own password file, built
+  from `MQTT_PLAIN_PRINTER_ACCOUNTS` alone (KAN-270), so the worker can't sign in there and keeps
+  using TLS. A password read off the plain port doesn't open the TLS port either: a printer on
+  the plain port gets a password no other account uses, and the broker refuses to start if a plain
+  password repeats a TLS, worker or other plain password, or a plain account takes the worker's
+  name. The topic rules are the same as on 8883, so a
+  printer still reads only its own command topic.
 - **The risk.** On this port the printer's password and every kitchen ticket, including customer
   names, phone numbers and delivery addresses, cross the internet unencrypted. Someone who can
-  watch that traffic could read the tickets and use the printer's login to read its jobs or send
-  false replies and heartbeats for it. Other printers and the worker stay out of reach.
+  watch that traffic could read the tickets and use the printer's login, on the plain port only,
+  to read its jobs or send false replies and heartbeats for it. Other printers, the TLS port and
+  the worker stay out of reach.
 - **Before turning it on**, the owner signs off this risk, recorded in KAN-205. A firewall
   outside the host then admits port 1883 only from the restaurants' public addresses: on
   DigitalOcean, a Cloud Firewall inbound rule for TCP 1883 listing those addresses (it costs
@@ -306,8 +370,9 @@ and prints a test page on it.
 
 ## Backups
 
-The database volume is ours to back up now that staging doesn't run on a managed database.
-KAN-202 sets up and tests the backup and restore, and KAN-203 turns it into a runbook.
+Staging's database volume is ours to back up, since staging doesn't run on a managed database.
+Production's managed cluster takes daily backups with seven days of point-in-time recovery.
+KAN-202 sets up and tests the backup and restore for both, and KAN-203 turns it into a runbook.
 
 ## Still to add
 
@@ -320,9 +385,12 @@ The hosting budget is under $50 a month for everything until there are paying cu
 | Item | Monthly cost |
 |---|---|
 | Staging: the owner's own Linux machine, with its own deploy runner | No added cost |
-| Production host | Chosen at launch |
+| Production: DigitalOcean Basic Droplet, 4 GiB, 2 vCPU, 80 GiB disk | $24.00 (from launch) |
+| Production: DigitalOcean managed PostgreSQL, 1 GiB, 1 vCPU | $15.15 (from launch) |
 | GitHub Actions and the GitHub container registry | Free for this public repository |
 | Grafana Cloud free tier | Free |
 | MQTT broker (KAN-205) | Runs on the staging Docker host, no added cost |
 
-Update this table whenever a host, a plan or a price changes.
+Prices are DigitalOcean's list prices checked on Dec 21, 2026; the sizes are confirmed by the load
+test (KAN-194) before anything is bought. Update this table whenever a host, a plan or a price
+changes.

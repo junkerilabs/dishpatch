@@ -30,11 +30,20 @@ public enum OrderErrorCode implements ErrorCode {
    */
   PAYMENT_METHOD_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Payment method not accepted"),
 
+  /**
+   * The customer's loyalty balance or reward changed between pricing the order and spending the
+   * points, so the order was not placed; checking out again prices it afresh (KAN-124).
+   */
+  LOYALTY_DISCOUNT_CHANGED(HttpStatus.CONFLICT, "Loyalty discount changed"),
+
   /** A delivery order without a street address to deliver to (KAN-193). */
   DELIVERY_ADDRESS_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery address is missing"),
 
   /** A guest's order without the guest's name, email and phone, or a customer's with them. */
-  GUEST_DETAILS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Guest details are not valid");
+  GUEST_DETAILS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Guest details are not valid"),
+
+  /** A report range that ends before it starts or covers more than 366 days (KAN-212). */
+  REPORT_RANGE_INVALID(HttpStatus.BAD_REQUEST, "Invalid report range");
 
   private final HttpStatus status;
   private final String title;

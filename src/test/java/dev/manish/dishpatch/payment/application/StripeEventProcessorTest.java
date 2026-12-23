@@ -12,10 +12,13 @@ import static org.mockito.Mockito.when;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
+import dev.manish.dishpatch.payment.domain.DisputeStatus;
 import dev.manish.dishpatch.payment.domain.IntegrationEvent;
+import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
 import dev.manish.dishpatch.payment.infrastructure.IntegrationEventRepository;
@@ -26,6 +29,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,10 +56,19 @@ class StripeEventProcessorTest {
   private final StripeEvents stripeEvents = mock(StripeEvents.class);
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final RefundSettlement refunds = mock(RefundSettlement.class);
+  private final PaymentAccountSync accounts = mock(PaymentAccountSync.class);
+  private final Disputes disputes = mock(Disputes.class);
   private final PayableOrders orders = mock(PayableOrders.class);
   private final StripeEventProcessor processor =
       new StripeEventProcessor(
-          events, stripeEvents, settlement, refunds, orders, Clock.fixed(NOW, ZoneOffset.UTC));
+          events,
+          stripeEvents,
+          settlement,
+          refunds,
+          disputes,
+          accounts,
+          orders,
+          Clock.fixed(NOW, ZoneOffset.UTC));
   private final UUID id = UUID.randomUUID();
   private TenantContext.Scope tenant;
 
@@ -85,15 +98,15 @@ class StripeEventProcessorTest {
   }
 
   @Test
-  void disputes_flagThePayment() {
-    final IntegrationEvent event = stored("charge.dispute.created");
+  void disputeEvents_goThroughDisputes() {
+    final IntegrationEvent event = stored("charge.dispute.closed");
     when(stripeEvents.read(any(), any()))
-        .thenReturn(new StripeEvents.Data.DisputeOpened("pi_1", "dp_1", "fraudulent"));
-    when(settlement.dispute("pi_1", "fraudulent")).thenReturn(Settlement.FLAGGED);
+        .thenReturn(new StripeEvents.Data.DisputeUpdate(dispute("pi_1")));
+    when(disputes.report(dispute("pi_1"))).thenReturn(true);
 
     processor.process(id);
 
-    verify(settlement).dispute("pi_1", "fraudulent");
+    verify(disputes).report(dispute("pi_1"));
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
   }
 
@@ -130,14 +143,26 @@ class StripeEventProcessorTest {
   void disputesOfUnknownPayments_areIgnored() {
     final IntegrationEvent event = stored("charge.dispute.created");
     when(stripeEvents.read(any(), any()))
-        .thenReturn(new StripeEvents.Data.DisputeOpened("pi_9", "dp_9", "fraudulent"));
-    when(settlement.dispute("pi_9", "fraudulent")).thenReturn(Settlement.UNKNOWN);
+        .thenReturn(new StripeEvents.Data.DisputeUpdate(dispute("pi_9")));
+    when(disputes.report(dispute("pi_9"))).thenReturn(false);
 
     processor.process(id);
 
     // A dispute carries no order or refund id of ours; an unknown payment is not this
     // restaurant's, so it is ignored instead of retried (KAN-255).
     assertThat(event.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+  }
+
+  private static ReportedDispute dispute(String intentId) {
+    return new ReportedDispute(
+        "dp_1",
+        intentId,
+        "ch_1",
+        250,
+        Currency.getInstance("USD"),
+        "fraudulent",
+        DisputeStatus.LOST,
+        Optional.empty());
   }
 
   @Test
@@ -213,6 +238,28 @@ class StripeEventProcessorTest {
 
     verify(events).findById(id);
     verifyNoMoreInteractions(events);
+  }
+
+  @Test
+  void accountEvents_goThroughTheSync_andAreIgnoredForAnotherAccount() {
+    final IntegrationEvent update = stored("account.updated");
+    AccountStatus status = new AccountStatus(false, true, true, List.of("external_account"));
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.AccountUpdate("acct_1", status, NOW));
+    when(accounts.report(update.getLocationId(), "acct_1", status, NOW)).thenReturn(true);
+
+    processor.process(id);
+
+    assertThat(update.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+
+    final IntegrationEvent disconnect = stored("account.application.deauthorized");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.AccountDisconnected("acct_other", NOW));
+
+    processor.process(id);
+
+    verify(accounts).disconnect(disconnect.getLocationId(), "acct_other", NOW);
+    assertThat(disconnect.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
   }
 
   private IntegrationEvent stored(String type) {

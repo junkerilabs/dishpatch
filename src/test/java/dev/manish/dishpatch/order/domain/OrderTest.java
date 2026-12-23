@@ -4,10 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.pricing.DishpatchFee;
+import dev.manish.dishpatch.pricing.FeeBreakdown;
+import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.ServiceFees;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -109,10 +114,103 @@ class OrderTest {
                 PaymentMethod.ONLINE,
                 BigDecimal.ZERO,
                 pickup.breakdown(),
+                OrderFixtures.noFees(pickup.breakdown(), PaymentMethod.ONLINE),
+                Optional.empty(),
                 List.of(),
                 Optional.empty(),
                 "",
                 Instant.now()));
+  }
+
+  @Test
+  void place_keepsTheFeeSnapshot_andAddsTheOnlineOrderingFeeToTheTotal() {
+    NewOrder base =
+        OrderFixtures.guestPickup(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "MS-1",
+            UUID.randomUUID());
+    UUID plan = UUID.randomUUID();
+    NewOrder withFees =
+        OrderFixtures.withFees(
+            base,
+            FeePayer.CUSTOMER_PLATFORM_FEE,
+            DishpatchFee.of(Money.of("1.00", "USD")),
+            Optional.of(plan));
+
+    Order order = Order.place(withFees);
+
+    assertThat(order.getOnlineOrderingFee()).isEqualTo(Money.of("1.00", "USD"));
+    assertThat(order.getTotal()).isEqualTo(base.breakdown().total().plus(Money.of("1.00", "USD")));
+    assertThat(order.getBreakdown()).isEqualTo(base.breakdown());
+    assertThat(order.getFees()).isEqualTo(withFees.fees());
+    assertThat(order.getPlanId()).contains(plan);
+  }
+
+  @Test
+  void cashOrders_keepNoDishpatchFee() {
+    Order order =
+        Order.place(
+            OrderFixtures.customerDelivery(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-1"));
+
+    assertThat(order.getFees().dishpatchFee()).isEqualTo(Money.of("0.00", "USD"));
+    assertThat(order.getFees().noDishpatchFee()).contains(DishpatchFee.NoFee.CASH);
+    assertThat(order.getOnlineOrderingFee()).isEqualTo(Money.of("0.00", "USD"));
+    assertThat(order.getTotal()).isEqualTo(order.getBreakdown().total());
+  }
+
+  @Test
+  void newOrder_refusesFeesOnAnotherTotal_andOnlineFeesOnCashOrders() {
+    NewOrder online =
+        OrderFixtures.guestPickup(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "MS-1",
+            UUID.randomUUID());
+    NewOrder cash =
+        OrderFixtures.customerDelivery(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-2");
+    FeeBreakdown elsewhere =
+        ServiceFees.calculate(
+            FeePayer.CUSTOMER_PLATFORM_FEE,
+            DishpatchFee.of(Money.of("1.00", "USD")),
+            OrderFixtures.PROCESSING,
+            Money.of("99.00", "USD"));
+
+    assertThatThrownBy(() -> withFees(online, elsewhere))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("total");
+    assertThatThrownBy(() ->
+            OrderFixtures.withFees(
+                cash,
+                FeePayer.CUSTOMER_PLATFORM_FEE,
+                DishpatchFee.of(Money.of("1.00", "USD")),
+                Optional.empty()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("cash");
+  }
+
+  private static NewOrder withFees(NewOrder order, FeeBreakdown fees) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        order.deliveryAddress(),
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        fees,
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.placedAt());
   }
 
   @Test
@@ -234,6 +332,8 @@ class OrderTest {
         order.paymentMethod(),
         order.taxRate(),
         order.breakdown(),
+        order.fees(),
+        order.planId(),
         order.lines(),
         order.coupon(),
         order.specialInstructions(),
