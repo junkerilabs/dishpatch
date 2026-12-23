@@ -95,6 +95,7 @@ services:
       INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
       EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
       GUEST_ORDER_URL: ${GUEST_ORDER_URL:?Set GUEST_ORDER_URL in deploy/.env}
+      EMAIL_VERIFICATION_URL: ${EMAIL_VERIFICATION_URL:?Set EMAIL_VERIFICATION_URL in deploy/.env}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
       # Optional providers: without them, address lookups and image uploads answer 503.
