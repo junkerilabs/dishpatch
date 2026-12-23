@@ -710,6 +710,11 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
           new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/orders/{orderId}/status",
+              STAFF_AND_ABOVE,
+              "{\"status\":\"CONFIRMED\"}"),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
               MANAGERS,
