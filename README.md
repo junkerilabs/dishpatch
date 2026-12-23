@@ -1,6 +1,6 @@
 # dishpatch
 
-[![CI](https://github.com/manishshres/dishpatch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/manishshres/dishpatch/actions/workflows/ci.yml)
+[![CI](https://github.com/junkerilabs/dishpatch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/junkerilabs/dishpatch/actions/workflows/ci.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=junkerilabs_dishpatch&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=junkerilabs_dishpatch)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -55,6 +55,19 @@ listens on <http://localhost:8080>.
 
 All ports are bound to localhost. `docker compose down` stops the services; add `-v` to delete
 their data.
+
+### Demo data
+
+The `seed` profile adds a demo restaurant on startup and keeps the service running: tenant `demo`
+(send `X-Tenant: demo`), location `main` with a two-category menu, and one user per role:
+`owner@demo.example`, `manager@demo.example` and `staff@demo.example` (both at `main`), and
+`customer@demo.example`. Each account gets `DISHPATCH_SEED_PASSWORD` from `.env` when it is first
+made. Data already there is kept, so the profile can stay on, and an account from an earlier run
+keeps the password it was made with. It refuses to run with `prod`.
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local,seed
+```
 
 ### Moving a local database from PostgreSQL 17
 
