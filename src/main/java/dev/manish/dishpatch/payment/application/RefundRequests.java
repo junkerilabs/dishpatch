@@ -345,10 +345,10 @@ public class RefundRequests {
 
   /**
    * Whether this refund needs an owner: the manager's pending and succeeded refunds count towards
-   * the limit both on this order and across the current UTC day, so splitting one refund into many
-   * cannot defeat it (KAN-254). Failed refunds gave nothing back and do not count. A request holds
-   * the manager's row lock while this sums, so concurrent requests by one manager count one after
-   * the other; a quote previews without the lock.
+   * the limit both on this order and across the current UTC day in the order's currency, so
+   * splitting one refund into many cannot defeat it (KAN-254). Failed refunds gave nothing back and
+   * do not count. A request holds the manager's row lock while this sums, so concurrent requests by
+   * one manager count one after the other; a quote previews without the lock.
    */
   private boolean needsOwner(UUID orderId, RefundQuote quote, StaffMember staff) {
     if (staff.everyLocation()) {
@@ -359,7 +359,8 @@ public class RefundRequests {
     Instant dayStart = today.atStartOfDay(ZoneOffset.UTC).toInstant();
     Instant dayEnd = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
     BigDecimal alreadyToday =
-        refunds.sumRequestedBetween(staff.userId(), counted, dayStart, dayEnd);
+        refunds.sumRequestedBetween(
+            staff.userId(), quote.amount().currency().getCurrencyCode(), counted, dayStart, dayEnd);
     BigDecimal alreadyOnOrder = refunds.sumRequestedForOrder(orderId, staff.userId(), counted);
     BigDecimal already = alreadyToday.max(alreadyOnOrder);
     return already.add(quote.amount().amount()).compareTo(properties.ownerApprovalAbove()) > 0;

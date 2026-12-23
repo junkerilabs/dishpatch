@@ -95,7 +95,7 @@ class RefundRequestsTest {
                     Money.of("0.00", "USD"),
                     List.of(new RefundableOrder.Line(lineId, Money.of("4.00", "USD"), 2, 0)))));
     when(refunds.findByOrderIdOrderByCreatedAtAscIdAsc(any(), any(Limit.class))).thenReturn(stored);
-    when(refunds.sumRequestedBetween(any(), any(), any(), any()))
+    when(refunds.sumRequestedBetween(any(), any(), any(), any(), any()))
         .thenAnswer(call -> sumRequested(call.getArgument(0)));
     when(refunds.sumRequestedForOrder(any(), any(), any()))
         .thenAnswer(call -> sumRequested(call.getArgument(1)));

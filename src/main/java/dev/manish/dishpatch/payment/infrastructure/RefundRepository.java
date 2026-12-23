@@ -55,6 +55,7 @@ public interface RefundRepository extends Repository<Refund, UUID> {
    * (KAN-254). Aggregated in the database, never by loading refunds.
    *
    * @param requestedBy who asked
+   * @param currency only refunds in this currency, since amounts in two currencies don't add up
    * @param statuses the statuses that count, pending and succeeded
    * @param from the window's start, included
    * @param to the window's end, excluded
@@ -63,11 +64,15 @@ public interface RefundRepository extends Repository<Refund, UUID> {
   @Query(
       """
       select coalesce(sum(r.amount), 0) from Refund r
-      where r.requestedBy = :requestedBy and r.status in :statuses
+      where r.requestedBy = :requestedBy and r.currency = :currency and r.status in :statuses
         and r.createdAt >= :from and r.createdAt < :to
       """)
   BigDecimal sumRequestedBetween(
-      UUID requestedBy, Collection<RefundStatus> statuses, Instant from, Instant to);
+      UUID requestedBy,
+      String currency,
+      Collection<RefundStatus> statuses,
+      Instant from,
+      Instant to);
 
   /**
    * What one staff member has asked to give back on one order, for the cumulative manager limit
