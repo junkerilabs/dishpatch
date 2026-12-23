@@ -13,10 +13,10 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.OperatorSignInFlow;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.internet.MimeMessage;
 import java.util.List;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,7 +28,6 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -58,7 +57,7 @@ class OperatorSecurityAlertIT {
   @Autowired private JsonMapper json;
   @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
-  @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private final String password = TestData.password();
   private final Mailbox mailbox = new Mailbox(SMTP);
@@ -80,7 +79,9 @@ class OperatorSecurityAlertIT {
 
   @AfterEach
   void removeOperators() {
-    JdbcClient.create(dataSource)
+    // The runtime login may not delete operators (V545), so the schema owner cleans up.
+    schemaOwner
+        .jdbc()
         .sql("delete from platform_operators where id in (:ids)")
         .param("ids", List.of(enrolling.getId(), watching.getId()))
         .update();
