@@ -202,6 +202,14 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # The Maven distribution the wrapper downloads, kept beside the dependency cache so jobs
+      # don't fetch it from Maven Central each run.
+      - name: Cache the Maven distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       # The same image the tests' own containers run, with the same script creating the application's
       # login (KAN-209). The superuser's password is new for each run and never leaves the runner.
       - name: Start a throwaway database
@@ -383,9 +391,7 @@ jobs:
       # so only one context is kept open at a time: otherwise a cached context's background-task
       # scheduler picks up tasks another context queued and sends their mail to its own mail server.
       # One small pool at a time also keeps the run within the free plan's connection limit.
-      # Over the network the first start migrates from empty, which usually takes 30 to 60 seconds
-      # but took 174 on a slow free server (Dec 22), so the app the OpenAPI export starts gets five
-      # minutes (600 checks, 500 ms apart) instead of the default 30s.
+      # The app the OpenAPI export starts gets five minutes to migrate from empty (pom.xml).
       # That app stays up while the integration tests run and uses the same database, so its
       # scheduler polls once at startup and then not again for a day; otherwise it claims the tests'
       # queued mail and fails to send it to a mail server that isn't there.
@@ -396,7 +402,6 @@ jobs:
         run: >-
           ./mvnw -B -ntp verify
           -Dspring.test.context.cache.maxSize=1
-          -Dspring-boot.start.maxAttempts=600
           -Dspring-boot.run.jvmArguments=-Ddb-scheduler.polling-interval=1d
 
       # Masking covers logs, not artifact files: take the host out of the reports before upload.
