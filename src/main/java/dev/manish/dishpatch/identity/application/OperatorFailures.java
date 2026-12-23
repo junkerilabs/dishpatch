@@ -8,6 +8,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
 import java.time.Clock;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -56,13 +57,22 @@ final class OperatorFailures {
   /** Counts and audits a wrong code, and returns the refusal to throw. */
   DomainException wrongCode(String action, Operator operator) {
     countFailure(operator.getEmail());
-    auditOperator(action, Outcome.FAILURE, operator.getId(), operator.getId());
+    UUID operatorId = operator.getId();
+    auditOperator(action, Outcome.FAILURE, operatorId, operatorId);
     return new DomainException(
         IdentityErrorCode.INVALID_SECOND_FACTOR_CODE, "The code is incorrect or was used already.");
   }
 
-  /** Audits an action on an operator. */
-  void auditOperator(String action, Outcome outcome, @Nullable UUID actorId, UUID operatorId) {
+  /**
+   * Audits an action on an operator. Every caller acts as a signed-in operator, so both ids are
+   * required; an action with no operator behind it, such as a lockout by email, uses {@link #audit}
+   * instead.
+   *
+   * @throws NullPointerException if either id is missing
+   */
+  void auditOperator(String action, Outcome outcome, UUID actorId, UUID operatorId) {
+    Objects.requireNonNull(actorId, "actorId");
+    Objects.requireNonNull(operatorId, "operatorId");
     audit(action, outcome, "operator", operatorId.toString(), actorId);
   }
 
