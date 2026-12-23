@@ -70,7 +70,7 @@ history it doesn't know. So before rolling back:
 
 ### Token versions and session caps across a rollback
 
-V544 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:
+V548 (KAN-249, KAN-250) only adds columns, so rolling back past it is safe without a restore:
 
 - `users.token_version` and `platform_operators.token_version` default to 0. The previous version
   doesn't read or raise them, so after a rollback a role, status or password change takes effect
