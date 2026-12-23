@@ -87,6 +87,7 @@ class CouponScenarioTest {
     ScenarioColumns columns = ScenarioColumns.of(DISCOUNTS_CORRECTED);
     CouponType type = CouponType.valueOf(columns.get(row, "type"));
     UUID freeItem = UUID.randomUUID();
+    CouponErrorCode expected = CouponErrorCode.valueOf(columns.get(row, "expected_refusal"));
     CouponTerms terms;
     try {
       terms =
@@ -106,10 +107,12 @@ class CouponScenarioTest {
               null,
               false);
     } catch (DomainException refusedAtSave) {
-      // A coupon that takes nothing off (0%, $0) never gets saved (KAN-264).
-      assertThat(refusedAtSave.code()).isEqualTo(CouponErrorCode.COUPON_TERMS_INVALID);
+      // A coupon that takes nothing off (0%, $0) never gets saved (KAN-264). Each row names the
+      // refusal it expects, so a row meant to reach the check cannot pass by failing here.
+      assertThat(refusedAtSave.code()).isEqualTo(expected);
       return;
     }
+    assertThat(expected).isEqualTo(CouponErrorCode.COUPON_NO_DISCOUNT);
     Money subtotal = Money.of(columns.get(row, "subtotal"), "USD");
     boolean freeItemInCart =
         columns.find(row, "free_item_in_cart").map(Boolean::parseBoolean).orElse(false);
