@@ -7,6 +7,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
@@ -30,6 +31,7 @@ import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -177,10 +179,31 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
     JsonNode order = place("refund-1");
     stubIntent("credit");
     confirm(order, "succeeded").expectStatus().isOk();
-    // The payment succeeded; the order takes its success the way the verified webhook records it.
-    jdbc.sql("update orders set payment_status = 'PAID' where id = :id")
-        .param("id", UUID.fromString(order.get("id").asString()))
-        .update();
+    UUID orderId = UUID.fromString(order.get("id").asString());
+    long charged = snapshotTotal(orderId).movePointRight(2).longValueExact();
+    // Stripe reports the success of the surcharged total, which the verified webhook records.
+    String succeeded =
+        """
+        {"id":"evt_%s","object":"event","type":"payment_intent.succeeded","data":{"object":\
+        {"id":"%s","object":"payment_intent","amount":%d,"currency":"usd","status":"succeeded",\
+        "metadata":{"tenantId":"%s","orderId":"%s","locationId":"%s"}}}}\
+        """;
+    StripeStub.deliverFrom(
+            customer,
+            location,
+            succeeded.formatted(
+                TestData.hex(24), currentIntent, charged, tenant.getId(), orderId, location))
+        .expectStatus()
+        .isOk();
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .until(() ->
+            "PAID"
+                .equals(
+                    jdbc.sql("select payment_status from orders where id = :id")
+                        .param("id", orderId)
+                        .query(String.class)
+                        .single()));
     String owner = newEmail();
     saveUser(tenant, owner, Role.OWNER);
     ApiSession boss = browser(tenant);
@@ -291,6 +314,13 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
                 .expectBody()
                 .returnResult()
                 .getResponseBody());
+  }
+
+  private BigDecimal snapshotTotal(UUID orderId) {
+    return jdbc.sql("select total from orders where id = :id")
+        .param("id", orderId)
+        .query(BigDecimal.class)
+        .single();
   }
 
   private Map<String, Object> snapshot(JsonNode order) {

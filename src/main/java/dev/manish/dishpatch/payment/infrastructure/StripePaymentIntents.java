@@ -170,17 +170,18 @@ public class StripePaymentIntents {
       String confirmationToken,
       String idempotencyKey) {
     StripeAccount account = clients.chargingAccount(locationId);
+    long minorUnits = ReportedPayment.minorUnits(amount);
     try {
+      // The amount is part of the key, so a retry that collects a different total never reuses
+      // a key Stripe saw with other parameters.
       account
           .client()
           .v1()
           .paymentIntents()
           .update(
               intentId,
-              PaymentIntentUpdateParams.builder()
-                  .setAmount(ReportedPayment.minorUnits(amount))
-                  .build(),
-              account.options(idempotencyKey + "-amount"));
+              PaymentIntentUpdateParams.builder().setAmount(minorUnits).build(),
+              account.options("%s-amount-%d".formatted(idempotencyKey, minorUnits)));
       return view(
           account
               .client()
@@ -196,7 +197,12 @@ public class StripePaymentIntents {
       LOG.info("Stripe declined the card for payment {} (code {})", intentId, e.getCode());
       throw refused();
     } catch (InvalidRequestException e) {
-      throw refusedOr("confirm payment %s".formatted(intentId), e);
+      // Here a missing resource is the intent, not the card, so only a refused token is the
+      // customer's to enter again.
+      if (TOKEN_PARAM.equals(e.getParam())) {
+        throw refused();
+      }
+      throw failed("confirm payment %s".formatted(intentId), e);
     } catch (StripeException e) {
       throw failed("confirm payment %s".formatted(intentId), e);
     }
