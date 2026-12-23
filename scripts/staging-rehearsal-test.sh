@@ -93,6 +93,8 @@ fail_unless "all-without-flag runs no docker" no_docker
 
 NO_COMPOSE=1 run_case no-deploy-directory 2 "$STAGING" smoke
 fail_unless "no-deploy-directory runs no docker" no_docker
+# A VAR=value prefix on a function call stays set afterwards in bash.
+unset NO_COMPOSE
 run_case bad-cpu-id 2 "$STAGING" location Prn123
 fail_unless "bad-cpu-id runs no docker" no_docker
 

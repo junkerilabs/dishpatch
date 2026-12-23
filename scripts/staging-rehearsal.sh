@@ -377,8 +377,10 @@ invitation_token() {
       "$mailpit/api/v1/search" | grep -o '"ID"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 \
       | sed 's/.*"\([^"]*\)"$/\1/' || true)"
     if [ -n "$id" ]; then
+      # The email holds the link twice (text and HTML), so head can close the pipe early; the
+      # caller checks for an empty token.
       curl -s --fail-with-body --max-time 10 "$mailpit/api/v1/message/$id" \
-        | grep -o 'token=[A-Za-z0-9_-]*' | head -n 1 | sed 's/^token=//'
+        | grep -o 'token=[A-Za-z0-9_-]*' | head -n 1 | sed 's/^token=//' || true
       return 0
     fi
     sleep 3
@@ -586,6 +588,17 @@ step_smoke() {
 }
 
 # shellcheck disable=SC2016
+# Writes the export and its row counts. Every command is checked by hand, because the caller runs
+# it as an if condition, where set -e does not apply.
+backup_export() {
+  local name=$1
+  (umask 077 && dc exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+    < /dev/null > "$name.dump.part") || return 1
+  [ -s "$name.dump.part" ] || { echo "The export is empty" >&2; return 1; }
+  mv "$name.dump.part" "$name.dump" || return 1
+  (umask 077 && psql_run < postgres/row-counts.sql > "$name.counts") || return 1
+}
+
 # The staging export from docs/operations/backup-and-restore.md, taken with the app stopped, as
 # at launch while writes are closed, so its row counts are exactly the export's.
 step_backup() {
@@ -596,11 +609,11 @@ step_backup() {
   dc stop app
   part_done
   part "backup: export"
-  (umask 077 && dc exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
-    < /dev/null > "$name.dump.part")
-  [ -s "$name.dump.part" ] || die "The export is empty"
-  mv "$name.dump.part" "$name.dump"
-  (umask 077 && psql_run < postgres/row-counts.sql > "$name.counts")
+  if ! backup_export "$name"; then
+    # Don't leave staging out of traffic because the export failed.
+    dc start app || true
+    part_failed "The export failed; the app was started again"
+  fi
   state_set BACKUP "$name"
   part_done "$(du -h "$name.dump" | cut -f1) $name.dump"
   part "backup: back in traffic"
@@ -638,7 +651,8 @@ step_rollback() {
   dc up -d --wait --wait-timeout "$READY_SECONDS" app
   wait_ready
   part_done
-  if dc logs --no-log-prefix --since "$since" app 2>&1 | grep -q '"level":"ERROR"'; then
+  # grep reads all the logs (no -q), so dc never gets SIGPIPE and pipefail can't hide a match.
+  if dc logs --no-log-prefix --since "$since" app 2>&1 | grep '"level":"ERROR"' > /dev/null; then
     echo "Warning: the app logged errors since the rollback began; check: dc logs app" >&2
   fi
 }
