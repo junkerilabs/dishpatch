@@ -181,7 +181,7 @@ class PasswordConfigurationTest {
       assertThat(Duration.ofNanos(System.nanoTime() - started))
           .isBetween(
               PasswordConfiguration.HIBP_TIMEOUT.minusMillis(200),
-              PasswordConfiguration.HIBP_TIMEOUT.plusSeconds(1));
+              PasswordConfiguration.HIBP_TIMEOUT.multipliedBy(2));
     } finally {
       slowApi.stop(0);
     }

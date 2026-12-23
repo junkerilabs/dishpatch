@@ -165,21 +165,27 @@ class MailerIT {
     try (ServerSocket silent = new ServerSocket(0);
         TenantContext.Scope scope = TenantContext.open(newTenant())) {
       // Accepts the connection and never sends SMTP's greeting.
-      Thread.ofVirtual()
-          .start(() -> {
-            try (var connection = silent.accept()) {
-              Thread.sleep(READ_TIMEOUT.multipliedBy(10));
-            } catch (IOException | InterruptedException ignored) {
-              // The test is over.
-            }
-          });
-      settingsService.save(settings(silent.getLocalPort(), TENANT_PASSWORD));
-      MailMessage message = greeting(CUSTOMER, "Ann");
-      long started = System.nanoTime();
+      Thread listener =
+          Thread.ofVirtual()
+              .start(() -> {
+                try (var connection = silent.accept()) {
+                  Thread.sleep(READ_TIMEOUT.multipliedBy(10));
+                } catch (IOException | InterruptedException ignored) {
+                  // The test is over.
+                }
+              });
+      try {
+        settingsService.save(settings(silent.getLocalPort(), TENANT_PASSWORD));
+        MailMessage message = greeting(CUSTOMER, "Ann");
+        long started = System.nanoTime();
 
-      assertThatThrownBy(() -> mailer.send(message)).isInstanceOf(MailException.class);
-      assertThat(Duration.ofNanos(System.nanoTime() - started))
-          .isBetween(READ_TIMEOUT.minusMillis(200), READ_TIMEOUT.multipliedBy(5));
+        assertThatThrownBy(() -> mailer.send(message)).isInstanceOf(MailException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started))
+            .isBetween(READ_TIMEOUT.minusMillis(200), READ_TIMEOUT.multipliedBy(5));
+      } finally {
+        listener.interrupt();
+        listener.join(READ_TIMEOUT);
+      }
     }
 
     assertThat(SYSTEM_SMTP.getReceivedMessages()).isEmpty();
