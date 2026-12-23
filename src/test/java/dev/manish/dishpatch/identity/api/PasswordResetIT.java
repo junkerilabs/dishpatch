@@ -19,11 +19,13 @@ import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.StorefrontDomains;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
@@ -125,6 +127,26 @@ class PasswordResetIT {
     login(newPassword).andExpect(status().isOk());
     refresh(session).andExpect(status().isUnauthorized());
     assertThat(text(awaitMail("Your password was changed"))).contains("was just changed");
+  }
+
+  @Test
+  void forgot_verifiedRestaurantDomain_linksToItsStorefront() throws Exception {
+    String verified = TestData.domain();
+    String unverified = TestData.domain();
+    Instant now = Instant.now();
+    StorefrontDomains.add(jdbc, tenantId, unverified, null);
+    StorefrontDomains.add(jdbc, tenantId, verified, now.minusSeconds(60));
+    StorefrontDomains.add(jdbc, tenantId, TestData.domain(), now);
+    saveUser();
+
+    forgot(email).andExpect(status().isAccepted());
+    String link = text(awaitMail("Reset your password"));
+
+    assertThat(link)
+        .contains("https://%s/reset-password?".formatted(verified))
+        .doesNotContain("localhost:5173")
+        .doesNotContain(unverified);
+    reset(token(link), newPassword).andExpect(status().isNoContent());
   }
 
   @Test

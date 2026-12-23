@@ -7,6 +7,7 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.EmailChangeRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -23,6 +24,7 @@ public class EmailChangeEmails {
   private final UserRepository users;
   private final EmailChangeRepository changes;
   private final EmailChangeProperties properties;
+  private final StorefrontLinks links;
   private final Clock clock;
 
   /**
@@ -31,16 +33,19 @@ public class EmailChangeEmails {
    * @param users the user table
    * @param changes the email change table
    * @param properties the confirmation page
+   * @param links points each link at the restaurant's own domain
    * @param clock the time source
    */
   public EmailChangeEmails(
       UserRepository users,
       EmailChangeRepository changes,
       EmailChangeProperties properties,
+      StorefrontLinks links,
       Clock clock) {
     this.users = users;
     this.changes = changes;
     this.properties = properties;
+    this.links = links;
     this.clock = clock;
   }
 
@@ -63,7 +68,7 @@ public class EmailChangeEmails {
                   change.issueToken(OpaqueTokens.hash(value));
                   changes.save(change);
                   String link =
-                      UriComponentsBuilder.fromUri(properties.url())
+                      UriComponentsBuilder.fromUri(links.page(properties.url()))
                           .queryParam("token", value)
                           .build()
                           .toUriString();

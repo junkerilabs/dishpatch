@@ -229,6 +229,11 @@ fake those headers.
   `EMAIL_VERIFICATION_URL` are the web app's pages that password-reset, staff-invitation,
   email-change, guest order and email verification emails link to.
   Their defaults point at a developer's machine, so each deployment sets its own.
+  Each restaurant serves the web app on its own domain, so for a restaurant with a verified
+  storefront domain an email's link keeps only the page's path (and any query) and opens it on
+  that domain over https: the first of its domains to be verified (KAN-297). The full URL is the
+  fallback, used while a restaurant has no verified domain yet. Every restaurant's web app needs
+  these pages at the same paths.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
   allows any address. `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_BROWSER_KEY` and `CLOUDINARY_URL` are
   optional; without them address lookups and image uploads answer 503.

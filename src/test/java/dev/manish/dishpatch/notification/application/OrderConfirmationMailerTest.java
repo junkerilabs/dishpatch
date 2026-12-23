@@ -16,6 +16,9 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.shared.web.StorefrontHosts;
+import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -44,6 +47,7 @@ class OrderConfirmationMailerTest {
   private final GuestOrderLinks links = mock(GuestOrderLinks.class);
   private final Mailer mail = mock(Mailer.class);
   private final OrderEmailSettings settings = mock(OrderEmailSettings.class);
+  private final StorefrontHosts storefronts = mock(StorefrontHosts.class);
   private final OrderConfirmationMailer mailer =
       new OrderConfirmationMailer(
           orders,
@@ -51,7 +55,8 @@ class OrderConfirmationMailerTest {
           new OrderRecipients(
               customers,
               links,
-              new OrderEmailProperties(URI.create("https://shop.test/orders/lookup"))),
+              new OrderEmailProperties(URI.create("https://shop.test/orders/lookup")),
+              new StorefrontLinks(storefronts)),
           settings,
           mail,
           new TransactionTemplate(mock(PlatformTransactionManager.class)));
@@ -98,6 +103,28 @@ class OrderConfirmationMailerTest {
                 Map.of("label", "Tax", "amount", "$1.52"),
                 Map.of("label", "Tip", "amount", "$3.00"),
                 Map.of("label", "Total", "amount", "$23.52")));
+  }
+
+  @Test
+  @SuppressWarnings("try")
+  void guestOrder_restaurantWithVerifiedDomain_linksToItsStorefront() {
+    OrderView order =
+        order(Optional.empty(), Optional.of(new OrderView.Guest("Ana", GUEST_EMAIL, "+1")), "2.00");
+    UUID tenantId = UUID.randomUUID();
+    String domain = TestData.domain();
+    when(storefronts.primaryHost(tenantId)).thenReturn(Optional.of(domain));
+    when(orders.find(order.id())).thenReturn(Optional.of(order));
+    when(locations.find(order.locationId())).thenReturn(Optional.of(location(order.locationId())));
+    when(links.issueLink(order.id())).thenReturn("tok-en");
+    when(settings.forLocation(order.locationId()))
+        .thenReturn(new Choice(true, true, true, Optional.of(REPLY_TO)));
+
+    try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+      mailer.send(order.id());
+    }
+
+    assertThat(sent().variables())
+        .containsEntry("link", "https://%s/orders/lookup?token=tok-en".formatted(domain));
   }
 
   @Test

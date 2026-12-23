@@ -3,6 +3,7 @@ package dev.manish.dishpatch.notification.application;
 import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderView;
+import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ class OrderRecipients {
   private final CustomerContacts customers;
   private final GuestOrderLinks guestLinks;
   private final OrderEmailProperties properties;
+  private final StorefrontLinks links;
 
   /**
    * Creates the lookup.
@@ -25,12 +27,17 @@ class OrderRecipients {
    * @param customers reads a signed-in customer's address
    * @param guestLinks issues a guest's link to their order
    * @param properties the guest order page
+   * @param links points the guest's link at the restaurant's own domain (KAN-297)
    */
   OrderRecipients(
-      CustomerContacts customers, GuestOrderLinks guestLinks, OrderEmailProperties properties) {
+      CustomerContacts customers,
+      GuestOrderLinks guestLinks,
+      OrderEmailProperties properties,
+      StorefrontLinks links) {
     this.customers = customers;
     this.guestLinks = guestLinks;
     this.properties = properties;
+    this.links = links;
   }
 
   /**
@@ -44,7 +51,7 @@ class OrderRecipients {
     if (order.guest().isPresent()) {
       OrderView.Guest guest = order.guest().get();
       String link =
-          UriComponentsBuilder.fromUri(properties.guestOrderUrl())
+          UriComponentsBuilder.fromUri(links.page(properties.guestOrderUrl()))
               .queryParam("token", guestLinks.issueLink(order.id()))
               .build()
               .toUriString();

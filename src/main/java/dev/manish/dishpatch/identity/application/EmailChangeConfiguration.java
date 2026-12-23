@@ -7,6 +7,7 @@ import dev.manish.dishpatch.identity.application.AccountEmails.UserEmail;
 import dev.manish.dishpatch.identity.infrastructure.EmailChangeRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
+import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -50,12 +51,16 @@ public class EmailChangeConfiguration {
    * @param users the user table
    * @param changes the email change table
    * @param properties the confirmation page
+   * @param links points each link at the restaurant's own domain
    * @return the builder
    */
   @Bean
   EmailChangeEmails emailChangeEmails(
-      UserRepository users, EmailChangeRepository changes, EmailChangeProperties properties) {
-    return new EmailChangeEmails(users, changes, properties, CLOCK);
+      UserRepository users,
+      EmailChangeRepository changes,
+      EmailChangeProperties properties,
+      StorefrontLinks links) {
+    return new EmailChangeEmails(users, changes, properties, links, CLOCK);
   }
 
   /**

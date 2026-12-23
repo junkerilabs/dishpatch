@@ -13,6 +13,7 @@ import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import dev.manish.dishpatch.shared.web.StorefrontLinks;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -44,6 +45,7 @@ public class PasswordEmails {
   private final UserRepository users;
   private final PasswordResetTokenRepository tokens;
   private final PasswordResetProperties properties;
+  private final StorefrontLinks links;
   private final Clock clock;
 
   /**
@@ -52,16 +54,19 @@ public class PasswordEmails {
    * @param users the user table
    * @param tokens the reset token table
    * @param properties the reset page and how long a link works
+   * @param links points each link at the restaurant's own domain
    * @param clock the time source
    */
   public PasswordEmails(
       UserRepository users,
       PasswordResetTokenRepository tokens,
       PasswordResetProperties properties,
+      StorefrontLinks links,
       Clock clock) {
     this.users = users;
     this.tokens = tokens;
     this.properties = properties;
+    this.links = links;
     this.clock = clock;
   }
 
@@ -176,7 +181,7 @@ public class PasswordEmails {
    * Issues a new token and leaves the user's other tokens as they are.
    *
    * @param user the user the link is for
-   * @param page the web app page the link opens
+   * @param page the web app page the link opens, moved to the restaurant's own domain
    * @param timeToLive how long the link works
    * @param now the time of issue
    * @return the link with the token in its {@code token} query parameter, and when it expires
@@ -187,7 +192,10 @@ public class PasswordEmails {
     Instant expiresAt = now.plus(timeToLive);
     tokens.save(new PasswordResetToken(user.getId(), OpaqueTokens.hash(value), expiresAt, purpose));
     String url =
-        UriComponentsBuilder.fromUri(page).queryParam("token", value).build().toUriString();
+        UriComponentsBuilder.fromUri(links.page(page))
+            .queryParam("token", value)
+            .build()
+            .toUriString();
     return new Link(url, expiresAt);
   }
 
