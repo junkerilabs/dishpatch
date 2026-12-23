@@ -27,6 +27,7 @@ import dev.manish.dishpatch.payment.infrastructure.PaymentAccountRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
@@ -252,7 +254,73 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
         .isUnauthorized();
   }
 
+  @Test
+  void guest_paysTheSurchargeByTheirOrdersLink_andWrongLinksPayNothing() {
+    Map<String, Object> body = new HashMap<>(cart());
+    body.put("paymentMethod", "ONLINE");
+    body.put("tip", "2.40");
+    body.put(
+        "guest", Map.of("name", TestData.fullName(), "email", newEmail(), "phone", "+15125550123"));
+    ApiSession guest = browser(tenant);
+    JsonNode order =
+        JsonMapper.shared()
+            .readTree(
+                guest
+                    .send(
+                        HttpMethod.POST,
+                        "/api/v1/locations/%s/orders".formatted(location),
+                        body,
+                        headers -> headers.set(IdempotentRequest.HEADER, "guest-credit-1"))
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody());
+    String path =
+        "/api/v1/orders/lookup/%s/payment/confirmation"
+            .formatted(order.get("guestToken").asString());
+    stubIntent("credit");
+    String token = stubConfirmation("succeeded");
+
+    guest.post(path, Map.of("confirmationToken", "pm_card")).expectStatus().isBadRequest();
+    browser(tenant)
+        .post(
+            "/api/v1/orders/lookup/%s/payment/confirmation".formatted(OpaqueTokens.generate()),
+            Map.of("confirmationToken", token))
+        .expectStatus()
+        .isNotFound();
+    guest
+        .post(path, Map.of("confirmationToken", token))
+        .expectStatus()
+        .isOk()
+        .expectHeader()
+        .cacheControl(CacheControl.noStore())
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("SUCCEEDED")
+        .jsonPath("$.amount")
+        .isEqualTo(
+            new BigDecimal(order.get("totals").get("total").asString())
+                .add(new BigDecimal("0.62"))
+                .toPlainString());
+
+    Map<String, Object> snapshot = snapshot(order);
+    assertThat((BigDecimal) snapshot.get("credit_card_surcharge")).isEqualByComparingTo("0.62");
+    assertThat(snapshot.get("card_funding")).isEqualTo("CREDIT");
+  }
+
   private ResponseSpec confirm(JsonNode order, String status) {
+    String token = stubConfirmation(status);
+    return customer
+        .post(
+            "/api/v1/orders/%s/payment/confirmation".formatted(order.get("id").asString()),
+            Map.of("confirmationToken", token))
+        .expectStatus()
+        .isOk();
+  }
+
+  /** Stubs Stripe's confirmation of the current intent and the token's card funding. */
+  private String stubConfirmation(String status) {
     String token = TestData.secret("ctoken_", 16);
     stripeApi.stubFor(
         post(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(currentIntent)))
@@ -267,12 +335,7 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
                     "funding":"%s","last4":"4242"}}}\
                     """
                         .formatted(token, currentFunding))));
-    return customer
-        .post(
-            "/api/v1/orders/%s/payment/confirmation".formatted(order.get("id").asString()),
-            Map.of("confirmationToken", token))
-        .expectStatus()
-        .isOk();
+    return token;
   }
 
   /** Stubs a new PaymentIntent, its update, and the funding the next card reports. */

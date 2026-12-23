@@ -224,6 +224,16 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    a print task that still fails is retried and then kept as a failed task. Once printers are back, run the kept tasks again
    ([background jobs](jobs.md#failed-side-effect-tasks)), or ask the restaurant to reprint from the
    order screen.
+5. **Dropped printer traffic.** The app bounds what printers can make it do (KAN-272): messages
+   over 1 KB, more than 500 messages a second in all, more than 60 status updates a minute for one
+   printer, replies past a job's limit and messages past a full listener queue are dropped and
+   counted, with at most one warning a minute in `dc logs app | grep 'Dropping printer traffic'`.
+   Messages naming a printer that isn't claimed are ignored without being counted, because a
+   printer heartbeats while it is being set up. `/actuator/prometheus` shows
+   `dishpatch_printer_messages_dropped` (a count since start), `dishpatch_printer_messages_queued`
+   and `dishpatch_printer_broker_subscribed` (0 while the subscriptions are missing). A rising
+   drop count with every printer still online is one printer misbehaving; remove or rotate its
+   account below.
 
 ## Add a printer
 
@@ -252,6 +262,23 @@ shows ([environments](environments.md#printer-broker)).
    A code that is refused looks the same whatever the reason, so if a correct code is refused,
    check whether another restaurant has claimed the same CPU id (the audit log shows
    `PRINTER_CLAIM_FAILED`).
+
+## Remove or rotate a printer account
+
+The broker's password file is rebuilt from `MQTT_PRINTER_ACCOUNTS` on every broker start, so
+removing a printer's pair and recreating the broker revokes its credential; nothing of the old
+account is kept. Removing the printer in the app alone does not revoke the broker account.
+
+1. **Revoke.** Delete the printer's `CPUID:password` pair from `MQTT_PRINTER_ACCOUNTS` in `.env`,
+   and from `MQTT_PLAIN_PRINTER_ACCOUNTS` where it uses the plain port (for a rotation, replace
+   the password instead), then `dc up -d --force-recreate mosquitto`,
+   adding `-f compose.plain-printers.yaml` after `-f compose.yaml` where the plain port is on.
+   The old password stops working at that start; printing pauses for the restart.
+2. **Rotate on the printer.** For a rotation, set the new password on the printer itself, then
+   check it signs in and heartbeats as in "Add a printer" step 3. For a removal, also remove the
+   printer from its location in the app.
+3. **Worker account.** Rotating `MQTT_WORKER_PASSWORD` needs the same new value in the app's
+   environment and a restart of both the broker and the app (see the rotation table above).
 
 ## Stripe webhook failures and replays
 

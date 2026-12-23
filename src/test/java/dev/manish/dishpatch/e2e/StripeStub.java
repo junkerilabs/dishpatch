@@ -315,6 +315,18 @@ class StripeStub {
      */
     UUID saveLocation(Tenant tenant, boolean chargesEnabled) {
       UUID location = saveUnconnectedLocation(tenant);
+      connect(tenant, location, chargesEnabled);
+      return location;
+    }
+
+    /**
+     * Connects a saved location to a Stripe account, named by {@link #accountId(UUID)}.
+     *
+     * @param tenant the restaurant
+     * @param location the location
+     * @param chargesEnabled whether Stripe lets the account take charges
+     */
+    void connect(Tenant tenant, UUID location, boolean chargesEnabled) {
       TwoTenants.as(
           tenant,
           () ->
@@ -325,7 +337,6 @@ class StripeStub {
                     Instant.now());
                 return accounts.saveAndFlush(account);
               }));
-      return location;
     }
 
     /**

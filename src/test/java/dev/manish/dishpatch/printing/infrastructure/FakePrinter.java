@@ -88,6 +88,16 @@ public final class FakePrinter implements AutoCloseable {
         .send();
   }
 
+  /** Publishes any payload on a topic as this printer, for traffic a real printer never sends. */
+  public void send(String topic, String payload) {
+    client
+        .publishWith()
+        .topic(topic)
+        .qos(MqttQos.AT_MOST_ONCE)
+        .payload(payload.getBytes(StandardCharsets.US_ASCII))
+        .send();
+  }
+
   /** The jobs read so far. */
   public List<Job> jobs() {
     return List.copyOf(jobs);
