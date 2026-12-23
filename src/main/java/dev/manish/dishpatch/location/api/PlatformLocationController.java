@@ -108,6 +108,7 @@ public class PlatformLocationController {
    * @param request the first details
    * @return the new location with its version
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PostMapping
   @Operation(operationId = "createTenantLocation", summary = "Open a location for a tenant")
   @ApiResponse(
@@ -157,6 +158,7 @@ public class PlatformLocationController {
    * @param request the new details
    * @return the location with its new version
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PutMapping("/{locationId}")
   @Operation(operationId = "updateTenantLocation", summary = "Change a tenant's location")
   @IfMatchResponses
@@ -179,6 +181,7 @@ public class PlatformLocationController {
    * @param ifMatch the version the operator read
    * @return no content
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @DeleteMapping("/{locationId}")
   @Operation(operationId = "archiveTenantLocation", summary = "Archive a tenant's location")
   @ApiResponse(responseCode = "204", description = "Archived")
@@ -203,6 +206,7 @@ public class PlatformLocationController {
    * @param locationId the archived location
    * @return the location with its version
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PostMapping("/{locationId}/restore")
   @Operation(
       operationId = "restoreTenantLocation",
@@ -254,6 +258,7 @@ public class PlatformLocationController {
    * @param request every category it should be in
    * @return its categories in list order
    */
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @PutMapping("/{locationId}/categories")
   @Operation(
       operationId = "assignTenantLocationCategories",

@@ -8,6 +8,7 @@ import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.RedemptionF
 import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports.RedemptionPage;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.Redemption;
+import dev.manish.dishpatch.shared.web.CsvExport;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -36,8 +37,8 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 /**
  * The points ledger and the redemptions in it, for staff (KAN-128): every member's rows, newest
- * first and paged by cursor, and the same lists as CSV files of at most {@value CsvExport#MAX_ROWS}
- * rows. Owners and managers read them; each export is audited.
+ * first and paged by cursor, and the same lists as CSV files of at most {@value
+ * LoyaltyLedgerReports#EXPORT_ROWS} rows. Owners and managers read them; each export is audited.
  *
  * <p>A redemption is a {@code REDEEM} ledger row, on a reward or as pay with points, with whether
  * it was given back. Loyalty may not read orders (ADR 0002), so order numbers, totals and discounts
@@ -158,8 +159,8 @@ public class LoyaltyLedgerController {
     LedgerFilter filter = query.filter(userId, search);
     ledger.beginTransactionExport(filter);
     return CsvExport.response(
-        "transactions",
-        today(),
+        exportName("transactions"),
+        LoyaltyLedgerReports.EXPORT_ROWS,
         TRANSACTION_COLUMNS,
         table ->
             ledger.eachTransaction(
@@ -244,8 +245,8 @@ public class LoyaltyLedgerController {
     RedemptionFilter filter = query.filter();
     ledger.beginRedemptionExport(filter);
     return CsvExport.response(
-        "redemptions",
-        today(),
+        exportName("redemptions"),
+        LoyaltyLedgerReports.EXPORT_ROWS,
         REDEMPTION_COLUMNS,
         table ->
             ledger.eachRedemption(
@@ -261,8 +262,9 @@ public class LoyaltyLedgerController {
                         row.reversedAt())));
   }
 
-  private LocalDate today() {
-    return LocalDate.now(clock.withZone(ZoneOffset.UTC));
+  /** The file name of an export, such as {@code loyalty-transactions-2026-12-22.csv}. */
+  private String exportName(String name) {
+    return "loyalty-%s-%s.csv".formatted(name, LocalDate.now(clock.withZone(ZoneOffset.UTC)));
   }
 
   /**

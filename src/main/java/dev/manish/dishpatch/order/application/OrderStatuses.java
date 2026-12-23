@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -7,6 +8,7 @@ import dev.manish.dishpatch.order.OrderStatusChanged;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -36,6 +38,7 @@ public class OrderStatuses {
   private final OrderRepository orders;
   private final OrderStatusChangeRepository history;
   private final ApplicationEventPublisher events;
+  private final LoyaltyOrders loyalty;
 
   /**
    * Creates the service.
@@ -43,14 +46,17 @@ public class OrderStatuses {
    * @param orders reads and saves orders
    * @param history writes status history
    * @param events publishes the changes
+   * @param loyalty earns, gives back and takes back the order's loyalty points as it changes
    */
   OrderStatuses(
       OrderRepository orders,
       OrderStatusChangeRepository history,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      LoyaltyOrders loyalty) {
     this.orders = orders;
     this.history = history;
     this.events = events;
+    this.loyalty = loyalty;
   }
 
   /**
@@ -143,6 +149,8 @@ public class OrderStatuses {
     boolean changed = order.recordPaymentReceived();
     Order saved = orders.saveAndFlush(order);
     if (changed && saved.getStatus() != OrderStatus.CANCELLED) {
+      // An online order earns its loyalty points when it is paid (ADR 0018).
+      loyalty.earn(saved.getId());
       events.publishEvent(new OrderPaid(saved.getId(), saved.getLocationId()));
     }
     return saved;
@@ -159,6 +167,7 @@ public class OrderStatuses {
   private Order record(Order order, OrderStatusChange change) {
     Order saved = orders.saveAndFlush(order);
     history.save(change);
+    updateLoyalty(saved, change.getToStatus());
     events.publishEvent(
         new OrderStatusChanged(
             saved.getId(),
@@ -167,6 +176,21 @@ public class OrderStatuses {
             change.getToStatus(),
             change.getChangedAt()));
     return saved;
+  }
+
+  /**
+   * Keeps the order's loyalty points in step with its status, in the same transaction (ADR 0018). A
+   * cancel, including an abandoned online order, gives back the points it spent and takes back what
+   * it earned. A cash order earns when it is delivered or picked up; an online order earned when it
+   * was paid. Each call is safe to repeat, so a status reached twice changes nothing more.
+   */
+  private void updateLoyalty(Order order, OrderStatus to) {
+    if (to == OrderStatus.CANCELLED) {
+      loyalty.cancel(order.getId());
+    } else if ((to == OrderStatus.DELIVERED || to == OrderStatus.PICKED_UP)
+        && order.getPaymentMethod() != PaymentMethod.ONLINE) {
+      loyalty.earn(order.getId());
+    }
   }
 
   /**
