@@ -131,13 +131,13 @@ class PayableOrderAccessTest {
     order.recordPaymentReceived();
     when(orders.findById(orderId)).thenReturn(Optional.of(order));
 
-    reader.recordRefund(orderId, Money.of("1.00", "USD"), Map.of(), false);
+    assertThat(reader.recordRefund(orderId, Money.of("1.00", "USD"), Map.of())).isFalse();
 
     assertThat(order.getPaymentStatus()).isEqualTo(PaymentStatus.PARTIALLY_REFUNDED);
     verify(orders).saveAndFlush(order);
     UUID missing = UUID.randomUUID();
     Money one = Money.of("1.00", "USD");
-    assertThatThrownBy(() -> reader.recordRefund(missing, one, Map.of(), false))
+    assertThatThrownBy(() -> reader.recordRefund(missing, one, Map.of()))
         .isInstanceOf(DomainException.class);
   }
 
