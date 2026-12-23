@@ -129,6 +129,52 @@ class LoyaltyTierE2eIT extends ApiE2eTest {
         .exists();
   }
 
+  @Test
+  void tiersThatAreOff_cannotBeRewardMinimums() {
+    Tenant tenant = newTenant();
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    String name = TestData.title();
+    String bronze = create(owner, name, 10);
+    owner
+        .send(
+            HttpMethod.PUT,
+            TIERS + "/" + bronze,
+            Map.of("name", name, "minPoints", 10, "earnMultiplier", "1.25", "active", false),
+            headers -> headers.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+
+    // No member can reach a tier that is off, so a reward gated on it would match nobody.
+    owner
+        .post(
+            "/api/v1/loyalty/rewards",
+            Map.of(
+                "name",
+                TestData.title(),
+                "type",
+                "AMOUNT_OFF",
+                "pointsCost",
+                100,
+                "amountOff",
+                "5.00",
+                "locationIds",
+                java.util.List.of(),
+                "active",
+                true,
+                "displayOrder",
+                0,
+                "minTierId",
+                bronze))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_TIER_UNKNOWN");
+  }
+
   private static String create(ApiSession owner, String name, int minPoints) {
     byte[] body =
         owner
