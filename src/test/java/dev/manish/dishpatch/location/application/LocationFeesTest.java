@@ -7,13 +7,17 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
+import dev.manish.dishpatch.location.application.LocationFees.FeeChange;
+import dev.manish.dishpatch.location.application.LocationFees.FeePreview;
 import dev.manish.dishpatch.location.application.LocationFees.FeeSetting;
 import dev.manish.dishpatch.location.application.LocationFees.Option;
+import dev.manish.dishpatch.location.application.LocationFees.OwnerFees;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.domain.LocationSubscription;
@@ -27,8 +31,8 @@ import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
+import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.pricing.DishpatchFee;
-import dev.manish.dishpatch.pricing.FeeBreakdown;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.pricing.ProcessingFee;
 import dev.manish.dishpatch.shared.Money;
@@ -39,11 +43,14 @@ import dev.manish.dishpatch.shared.web.IfMatch;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +68,9 @@ class LocationFeesTest {
   private static final UUID TENANT = UUID.randomUUID();
   private static final UUID LOCATION = UUID.randomUUID();
   private static final UUID OPERATOR = UUID.randomUUID();
+  private static final UUID OWNER = UUID.randomUUID();
+  private static final LocalDate NOTICE = LocalDate.of(2026, 11, 20);
+  private static final FeePayer OPTION_THREE = FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE;
 
   private final LocationRepository locations = mock(LocationRepository.class);
   private final LocationSubscriptionRepository subscriptions =
@@ -77,7 +87,7 @@ class LocationFeesTest {
         new Location(
             "main",
             "Main Street",
-            new PostalAddress("1 Main St", null, "New York", "NY", "10001", "us"),
+            new PostalAddress("1 Broad St", null, "Newark", "NJ", "07102", "us"),
             "+12125550123",
             ZoneId.of("America/New_York"),
             Currency.getInstance("USD"),
@@ -100,69 +110,191 @@ class LocationFeesTest {
     FeeSetting setting = fees(false).forOperator(TENANT, LOCATION);
 
     assertThat(setting.feePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+    assertThat(setting.effectiveFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
     assertThat(setting.options())
+        .extracting(Option::feePayer, Option::available)
         .containsExactly(
-            new Option(FeePayer.RESTAURANT, true),
-            new Option(FeePayer.CUSTOMER_PLATFORM_FEE, true),
-            new Option(FeePayer.CUSTOMER_ALL, false));
+            Tuple.tuple(FeePayer.RESTAURANT, true),
+            Tuple.tuple(FeePayer.CUSTOMER_PLATFORM_FEE, true),
+            Tuple.tuple(OPTION_THREE, false));
     assertThat(setting.previews())
-        .extracting(FeeBreakdown::payer, FeeBreakdown::charge, FeeBreakdown::restaurantKeeps)
+        .extracting(
+            preview -> preview.fees().payer(),
+            preview -> preview.fees().charge(),
+            preview -> preview.fees().restaurantKeeps())
         .containsExactly(
             Tuple.tuple(FeePayer.RESTAURANT, usd("40.00"), usd("37.54")),
             Tuple.tuple(FeePayer.CUSTOMER_PLATFORM_FEE, usd("41.00"), usd("38.51")));
   }
 
   @Test
-  void withOptionThreeOn_thePreviewShowsTheCustomerPayingEverything() {
+  void optionThree_previewShowsCreditAndDebit_soTheDebitGapIsVisible() {
+    readyForOptionThree();
+
     FeeSetting setting = fees(true).forOperator(TENANT, LOCATION);
 
-    assertThat(setting.options()).contains(new Option(FeePayer.CUSTOMER_ALL, true));
-    assertThat(setting.previews().get(2).serviceFee()).isEqualTo(usd("2.53"));
-    assertThat(setting.previews().get(2).restaurantKeeps()).isEqualTo(usd("40.00"));
+    assertThat(setting.options()).filteredOn(Option::available).hasSize(3);
+    assertThat(setting.previews())
+        .filteredOn(preview -> preview.feePayer() == OPTION_THREE)
+        .extracting(
+            FeePreview::card,
+            preview -> preview.fees().serviceFee(),
+            preview -> preview.fees().creditCardSurcharge(),
+            preview -> preview.fees().charge(),
+            preview -> preview.fees().restaurantKeeps())
+        .containsExactly(
+            Tuple.tuple(CardFunding.CREDIT, usd("1.00"), usd("1.16"), usd("42.16"), usd("39.64")),
+            Tuple.tuple(CardFunding.DEBIT, usd("1.00"), usd("0.00"), usd("41.00"), usd("38.51")));
+    assertThat(setting.surcharge().creditCardRate()).isEqualByComparingTo("0.029");
   }
 
   @Test
-  void change_isAuditedWithTheOldAndNewOption() {
-    FeeSetting setting =
-        fees(false)
-            .change(TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.RESTAURANT, OPERATOR);
+  void optionThree_isRefused_untilFlagStateNoticeAndAcknowledgementAllAllowIt() {
+    assertRefused(fees(false), "turned off");
 
-    assertThat(setting.feePayer()).isEqualTo(FeePayer.RESTAURANT);
+    location.relocate(
+        "Main Street",
+        new PostalAddress("1 Main St", null, "Boston", "MA", "02108", "US"),
+        "+16175550123",
+        ZoneId.of("America/New_York"));
+    assertRefused(fees(true), "not allowed in this location's state");
+
+    location.relocate(
+        "Main Street",
+        new PostalAddress("1 Broad St", null, "Newark", "NJ", "07102", "US"),
+        "+12125550123",
+        ZoneId.of("America/New_York"));
+    assertRefused(fees(true), "notice");
+
+    location.recordSurchargeNotice(NOW.atZone(ZoneOffset.UTC).toLocalDate().plusDays(1), null);
+    assertRefused(fees(true), "notice");
+
+    location.recordSurchargeNotice(NOTICE, null);
+    assertRefused(fees(true), "acknowledge");
+
+    location.acknowledgeSurchargeGap(OWNER, NOW);
+    fees(true)
+        .change(TENANT, LOCATION, IfMatch.require("\"0\""), withNotice(OPTION_THREE), OPERATOR);
+    assertThat(location.getFeePayer()).isEqualTo(OPTION_THREE);
+  }
+
+  @Test
+  void optionThree_inStateThatStopsAllowingIt_isTreatedAsOptionTwo() {
+    readyForOptionThree();
+    location.changeFeePayer(OPTION_THREE);
+    location.relocate(
+        "Main Street",
+        new PostalAddress("1 Main St", null, "Hartford", "CT", "06103", "US"),
+        "+18605550123",
+        ZoneId.of("America/New_York"));
+
+    FeeSetting setting = fees(true).forOperator(TENANT, LOCATION);
+
+    assertThat(setting.feePayer()).isEqualTo(OPTION_THREE);
+    assertThat(setting.effectiveFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+    assertThat(setting.surcharge().allowedHere()).isFalse();
+  }
+
+  @Test
+  void optionThree_isTreatedAsOptionTwo_onceTheNoticeOrAcknowledgementIsGone() {
+    readyForOptionThree();
+    location.changeFeePayer(OPTION_THREE);
+    assertThat(fees(true).forOperator(TENANT, LOCATION).effectiveFeePayer())
+        .isEqualTo(OPTION_THREE);
+
+    // A new cost of acceptance changes the gap the owner acknowledged.
+    fees(true)
+        .change(
+            TENANT,
+            LOCATION,
+            IfMatch.require("\"0\""),
+            new FeeChange(OPTION_THREE, NOTICE, new BigDecimal("0.02")),
+            OPERATOR);
+    FeeSetting afterCost = fees(true).forOperator(TENANT, LOCATION);
+    assertThat(afterCost.feePayer()).isEqualTo(OPTION_THREE);
+    assertThat(afterCost.effectiveFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+
+    location.acknowledgeSurchargeGap(OWNER, NOW);
+    assertThat(fees(true).forOperator(TENANT, LOCATION).effectiveFeePayer())
+        .isEqualTo(OPTION_THREE);
+    location.recordSurchargeNotice(null, new BigDecimal("0.02"));
+    assertThat(fees(true).forOperator(TENANT, LOCATION).effectiveFeePayer())
+        .isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+  }
+
+  @Test
+  void surchargeRate_isCappedByTheStateAndTheCostOfAcceptance() {
+    location.relocate(
+        "Main Street",
+        new PostalAddress("1 Main St", null, "Tulsa", "OK", "74103", "US"),
+        "+19185550123",
+        ZoneId.of("America/Chicago"));
+    assertThat(fees(true).forOperator(TENANT, LOCATION).surcharge().creditCardRate())
+        .isEqualByComparingTo("0.02");
+
+    location.recordSurchargeNotice(NOTICE, new BigDecimal("0.015"));
+    assertThat(fees(true).forOperator(TENANT, LOCATION).surcharge().creditCardRate())
+        .isEqualByComparingTo("0.015");
+  }
+
+  @Test
+  void change_recordsTheNotice_andAuditsItApartFromTheFeePayer() {
+    FeeSetting setting =
+        fees(true)
+            .change(
+                TENANT,
+                LOCATION,
+                IfMatch.require("\"0\""),
+                new FeeChange(FeePayer.RESTAURANT, NOTICE, new BigDecimal("0.0275")),
+                OPERATOR);
+
+    assertThat(setting.surcharge().noticeCompletedOn()).isEqualTo(NOTICE);
+    assertThat(setting.surcharge().costOfAcceptance()).isEqualByComparingTo("0.0275");
+    ArgumentCaptor<AuditEvent> audited = ArgumentCaptor.forClass(AuditEvent.class);
+    verify(events, times(2)).publishEvent(audited.capture());
+    assertThat(audited.getAllValues())
+        .extracting(AuditEvent::action)
+        .containsExactly(LocationFees.NOTICE_RECORDED, "LOCATION_FEE_PAYER_CHANGED");
+    assertThat(audited.getAllValues().get(1).targetId())
+        .isEqualTo("%s:CUSTOMER_PLATFORM_FEE>RESTAURANT".formatted(LOCATION));
+    assertThat(audited.getAllValues()).allMatch(event -> OPERATOR.equals(event.actorId()));
+  }
+
+  @Test
+  void owner_acknowledgesTheGap_seeingCreditAndDebit_andItIsAudited() {
+    try (TenantContext.Scope scope = TenantContext.open(TENANT)) {
+      OwnerFees before = fees(true).forOwner(LOCATION);
+      assertThat(before.surcharge().acknowledgedAt()).isNull();
+      assertThat(before.surchargeGap())
+          .extracting(FeePreview::card, preview -> preview.fees().restaurantKeeps())
+          .containsExactly(
+              Tuple.tuple(CardFunding.CREDIT, usd("39.64")),
+              Tuple.tuple(CardFunding.DEBIT, usd("38.51")));
+
+      OwnerFees after = fees(true).acknowledgeSurchargeGap(LOCATION, OWNER);
+
+      assertThat(after.surcharge().acknowledgedAt()).isEqualTo(NOW);
+      assertThat(location.getSurchargeSetup().acknowledgedBy()).contains(OWNER);
+    }
     ArgumentCaptor<AuditEvent> audited = ArgumentCaptor.forClass(AuditEvent.class);
     verify(events).publishEvent(audited.capture());
-    assertThat(audited.getValue().action()).isEqualTo("LOCATION_FEE_PAYER_CHANGED");
-    assertThat(audited.getValue().actorId()).isEqualTo(OPERATOR);
-    assertThat(audited.getValue().targetId())
-        .isEqualTo("%s:CUSTOMER_PLATFORM_FEE>RESTAURANT".formatted(LOCATION));
-  }
-
-  @Test
-  void optionThree_isRefusedWhileItsFlagIsOff_andAcceptedWhenOn() {
-    assertThatThrownBy(() ->
-            fees(false)
-                .change(
-                    TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.CUSTOMER_ALL, OPERATOR))
-        .isInstanceOfSatisfying(
-            DomainException.class,
-            refused ->
-                assertThat(refused.code()).isEqualTo(LocationErrorCode.FEE_PAYER_NOT_AVAILABLE));
-    assertThat(location.getFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
-
-    fees(true).change(TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.CUSTOMER_ALL, OPERATOR);
-    assertThat(location.getFeePayer()).isEqualTo(FeePayer.CUSTOMER_ALL);
+    assertThat(audited.getValue().action()).isEqualTo(LocationFees.GAP_ACKNOWLEDGED);
+    assertThat(audited.getValue().actorId()).isEqualTo(OWNER);
   }
 
   @Test
   void turningOptionThreeOff_leavesLocationsAlreadyOnIt_andReportsItUnavailable() {
-    location.changeFeePayer(FeePayer.CUSTOMER_ALL);
+    location.changeFeePayer(OPTION_THREE);
 
     FeeSetting setting =
         fees(false)
-            .change(TENANT, LOCATION, IfMatch.require("\"0\""), FeePayer.CUSTOMER_ALL, OPERATOR);
+            .change(TENANT, LOCATION, IfMatch.require("\"0\""), withNotice(OPTION_THREE), OPERATOR);
 
-    assertThat(setting.feePayer()).isEqualTo(FeePayer.CUSTOMER_ALL);
-    assertThat(setting.options()).contains(new Option(FeePayer.CUSTOMER_ALL, false));
-    verify(events, never()).publishEvent(any());
+    assertThat(setting.feePayer()).isEqualTo(OPTION_THREE);
+    assertThat(setting.options())
+        .filteredOn(option -> option.feePayer() == OPTION_THREE)
+        .extracting(Option::available)
+        .containsExactly(false);
   }
 
   @Test
@@ -172,6 +304,32 @@ class LocationFeesTest {
         .thenThrow(new DomainException(PlatformFeeErrorCode.FEES_NOT_CONFIGURED, "none"));
 
     assertThat(fees(false).forOperator(TENANT, LOCATION).previews()).isEmpty();
+  }
+
+  private void readyForOptionThree() {
+    location.recordSurchargeNotice(NOTICE, null);
+    location.acknowledgeSurchargeGap(OWNER, NOW);
+  }
+
+  private void assertRefused(LocationFees fees, String reason) {
+    FeeChange change =
+        new FeeChange(
+            OPTION_THREE, location.getSurchargeSetup().noticeCompletedOn().orElse(null), null);
+    assertThatThrownBy(
+            () -> fees.change(TENANT, LOCATION, IfMatch.require("\"0\""), change, OPERATOR))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refused -> {
+              assertThat(refused.code()).isEqualTo(LocationErrorCode.FEE_PAYER_NOT_AVAILABLE);
+              assertThat(refused.getMessage()).contains(reason);
+            });
+    assertThat(location.getFeePayer()).isEqualTo(FeePayer.CUSTOMER_PLATFORM_FEE);
+  }
+
+  private FeeChange withNotice(FeePayer payer) {
+    Location.SurchargeSetup setup = location.getSurchargeSetup();
+    return new FeeChange(
+        payer, setup.noticeCompletedOn().orElse(null), setup.costOfAcceptance().orElse(null));
   }
 
   @Test
@@ -300,7 +458,12 @@ class LocationFeesTest {
         locations,
         subscriptions,
         schedules,
-        new FeeProperties(optionThree),
+        new FeeProperties(
+            optionThree,
+            new FeeProperties.Surcharge(
+                new BigDecimal("0.03"),
+                Set.of("CT", "ME", "MA", "CO", "KS", "NY", "PR"),
+                Map.of("OK", new BigDecimal("0.02")))),
         events,
         audit,
         transactions,
