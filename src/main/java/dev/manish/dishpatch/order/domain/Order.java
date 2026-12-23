@@ -576,12 +576,13 @@ public class Order extends TenantOwnedEntity {
    *
    * @param amount what went back
    * @param units the units per line for an item refund; empty otherwise
-   * @param paidBackInFull whether the customer now has everything back
+   * @return whether the customer now has everything back: the settled refunds reach the order
+   *     total, which is also what marks the order refunded rather than partly refunded
    * @throws IllegalStateException if the order is not a paid online order, or the refund is more
    *     than is left
    * @throws IllegalArgumentException if a line is not on this order or has too few units left
    */
-  public void recordRefund(Money amount, Map<UUID, Integer> units, boolean paidBackInFull) {
+  public boolean recordRefund(Money amount, Map<UUID, Integer> units) {
     if (paymentMethod != PaymentMethod.ONLINE
         || (paymentStatus != PaymentStatus.PAID
             && paymentStatus != PaymentStatus.PARTIALLY_REFUNDED)) {
@@ -603,10 +604,9 @@ public class Order extends TenantOwnedEntity {
                 () -> new IllegalArgumentException("Line %s is not on the order".formatted(lineId)))
             .refund(count));
     refundedAmount = refunded.amount();
-    paymentStatus =
-        paidBackInFull || refunded.equals(getTotal())
-            ? PaymentStatus.REFUNDED
-            : PaymentStatus.PARTIALLY_REFUNDED;
+    boolean paidBackInFull = refunded.equals(getTotal());
+    paymentStatus = paidBackInFull ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+    return paidBackInFull;
   }
 
   /** Whether this is an online order whose money has not arrived (BR-023). */
