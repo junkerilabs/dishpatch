@@ -86,6 +86,28 @@ class PasswordE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void change_oldAccessTokenIsRefusedAtOnce() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    ApiSession laptop = signedUp(tenant, email);
+    ApiSession phone = browser(tenant);
+    String oldToken = phone.signIn(email, PASSWORD);
+    phone.get("/api/v1/me").expectStatus().isOk();
+
+    laptop
+        .post(
+            AUTH + "/password/change",
+            Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD))
+        .expectStatus()
+        .isOk();
+
+    // The phone's access token names the old token version (KAN-249).
+    phone.useAccessToken(oldToken);
+    phone.get("/api/v1/me").expectStatus().isUnauthorized();
+    laptop.get("/api/v1/me").expectStatus().isOk();
+  }
+
+  @Test
   void change_wrongCurrentPassword_isRefused() {
     ApiSession browser = signedUp(newTenant(), newEmail());
 

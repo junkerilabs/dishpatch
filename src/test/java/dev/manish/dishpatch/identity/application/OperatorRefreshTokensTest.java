@@ -32,11 +32,14 @@ class OperatorRefreshTokensTest {
           events,
           new OperatorSignInProperties(
               new SignInProperties.Lockout(3, Duration.ofMinutes(5), Duration.ofHours(24)),
-              Duration.ofHours(8)),
+              Duration.ofHours(8),
+              Duration.ofHours(12)),
           new SignInProperties(
               new SignInProperties.Lockout(5, Duration.ofMinutes(1), Duration.ofHours(1)),
               Duration.ofDays(30),
-              Duration.ofSeconds(10)),
+              Duration.ofSeconds(10),
+              Duration.ofDays(30),
+              Duration.ofDays(7)),
           Clock.fixed(NOW, ZoneOffset.UTC));
 
   @Test
@@ -48,12 +51,28 @@ class OperatorRefreshTokensTest {
   }
 
   @Test
+  void startSession_familyCapsAtTwelveHours() {
+    sessions.startSession(UUID.randomUUID());
+
+    ArgumentCaptor<OperatorRefreshToken> saved = ArgumentCaptor.captor();
+    verify(tokens).save(saved.capture());
+    assertThat(saved.getValue().getFamilyExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(12)));
+    assertThat(saved.getValue().getExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(8)));
+  }
+
+  @Test
   void reusedToken_endsTheSessionAndIsAuditedForTheOperator() {
     UUID operatorId = UUID.randomUUID();
     UUID familyId = UUID.randomUUID();
     OperatorRefreshToken used =
         new OperatorRefreshToken(
-            operatorId, familyId, TestData.hex(64), NOW.plusSeconds(60), true, NOW);
+            operatorId,
+            familyId,
+            TestData.hex(64),
+            NOW.plusSeconds(60),
+            NOW.plusSeconds(60),
+            true,
+            NOW);
     used.markUsed(NOW.minusSeconds(60));
     given(tokens.findLockedByTokenHash(any())).willReturn(Optional.of(used));
 
@@ -76,6 +95,7 @@ class OperatorRefreshTokensTest {
                     UUID.randomUUID(),
                     familyId,
                     TestData.hex(64),
+                    NOW.plusSeconds(60),
                     NOW.plusSeconds(60),
                     true,
                     NOW)));

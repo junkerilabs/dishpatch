@@ -163,11 +163,11 @@ class AuthorizationMatrixIT {
       union(EnumSet.of(Caller.ANONYMOUS, Caller.OPERATOR_PASSWORD_STEP), SIGNED_IN_OPERATORS);
 
   /**
-   * The operators' second sign-in step: open to an operator whose password was right, and to a
-   * fully signed-in one. Every other platform route needs both factors.
+   * The operators' second sign-in step: open only to an operator whose password was right
+   * (KAN-245). A fully signed-in operator is refused there, and every other platform route needs
+   * both factors.
    */
-  private static final Set<Caller> OPERATOR_SECOND_STEP =
-      union(EnumSet.of(Caller.OPERATOR_PASSWORD_STEP), SIGNED_IN_OPERATORS);
+  private static final Set<Caller> OPERATOR_SECOND_STEP = EnumSet.of(Caller.OPERATOR_PASSWORD_STEP);
 
   /** A coupon that passes validation. */
   private static final String SAMPLE_COUPON =
@@ -467,6 +467,39 @@ class AuthorizationMatrixIT {
               json("code", TestData.hex(10))),
           new Endpoint(
               HttpMethod.DELETE, "/api/v1/platform/operators/{operatorId}/totp", STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/me/recovery-codes",
+              OPERATORS,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/me/password",
+              OPERATORS,
+              json(
+                  "currentPassword",
+                  PASSWORD,
+                  "newPassword",
+                  PASSWORD,
+                  "code",
+                  TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/password-reset",
+              STEPPED_UP_ADMINS,
+              json("newPassword", PASSWORD)),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/disable",
+              STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/operators/{operatorId}/enable", STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/revoke-sessions",
+              STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/operators/{operatorId}/unlock", STEPPED_UP_ADMINS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
           new Endpoint(
@@ -709,6 +742,11 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/orders/{orderId}/status",
+              STAFF_AND_ABOVE,
+              "{\"status\":\"CONFIRMED\"}"),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/delivery-zones",
@@ -1288,7 +1326,8 @@ class AuthorizationMatrixIT {
               operatorToken(
                   OperatorRole.ADMIN, SecurityConfiguration.STEP_UP_WINDOW.toMinutes() + 1));
       case OPERATOR_PASSWORD_STEP ->
-          bearer(request, tokens.issueForOperatorPasswordStep(UUID.randomUUID()));
+          bearer(
+              request, tokens.issueForOperatorPasswordStep(UUID.randomUUID(), UUID.randomUUID()));
       case CUSTOMER ->
           bearer(
               request,

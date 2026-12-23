@@ -338,9 +338,10 @@ class PasswordResetIT {
     String accessToken = accessToken(login(password).andReturn());
     jdbc.sql("update users set status = 'DISABLED' where id = ?").param(user.getId()).update();
 
+    // The access token is refused at once, before the change is tried (KAN-249).
     change(accessToken, password, newPassword)
         .andExpect(status().isUnauthorized())
-        .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        .andExpect(jsonPath("$.code").value("ACCESS_TOKEN_OUTDATED"));
     jdbc.sql("update users set status = 'ACTIVE' where id = ?").param(user.getId()).update();
     login(password).andExpect(status().isOk());
   }

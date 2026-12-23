@@ -31,6 +31,8 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | A new email address is confirmed by a link, and the old address is told | `EmailChangeIT` | Met |
 | Disabled accounts can't sign in or use a token they still hold | `SignInIT.login_disabledUser_isRefused`, `ProfileIT.disabledAccount_cannotReadItsProfile` | Met |
 | Platform operators sign in with a second factor | `OperatorSignInIT`, `OperatorSignInE2eIT`, `AuthorizationMatrixIT` (KAN-199) | Met |
+| Spending an operator second-step credential and starting the session are atomic, recovery codes can be regenerated with a fresh code, and operator lifecycle controls (password change/reset, disable, revoke sessions, unlock) are audited and never bypass the second factor | `OperatorSignInIT.recover_completionRefused_*`, `OperatorSignInIT.regenerateRecoveryCodes_*`, `OperatorSignInIT.lifecycle_*`, `OperatorSignInIT.changeOwnPassword_*`, `OperatorSignInE2eIT` (KAN-247, KAN-248) | Met |
+| An operator password-step token belongs to one sign-in attempt, is spent once, expires in 2 minutes, and a full operator token cannot use the second-step endpoints; enrolment starts/restarts are audited, pending secrets expire and restarts are limited | `OperatorSignInIT.passwordStepToken_*`, `OperatorSignInIT.fullOperatorToken_*`, `OperatorSignInIT.enrolment_*`, `OperatorSignInE2eIT` (KAN-245, KAN-246) | Met |
 | Restaurant owners and staff can turn on a second factor | KAN-182 | After launch |
 
 ## Sessions and tokens
@@ -42,6 +44,8 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Refresh tokens are random, kept only as SHA-256 hashes, sent in an `HttpOnly` cookie, bound to one tenant and rotated on every use | `OpaqueTokensTest`, `RefreshTokensTest`, `SignInIT.refresh_rotatesTheRefreshToken`, `SignInIT.refresh_fromAnotherTenant_isRefused` | Met |
 | Reusing an old refresh token ends the whole session and is audited | `SignInIT.refresh_usedTokenAfterGrace_endsTheWholeSession`, `AuditLogIT.reusedRefreshToken_isRecorded` | Met |
 | A password or role change makes existing refresh tokens useless | `SignInIT.refresh_afterPasswordChange_isRefused`, `SignInIT.refresh_afterRoleChange_isRefused` | Met |
+| Demotion, disable and password change refuse already-issued access tokens at once, through the account token version named in each token | `SignInIT.accessToken_afterDemotion_isRefusedAtOnce`, `SignInIT.accessToken_afterDisable_isRefusedAtOnce`, `SignInIT.accessToken_afterPasswordChange_isRefusedAtOnce`, `PasswordE2eIT.change_oldAccessTokenIsRefusedAtOnce` (KAN-249) | Met |
+| Sliding refresh sessions have an absolute family cap (customer 30 days, staff 7 days, operator 12 hours) that active use cannot extend | `TokenFamiliesTest.rotate_activeUseCannotExtendTheFamilyPastItsAbsoluteCap`, `RefreshTokensTest.startSession_staffFamilyCapsAtSevenDaysAndCustomerAtThirty`, `OperatorRefreshTokensTest.startSession_familyCapsAtTwelveHours`, `SignInIT.refresh_familyPastItsAbsoluteCap_isRefused` (KAN-250) | Met |
 | Logout ends the session and clears the cookie, and logout-all ends every session | `SignInIT.logout_endsTheSessionAndClearsTheCookie`, `SignInIT.logoutAll_endsEverySessionOfTheUser`, `AccountE2eIT` | Met |
 | Cookie-carrying requests need the CSRF token | `SignInIT.login_withoutCsrfToken_isForbidden`, `SignInIT.refresh_withoutCsrfToken_isForbidden`, `CsrfCookieIT` | Met |
 | The server keeps no session | `SecurityConfiguration` (stateless session policy) | Met |

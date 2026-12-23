@@ -90,15 +90,24 @@ GitHub-hosted runners can't reach a host behind a home router, so each deploy ho
 GitHub Actions runner, which only makes outbound HTTPS connections to GitHub: no inbound port,
 SSH key or deploy secret is needed. The job pulls the image with the run's own short-lived token.
 
+Staging runs on the owner's Mac Studio (Dec 23), with OrbStack as its Docker engine, and its
+runner as a macOS runner. The production steps, once it has a host, are the same on Linux, with
+the Linux differences noted.
+
 Setting up the staging host, once:
 
-1. Install Docker Engine with the Compose plugin (v2.24 or later), `git` and `curl`.
-2. Create a user for the runner, for example `dishpatch`, and add it to the `docker` group. Docker
-   access is root access on that machine, so use a machine or VM that holds nothing else
-   important.
-3. Make the deploy directory, `/opt/dishpatch/`, owned by that user: the pipeline writes
-   `deploy/`, `docker/mosquitto/` and `.previous-deploy-files/` inside it. Copy
-   `deploy/.env.example` to `/opt/dishpatch/deploy/.env`, fill it in and `chmod 600` it. On staging set
+1. Install a Docker engine with the Compose plugin (v2.24 or later), plus `git` and `curl`
+   (macOS has both): OrbStack on the Mac, Docker Engine on Linux. The image is built for `linux/amd64`; on Apple silicon OrbStack runs it
+   through Rosetta, which is slower to start but needs no setting.
+2. Pick the account the runner runs as. On the staging Mac it is the owner's own login, because
+   OrbStack runs per user (owner's decision, 2026-12-23). Before production, move the runner to a
+   separate macOS user with its own OrbStack, so a workflow can't reach the owner's files. On Linux, create a user for it, for example `dishpatch`, and add it to the
+   `docker` group. Docker access is root access on that machine, so use a machine or account that
+   holds nothing else important.
+3. Make the deploy directory, owned by that account: `/Users/manish/dishpatch-staging` on the
+   staging Mac, `/opt/dishpatch/` by default on Linux. The pipeline writes `deploy/`,
+   `docker/mosquitto/` and `.previous-deploy-files/` inside it. Copy `deploy/.env.example` to
+   `deploy/.env` there, fill it in and `chmod 600` it. On staging set
    `COMPOSE_PROFILES=local-db,printing,mailpit` and send mail to Mailpit (see `.env.example`), so test
    orders never email anyone real, and give test restaurants no SMTP account of their own.
 4. The repository belongs to the `junkerilabs` organization, so the runner is registered in a
@@ -114,15 +123,20 @@ Setting up the staging host, once:
    GitHub's documentation doesn't say clearly which plans have the workflow access setting. If the
    group shows no "Selected workflows" choice, keep step 6 below as the only guard and tell the
    project owner before staging holds anything that matters.
-5. In the runner group, New runner, pick Linux x64 and follow GitHub's commands as that user. When
-   asked for labels, add `dishpatch-staging`. Install it as a service with
-   `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start`.
+5. In the runner group, New runner, pick the host's system (macOS ARM64 for the staging Mac,
+   Linux x64 for a Linux host) and follow GitHub's commands as that account. When asked for
+   labels, add `dishpatch-staging` (`dishpatch-production` on the production host); the deploy
+   jobs ask for that label and no operating system. Install it as a service: `./svc.sh install`
+   and `./svc.sh start` on the Mac, which runs it at login as the owner, or
+   `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start` on Linux.
 6. In the repository's Settings, Actions, General, set "Require approval for all external
    contributors" for workflows from forks. Approve a fork's workflows only after reading the pull
    request, and never one that changes `.github/` or names `self-hosted`.
 7. In the repository's Settings, Environments, create `staging` and `production`. On
    `production`, add yourself as a required reviewer and allow only the `main` branch.
-8. If the deploy directory isn't `/opt/dishpatch`, set the repository variable `DEPLOY_DIR`.
+8. If the deploy directory isn't `/opt/dishpatch`, set `DEPLOY_DIR` as a variable of that
+   host's environment, not of the repository, so the other environment keeps its own: on
+   `staging`, `/Users/manish/dishpatch-staging` for the staging Mac.
 
 No repository secrets are needed for deploys. The application's own secrets stay in the host's
 `.env`.
@@ -317,6 +331,13 @@ environment has its own accounts, certificate and data volume. To set it up on a
 2. Point a DNS name at the host for the broker, get a certificate for it, and put
    `fullchain.pem` and `privkey.pem` in `MQTT_CERT_DIR`, readable by uid 1883 only. Restart the
    broker after each renewal: `docker compose -f compose.yaml restart mosquitto`.
+
+   Staging uses a self-signed certificate for now (owner's decision, Dec 23), so the broker
+   starts and the stack runs. Real printers and the app don't trust it: the app's broker
+   connection keeps failing and retrying, which it logs, and printing on staging waits for a
+   real certificate. The app's health check doesn't depend
+   on the broker, so deploys still pass. To make one, valid for a year:
+   `openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$MQTT_HOST" -addext "subjectAltName=DNS:$MQTT_HOST" -keyout privkey.pem -out fullchain.pem`.
 3. In `deploy/.env`, add `printing` to `COMPOSE_PROFILES` (`COMPOSE_PROFILES=local-db,printing`
    on staging), and set `MQTT_HOST` to that name, the worker account, one
    `MQTT_PRINTER_ACCOUNTS` pair per printer, and `PRINTING_ENABLED=true`.
@@ -385,7 +406,7 @@ The hosting budget is under $50 a month for everything until there are paying cu
 
 | Item | Monthly cost |
 |---|---|
-| Staging: the owner's own Linux machine, with its own deploy runner | No added cost |
+| Staging: the owner's Mac Studio (OrbStack), with its own deploy runner | No added cost |
 | Production: DigitalOcean Basic Droplet, 4 GiB, 2 vCPU, 80 GiB disk | $24.00 (from launch) |
 | Production: DigitalOcean managed PostgreSQL, 1 GiB, 1 vCPU | $15.15 (from launch) |
 | GitHub Actions and the GitHub container registry | Free for this public repository |

@@ -81,6 +81,7 @@ public class SignInAccounts implements UserDetailsService, UserDetailsPasswordSe
         user.getStatus() == UserStatus.ACTIVE,
         user.isLockedAt(clock.instant()),
         user.getEmailVerifiedAt().isPresent(),
-        user.getRoles());
+        user.getRoles(),
+        user.getTokenVersion());
   }
 }

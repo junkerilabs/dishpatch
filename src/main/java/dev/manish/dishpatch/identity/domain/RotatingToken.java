@@ -29,6 +29,13 @@ public interface RotatingToken {
   Instant getExpiresAt();
 
   /**
+   * When the whole session family stops, however actively it refreshes (KAN-250).
+   *
+   * @return the family's absolute expiry time
+   */
+  Instant getFamilyExpiresAt();
+
+  /**
    * When it was exchanged for the next one.
    *
    * @return the time, or empty while unused

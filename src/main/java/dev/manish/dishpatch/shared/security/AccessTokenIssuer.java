@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.security;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -35,6 +37,13 @@ public final class AccessTokenIssuer {
 
   /** The claim that holds the caller's roles. */
   public static final String ROLES_CLAIM = "roles";
+
+  /**
+   * The claim that holds the account's token version (KAN-249): it rises on every role, status or
+   * password change, and a token naming an older version is refused at once instead of living out
+   * its lifetime.
+   */
+  public static final String TOKEN_VERSION_CLAIM = "tv";
 
   /**
    * The claim that lists how an operator proved who they are (RFC 8176 method names): the password
@@ -98,11 +107,40 @@ public final class AccessTokenIssuer {
       UUID tenantId,
       Collection<String> roles,
       boolean emailVerified) {
+    return issueTenantToken(audience, userId, tenantId, roles, Extras.tenant(emailVerified, null));
+  }
+
+  /**
+   * Issues a token for a customer or a member of staff, naming the account's token version so a
+   * later role, status or password change refuses it immediately (KAN-249).
+   *
+   * @param audience {@link TokenAudience#CUSTOMER} or {@link TokenAudience#STAFF}
+   * @param userId the signed-in user
+   * @param tenantId the tenant the user signed in to
+   * @param roles the user's roles in that tenant
+   * @param emailVerified whether the user proved they own their sign-in email
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   * @throws IllegalArgumentException if the audience is {@link TokenAudience#OPERATOR}
+   */
+  public IssuedAccessToken issueForTenant(
+      TokenAudience audience,
+      UUID userId,
+      UUID tenantId,
+      Collection<String> roles,
+      boolean emailVerified,
+      long tokenVersion) {
+    return issueTenantToken(
+        audience, userId, tenantId, roles, Extras.tenant(emailVerified, tokenVersion));
+  }
+
+  private IssuedAccessToken issueTenantToken(
+      TokenAudience audience, UUID userId, UUID tenantId, Collection<String> roles, Extras extras) {
     if (!audience.isTenantScoped()) {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), null, emailVerified);
+    return issue(audience, userId, tenantId, roles, List.of(), extras);
   }
 
   /**
@@ -134,8 +172,48 @@ public final class AccessTokenIssuer {
         null,
         roles,
         OPERATOR_FACTORS,
-        Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"),
-        null);
+        new Extras(Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"), null, null, null, null));
+  }
+
+  /**
+   * Issues a token for a platform operator who just entered an authenticator code, naming the
+   * account's token version so a later disable, role or password change refuses it at once
+   * (KAN-249).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, long tokenVersion) {
+    return issueForOperator(operatorId, roles, clock.instant(), tokenVersion);
+  }
+
+  /**
+   * Issues a token for a platform operator who entered an authenticator code at a given time, such
+   * as when their session started, naming the account's token version (KAN-242, KAN-249).
+   *
+   * @param operatorId the signed-in operator
+   * @param roles the operator's roles
+   * @param codeEnteredAt when the operator last entered an authenticator code
+   * @param tokenVersion the account's current token version
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperator(
+      UUID operatorId, Collection<String> roles, Instant codeEnteredAt, long tokenVersion) {
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        roles,
+        OPERATOR_FACTORS,
+        new Extras(
+            Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"),
+            null,
+            null,
+            tokenVersion,
+            null));
   }
 
   /**
@@ -144,10 +222,34 @@ public final class AccessTokenIssuer {
    * step's own endpoints.
    *
    * @param operatorId the operator whose password was right
+   * @param stepId the one sign-in attempt this token belongs to, named in its {@code jti} claim so
+   *     the attempt can be spent exactly once (KAN-245)
    * @return the signed token
    */
-  public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD), null, null);
+  public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId, UUID stepId) {
+    return issueForOperatorPasswordStep(
+        operatorId, stepId, properties.operatorPasswordStepTimeToLive());
+  }
+
+  /**
+   * Issues a password-step token that lasts as long as given, such as the one answered when
+   * authenticator set-up starts, which lives as long as the new secret can be confirmed (KAN-246).
+   *
+   * @param operatorId the operator whose password was right
+   * @param stepId the sign-in attempt the token belongs to, its {@code jti}
+   * @param timeToLive how long the token lasts
+   * @return the signed token
+   */
+  public IssuedAccessToken issueForOperatorPasswordStep(
+      UUID operatorId, UUID stepId, Duration timeToLive) {
+    Objects.requireNonNull(stepId, "stepId");
+    return issue(
+        TokenAudience.OPERATOR,
+        operatorId,
+        null,
+        List.of(),
+        List.of(AMR_PWD),
+        new Extras(null, stepId, Objects.requireNonNull(timeToLive, "timeToLive"), null, null));
   }
 
   /**
@@ -158,9 +260,7 @@ public final class AccessTokenIssuer {
    * @param tenantId the tenant, or {@code null} for an operator
    * @param roles the roles
    * @param factors how the caller proved who they are, or none for a tenant token
-   * @param codeEnteredAt when an operator last entered an authenticator code, or {@code null}
-   * @param emailVerified whether a tenant user proved they own their email, or {@code null} for an
-   *     operator
+   * @param extras the claims only some tokens carry
    * @return the signed token
    */
   private IssuedAccessToken issue(
@@ -169,11 +269,12 @@ public final class AccessTokenIssuer {
       UUID tenantId,
       Collection<String> roles,
       List<String> factors,
-      Instant codeEnteredAt,
-      Boolean emailVerified) {
+      Extras extras) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
-    Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
+    Instant expiresAt =
+        issuedAt.plus(
+            extras.timeToLive() == null ? properties.timeToLive(audience) : extras.timeToLive());
     JwtClaimsSet.Builder claims =
         JwtClaimsSet.builder()
             .issuer(audience.issuer(properties.issuer()))
@@ -188,11 +289,17 @@ public final class AccessTokenIssuer {
     if (!factors.isEmpty()) {
       claims.claim(FACTORS_CLAIM, factors);
     }
-    if (codeEnteredAt != null) {
-      claims.claim(AUTH_TIME_CLAIM, codeEnteredAt.getEpochSecond());
+    if (extras.codeEnteredAt() != null) {
+      claims.claim(AUTH_TIME_CLAIM, extras.codeEnteredAt().getEpochSecond());
     }
-    if (emailVerified != null) {
-      claims.claim(EMAIL_VERIFIED_CLAIM, emailVerified);
+    if (extras.stepId() != null) {
+      claims.id(extras.stepId().toString());
+    }
+    if (extras.tokenVersion() != null) {
+      claims.claim(TOKEN_VERSION_CLAIM, extras.tokenVersion());
+    }
+    if (extras.emailVerified() != null) {
+      claims.claim(EMAIL_VERIFIED_CLAIM, extras.emailVerified());
     }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =
@@ -201,5 +308,29 @@ public final class AccessTokenIssuer {
             .encode(JwtEncoderParameters.from(header, claims.build()))
             .getTokenValue();
     return new IssuedAccessToken(value, expiresAt);
+  }
+
+  /**
+   * The claims only some tokens carry.
+   *
+   * @param codeEnteredAt when an operator last entered an authenticator code (KAN-242)
+   * @param stepId the sign-in attempt a password-step token belongs to, its {@code jti} (KAN-245)
+   * @param timeToLive how long this token lasts, or {@code null} for the audience's lifetime
+   * @param tokenVersion the account's token version, rechecked on every request (KAN-249), or
+   *     {@code null} for a token that is not rechecked: the password step, which opens only the
+   *     second step and is checked there, and tokens tests issue directly
+   * @param emailVerified whether a tenant user proved they own their email (KAN-241), or {@code
+   *     null} for an operator
+   */
+  private record Extras(
+      @Nullable Instant codeEnteredAt,
+      @Nullable UUID stepId,
+      @Nullable Duration timeToLive,
+      @Nullable Long tokenVersion,
+      @Nullable Boolean emailVerified) {
+
+    static Extras tenant(boolean emailVerified, @Nullable Long tokenVersion) {
+      return new Extras(null, null, null, tokenVersion, emailVerified);
+    }
   }
 }

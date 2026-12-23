@@ -1,10 +1,13 @@
 package dev.manish.dishpatch.identity.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -35,6 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.password.CompromisedPasswordChecker;
@@ -497,12 +501,94 @@ class SignInIT {
     refresh(laptop.getResponse().getCookie(SignInController.REFRESH_COOKIE))
         .andExpect(status().isUnauthorized());
     refresh(phone).andExpect(status().isUnauthorized());
+    // The access token already issued stops working at once too, not at its expiry (KAN-249).
+    mvc.perform(
+            post("/api/v1/auth/logout-all")
+                .header("X-Tenant", slug)
+                .header("Authorization", "Bearer " + accessToken))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("ACCESS_TOKEN_OUTDATED"))
+        .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("invalid_token")));
   }
 
   @Test
   void logoutAll_withoutAccessToken_isUnauthorized() throws Exception {
     mvc.perform(post("/api/v1/auth/logout-all").header("X-Tenant", slug).with(csrf()))
         .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void accessToken_afterDemotion_isRefusedAtOnce() throws Exception {
+    User user = saveUser(email, Role.MANAGER);
+    String token = accessToken(login(email, password));
+    adminLocations(token).andExpect(status().isOk());
+
+    asTenant(() -> {
+      User stored = users.findWithRolesById(user.getId()).orElseThrow();
+      stored.changeStaffRole(Role.STAFF);
+      return users.save(stored);
+    });
+
+    // Not at expiry: the very next request with the old token is refused (KAN-249).
+    adminLocations(token).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void accessToken_afterDisable_isRefusedAtOnce() throws Exception {
+    User user = saveUser(email, Role.MANAGER);
+    String token = accessToken(login(email, password));
+    adminLocations(token).andExpect(status().isOk());
+
+    asTenant(() -> {
+      User stored = users.findById(user.getId()).orElseThrow();
+      stored.disable();
+      return users.save(stored);
+    });
+
+    adminLocations(token).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void accessToken_afterPasswordChange_isRefusedAtOnce() throws Exception {
+    User user = saveUser(email, Role.MANAGER);
+    String token = accessToken(login(email, password));
+    adminLocations(token).andExpect(status().isOk());
+
+    asTenant(() -> {
+      User stored = users.findById(user.getId()).orElseThrow();
+      stored.changePassword(passwordEncoder.encode(TestData.password()));
+      return users.save(stored);
+    });
+
+    adminLocations(token).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void refresh_familyPastItsAbsoluteCap_isRefused() throws Exception {
+    saveUser(email, Role.STAFF);
+    Cookie cookie = refreshCookie(login(email, password));
+    // The family cap is seven days for staff (KAN-250); move it into the past, as active
+    // refreshing up to the cap would find it.
+    jdbc.sql(
+            "update refresh_tokens set family_expires_at = now() - interval '1 second',"
+                + " expires_at = now() + interval '1 day' where tenant_id = ?")
+        .param(tenantId)
+        .update();
+
+    refresh(cookie).andExpect(status().isUnauthorized());
+  }
+
+  private String accessToken(ResultActions login) throws Exception {
+    return (String)
+        json.readValue(login.andReturn().getResponse().getContentAsString(), Map.class)
+            .get("accessToken");
+  }
+
+  private ResultActions adminLocations(String token) throws Exception {
+    return mvc.perform(
+        get("/api/v1/admin/locations")
+            .header("X-Tenant", slug)
+            .header("Authorization", "Bearer " + token));
   }
 
   private ResultActions refresh(Cookie cookie) throws Exception {

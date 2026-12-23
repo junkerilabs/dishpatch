@@ -5,6 +5,11 @@ An order's status changes only through `OrderStatuses` (KAN-98), which checks th
 history and publishes `OrderStatusChanged` in the same transaction. The golden scenarios in
 `src/test/resources/scenarios/order-states` pin every pair below.
 
+Staff move an order with `PATCH /api/v1/orders/{orderId}/status`, sending `{"status": ...,
+"reason": ...}` (the reason is optional and kept in the history) and the `ETag` from
+`GET /api/v1/orders/{orderId}` in `If-Match` (KAN-296). An order at a location the caller doesn't
+work at answers 404.
+
 Staff may skip steps forward but never move back, never use the other fulfillment type's statuses
 and never leave a final status. Every non-final status can be cancelled.
 

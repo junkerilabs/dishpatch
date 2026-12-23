@@ -55,6 +55,51 @@ class OperatorSignInE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void operator_regeneratesRecoveryCodesAndColleagueUnlocks() {
+    String email = TestData.email();
+    var saved =
+        operators.saveAndFlush(
+            new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.ADMIN));
+    ApiSession operator = browser(newTenant());
+    operator.signInAsOperator(email, PASSWORD);
+
+    // Regeneration needs a fresh code; a wrong one is refused (KAN-247).
+    operator
+        .post("/api/v1/platform/operators/me/recovery-codes", Map.of("code", "000000"))
+        .expectStatus()
+        .isEqualTo(422);
+    // Unlocking oneself is refused (KAN-248); a colleague unlocks.
+    operator
+        .post("/api/v1/platform/operators/%s/unlock".formatted(saved.getId()), null)
+        .expectStatus()
+        .isForbidden();
+    operator
+        .post("/api/v1/platform/operators/%s/revoke-sessions".formatted(saved.getId()), null)
+        .expectStatus()
+        .isNoContent();
+    // Ending the sessions refuses the access token at once (KAN-249) and the refresh token too.
+    operator.get("/api/v1/platform/plans").expectStatus().isUnauthorized();
+    operator.useAccessToken(null);
+    operator.post("/api/v1/platform/auth/refresh", null).expectStatus().isUnauthorized();
+  }
+
+  @Test
+  void passwordStepToken_worksOnceAndFullTokenCannotRestartEnrolment() {
+    String email = TestData.email();
+    operators.saveAndFlush(
+        new Operator(email, passwordEncoder.encode(PASSWORD), "Olga", OperatorRole.SUPPORT));
+    ApiSession operator = browser(newTenant());
+
+    operator.signInAsOperator(email, PASSWORD);
+    // A full operator token is refused on the second-step endpoints (KAN-245).
+    operator.post("/api/v1/platform/auth/totp/enrolment", null).expectStatus().isForbidden();
+    operator
+        .post("/api/v1/platform/auth/totp/verify", Map.of("code", "123456"))
+        .expectStatus()
+        .isForbidden();
+  }
+
+  @Test
   void passwordAlone_opensNoPlatformRoute() {
     String email = TestData.email();
     operators.saveAndFlush(

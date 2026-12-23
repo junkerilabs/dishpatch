@@ -342,7 +342,8 @@ class AccessTokenTest {
         customerKeys,
         List.of(STAFF_KEY),
         List.of(OPERATOR_KEY),
-        Duration.ofMinutes(5));
+        Duration.ofMinutes(5),
+        Duration.ofMinutes(2));
   }
 
   private static Clock at(Instant instant) {

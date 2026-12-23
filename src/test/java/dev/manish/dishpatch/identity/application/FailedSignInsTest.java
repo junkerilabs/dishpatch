@@ -39,7 +39,9 @@ class FailedSignInsTest {
       new SignInProperties(
           new SignInProperties.Lockout(5, Duration.ofMinutes(1), Duration.ofHours(1)),
           Duration.ofDays(30),
-          Duration.ofSeconds(10));
+          Duration.ofSeconds(10),
+          Duration.ofDays(30),
+          Duration.ofDays(7));
 
   private final SignInLockouts lockouts = mock();
   private final ApplicationEventPublisher events = mock();

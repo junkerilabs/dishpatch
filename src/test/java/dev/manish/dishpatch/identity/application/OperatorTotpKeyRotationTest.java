@@ -19,6 +19,8 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentReposit
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.support.ThrowawayKeysets;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -28,6 +30,9 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 /** Moving operators' authenticator secrets to the primary key after a key rotation. */
 class OperatorTotpKeyRotationTest {
+
+  private static final Instant NOW = Instant.now();
+  private static final Instant PENDING_UNTIL = NOW.plus(Duration.ofMinutes(10));
 
   private static final String SECRET = "JBSWY3DPEHPK3PXP";
 
@@ -46,8 +51,8 @@ class OperatorTotpKeyRotationTest {
     when(enrolments.findAll())
         .thenReturn(
             List.of(
-                new OperatorTotpEnrolment(onOldKey, oldCiphertext),
-                new OperatorTotpEnrolment(onNewKey, newCiphertext)));
+                new OperatorTotpEnrolment(onOldKey, oldCiphertext, PENDING_UNTIL, NOW),
+                new OperatorTotpEnrolment(onNewKey, newCiphertext, PENDING_UNTIL, NOW)));
     when(enrolments.reencrypt(any(), anyString(), anyString())).thenReturn(1);
 
     assertThat(authenticators(rotatedCipher).moveAllToPrimaryKey()).isEqualTo(1);
@@ -65,7 +70,8 @@ class OperatorTotpKeyRotationTest {
     when(enrolments.findAll())
         .thenReturn(
             List.of(
-                new OperatorTotpEnrolment(operator, oldCipher.encrypt(SECRET, context(operator)))));
+                new OperatorTotpEnrolment(
+                    operator, oldCipher.encrypt(SECRET, context(operator)), PENDING_UNTIL, NOW)));
     // The conditional update matched no row: the operator re-enrolled since it was read.
     when(enrolments.reencrypt(any(), anyString(), anyString())).thenReturn(0);
 
@@ -78,7 +84,8 @@ class OperatorTotpKeyRotationTest {
     when(enrolments.findAll())
         .thenReturn(
             List.of(
-                new OperatorTotpEnrolment(operator, oldCipher.encrypt(SECRET, context(operator)))));
+                new OperatorTotpEnrolment(
+                    operator, oldCipher.encrypt(SECRET, context(operator)), PENDING_UNTIL, NOW)));
 
     assertThat(authenticators(oldCipher).moveAllToPrimaryKey()).isZero();
     verify(enrolments, never()).reencrypt(any(), anyString(), anyString());

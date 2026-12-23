@@ -21,10 +21,49 @@ public final class SignInUser extends User {
   private final UUID id;
   private final UUID tenantId;
   private final boolean emailVerified;
+  private final long tokenVersion;
   private final EnumSet<Role> roles = EnumSet.noneOf(Role.class);
 
   /**
    * The account as loaded for one sign-in.
+   *
+   * @param id the user id
+   * @param tenantId the user's tenant
+   * @param email the normalized email
+   * @param passwordHash the encoded password
+   * @param enabled false when the account is disabled
+   * @param locked true while too many wrong passwords lock the account
+   * @param emailVerified true once the user proved they own the email
+   * @param roles the roles the user holds
+   * @param tokenVersion the account's token version, named in issued access tokens (KAN-249)
+   */
+  public SignInUser(
+      UUID id,
+      UUID tenantId,
+      String email,
+      String passwordHash,
+      boolean enabled,
+      boolean locked,
+      boolean emailVerified,
+      Set<Role> roles,
+      long tokenVersion) {
+    super(
+        email,
+        passwordHash,
+        enabled,
+        true,
+        true,
+        !locked,
+        roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role.name())).toList());
+    this.id = Objects.requireNonNull(id, "id");
+    this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
+    this.emailVerified = emailVerified;
+    this.tokenVersion = tokenVersion;
+    this.roles.addAll(roles);
+  }
+
+  /**
+   * The account, with token version zero.
    *
    * @param id the user id
    * @param tenantId the user's tenant
@@ -44,18 +83,16 @@ public final class SignInUser extends User {
       boolean locked,
       boolean emailVerified,
       Set<Role> roles) {
-    super(
-        email,
-        passwordHash,
-        enabled,
-        true,
-        true,
-        !locked,
-        roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role.name())).toList());
-    this.id = Objects.requireNonNull(id, "id");
-    this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
-    this.emailVerified = emailVerified;
-    this.roles.addAll(roles);
+    this(id, tenantId, email, passwordHash, enabled, locked, emailVerified, roles, 0);
+  }
+
+  /**
+   * The account's token version (KAN-249).
+   *
+   * @return the version issued access tokens name
+   */
+  public long getTokenVersion() {
+    return tokenVersion;
   }
 
   /**
