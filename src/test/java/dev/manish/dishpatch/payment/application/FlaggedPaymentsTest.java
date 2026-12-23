@@ -12,6 +12,7 @@ import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Clock;
@@ -82,7 +83,9 @@ class FlaggedPaymentsTest {
     when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
 
     assertThatThrownBy(() -> queue.resolve(payment.getId(), "Done", manager))
-        .isInstanceOf(DomainException.class);
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(PlatformErrorCode.NOT_FOUND));
     assertThat(payment.hasOpenFlag()).isTrue();
   }
 

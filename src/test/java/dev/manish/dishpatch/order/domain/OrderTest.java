@@ -15,6 +15,7 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.ServiceFees;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,34 @@ import org.springframework.test.util.ReflectionTestUtils;
 class OrderTest {
 
   private static final UUID LOCATION = UUID.randomUUID();
+
+  @Test
+  void deferSweepCheck_doublesTheWaitPerAttempt_upToTheCap_andSkipsDoNotCount() {
+    Order order =
+        Order.place(
+            OrderFixtures.guestPickup(
+                LOCATION, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-9"));
+    Instant now = Instant.parse("2027-01-01T00:00:00Z");
+    Duration base = Duration.ofMinutes(5);
+    Duration cap = Duration.ofHours(24);
+
+    assertThat(order.deferSweepCheck(now, base, cap, true)).isEqualTo(1);
+    assertThat(order.getSweepNextCheckAt()).contains(now.plus(base));
+    assertThat(order.deferSweepCheck(now, base, cap, true)).isEqualTo(2);
+    assertThat(order.getSweepNextCheckAt()).contains(now.plus(Duration.ofMinutes(10)));
+    assertThat(order.deferSweepCheck(now, base, cap, true)).isEqualTo(3);
+    assertThat(order.getSweepNextCheckAt()).contains(now.plus(Duration.ofMinutes(20)));
+
+    // A provider outage waits one base delay and keeps the count.
+    assertThat(order.deferSweepCheck(now, base, cap, false)).isEqualTo(3);
+    assertThat(order.getSweepNextCheckAt()).contains(now.plus(base));
+
+    for (int i = 0; i < 30; i++) {
+      order.deferSweepCheck(now, base, cap, true);
+    }
+    assertThat(order.getSweepAttempts()).isEqualTo(33);
+    assertThat(order.getSweepNextCheckAt()).contains(now.plus(cap));
+  }
 
   @Test
   void place_guestOrder_snapshotsEverythingAndStartsPending() {

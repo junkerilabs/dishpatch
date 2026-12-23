@@ -13,6 +13,7 @@ import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.shared.error.DomainException;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -59,7 +60,7 @@ public class AbandonedOrderSweep {
   private static final Logger LOG = LoggerFactory.getLogger(AbandonedOrderSweep.class);
 
   /** The longest a left order waits before the sweep checks it again (KAN-258). */
-  static final java.time.Duration MAX_DEFERRAL = java.time.Duration.ofHours(24);
+  static final Duration MAX_DEFERRAL = Duration.ofHours(24);
 
   /** Attempts after which a repeatedly left order is logged for staff. */
   static final int WARN_AFTER_ATTEMPTS = 5;
@@ -155,7 +156,7 @@ public class AbandonedOrderSweep {
         }
       }
       if (outcome == Outcome.LEFT || outcome == Outcome.SKIPPED) {
-        defer(order, now);
+        defer(order, now, outcome == Outcome.LEFT);
       }
       counts.merge(outcome, 1, Integer::sum);
       meters.counter(METER, "outcome", outcome.tag()).increment();
@@ -175,13 +176,17 @@ public class AbandonedOrderSweep {
     return Outcome.LEFT;
   }
 
-  /** Defers an order the sweep could not close, in its own transaction. */
-  private void defer(PayableOrder order, Instant now) {
+  /**
+   * Defers an order the sweep could not close, in its own transaction: with backoff when it was
+   * left, by one interval without counting an attempt when its provider did not answer.
+   */
+  private void defer(PayableOrder order, Instant now, boolean backoff) {
     Integer attempts;
     try {
       attempts =
           transactions.execute(status ->
-              orders.deferAbandonedCheck(order.id(), now, properties.interval(), MAX_DEFERRAL));
+              orders.deferAbandonedCheck(
+                  order.id(), now, properties.interval(), MAX_DEFERRAL, backoff));
     } catch (RuntimeException e) {
       // Deferring one order failing must not stop the batch either (KAN-258).
       LOG.atWarn()

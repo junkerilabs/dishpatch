@@ -22,6 +22,7 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -422,24 +423,30 @@ public class Order extends TenantOwnedEntity {
    *
    * @return the next check time
    */
-  public java.util.Optional<Instant> getSweepNextCheckAt() {
-    return java.util.Optional.ofNullable(sweepNextCheckAt);
+  public Optional<Instant> getSweepNextCheckAt() {
+    return Optional.ofNullable(sweepNextCheckAt);
   }
 
   /**
-   * Defers the next abandoned-order check with exponential backoff, so an order the sweep cannot
-   * close leaves the head of the batch and newer orders are reached (KAN-258).
+   * Defers the next abandoned-order check, so an order the sweep cannot close leaves the head of
+   * the batch and newer orders are reached (KAN-258). An order the sweep left backs off
+   * exponentially; one skipped only because its location's provider did not answer waits one base
+   * delay and keeps its attempt count, since nothing is wrong with the order itself.
    *
    * @param now the current time
    * @param baseDelay the first wait; each further attempt doubles it
    * @param maxDelay the longest wait
+   * @param backoff whether this counts as an attempt and backs off
    * @return the attempt count after this deferral
    */
-  public int deferSweepCheck(
-      Instant now, java.time.Duration baseDelay, java.time.Duration maxDelay) {
+  public int deferSweepCheck(Instant now, Duration baseDelay, Duration maxDelay, boolean backoff) {
+    if (!backoff) {
+      sweepNextCheckAt = now.plus(baseDelay);
+      return sweepAttempts;
+    }
     sweepAttempts++;
     long multiplier = 1L << Math.min(sweepAttempts - 1, 20);
-    java.time.Duration delay = baseDelay.multipliedBy(multiplier);
+    Duration delay = baseDelay.multipliedBy(multiplier);
     if (delay.compareTo(maxDelay) > 0) {
       delay = maxDelay;
     }

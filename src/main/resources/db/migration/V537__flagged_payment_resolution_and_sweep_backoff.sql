@@ -10,7 +10,8 @@ ALTER TABLE payments
                AND (flag_resolved_at IS NULL) = (flag_resolution IS NULL)
                AND (flag_resolved_at IS NULL OR flag_reason IS NOT NULL));
 
--- The flagged queue, oldest flag first, per tenant and location.
+-- The flagged queue, oldest flag first, per tenant. Only open flags are indexed, so the set is
+-- small and a manager's location filter runs over it without its own column.
 CREATE INDEX ix_payments_tenant_id_flagged_at
     ON payments (tenant_id, flagged_at)
     WHERE flag_reason IS NOT NULL AND flag_resolved_at IS NULL;

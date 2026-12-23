@@ -318,9 +318,28 @@ restaurant answers the dispute in its own Stripe Dashboard before the deadline S
 app doesn't follow the dispute after that yet (later dispute events are marked `IGNORED`), and no
 Dishpatch fee is taken on payments yet, so there is no fee to return.
 
+Managers and owners see open flags in the flagged-payments queue (`GET
+/api/v1/payments/flagged`, managers only for their own locations) and close one with `POST
+/api/v1/payments/{paymentId}/flag-resolution` and a short note of what they did (KAN-257). The
+audit log records `PAYMENT_FLAG_RESOLVED` with who resolved it. The same report arriving again does
+not reopen a resolved flag; a new reason does.
+
 ```sql
-SELECT id, order_id, amount, flag_reason, flagged_at FROM payments
-WHERE flagged_at IS NOT NULL ORDER BY flagged_at DESC;
+SELECT id, order_id, amount, flag_reason, flagged_at, flag_resolved_at FROM payments
+WHERE flag_reason IS NOT NULL AND flag_resolved_at IS NULL ORDER BY flagged_at;
+```
+
+### An abandoned order keeps being left
+
+The abandoned-order sweep leaves an order it can't close safely, for example a succeeded payment
+that never marked the order paid, and checks it again later with backoff: 5 minutes, then doubling
+up to 24 hours (KAN-258). After 5 tries it logs `Abandoned order repeatedly left by the sweep` at
+WARN with the order and location. Look at the order's payment in the restaurant's Stripe Dashboard
+and settle or refund it there; a webhook or staff then moves the order on.
+
+```sql
+SELECT id, location_id, status, sweep_attempts, sweep_next_check_at FROM orders
+WHERE sweep_attempts >= 5 ORDER BY sweep_attempts DESC;
 ```
 
 ### Change a location's fee payer

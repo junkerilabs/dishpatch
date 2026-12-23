@@ -1,10 +1,10 @@
 package dev.manish.dishpatch.payment.application;
 
-import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Clock;
@@ -70,7 +70,7 @@ public class FlaggedPayments {
    * @param resolution what staff did
    * @param staff who is resolving
    * @return the payment as resolved
-   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND} when the payment is not the
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the payment is not the
    *     caller's to see, or has no open flag
    */
   @Transactional
@@ -81,7 +81,7 @@ public class FlaggedPayments {
             .filter(found -> staff.worksAt(found.getLocationId()))
             .filter(Payment::hasOpenFlag)
             .orElseThrow(
-                () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such payment."));
+                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such payment."));
     payment.resolveFlag(resolution, staff.userId(), clock.instant());
     payments.saveAndFlush(payment);
     events.publishEvent(

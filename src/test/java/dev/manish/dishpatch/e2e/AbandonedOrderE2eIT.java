@@ -191,9 +191,23 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
                 .single())
         .isTrue();
 
-    // Not due again at the same instant, so it cannot fill the next batch (KAN-258).
+    // Not due again at the same instant, so it cannot fill the next batch (KAN-258): the due
+    // query skips it before the batch limit, and a newer abandoned order is reached instead.
+    UUID newer =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-2"));
+    jdbc.sql("update orders set placed_at = ? where id = ?")
+        .params(Timestamp.from(now.minus(Duration.ofHours(12).plusMinutes(1))), newer)
+        .update();
     var second = TwoTenants.as(tenant, () -> sweep.sweep(now));
-    assertThat(second).isEmpty();
+    assertThat(second).containsExactly(Map.entry(AbandonedOrderSweep.Outcome.CANCELLED, 1));
+    assertThat(
+            jdbc.sql("select status from orders where id = ?")
+                .param(newer)
+                .query(String.class)
+                .single())
+        .isEqualTo("CANCELLED");
   }
 
   private long paidEvents(UUID order) {

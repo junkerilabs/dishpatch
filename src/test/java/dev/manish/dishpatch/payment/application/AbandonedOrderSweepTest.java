@@ -213,13 +213,19 @@ class AbandonedOrderSweepTest {
 
     verify(stripe, never()).retrieve(location, intentId(second));
     assertThat(count("skipped")).isEqualTo(2);
+    // Skipped orders wait one interval without counting an attempt: nothing is wrong with them.
+    for (PayableOrder skipped : List.of(first, second)) {
+      verify(orders)
+          .deferAbandonedCheck(
+              skipped.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, false);
+    }
   }
 
   @Test
   void aBatchOfStuckOrders_isDeferred_soNewerOrdersAreReachedNextRun() {
     // More stuck orders than one batch (50): each is left and deferred (KAN-258), so the next
     // run's due list no longer starts with them and a newer order is processed.
-    List<PayableOrder> stuck = new java.util.ArrayList<>();
+    List<PayableOrder> stuck = new ArrayList<>();
     for (int i = 0; i < 50; i++) {
       PayableOrder order = due(location);
       stored(order, PaymentStatus.SUCCEEDED);
@@ -229,7 +235,7 @@ class AbandonedOrderSweepTest {
     for (PayableOrder order : stuck) {
       verify(orders)
           .deferAbandonedCheck(
-              order.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL);
+              order.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true);
     }
 
     queue.clear();
@@ -252,7 +258,7 @@ class AbandonedOrderSweepTest {
     // The failing order is put back with backoff, not left at the head of the next batch.
     verify(orders)
         .deferAbandonedCheck(
-            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL);
+            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true);
   }
 
   @Test
@@ -267,7 +273,7 @@ class AbandonedOrderSweepTest {
         .containsExactlyInAnyOrderEntriesOf(Map.of(Outcome.LEFT, 1, Outcome.CANCELLED, 1));
     verify(orders)
         .deferAbandonedCheck(
-            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL);
+            broken.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true);
   }
 
   @Test
@@ -276,7 +282,7 @@ class AbandonedOrderSweepTest {
     PayableOrder fine = due(location);
     stored(stuck, PaymentStatus.SUCCEEDED);
     when(orders.deferAbandonedCheck(
-            stuck.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL))
+            stuck.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, true))
         .thenThrow(new IllegalStateException("database down"));
     when(orders.cancelUnpaid(fine.id(), AbandonedOrderSweep.NEVER_PAID)).thenReturn(true);
 

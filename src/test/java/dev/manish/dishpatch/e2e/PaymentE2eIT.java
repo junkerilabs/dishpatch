@@ -17,6 +17,7 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -324,6 +325,31 @@ class PaymentE2eIT extends ApiE2eTest {
         .value(reason -> assertThat((String) reason).contains("amount paid differs"));
     ana.get("/api/v1/payments/flagged").expectStatus().isForbidden();
 
+    // Managers see only their own locations' flags (KAN-257): one at another location of the same
+    // restaurant gets an empty queue and a 404, one at this location sees the flag.
+    UUID elsewhere = stripeAccounts.saveLocation(tenant);
+    ApiSession farManager = manager(tenant, jdbc, elsewhere);
+    farManager
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(0);
+    farManager
+        .post(
+            "/api/v1/payments/%s/flag-resolution".formatted(paymentId),
+            Map.of("resolution", "Not my location"))
+        .expectStatus()
+        .isNotFound();
+    manager(tenant, jdbc, location)
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content[0].paymentId")
+        .isEqualTo(paymentId);
+
     // Another restaurant's owner sees neither the queue entry nor the payment (cross-tenant),
     // while the flag is still open, so the 404 is the tenant boundary, not the resolution.
     Tenant other = newTenant();
@@ -358,6 +384,15 @@ class PaymentE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.content.length()")
         .isEqualTo(0);
+  }
+
+  private ApiSession manager(Tenant tenant, JdbcClient jdbc, UUID location) {
+    String email = newEmail();
+    UUID id = saveUser(tenant, email, Role.MANAGER).getId();
+    TestStaff.assign(jdbc, tenant.getId(), id, location);
+    ApiSession session = browser(tenant);
+    session.signIn(email, PASSWORD);
+    return session;
   }
 
   @Test

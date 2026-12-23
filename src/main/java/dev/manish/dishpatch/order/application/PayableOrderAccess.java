@@ -15,6 +15,7 @@ import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
@@ -87,13 +88,13 @@ class PayableOrderAccess implements PayableOrders {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public int deferAbandonedCheck(
-      UUID orderId, Instant now, java.time.Duration baseDelay, java.time.Duration maxDelay) {
+      UUID orderId, Instant now, Duration baseDelay, Duration maxDelay, boolean backoff) {
     Order order =
         orders
             .findById(orderId)
             .orElseThrow(
                 () -> new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order"));
-    int attempts = order.deferSweepCheck(now, baseDelay, maxDelay);
+    int attempts = order.deferSweepCheck(now, baseDelay, maxDelay, backoff);
     orders.saveAndFlush(order);
     return attempts;
   }

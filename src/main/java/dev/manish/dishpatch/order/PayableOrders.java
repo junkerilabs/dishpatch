@@ -2,6 +2,7 @@ package dev.manish.dishpatch.order;
 
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -74,17 +75,19 @@ public interface PayableOrders {
   List<PayableOrder> awaitingPaymentSince(Instant placedBefore, Instant now, int limit);
 
   /**
-   * Defers the next abandoned-order check of an order the sweep left, with exponential backoff
-   * (KAN-258), so stuck orders do not fill every batch. Runs in the caller's transaction.
+   * Defers the next abandoned-order check of an order the sweep left or skipped (KAN-258), so stuck
+   * orders do not fill every batch. Runs in the caller's transaction.
    *
    * @param orderId the order
    * @param now the current time
    * @param baseDelay the first wait
    * @param maxDelay the longest wait
+   * @param backoff whether the sweep left the order (counts and backs off) or only skipped it
+   *     because its location's provider did not answer (waits one base delay)
    * @return how many times the sweep has now left this order
    */
   int deferAbandonedCheck(
-      UUID orderId, Instant now, java.time.Duration baseDelay, java.time.Duration maxDelay);
+      UUID orderId, Instant now, Duration baseDelay, Duration maxDelay, boolean backoff);
 
   /**
    * Cancels an online order whose payment never arrived, through the order state machine, with the
