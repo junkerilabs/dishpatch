@@ -93,12 +93,15 @@ services:
       PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:?Set PASSWORD_RESET_URL in deploy/.env}
       INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
       EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
+      GUEST_ORDER_URL: ${GUEST_ORDER_URL:?Set GUEST_ORDER_URL in deploy/.env}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
       # Optional providers: without them, address lookups and image uploads answer 503.
       GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
       GOOGLE_MAPS_BROWSER_KEY: ${GOOGLE_MAPS_BROWSER_KEY:-}
       CLOUDINARY_URL: ${CLOUDINARY_URL:-}
+      # Only the seed profile reads it, and that profile refuses to run in production.
+      DISHPATCH_SEED_PASSWORD: ${DISHPATCH_SEED_PASSWORD:-}
       # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are
       # encrypted with. Mail needs MAIL_STARTTLS or MAIL_IMPLICIT_TLS: the app refuses to start
       # with both off, except for staging's Mailpit (KAN-270).
