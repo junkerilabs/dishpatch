@@ -3,11 +3,20 @@ package dev.manish.dishpatch.payment.application;
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.RefundSucceeded;
+import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
+import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees;
+import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees.FeeReturn;
+import dev.manish.dishpatch.pricing.RefundableOrder;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import java.math.BigDecimal;
+import java.util.Currency;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
  * The one place the provider's word on a refund changes the refund and its order (KAN-118).
  * Stripe's answer to the send and its webhooks both come here, in any order and any number of
  * times: the refund only moves on from pending once, so the order records the money exactly once. A
- * full refund gives the order's coupon use back (BR-014).
+ * full refund gives the order's coupon use back (BR-014). A refund made in the restaurant's Stripe
+ * Dashboard is recorded the first time Stripe reports it, matched by Stripe's refund id, and then
+ * settles like any other (KAN-224).
  */
 @Service
 public class RefundSettlement {
@@ -28,6 +39,8 @@ public class RefundSettlement {
   private static final String TARGET = "refund";
 
   private final RefundRepository refunds;
+  private final PaymentRepository payments;
+  private final StripeApplicationFees fees;
   private final PayableOrders orders;
   private final CouponUsage coupons;
   private final ApplicationEventPublisher events;
@@ -36,16 +49,22 @@ public class RefundSettlement {
    * Creates the service.
    *
    * @param refunds reads and saves refunds
+   * @param payments finds the payment a Stripe Dashboard refund gave back
+   * @param fees returns the Dishpatch fee's share of a Stripe Dashboard refund
    * @param orders records refunds on orders
    * @param coupons gives coupon uses back
    * @param events publishes audit and refund events
    */
   RefundSettlement(
       RefundRepository refunds,
+      PaymentRepository payments,
+      StripeApplicationFees fees,
       PayableOrders orders,
       CouponUsage coupons,
       ApplicationEventPublisher events) {
     this.refunds = refunds;
+    this.payments = payments;
+    this.fees = fees;
     this.orders = orders;
     this.coupons = coupons;
     this.events = events;
@@ -65,6 +84,9 @@ public class RefundSettlement {
             .flatMap(refunds::findById)
             .or(() -> refunds.findByExternalId(reported.externalId()));
     if (stored.isEmpty()) {
+      stored = madeInStripe(reported);
+    }
+    if (stored.isEmpty()) {
       LOG.info("No refund is stored for provider refund {}", reported.externalId());
       return Outcome.UNKNOWN;
     }
@@ -78,6 +100,52 @@ public class RefundSettlement {
         };
     refunds.saveAndFlush(refund);
     return outcome;
+  }
+
+  /**
+   * Records a refund made in the restaurant's Stripe Dashboard (KAN-224) the first time Stripe
+   * reports it as succeeded, and returns the Dishpatch fee's share of it, since Stripe does not.
+   * Only a refund of a payment stored here, with what it gave back, is recorded. A pending refund
+   * waits for Stripe's next report, so no fee goes back for a refund that may still fail.
+   */
+  private Optional<Refund> madeInStripe(ReportedRefund reported) {
+    if (reported.refundId().isPresent()
+        || reported.charged().isEmpty()
+        || reported.status() != RefundStatus.SUCCEEDED) {
+      return Optional.empty();
+    }
+    ReportedRefund.Charged charged = reported.charged().get();
+    Optional<Payment> payment = payments.findByExternalId(charged.paymentIntentId());
+    if (payment.isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<RefundableOrder> refundable = orders.refundable(payment.get().getOrderId());
+    if (refundable.isEmpty()) {
+      LOG.warn(
+          "Provider refund {} is for payment {}, whose order can't be refunded here",
+          reported.externalId(),
+          payment.get().getId());
+      return Optional.empty();
+    }
+    RefundableOrder order = refundable.get();
+    boolean inFull = !order.total().isGreaterThan(order.refunded().plus(charged.amount()));
+    Refund refund =
+        Refund.madeInStripe(payment.get(), charged.amount(), inFull, reported.externalId());
+    FeeReturn returned =
+        fees.returnShare(
+            charged.chargeId(),
+            reported.externalId(),
+            ReportedPayment.minorUnits(charged.amount()),
+            ReportedPayment.minorUnits(payment.get().getAmount()));
+    Currency currency = charged.amount().currency();
+    refund.recordFeeReturn(
+        new Money(
+            BigDecimal.valueOf(returned.amountMinor(), currency.getDefaultFractionDigits()),
+            currency),
+        returned.refundId());
+    refunds.saveAndFlush(refund);
+    audit("REFUND_MADE_IN_STRIPE", AuditEvent.Outcome.SUCCESS, refund);
+    return Optional.of(refund);
   }
 
   private Outcome succeed(Refund refund) {
@@ -122,7 +190,7 @@ public class RefundSettlement {
 
   /** What the provider's word did. */
   public enum Outcome {
-    /** No refund is stored for it, such as one made in Stripe's dashboard. */
+    /** No refund is stored for it and none could be recorded, such as one of another payment. */
     UNKNOWN,
     /** It repeated what was known, or the refund is still pending. */
     UNCHANGED,
