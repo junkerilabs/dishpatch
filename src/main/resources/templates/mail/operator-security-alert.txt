@@ -1,0 +1,9 @@
+Hi [(${name})],
+
+Platform operator [(${operatorName})] ([(${operatorEmail})]) [(${event})].
+
+When: [(${at})]. Done by: [(${actor})].
+
+If this wasn't expected, reset that operator's authenticator and check the platform audit log.
+
+[(${brandName})]
