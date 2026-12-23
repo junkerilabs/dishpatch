@@ -19,7 +19,8 @@ The frontend is hosted separately on Vercel.
 staging (see "Deploy runner"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
-  running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
+  running the API and worker roles in one process. Limited to 512 MB and half a CPU (`APP_CPUS`
+  raises it; staging uses 2), non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
 - **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
   all: only the app container can reach it. Data lives in a named Docker volume. Runs only where
@@ -391,6 +392,23 @@ The app reaches the broker by `MQTT_HOST` inside the host (a network alias), so 
 connection checks the same certificate the printers see. Monitoring and alerts (KAN-169) and the
 runbook for restarts, adding a printer and rotating credentials (KAN-203) come with those
 stories.
+
+### Private CA for the staging broker
+
+Staging's broker can use a certificate from a private CA, for example one made for the test
+printers on the home network. The app then has to trust that CA, or its MQTT connection fails the
+TLS check. The app uses the JVM's own truststore, and a custom one replaces the default, so the
+truststore must keep the JDK's CAs and add the private one:
+
+1. `scripts/make-truststore.sh ca.pem /opt/dishpatch/truststore` (needs only Docker) writes
+   `truststore.p12` there, with the JDK's CAs and `ca.pem`. Run it again when the CA changes.
+2. In `deploy/.env`, set `APP_TRUST_DIR=/opt/dishpatch/truststore` and
+   `APP_JDK_JAVA_OPTIONS="-Djavax.net.ssl.trustStore=/etc/dishpatch/truststore/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"`.
+   The password is the JDK's own, for a file of public certificates only. These options are read
+   next to the image's `JAVA_TOOL_OPTIONS`, so its memory settings still apply.
+3. `docker compose -f compose.yaml up -d app`, then set `PRINTING_ENABLED=true`.
+
+Production uses a certificate from a public CA and leaves both settings out.
 
 ### Plain port for printers without TLS
 

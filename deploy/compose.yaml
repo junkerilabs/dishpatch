@@ -131,6 +131,10 @@ services:
       MQTT_TLS: ${MQTT_TLS:-true}
       MQTT_WORKER_USERNAME: ${MQTT_WORKER_USERNAME:-}
       MQTT_WORKER_PASSWORD: ${MQTT_WORKER_PASSWORD:-}
+      # Extra JVM options, empty by default. Staging sets the truststore that holds its private MQTT
+      # CA here (docs/operations/environments.md, "Private CA for the staging broker"). They are
+      # read in addition to the image's JAVA_TOOL_OPTIONS, so its memory settings still apply.
+      JDK_JAVA_OPTIONS: ${APP_JDK_JAVA_OPTIONS:-}
     # Published on the host's loopback interface only. The host's TLS reverse proxy forwards the
     # API's domain to this port; nothing else reaches the application directly.
     ports:
@@ -141,13 +145,17 @@ services:
     mem_limit: ${APP_MEMORY_LIMIT:-512m}
     memswap_limit: ${APP_MEMORY_LIMIT:-512m}
     mem_reservation: ${APP_MEMORY_RESERVATION:-512m}
-    cpus: 0.5
+    # Half a CPU by default, the size the image was checked against; staging may set APP_CPUS higher
+    # so the first start, with its migrations, fits the health check's window.
+    cpus: ${APP_CPUS:-0.5}
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       # The managed cluster's CA certificate (ca-certificate.crt), which DATABASE_URL names.
       - ${DATABASE_CA_DIR:-./postgres/ca}:/etc/dishpatch/database-ca:ro
+      # The truststore of a private CA (truststore.p12), only where APP_JDK_JAVA_OPTIONS names it.
+      - ${APP_TRUST_DIR:-./truststore}:/etc/dishpatch/truststore:ro
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     # The image has no shell or HTTP client, so a small JVM calls the readiness endpoint
