@@ -40,6 +40,9 @@ public enum CouponErrorCode implements ErrorCode {
   COUPON_NO_ELIGIBLE_ITEMS(
       HttpStatus.UNPROCESSABLE_CONTENT, "Coupon does not apply to these items"),
 
+  /** The coupon takes nothing off this order, so using it would only spend a use (BR-024). */
+  COUPON_NO_DISCOUNT(HttpStatus.UNPROCESSABLE_CONTENT, "Coupon takes nothing off this order"),
+
   /**
    * Coupon terms that do not fit the coupon's type, or amounts, dates or limits that make no sense.
    * Not a reason to refuse an order: it comes from creating or changing a coupon.

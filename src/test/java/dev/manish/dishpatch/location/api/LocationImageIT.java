@@ -222,7 +222,9 @@ class LocationImageIT {
   private ResultActions as(String role, UUID userId, MockHttpServletRequestBuilder request)
       throws Exception {
     String token =
-        tokens.issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role)).value();
+        tokens
+            .issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role), true)
+            .value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

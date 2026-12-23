@@ -11,6 +11,7 @@ import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +52,7 @@ class OperatorSetupIT {
   @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   // The real command would stop the application once it ran.
   @MockitoBean private OperatorSetupCommand command;
@@ -69,7 +71,8 @@ class OperatorSetupIT {
   @AfterEach
   void removeOperators() {
     if (!created.isEmpty()) {
-      JdbcClient.create(dataSource)
+      schemaOwner
+          .jdbc()
           .sql("delete from platform_operators where id in (:ids)")
           .param("ids", created)
           .update();
@@ -105,7 +108,7 @@ class OperatorSetupIT {
   @Test
   void create_firstOperator_needsNoForce() {
     // Operators left by other tests would make this not the first.
-    JdbcClient.create(dataSource).sql("delete from platform_operators").update();
+    schemaOwner.jdbc().sql("delete from platform_operators").update();
 
     assertThat(create(TestData.email(), false).getId()).isNotNull();
   }

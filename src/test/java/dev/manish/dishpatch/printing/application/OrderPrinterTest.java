@@ -30,8 +30,10 @@ import dev.manish.dishpatch.printing.domain.PrinterRole;
 import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
+import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -44,6 +46,10 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -65,6 +71,21 @@ class OrderPrinterTest {
   private static final UUID STAFF = UUID.randomUUID();
   private static final String TASK_ID = "task-1";
 
+  /** Broker settings: a printer silent for 90 seconds counts as offline. */
+  private static final PrintingSettings PRINTING =
+      new PrintingSettings(
+          true,
+          "localhost",
+          1883,
+          false,
+          "worker",
+          TestData.password(),
+          "PrintSuccess",
+          "heartbeat",
+          Duration.ofSeconds(1),
+          1,
+          Duration.ofSeconds(90));
+
   private final OrderLookup orders = mock(OrderLookup.class);
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final PrintSettings settings = mock(PrintSettings.class);
@@ -80,6 +101,7 @@ class OrderPrinterTest {
           printers,
           jobs,
           brokers,
+          PRINTING,
           Clock.fixed(NOW, ZoneOffset.UTC),
           mock(PlatformTransactionManager.class),
           CODES);
@@ -107,7 +129,7 @@ class OrderPrinterTest {
     given(brokers.forLocation(LOCATION)).willReturn(Optional.empty());
     given(locations.find(LOCATION)).willReturn(Optional.of(location("Suite 2")));
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(jobs, never()).save(any());
   }
@@ -117,7 +139,7 @@ class OrderPrinterTest {
     given(brokers.forLocation(LOCATION)).willReturn(Optional.of(broker));
     given(locations.find(LOCATION)).willReturn(Optional.empty());
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, never()).print(anyString(), anyString(), any());
   }
@@ -126,13 +148,14 @@ class OrderPrinterTest {
   void run_automatic_printsEachDocumentOnItsOwnPrintersWithTheSettingsCopies() {
     ready(options(2, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, times(3)).print(anyString(), anyString(), any());
     List<PrintJob> saved = savedJobs(3);
+    // The two printers print at the same time, so only each printer's own order is fixed.
     assertThat(saved)
         .extracting(PrintJob::getPrinterName, PrintJob::getDocument)
-        .containsExactly(
+        .containsExactlyInAnyOrder(
             tuple("Kitchen", PrintDocument.KITCHEN_TICKET),
             tuple("Kitchen", PrintDocument.KITCHEN_TICKET),
             tuple("Counter", PrintDocument.CUSTOMER_RECEIPT));
@@ -147,9 +170,9 @@ class OrderPrinterTest {
   @Test
   void run_automaticAgain_afterEveryCopyFinished_printsNothing() {
     ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, times(2)).print(anyString(), anyString(), any());
   }
@@ -161,13 +184,13 @@ class OrderPrinterTest {
         .willReturn(PrintOutcome.PRINTED)
         .willThrow(new IllegalStateException("worker stopped"));
 
-    assertThatThrownBy(() -> printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER)))
+    assertThatThrownBy(() -> printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW)))
         .isInstanceOf(IllegalStateException.class);
     // The printer printed the cut-off copy before the worker stopped, so it discards it now.
     willReturn(PrintOutcome.DISCARDED, PrintOutcome.PRINTED)
         .given(broker)
         .print(anyString(), anyString(), any());
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     ArgumentCaptor<String> tickets = ArgumentCaptor.forClass(String.class);
     verify(broker, times(4)).print(anyString(), tickets.capture(), any());
@@ -185,7 +208,7 @@ class OrderPrinterTest {
     ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
     given(orders.find(ORDER)).willReturn(Optional.of(order(400)));
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     ArgumentCaptor<String> tickets = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<byte[]> parts = ArgumentCaptor.forClass(byte[].class);
@@ -208,7 +231,7 @@ class OrderPrinterTest {
     ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
     given(orders.find(ORDER)).willReturn(Optional.empty());
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, never()).print(anyString(), anyString(), any());
   }
@@ -217,7 +240,7 @@ class OrderPrinterTest {
   void run_automatic_withEveryDocumentTurnedOff_printsNothing() {
     ready(options(0, 0), List.of(counter), PrintOutcome.PRINTED);
 
-    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER));
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
 
     verify(broker, never()).print(anyString(), anyString(), any());
   }
@@ -226,7 +249,8 @@ class OrderPrinterTest {
   void run_reprint_printsOneCopyAndUsesAnyPrinterWhenNoneHasTheRole() {
     ready(options(0, 3), List.of(kitchen), PrintOutcome.TIMED_OUT);
 
-    printer.run(TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF));
+    printer.run(
+        TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
 
     PrintJob job = savedJobs(1).getFirst();
     assertThat(job.getPrinterName()).isEqualTo("Kitchen");
@@ -241,7 +265,8 @@ class OrderPrinterTest {
     ready(options(0, 1), List.of(counter), PrintOutcome.PRINTED);
     given(locations.find(LOCATION)).willReturn(Optional.of(location("")));
 
-    printer.run(TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF));
+    printer.run(
+        TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
 
     String printed = printedText();
     assertThat(printed)
@@ -255,7 +280,7 @@ class OrderPrinterTest {
     UUID printerId = UUID.randomUUID();
     given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
 
-    printer.run(TASK_ID, PrintTask.test(LOCATION, printerId, STAFF));
+    printer.run(TASK_ID, PrintTask.test(LOCATION, printerId, STAFF, NOW));
 
     PrintJob job = savedJobs(1).getFirst();
     assertThat(job.getDocument()).isEqualTo(PrintDocument.TEST_PAGE);
@@ -270,7 +295,7 @@ class OrderPrinterTest {
     UUID printerId = UUID.randomUUID();
     given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.empty());
 
-    printer.run(TASK_ID, PrintTask.test(LOCATION, printerId, STAFF));
+    printer.run(TASK_ID, PrintTask.test(LOCATION, printerId, STAFF, NOW));
 
     verify(broker, never()).print(anyString(), anyString(), any());
   }
@@ -282,7 +307,7 @@ class OrderPrinterTest {
     Printer unclaimed = new Printer(LOCATION, "new-1", "New", PrinterRole.RECEIPT);
     given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(unclaimed));
 
-    printer.run(TASK_ID, PrintTask.test(LOCATION, printerId, STAFF));
+    printer.run(TASK_ID, PrintTask.test(LOCATION, printerId, STAFF, NOW));
 
     verify(broker, never()).print(anyString(), anyString(), any());
   }
@@ -294,7 +319,7 @@ class OrderPrinterTest {
     Printer unclaimed = new Printer(LOCATION, "new-1", "New", PrinterRole.RECEIPT);
     given(printers.lockByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(unclaimed));
 
-    printer.run(TASK_ID, PrintTask.claimCode(LOCATION, printerId, STAFF));
+    printer.run(TASK_ID, PrintTask.claimCode(LOCATION, printerId, STAFF, NOW));
 
     verify(broker).print(eq("Prnnew-1"), anyString(), any());
     verify(printers).saveAndFlush(unclaimed);
@@ -316,10 +341,216 @@ class OrderPrinterTest {
     UUID printerId = UUID.randomUUID();
     given(printers.lockByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
 
-    printer.run(TASK_ID, PrintTask.claimCode(LOCATION, printerId, STAFF));
+    printer.run(TASK_ID, PrintTask.claimCode(LOCATION, printerId, STAFF, NOW));
 
     verify(broker, never()).print(anyString(), anyString(), any());
     verify(printers, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void run_automatic_afterWaitingTooLong_recordsEveryCopyAsExpired_andSendsNothing() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    Instant asked = NOW.minus(OrderPrinter.ORDER_TASK_MAX_AGE).minusSeconds(1);
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, asked));
+
+    verify(broker, never()).print(anyString(), anyString(), any());
+    assertThat(savedJobs(2))
+        .extracting(job -> job.getOutcome().orElseThrow())
+        .containsOnly(PrintOutcome.EXPIRED);
+  }
+
+  @Test
+  void run_automatic_justInsideTheLimit_stillPrints() {
+    ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
+    Instant asked = NOW.minus(OrderPrinter.ORDER_TASK_MAX_AGE);
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, asked));
+
+    assertThat(savedJobs(1).getFirst().getOutcome()).contains(PrintOutcome.PRINTED);
+  }
+
+  @Test
+  void run_expiredTask_retried_keepsTheCopiesAlreadyRecorded() {
+    ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+    Instant asked = NOW.minus(OrderPrinter.ORDER_TASK_MAX_AGE).minusSeconds(1);
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, asked));
+
+    assertThat(savedJobs(1).getFirst().getOutcome()).contains(PrintOutcome.PRINTED);
+  }
+
+  @Test
+  void run_testPage_afterFiveMinutes_isRecordedAsExpired() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+    UUID printerId = UUID.randomUUID();
+    given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
+    Instant asked = NOW.minus(OrderPrinter.PRINTER_TASK_MAX_AGE).minusSeconds(1);
+
+    printer.run(TASK_ID, PrintTask.test(LOCATION, printerId, STAFF, asked));
+
+    verify(broker, never()).print(anyString(), anyString(), any());
+    PrintJob job = savedJobs(1).getFirst();
+    assertThat(job.getDocument()).isEqualTo(PrintDocument.TEST_PAGE);
+    assertThat(job.getOutcome()).contains(PrintOutcome.EXPIRED);
+  }
+
+  @Test
+  void run_claimCode_afterFiveMinutes_printsNothingAndSavesNoCode() {
+    ready(options(1, 1), List.of(), PrintOutcome.PRINTED);
+    UUID printerId = UUID.randomUUID();
+    Instant asked = NOW.minus(OrderPrinter.PRINTER_TASK_MAX_AGE).minusSeconds(1);
+
+    printer.run(TASK_ID, PrintTask.claimCode(LOCATION, printerId, STAFF, asked));
+
+    verify(broker, never()).print(anyString(), anyString(), any());
+    verify(printers, never()).lockByIdAndLocationId(any(), any());
+    verify(jobs, never()).save(any());
+  }
+
+  @Test
+  void run_taskStoredWithoutRequestTime_stillPrints() {
+    ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
+    PrintTask stored =
+        new PrintTask(
+            PrintReason.AUTOMATIC, LOCATION, ORDER, null, null, null, UUID.randomUUID(), "", null);
+
+    printer.run(TASK_ID, stored);
+
+    assertThat(savedJobs(1).getFirst().getOutcome()).contains(PrintOutcome.PRINTED);
+  }
+
+  @Test
+  void run_automatic_forOrderCancelledWhileWaiting_printsNothing() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+    given(orders.find(ORDER)).willReturn(Optional.of(order(0, OrderStatus.CANCELLED)));
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    verify(broker, never()).print(anyString(), anyString(), any());
+    verify(jobs, never()).save(any());
+  }
+
+  @Test
+  void run_reprint_forFinishedOrder_stillPrints() {
+    ready(options(0, 1), List.of(counter), PrintOutcome.PRINTED);
+    given(orders.find(ORDER)).willReturn(Optional.of(order(0, OrderStatus.DELIVERED)));
+
+    printer.run(
+        TASK_ID, PrintTask.reprint(LOCATION, ORDER, PrintDocument.CUSTOMER_RECEIPT, STAFF, NOW));
+
+    assertThat(savedJobs(1).getFirst().getOutcome()).contains(PrintOutcome.PRINTED);
+  }
+
+  @Test
+  void run_onePrinter_getsTheKitchenTicketBeforeTheReceipt() {
+    ready(options(2, 1), List.of(counter), PrintOutcome.PRINTED);
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    assertThat(savedJobs(3))
+        .extracting(PrintJob::getDocument)
+        .containsExactly(
+            PrintDocument.KITCHEN_TICKET,
+            PrintDocument.KITCHEN_TICKET,
+            PrintDocument.CUSTOMER_RECEIPT);
+  }
+
+  @Test
+  void run_printerKnownToBeOffline_isRecordedNotReceived_withoutWaitingOnIt() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    ReflectionTestUtils.setField(kitchen, "lastSeenAt", NOW.minus(Duration.ofMinutes(10)));
+    ReflectionTestUtils.setField(counter, "lastSeenAt", NOW.minusSeconds(10));
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    verify(broker, never()).print(eq(kitchen.commandTopic()), anyString(), any());
+    verify(broker).print(eq(counter.commandTopic()), anyString(), any());
+    assertThat(savedJobs(2))
+        .extracting(PrintJob::getPrinterName, job -> job.getOutcome().orElseThrow())
+        .containsExactlyInAnyOrder(
+            tuple("Kitchen", PrintOutcome.NOT_RECEIVED), tuple("Counter", PrintOutcome.PRINTED));
+  }
+
+  @Test
+  void run_slowPrinter_doesNotHoldUpAnotherPrinter() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    CountDownLatch counterPrinted = new CountDownLatch(1);
+    // The kitchen printer answers only once the counter printer has printed. Sent one after the
+    // other, kitchen first, the kitchen send would wait out this bound and time out; sent at the
+    // same time, it returns as soon as the counter's send starts.
+    given(broker.print(eq(kitchen.commandTopic()), anyString(), any()))
+        .willAnswer(call ->
+            counterPrinted.await(30, TimeUnit.SECONDS)
+                ? PrintOutcome.PRINTED
+                : PrintOutcome.TIMED_OUT);
+    given(broker.print(eq(counter.commandTopic()), anyString(), any()))
+        .willAnswer(call -> {
+          counterPrinted.countDown();
+          return PrintOutcome.PRINTED;
+        });
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    assertThat(savedJobs(2))
+        .extracting(job -> job.getOutcome().orElseThrow())
+        .containsOnly(PrintOutcome.PRINTED);
+  }
+
+  @Test
+  void run_eachPrinterThread_carriesTheTasksTenant() {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    UUID bound = TenantContext.require();
+    List<Optional<UUID>> seen = new CopyOnWriteArrayList<>();
+    given(broker.print(anyString(), anyString(), any()))
+        .willAnswer(call -> {
+          seen.add(TenantContext.current());
+          return PrintOutcome.PRINTED;
+        });
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    assertThat(seen).hasSize(2).containsOnly(Optional.of(bound));
+  }
+
+  @Test
+  void run_interruptedWhileSending_failsTheTask_andLeavesTheCopyForTheRetry() throws Exception {
+    ready(options(1, 1), List.of(kitchen, counter), PrintOutcome.PRINTED);
+    CountDownLatch sending = new CountDownLatch(2);
+    // Waits until interrupted, then returns with the flag set, as the real broker's wait does.
+    given(broker.print(anyString(), anyString(), any()))
+        .willAnswer(call -> {
+          sending.countDown();
+          try {
+            new CountDownLatch(1).await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          return PrintOutcome.NOT_RECEIVED;
+        });
+    UUID tenantId = TenantContext.require();
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    Thread run =
+        Thread.ofVirtual()
+            .start(() -> {
+              try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+                printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+              } catch (RuntimeException e) {
+                failure.set(e);
+              }
+            });
+    // Generous bounds: they only stop a broken build from hanging, never time a correct one.
+    assertThat(sending.await(30, TimeUnit.SECONDS)).isTrue();
+
+    run.interrupt();
+    run.join(Duration.ofSeconds(30));
+
+    assertThat(run.isAlive()).isFalse();
+    assertThat(failure.get())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("interrupted");
+    assertThat(SavedPrintJobs.saved(jobs)).noneMatch(PrintJob::isFinished);
   }
 
   private void ready(PrintOptions options, List<Printer> available, PrintOutcome outcome) {
@@ -369,8 +600,12 @@ class OrderPrinterTest {
     return order(0);
   }
 
-  /** The order, with this many extra items on it, for orders too long for one print job. */
   private static OrderView order(int extraItems) {
+    return order(extraItems, OrderStatus.CONFIRMED);
+  }
+
+  /** The order, with this many extra items on it, for orders too long for one print job. */
+  private static OrderView order(int extraItems, OrderStatus status) {
     List<OrderView.Line> lines = new ArrayList<>();
     lines.add(
         new OrderView.Line(
@@ -389,7 +624,7 @@ class OrderPrinterTest {
         ORDER,
         LOCATION,
         "DT-1042",
-        OrderStatus.CONFIRMED,
+        status,
         NOW,
         Optional.empty(),
         Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),
@@ -399,6 +634,8 @@ class OrderPrinterTest {
             money("13.50"),
             money("0.00"),
             money("1.35"),
+            money("0.00"),
+            money("0.00"),
             money("0.00"),
             money("0.00"),
             money("0.00"),

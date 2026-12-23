@@ -43,6 +43,10 @@ public class CouponReservations implements CouponUsage {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void reserve(UUID couponId, UUID orderId, Optional<UUID> customerId, Money discount) {
+    // Defence in depth behind CouponRules: a zero discount never spends a use (BR-024).
+    if (discount.amount().signum() == 0) {
+      throw refused(CouponErrorCode.COUPON_NO_DISCOUNT);
+    }
     if (!uses.take(couponId)) {
       throw refused(CouponErrorCode.COUPON_NOT_VALID);
     }

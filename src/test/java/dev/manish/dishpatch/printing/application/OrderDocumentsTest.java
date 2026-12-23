@@ -69,10 +69,12 @@ class OrderDocumentsTest {
                 new BigDecimal("33.00"),
                 new BigDecimal("0.00"),
                 new BigDecimal("1.00"),
+                new BigDecimal("1.00"),
+                new BigDecimal("0.50"),
                 new BigDecimal("2.72"),
                 new BigDecimal("3.30"),
                 new BigDecimal("4.00"),
-                new BigDecimal("37.42"),
+                new BigDecimal("38.92"),
                 new BigDecimal("0.00")));
   }
 
@@ -172,9 +174,11 @@ class OrderDocumentsTest {
             money("3.30"),
             money("2.72"),
             money("1.00"),
+            money("1.00"),
+            money("0.50"),
             money("0.00"),
             money("4.00"),
-            money("37.42"),
+            money("38.92"),
             refunded),
         payment,
         "Ring the bell");

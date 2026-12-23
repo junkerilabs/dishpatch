@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import jakarta.persistence.EntityManager;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +38,7 @@ class TenantIsolationIT {
   @Autowired private EntityManager entityManager;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private JdbcClient jdbc;
   private UUID pasta;
@@ -51,7 +53,7 @@ class TenantIsolationIT {
 
   @AfterEach
   void tearDown() {
-    jdbc.sql("delete from tenants where slug in ('iso-pasta', 'iso-tacos')").update();
+    schemaOwner.jdbc().sql("delete from tenants where slug in ('iso-pasta', 'iso-tacos')").update();
   }
 
   private UUID saveAs(UUID tenantId, String name) {

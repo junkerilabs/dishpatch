@@ -18,7 +18,8 @@ import java.util.UUID;
 
 /**
  * One attempt to collect an order's total through the location's payment provider (KAN-111). The
- * amount is copied from the order when the attempt starts and never changes.
+ * amount is copied from the order when the attempt starts, and changes only when a credit card
+ * surcharge is charged just before the payment is confirmed (KAN-238).
  */
 @Entity
 @Table(name = "payments")
@@ -53,11 +54,28 @@ public class Payment extends TenantOwnedEntity {
   @Column(nullable = false)
   private PaymentStatus status;
 
-  @Column(nullable = false, updatable = false)
+  // Changes only when a credit card surcharge is charged before confirmation (KAN-238).
+  @Column(nullable = false)
   private BigDecimal amount;
 
   @Column(nullable = false, updatable = false)
   private String currency;
+
+  @Column(nullable = false, updatable = false)
+  private BigDecimal applicationFee;
+
+  private String applicationFeeId;
+
+  @Column(nullable = false, updatable = false)
+  private BigDecimal estimatedProcessingFee;
+
+  private String chargeId;
+
+  private String balanceTransactionId;
+
+  private BigDecimal actualProcessingFee;
+
+  private BigDecimal processingFeeDifference;
 
   private String flagReason;
 
@@ -74,7 +92,9 @@ public class Payment extends TenantOwnedEntity {
       int attempt,
       String externalId,
       PaymentStatus status,
-      Money amount) {
+      Money amount,
+      Money applicationFee,
+      Money estimatedProcessingFee) {
     if (attempt < 1) {
       throw new IllegalArgumentException("Attempts count from 1");
     }
@@ -86,6 +106,15 @@ public class Payment extends TenantOwnedEntity {
     this.status = Objects.requireNonNull(status, "status");
     this.amount = amount.amount();
     this.currency = amount.currency().getCurrencyCode();
+    if (!applicationFee.currency().equals(amount.currency()) || applicationFee.isNegative()) {
+      throw new IllegalArgumentException("The application fee is in the payment's currency");
+    }
+    this.applicationFee = applicationFee.amount();
+    if (!estimatedProcessingFee.currency().equals(amount.currency())
+        || estimatedProcessingFee.isNegative()) {
+      throw new IllegalArgumentException("The estimated fee is in the payment's currency");
+    }
+    this.estimatedProcessingFee = estimatedProcessingFee.amount();
   }
 
   /**
@@ -106,7 +135,182 @@ public class Payment extends TenantOwnedEntity {
       String intentId,
       PaymentStatus status,
       Money amount) {
-    return new Payment(orderId, locationId, attempt, intentId, status, amount);
+    Money zero = Money.zero(amount.currency());
+    return stripe(orderId, locationId, attempt, intentId, status, amount, zero, zero);
+  }
+
+  /**
+   * Records a Stripe PaymentIntent created for an order with Dishpatch's application fee (KAN-222).
+   *
+   * @param orderId the order
+   * @param locationId the order's location
+   * @param attempt which attempt this is, from 1
+   * @param intentId the PaymentIntent id
+   * @param status the PaymentIntent's status
+   * @param amount the amount it collects
+   * @param applicationFee the application fee it sends Dishpatch; zero for none
+   * @param estimatedProcessingFee the processor's fee the order's snapshot estimated (KAN-225)
+   * @return the payment, not yet saved
+   */
+  public static Payment stripe(
+      UUID orderId,
+      UUID locationId,
+      int attempt,
+      String intentId,
+      PaymentStatus status,
+      Money amount,
+      Money applicationFee,
+      Money estimatedProcessingFee) {
+    return new Payment(
+        orderId,
+        locationId,
+        attempt,
+        intentId,
+        status,
+        amount,
+        applicationFee,
+        estimatedProcessingFee);
+  }
+
+  /**
+   * Notes Stripe's id for the payment's charge (KAN-225). A repeat changes nothing.
+   *
+   * @param id the charge's id, such as {@code ch_123}
+   * @return true if the id was new
+   * @throws IllegalStateException if the payment already has another charge
+   */
+  public boolean recordCharge(String id) {
+    Objects.requireNonNull(id, "id");
+    if (id.equals(chargeId)) {
+      return false;
+    }
+    if (chargeId != null) {
+      throw new IllegalStateException("The payment already has charge %s".formatted(chargeId));
+    }
+    chargeId = id;
+    return true;
+  }
+
+  /**
+   * Records what the processor really charged for the payment (KAN-225), from the charge's balance
+   * transaction, and its difference from the order's estimate. It is recorded once.
+   *
+   * @param transactionId the balance transaction's id, such as {@code txn_123}
+   * @param actual the processor's own fee, without Dishpatch's application fee
+   * @return true if nothing was recorded before
+   */
+  public boolean recordProcessingFee(String transactionId, Money actual) {
+    Objects.requireNonNull(transactionId, "transactionId");
+    if (balanceTransactionId != null) {
+      return false;
+    }
+    if (!actual.currency().getCurrencyCode().equals(currency) || actual.isNegative()) {
+      throw new IllegalArgumentException("The processing fee is in the payment's currency");
+    }
+    balanceTransactionId = transactionId;
+    actualProcessingFee = actual.amount();
+    processingFeeDifference = actual.amount().subtract(estimatedProcessingFee);
+    return true;
+  }
+
+  /**
+   * Stripe's id for the payment's charge.
+   *
+   * @return such as {@code ch_123}, or empty until Stripe reports it
+   */
+  public Optional<String> getChargeId() {
+    return Optional.ofNullable(chargeId);
+  }
+
+  /**
+   * What the processor really charged for the payment.
+   *
+   * @return the fee, or empty until Stripe reports the charge's balance transaction
+   */
+  public Optional<Money> getActualProcessingFee() {
+    return Optional.ofNullable(actualProcessingFee).map(fee -> new Money(fee, currencyUnit()));
+  }
+
+  /**
+   * How much more the processor charged than the order's estimate; negative when it charged less.
+   *
+   * @return the difference, or empty until the actual fee is known
+   */
+  public Optional<BigDecimal> getProcessingFeeDifference() {
+    return Optional.ofNullable(processingFeeDifference);
+  }
+
+  /**
+   * The processor's fee the order's snapshot estimated.
+   *
+   * @return the estimate
+   */
+  public Money getEstimatedProcessingFee() {
+    return new Money(estimatedProcessingFee, currencyUnit());
+  }
+
+  private Currency currencyUnit() {
+    return Currency.getInstance(currency);
+  }
+
+  /**
+   * Notes Stripe's id for the application fee once Stripe created it with the charge. A repeat
+   * changes nothing. Stripe is the record of which fee it created, so the id is kept even on a
+   * payment that sent none; refusing it would only make Stripe retry the event.
+   *
+   * @param feeId the application fee's id, such as {@code fee_123}
+   * @return true if the id was new
+   * @throws IllegalStateException if the payment already has another id
+   */
+  public boolean recordApplicationFeeId(String feeId) {
+    Objects.requireNonNull(feeId, "feeId");
+    if (feeId.equals(applicationFeeId)) {
+      return false;
+    }
+    if (applicationFeeId != null) {
+      throw new IllegalStateException(
+          "The payment already has application fee %s".formatted(applicationFeeId));
+    }
+    applicationFeeId = feeId;
+    return true;
+  }
+
+  /**
+   * The application fee the payment sends Dishpatch.
+   *
+   * @return the fee; zero when there is none
+   */
+  public Money getApplicationFee() {
+    return new Money(applicationFee, Currency.getInstance(currency));
+  }
+
+  /**
+   * Stripe's id for the application fee.
+   *
+   * @return such as {@code fee_123}, or empty until Stripe reports it
+   */
+  public Optional<String> getApplicationFeeId() {
+    return Optional.ofNullable(applicationFeeId);
+  }
+
+  /**
+   * Collects a new amount, the order's total once the paying card's surcharge is known (KAN-238).
+   * Only an attempt still waiting for its card can change.
+   *
+   * @param latest the order's total
+   * @throws IllegalStateException if the attempt is no longer waiting for a card, or the currency
+   *     differs
+   */
+  public void reprice(Money latest) {
+    Objects.requireNonNull(latest, "latest");
+    if (!latest.currency().getCurrencyCode().equals(currency)) {
+      throw new IllegalStateException("A payment keeps its currency");
+    }
+    if (status != PaymentStatus.REQUIRES_PAYMENT_METHOD
+        && status != PaymentStatus.REQUIRES_CONFIRMATION) {
+      throw new IllegalStateException("Only a payment waiting for its card can change its amount");
+    }
+    amount = latest.amount();
   }
 
   /**

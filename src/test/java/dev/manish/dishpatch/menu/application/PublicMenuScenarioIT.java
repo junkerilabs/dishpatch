@@ -15,6 +15,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuItemLocationOverrideReposito
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.ScenarioColumns;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -29,7 +30,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
@@ -37,7 +37,6 @@ import org.junit.jupiter.params.provider.CsvFileSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -59,7 +58,7 @@ class PublicMenuScenarioIT {
   @Autowired private LocationRepository locations;
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
-  @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private Clock clock;
 
   private TwoTenants tenants;
@@ -69,14 +68,15 @@ class PublicMenuScenarioIT {
     if (tenants == null) {
       return;
     }
-    JdbcClient jdbc = JdbcClient.create(dataSource);
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+      schemaOwner
+          .jdbc()
+          .sql("delete from %s where tenant_id in (:ids)".formatted(table))
           .param("ids", ids)
           .update();
     }
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @ParameterizedTest(name = "{0}")

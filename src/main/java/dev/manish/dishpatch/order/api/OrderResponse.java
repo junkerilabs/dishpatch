@@ -5,6 +5,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.StatusChange;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -29,6 +30,8 @@ import java.util.function.Function;
  * @param payment where its payment stands
  * @param specialInstructions the customer's note for the order; empty for none
  * @param history its status changes, oldest first
+ * @param guestToken only on a guest's newly placed order: the token of the order's link, to start
+ *     its card payment and open it later (KAN-208, KAN-229); absent otherwise
  */
 public record OrderResponse(
     UUID id,
@@ -44,7 +47,12 @@ public record OrderResponse(
     OrderTotals totals,
     OrderView.Payment payment,
     String specialInstructions,
-    List<OrderHistoryEntry> history) {
+    List<OrderHistoryEntry> history,
+    @Schema(
+            description =
+                "Only on a guest's newly placed order: the token of the order's link, to start its"
+                    + " card payment and open it later")
+        String guestToken) {
 
   static OrderResponse of(Detail detail) {
     return build(detail, OrderHistoryEntry::of);
@@ -78,7 +86,39 @@ public record OrderResponse(
         OrderTotals.of(order.totals()),
         order.payment(),
         order.specialInstructions(),
-        detail.history().stream().map(entry).toList());
+        detail.history().stream().map(entry).toList(),
+        null);
+  }
+
+  /**
+   * The same order with the token of its link, for the guest who just placed it.
+   *
+   * @param token the link's token
+   * @return the response with the token
+   */
+  OrderResponse withGuestToken(String token) {
+    return new OrderResponse(
+        id,
+        locationId,
+        orderNumber,
+        status,
+        fulfillment,
+        placedAt,
+        customerId,
+        guest,
+        deliveryAddress,
+        lines,
+        totals,
+        payment,
+        specialInstructions,
+        history,
+        token);
+  }
+
+  /** Leaves the guest's contact details and link token out of logs. */
+  @Override
+  public String toString() {
+    return "OrderResponse[id=%s, orderNumber=%s, status=%s]".formatted(id, orderNumber, status);
   }
 
   /**
@@ -175,7 +215,10 @@ public record OrderResponse(
    * @param subtotal the lines before discounts
    * @param discount what the coupon and the loyalty reward or points took off
    * @param tax the tax
-   * @param serviceFee the location's service fee
+   * @param restaurantFee the location's own fee, shown as "Restaurant fee"
+   * @param serviceFee the Dishpatch fee the customer pays, shown as "Service fee"; zero when there
+   *     is none
+   * @param creditCardSurcharge the credit card surcharge, its own line; zero when there is none
    * @param deliveryFee the delivery fee
    * @param tip the tip
    * @param total what the customer pays
@@ -186,7 +229,9 @@ public record OrderResponse(
       BigDecimal subtotal,
       BigDecimal discount,
       BigDecimal tax,
+      BigDecimal restaurantFee,
       BigDecimal serviceFee,
+      BigDecimal creditCardSurcharge,
       BigDecimal deliveryFee,
       BigDecimal tip,
       BigDecimal total,
@@ -198,7 +243,9 @@ public record OrderResponse(
           totals.subtotal().amount(),
           totals.discount().amount(),
           totals.tax().amount(),
+          totals.restaurantFee().amount(),
           totals.serviceFee().amount(),
+          totals.creditCardSurcharge().amount(),
           totals.deliveryFee().amount(),
           totals.tip().amount(),
           totals.total().amount(),

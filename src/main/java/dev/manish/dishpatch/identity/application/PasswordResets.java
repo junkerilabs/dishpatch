@@ -1,9 +1,12 @@
 package dev.manish.dishpatch.identity.application;
 
 import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
+import dev.manish.dishpatch.identity.domain.PasswordResetEmailRequest;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetEmailRequestRepository;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -24,8 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Asking never tells the caller whether the email has an account. A link is single-use, works
  * for {@link PasswordResetProperties#tokenTimeToLive()}, and one account gets at most {@link
- * PasswordResetProperties#maxEmailsPerHour()} of them an hour. A reset ends every session of the
- * user and clears any sign-in lock; {@link AccountEmails} confirms it by email.
+ * PasswordResetProperties#maxEmailsPerHour()} of them an hour. The cap is reserved in the request
+ * transaction, under the user's row lock (KAN-251), so concurrent requests cannot all pass it while
+ * the email tasks are still queued. A reset ends every session of the user and clears any sign-in
+ * lock; {@link AccountEmails} confirms it by email.
  */
 public class PasswordResets {
 
@@ -34,6 +39,7 @@ public class PasswordResets {
 
   private final UserRepository users;
   private final PasswordResetTokenRepository tokens;
+  private final PasswordResetEmailRequestRepository requests;
   private final AccountEmails emails;
   private final PasswordPolicy passwordPolicy;
   private final PasswordEncoder passwordEncoder;
@@ -46,6 +52,7 @@ public class PasswordResets {
    *
    * @param users the user table
    * @param tokens the reset token table
+   * @param requests accepted reset email requests, for the hourly cap
    * @param emails schedules the reset email
    * @param passwordPolicy the rules a new password must meet
    * @param passwordEncoder hashes the new password
@@ -57,6 +64,7 @@ public class PasswordResets {
   public PasswordResets(
       UserRepository users,
       PasswordResetTokenRepository tokens,
+      PasswordResetEmailRequestRepository requests,
       AccountEmails emails,
       PasswordPolicy passwordPolicy,
       PasswordEncoder passwordEncoder,
@@ -65,6 +73,7 @@ public class PasswordResets {
       Clock clock) {
     this.users = users;
     this.tokens = tokens;
+    this.requests = requests;
     this.emails = emails;
     this.passwordPolicy = passwordPolicy;
     this.passwordEncoder = passwordEncoder;
@@ -85,9 +94,13 @@ public class PasswordResets {
     users
         .findByEmail(User.normalizeEmail(email))
         .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+        // The user's row lock serializes requests for one account, and the reservation row is
+        // written before the email is scheduled, so the cap holds under concurrency (KAN-251).
+        .filter(user -> users.lockById(user.getId()).isPresent())
+        .filter(user -> users.findByIdAndStatus(user.getId(), UserStatus.ACTIVE).isPresent())
         .ifPresent(user -> {
           long recent =
-              tokens.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(EMAIL_WINDOW));
+              requests.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(EMAIL_WINDOW));
           if (recent >= properties.maxEmailsPerHour()) {
             LOG.atWarn()
                 .setMessage("Password reset email skipped: hourly limit reached")
@@ -95,6 +108,7 @@ public class PasswordResets {
                 .log();
             return;
           }
+          requests.save(new PasswordResetEmailRequest(user.getId()));
           emails.scheduleReset(user.getId(), now);
           LOG.atInfo()
               .setMessage("Password reset requested")
@@ -142,7 +156,10 @@ public class PasswordResets {
     }
     users.save(user);
     found.markUsed(now);
-    tokens.spendUnusedForUser(user.getId(), now);
+    // The password changed, so every outstanding link dies, of either kind: a reset link must
+    // not leave an invitation link (or the other way round) usable afterwards.
+    tokens.spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.RESET, now);
+    tokens.spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.INVITATION, now);
     LOG.atInfo().setMessage("Password reset").addKeyValue("userId", user.getId()).log();
   }
 

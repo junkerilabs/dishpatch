@@ -23,6 +23,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -91,6 +92,7 @@ class CheckoutIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private ApplicationEvents events;
 
   private JdbcClient jdbc;
@@ -115,7 +117,9 @@ class CheckoutIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+      schemaOwner
+          .jdbc()
+          .sql("delete from %s where tenant_id in (:ids)".formatted(table))
           .param("ids", ids)
           .update();
     }
@@ -141,7 +145,7 @@ class CheckoutIT {
     assertThat(
             jdbc.sql(
                     """
-                    select subtotal, discount, tax, service_fee, tip, total, order_number,
+                    select subtotal, discount, tax, restaurant_fee, tip, total, order_number,
                            coupon_code, online_ordering_fee, dishpatch_fee, fee_payer
                     from orders where id = ?
                     """)
@@ -151,7 +155,7 @@ class CheckoutIT {
                         rs.getBigDecimal("subtotal").toPlainString(),
                         rs.getBigDecimal("discount").toPlainString(),
                         rs.getBigDecimal("tax").toPlainString(),
-                        rs.getBigDecimal("service_fee").toPlainString(),
+                        rs.getBigDecimal("restaurant_fee").toPlainString(),
                         rs.getBigDecimal("tip").toPlainString(),
                         rs.getBigDecimal("total").toPlainString(),
                         rs.getString("order_number"),

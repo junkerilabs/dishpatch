@@ -12,6 +12,7 @@ Paths and commands assume the deploy directory on the host (`/opt/dishpatch/depl
 |---|---|
 | [Incident triage](#incident-triage) | anything looks wrong and the cause isn't obvious |
 | [Deploy and roll back](#deploy-and-roll-back) | a release has to go out or come back |
+| [Operator authenticator rollout and recovery](#operator-authenticator-rollout-and-recovery) | the operator authenticator step first goes out, an operator alert arrives, or an operator lost their authenticator |
 | [Restore from backup](#restore-from-backup) | data is lost or damaged |
 | [Rotate a secret](#rotate-a-secret) | a secret leaked, a person with access left, or a rotation is due |
 | [Printer or broker outage](#printer-or-broker-outage) | kitchen tickets stop printing |
@@ -89,6 +90,94 @@ Keep the previous digest in the deploy notes of each release so a rollback never
 for it. The steps for the launch itself, rollback included, are rehearsed in staging with the
 [launch rehearsal](launch-rehearsal.md) (KAN-170).
 
+## Operator authenticator rollout and recovery
+
+Platform operators sign in with a password and then an authenticator app code (KAN-199). Until an
+operator sets up an authenticator, their password alone sets one up, so each operator does it the
+moment the release is out, while someone watches. Resetting an operator's authenticator opens
+that window again.
+
+**Rehearsal: pending.** To be run on staging once it exists (KAN-197); until then this procedure
+has not been rehearsed.
+
+### Before the deploy
+
+1. **The web app speaks the new sign-in.** An older web app breaks operator sign-in, because the
+   password step no longer starts a session. The contract (`docs/api/openapi.json`, paths under
+   `/api/v1/platform/auth`):
+   - `GET /csrf` sets the `XSRF-TOKEN` cookie; every `POST` below sends it back in `X-XSRF-TOKEN`.
+   - `POST /login` with `{"email", "password"}` answers `{accessToken, tokenType, expiresAt,
+     nextStep}` and **no refresh cookie**. The token only opens the second step, for the operator
+     access-token lifetime (`OPERATOR_ACCESS_TOKEN_TTL`, 5 minutes by default).
+   - `nextStep: SET_UP_AUTHENTICATOR`: `POST /totp/enrolment` (bearer: the password-step token)
+     answers `{secret, otpauthUri, qrCode}`; show the QR code (a PNG data URL) and the secret for
+     typing in. Then `POST /totp/enrolment/confirm` with `{"code"}` (six digits) answers
+     `{accessToken, tokenType, expiresAt, recoveryCodes}` and sets the `operator_refresh_token`
+     cookie. Show the ten recovery codes once and ask the operator to store them.
+   - `nextStep: ENTER_CODE`: `POST /totp/verify` with `{"code"}` answers `{accessToken,
+     tokenType, expiresAt}` and sets the cookie; or `POST /totp/recovery` with a recovery code
+     answers the same plus `recoveryCodesLeft`.
+   - `POST /refresh` and `POST /logout` work with the cookie as before. A wrong code answers 422
+     `INVALID_SECOND_FACTOR_CODE`; a step out of order 409 `SECOND_FACTOR_ALREADY_SET_UP` or
+     `SECOND_FACTOR_NOT_SET_UP`; an expired password-step token 401, so sign in again.
+2. **`SECRETS_KEYSET` is set and is the environment's own.** The app does not start without a
+   readable key set, but a key set from another environment starts fine and then can't read the
+   authenticators set up with the right one ([secret encryption](secret-encryption.md)).
+3. **The host clock is synced.** Codes are checked against the server's clock with one 30-second
+   step of drift. On the host, `timedatectl` shows `System clock synchronized: yes` and
+   `chronyc tracking` (or `timedatectl timesync-status`) shows an offset well under a second.
+4. **At least two operators will exist.** Each one can reset the other's authenticator through
+   the API. Add the second with the [setup command](../../README.md#first-platform-operator) and
+   `DISHPATCH_OPERATOR_SETUP_FORCE=true`. With a single operator, the only way back from a lost
+   device and lost recovery codes is the break-glass command below.
+5. **Tell on-call.** V453 and V472 end every operator session when they run: each operator signs
+   in again, this time with the new step. Stop older instances first (see
+   [operator sessions across a rollback](#operator-sessions-across-a-rollback)).
+
+### During the deploy
+
+Each operator signs in and sets up their authenticator straight away, while another person
+watches the alerts. Every setup raises an operator security alert: a log line
+
+```
+OPERATOR_SECURITY_ALERT action=OPERATOR_TOTP_ENROLLED operator=<id> actor=<id>
+```
+
+(`dc logs app | grep OPERATOR_SECURITY_ALERT`) and an email, "Platform operator security alert",
+to the active admin operators and the operator it happened to. A setup nobody expected means
+someone else has that operator's password: reset that operator's authenticator at once, check the
+platform audit log and start an incident.
+
+The same alert fires for an authenticator reset (`OPERATOR_TOTP_RESET`,
+`OPERATOR_TOTP_RESET_BREAK_GLASS`), a recovery code used, a lockout, a new operator, and a refresh
+refused for missing the second step. Once alerts are set up (KAN-169), alert on the log line.
+
+### After the deploy
+
+Every operator has a confirmed authenticator. This read-only query answers two equal numbers:
+
+```sql
+SELECT (SELECT count(*) FROM platform_operators WHERE status = 'ACTIVE') AS active_operators,
+       (SELECT count(*) FROM operator_totp_enrolments e
+          JOIN platform_operators o ON o.id = e.operator_id
+         WHERE o.status = 'ACTIVE' AND e.confirmed_at IS NOT NULL) AS enrolled_operators;
+```
+
+### Reset and recovery
+
+- **An operator lost their device** but kept their recovery codes: they sign in with a recovery
+  code, then ask another operator to reset their authenticator.
+- **Another operator resets it** (`DELETE /api/v1/platform/operators/{operatorId}/totp`). This
+  ends their sessions and reopens setup, so the operator signs in and sets up a new authenticator
+  at once, while the person who reset it watches for the alert.
+- **Break-glass**, for an operator, usually the only one, who lost both their device and their
+  recovery codes: on the production host run the
+  [reset command](../../README.md#reset-an-operators-authenticator-break-glass) with their email.
+  It removes the authenticator and recovery codes, ends their sessions, clears any lockout, writes
+  `OPERATOR_TOTP_RESET_BREAK_GLASS` to the platform audit log and alerts the admin operators and
+  the operator. The operator then signs in and sets up a new authenticator immediately. Write the use into the
+  incident record.
+
 ## Restore from backup
 
 Follow the [restore runbook](backup-and-restore.md#restore-runbook). Production restores into a
@@ -135,6 +224,16 @@ Kitchen tickets go from the app to the printers through the MQTT broker ([enviro
    a print task that still fails is retried and then kept as a failed task. Once printers are back, run the kept tasks again
    ([background jobs](jobs.md#failed-side-effect-tasks)), or ask the restaurant to reprint from the
    order screen.
+5. **Dropped printer traffic.** The app bounds what printers can make it do (KAN-272): messages
+   over 1 KB, more than 500 messages a second in all, more than 60 status updates a minute for one
+   printer, replies past a job's limit and messages past a full listener queue are dropped and
+   counted, with at most one warning a minute in `dc logs app | grep 'Dropping printer traffic'`.
+   Messages naming a printer that isn't claimed are ignored without being counted, because a
+   printer heartbeats while it is being set up. `/actuator/prometheus` shows
+   `dishpatch_printer_messages_dropped` (a count since start), `dishpatch_printer_messages_queued`
+   and `dishpatch_printer_broker_subscribed` (0 while the subscriptions are missing). A rising
+   drop count with every printer still online is one printer misbehaving; remove or rotate its
+   account below.
 
 ## Add a printer
 
@@ -163,6 +262,23 @@ shows ([environments](environments.md#printer-broker)).
    A code that is refused looks the same whatever the reason, so if a correct code is refused,
    check whether another restaurant has claimed the same CPU id (the audit log shows
    `PRINTER_CLAIM_FAILED`).
+
+## Remove or rotate a printer account
+
+The broker's password file is rebuilt from `MQTT_PRINTER_ACCOUNTS` on every broker start, so
+removing a printer's pair and recreating the broker revokes its credential; nothing of the old
+account is kept. Removing the printer in the app alone does not revoke the broker account.
+
+1. **Revoke.** Delete the printer's `CPUID:password` pair from `MQTT_PRINTER_ACCOUNTS` in `.env`,
+   and from `MQTT_PLAIN_PRINTER_ACCOUNTS` where it uses the plain port (for a rotation, replace
+   the password instead), then `dc up -d --force-recreate mosquitto`,
+   adding `-f compose.plain-printers.yaml` after `-f compose.yaml` where the plain port is on.
+   The old password stops working at that start; printing pauses for the restart.
+2. **Rotate on the printer.** For a rotation, set the new password on the printer itself, then
+   check it signs in and heartbeats as in "Add a printer" step 3. For a removal, also remove the
+   printer from its location in the app.
+3. **Worker account.** Rotating `MQTT_WORKER_PASSWORD` needs the same new value in the app's
+   environment and a restart of both the broker and the app (see the rotation table above).
 
 ## Stripe webhook failures and replays
 
@@ -369,6 +485,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PASSWORD_CHANGE` | 5 per 15 minutes | `POST /api/v1/auth/password/change` |
 | `RATE_LIMIT_EMAIL_CHANGE` | 5 per 15 minutes | `POST /api/v1/me/email` |
 | `RATE_LIMIT_EMAIL_CONFIRM` | 10 per 15 minutes | `POST /api/v1/auth/email/confirm` |
+| `RATE_LIMIT_EMAIL_VERIFY` | 10 per 15 minutes | `POST /api/v1/auth/email/verify` |
 | `RATE_LIMIT_REPRINT` | 20 a minute | reprinting an order |
 | `RATE_LIMIT_TEST_PRINT` | 5 a minute | a printer's test page |
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |

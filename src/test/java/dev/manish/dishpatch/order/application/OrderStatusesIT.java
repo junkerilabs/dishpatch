@@ -29,6 +29,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.Duration;
@@ -93,6 +94,7 @@ class OrderStatusesIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
   @Autowired private ApplicationEvents events;
 
   private JdbcClient jdbc;
@@ -153,11 +155,13 @@ class OrderStatusesIT {
           });
     }
     for (String table : TABLES) {
-      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+      schemaOwner
+          .jdbc()
+          .sql("delete from %s where tenant_id in (:ids)".formatted(table))
           .param("ids", ids)
           .update();
     }
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   private long remainingTasks(String task) {

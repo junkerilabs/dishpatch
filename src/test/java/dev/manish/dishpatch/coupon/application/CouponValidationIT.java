@@ -31,6 +31,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -93,6 +94,7 @@ class CouponValidationIT {
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TransactionTemplate transaction;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   private JdbcClient jdbc;
   private TwoTenants tenants;
@@ -131,11 +133,13 @@ class CouponValidationIT {
   void removeTenants() {
     List<UUID> ids = List.of(tenants.owner().getId(), tenants.other().getId());
     for (String table : TABLES) {
-      jdbc.sql("delete from %s where tenant_id in (:ids)".formatted(table))
+      schemaOwner
+          .jdbc()
+          .sql("delete from %s where tenant_id in (:ids)".formatted(table))
           .param("ids", ids)
           .update();
     }
-    jdbc.sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+    schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
   }
 
   @Test
@@ -214,6 +218,57 @@ class CouponValidationIT {
     assertRefused(
         () -> inOwner(() -> validation.check(check("once", Optional.of(customerId)))),
         CouponErrorCode.COUPON_ALREADY_USED);
+  }
+
+  @Test
+  void check_zeroDiscount_isRefusedAndSpendsNoUse() {
+    CouponTerms spend =
+        new CouponTerms(
+            CouponType.SPEND_X_GET_Y,
+            null,
+            new BigDecimal("5.00"),
+            new BigDecimal("30.00"),
+            null,
+            null,
+            null,
+            STARTED,
+            null,
+            1,
+            null,
+            false);
+    UUID spendId =
+        inOwner(
+            () -> coupons.save(Coupon.create("SPEND30", null, spend, CouponScopes.OPEN)).getId());
+    // The cart in check() totals 13.00, under the 30.00 spend (BR-024).
+    assertRefused(
+        () -> inOwner(() -> validation.check(check("SPEND30", Optional.of(customerId)))),
+        CouponErrorCode.COUPON_NO_DISCOUNT);
+    assertThat(inOwner(() -> coupons.findById(spendId).orElseThrow().getUsesCount())).isZero();
+
+    // A real menu item that is not in the cart, so the free item takes nothing off.
+    UUID dessertId =
+        inOwner(() ->
+            items
+                .save(MenuItem.brandWide(categoryId, "Dessert", "", new BigDecimal("4.00"), 2))
+                .getId());
+    CouponTerms freeItem =
+        new CouponTerms(
+            CouponType.FREE_ITEM,
+            null,
+            null,
+            null,
+            dessertId,
+            null,
+            null,
+            STARTED,
+            null,
+            1,
+            null,
+            false);
+    inOwner(() -> coupons.save(Coupon.create("FREEBIE", null, freeItem, CouponScopes.OPEN)));
+    assertRefused(
+        () -> inOwner(() -> validation.check(check("FREEBIE", Optional.of(customerId)))),
+        CouponErrorCode.COUPON_NO_DISCOUNT);
   }
 
   @Test

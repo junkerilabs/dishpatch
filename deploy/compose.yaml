@@ -63,6 +63,7 @@ services:
       RATE_LIMIT_PASSWORD_CHANGE: ${RATE_LIMIT_PASSWORD_CHANGE:-5}
       RATE_LIMIT_EMAIL_CHANGE: ${RATE_LIMIT_EMAIL_CHANGE:-5}
       RATE_LIMIT_EMAIL_CONFIRM: ${RATE_LIMIT_EMAIL_CONFIRM:-10}
+      RATE_LIMIT_EMAIL_VERIFY: ${RATE_LIMIT_EMAIL_VERIFY:-10}
       RATE_LIMIT_REPRINT: ${RATE_LIMIT_REPRINT:-20}
       RATE_LIMIT_TEST_PRINT: ${RATE_LIMIT_TEST_PRINT:-5}
       RATE_LIMIT_PRINTER_ADD: ${RATE_LIMIT_PRINTER_ADD:-10}
@@ -100,6 +101,7 @@ services:
       INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
       EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
       GUEST_ORDER_URL: ${GUEST_ORDER_URL:?Set GUEST_ORDER_URL in deploy/.env}
+      EMAIL_VERIFICATION_URL: ${EMAIL_VERIFICATION_URL:?Set EMAIL_VERIFICATION_URL in deploy/.env}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
       # Optional providers: without them, address lookups and image uploads answer 503.

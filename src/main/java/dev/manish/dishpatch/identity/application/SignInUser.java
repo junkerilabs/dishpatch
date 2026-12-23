@@ -20,6 +20,7 @@ public final class SignInUser extends User {
 
   private final UUID id;
   private final UUID tenantId;
+  private final boolean emailVerified;
   private final EnumSet<Role> roles = EnumSet.noneOf(Role.class);
 
   /**
@@ -31,6 +32,7 @@ public final class SignInUser extends User {
    * @param passwordHash the encoded password
    * @param enabled false when the account is disabled
    * @param locked true while too many wrong passwords lock the account
+   * @param emailVerified true once the user proved they own the email
    * @param roles the roles the user holds
    */
   public SignInUser(
@@ -40,6 +42,7 @@ public final class SignInUser extends User {
       String passwordHash,
       boolean enabled,
       boolean locked,
+      boolean emailVerified,
       Set<Role> roles) {
     super(
         email,
@@ -51,6 +54,7 @@ public final class SignInUser extends User {
         roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role.name())).toList());
     this.id = Objects.requireNonNull(id, "id");
     this.tenantId = Objects.requireNonNull(tenantId, "tenantId");
+    this.emailVerified = emailVerified;
     this.roles.addAll(roles);
   }
 
@@ -70,6 +74,16 @@ public final class SignInUser extends User {
    */
   public UUID getTenantId() {
     return tenantId;
+  }
+
+  /**
+   * Whether the user proved they own their sign-in email, as the access token's {@code
+   * email_verified} claim carries it.
+   *
+   * @return true once verified
+   */
+  public boolean isEmailVerified() {
+    return emailVerified;
   }
 
   /**

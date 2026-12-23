@@ -122,6 +122,18 @@ class PrintJobControllerIT {
         .andExpect(matchesContract());
   }
 
+  /** A copy that waited too long shows as expired, so staff know to reprint it (KAN-286). */
+  @Test
+  void history_showsAnExpiredCopy() throws Exception {
+    UUID orderId = TestOrders.place(beans, tenantId, locationId, "DT-7004");
+    saveJob(orderId, "KITCHEN_TICKET", "AUTOMATIC", null, "EXPIRED", "2026-12-20T01:00:00Z");
+
+    mvc.perform(as("OWNER", get(jobs(orderId))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content[0].outcome").value("EXPIRED"))
+        .andExpect(matchesContract());
+  }
+
   @Test
   void anotherTenant_seesNoneOfThisTenantsPrintJobs_andCannotReprint() throws Exception {
     UUID orderId = TestOrders.place(beans, tenantId, locationId, "DT-7004");
@@ -133,7 +145,8 @@ class PrintJobControllerIT {
         .update();
     String token =
         tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), otherTenant, List.of("OWNER"))
+            .issueForTenant(
+                TokenAudience.STAFF, UUID.randomUUID(), otherTenant, List.of("OWNER"), true)
             .value();
 
     mvc.perform(
@@ -247,7 +260,7 @@ class PrintJobControllerIT {
   private MockHttpServletRequestBuilder as(String role, MockHttpServletRequestBuilder request) {
     String token =
         tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(role))
+            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(role), true)
             .value();
     return request
         .header("X-Tenant", slug)

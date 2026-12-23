@@ -121,7 +121,7 @@ class FailedSignInsTest {
 
   private SignInUser user(UUID tenantId) {
     return new SignInUser(
-        UUID.randomUUID(), tenantId, email, "hash", true, false, Set.of(Role.CUSTOMER));
+        UUID.randomUUID(), tenantId, email, "hash", true, false, true, Set.of(Role.CUSTOMER));
   }
 
   private static UsernamePasswordAuthenticationToken signedIn(SignInUser user) {

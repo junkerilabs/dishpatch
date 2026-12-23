@@ -13,6 +13,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
@@ -100,6 +101,29 @@ public class PostgresContainerConfiguration {
         return RUNTIME_PASSWORD;
       }
     };
+  }
+
+  /**
+   * Test cleanup as the schema owner. The application's login may not delete tenants, operators,
+   * orders or the other protected rows (KAN-288), so a test that removes what it created does so as
+   * the owner, never by widening the application's rights.
+   *
+   * @param jdbc a client connected as the schema owner
+   */
+  public record SchemaOwner(JdbcClient jdbc) {}
+
+  /**
+   * The schema owner's client, for test cleanup.
+   *
+   * @param owner the migrations' connection details
+   * @return cleanup access as the schema owner
+   */
+  @Bean
+  SchemaOwner schemaOwner(FlywayConnectionDetails owner) {
+    return new SchemaOwner(
+        JdbcClient.create(
+            new DriverManagerDataSource(
+                owner.getJdbcUrl(), owner.getUsername(), owner.getPassword())));
   }
 
   /**

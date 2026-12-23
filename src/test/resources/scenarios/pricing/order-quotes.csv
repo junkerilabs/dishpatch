@@ -1,4 +1,4 @@
-scenario,description,verdict,subtotal,tax_rate,service_fee,fulfillment,location_delivery_fee,tip,expected_tax,expected_delivery_fee,expected_total,source
+scenario,description,verdict,subtotal,tax_rate,restaurant_fee,fulfillment,location_delivery_fee,tip,expected_tax,expected_delivery_fee,expected_total,source
 quote-01,base cart from the legacy calculation tests,keep,100.00,0.08,2.50,pickup,0.00,0.00,8.00,0.00,110.50,test orderCalculation.service.test.ts base cart: 100 + 8 tax + 2.50 service
 quote-02,two items delivered with a tip,keep,40.00,0.08,2.50,delivery,5.00,5.00,3.20,5.00,55.70,test order.service.test.ts 'should correctly calculate order totals with multiple items'
 quote-03,the service fee is not taxed,keep,30.00,0.08,2.50,pickup,5.00,0.00,2.40,0.00,34.90,legacy code services/OrderCalculationService.ts tax on the subtotal only
