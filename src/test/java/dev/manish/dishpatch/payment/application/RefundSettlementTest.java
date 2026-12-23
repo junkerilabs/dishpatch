@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -12,17 +14,25 @@ import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.RefundSucceeded;
 import dev.manish.dishpatch.payment.application.RefundSettlement.Outcome;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundKind;
+import dev.manish.dishpatch.payment.domain.RefundSource;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedRefund;
+import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
+import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees;
+import dev.manish.dishpatch.payment.infrastructure.StripeApplicationFees.FeeReturn;
+import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,8 +49,10 @@ class RefundSettlementTest {
   private final PayableOrders orders = mock(PayableOrders.class);
   private final CouponUsage coupons = mock(CouponUsage.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private final PaymentRepository payments = mock(PaymentRepository.class);
+  private final StripeApplicationFees fees = mock(StripeApplicationFees.class);
   private final RefundSettlement settlement =
-      new RefundSettlement(refunds, orders, coupons, events);
+      new RefundSettlement(refunds, payments, fees, orders, coupons, events);
 
   @Test
   void success_recordsTheMoneyOnTheOrderOnce_andReleasesTheCouponOfFullRefunds() {
@@ -124,6 +136,154 @@ class RefundSettlementTest {
                     Optional.empty(), "re_9", RefundStatus.SUCCEEDED, Optional.empty())))
         .isEqualTo(Outcome.UNKNOWN);
     verify(refunds, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void aRefundMadeInTheStripeDashboard_isRecordedOnce_andReturnsTheFeeShare() {
+    Payment payment = payment();
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(orders.refundable(payment.getOrderId()))
+        .thenReturn(Optional.of(refundable(Money.of("10", "USD"), Money.of("0", "USD"))));
+    when(fees.returnShare("ch_1", "re_7", 400, 1000))
+        .thenReturn(new FeeReturn(40, Optional.of("fr_1")));
+    List<Refund> saved = new ArrayList<>();
+    when(refunds.saveAndFlush(any()))
+        .thenAnswer(call -> {
+          Refund refund = withId(call.getArgument(0));
+          saved.add(refund);
+          when(refunds.findByExternalId("re_7")).thenReturn(Optional.of(refund));
+          return refund;
+        });
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+    ReportedRefund report = dashboard(RefundStatus.SUCCEEDED, "4");
+
+    assertThat(settlement.settle(report)).isEqualTo(Outcome.SUCCEEDED);
+    assertThat(settlement.settle(report)).isEqualTo(Outcome.UNCHANGED);
+
+    Refund refund = saved.getFirst();
+    assertThat(refund.getSource()).isEqualTo(RefundSource.STRIPE_DASHBOARD);
+    assertThat(refund.getRequestedBy()).isEmpty();
+    assertThat(refund.getAmount()).isEqualTo(Money.of("4", "USD"));
+    assertThat(refund.isPaidBackInFull()).isFalse();
+    assertThat(refund.getFeeReturned()).isEqualTo(Money.of("0.40", "USD"));
+    verify(fees, times(1)).returnShare("ch_1", "re_7", 400, 1000);
+    verify(orders, times(1))
+        .recordRefund(payment.getOrderId(), Money.of("4", "USD"), Map.of(), false);
+    verify(events)
+        .publishEvent(
+            new RefundSucceeded(
+                refund.getId(),
+                payment.getOrderId(),
+                payment.getLocationId(),
+                Money.of("4", "USD"),
+                false));
+    assertThat(audits()).containsExactly("REFUND_MADE_IN_STRIPE", "REFUND_SUCCEEDED");
+  }
+
+  @Test
+  void aStripeDashboardRefundOfWhatIsLeft_paysTheCustomerBackInFull() {
+    Payment payment = payment();
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(orders.refundable(payment.getOrderId()))
+        .thenReturn(Optional.of(refundable(Money.of("10", "USD"), Money.of("6", "USD"))));
+    when(fees.returnShare(any(), any(), anyLong(), anyLong())).thenReturn(FeeReturn.NONE);
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+    when(refunds.saveAndFlush(any())).thenAnswer(call -> withId(call.getArgument(0)));
+
+    assertThat(settlement.settle(dashboard(RefundStatus.SUCCEEDED, "4")))
+        .isEqualTo(Outcome.SUCCEEDED);
+
+    verify(orders).recordRefund(payment.getOrderId(), Money.of("4", "USD"), Map.of(), true);
+    verify(coupons).release(payment.getOrderId());
+  }
+
+  @Test
+  void failedOrUnmatchedStripeRefunds_areNotRecorded() {
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.empty());
+
+    assertThat(settlement.settle(dashboard(RefundStatus.FAILED, "4"))).isEqualTo(Outcome.UNKNOWN);
+    assertThat(settlement.settle(dashboard(RefundStatus.SUCCEEDED, "4")))
+        .isEqualTo(Outcome.UNKNOWN);
+
+    verify(refunds, never()).saveAndFlush(any());
+    verify(fees, never()).returnShare(any(), any(), anyLong(), anyLong());
+  }
+
+  @Test
+  void aPendingStripeRefund_waitsForStripesNextReport_andReturnsNoFeeYet() {
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+
+    assertThat(settlement.settle(dashboard(RefundStatus.PENDING, "4"))).isEqualTo(Outcome.UNKNOWN);
+
+    verify(payments, never()).findByExternalId(any());
+    verify(refunds, never()).saveAndFlush(any());
+    verify(fees, never()).returnShare(any(), any(), anyLong(), anyLong());
+  }
+
+  @Test
+  void aStripeRefundOfAnOrderThatCannotBeRefundedHere_isLeftAlone() {
+    Payment payment = payment();
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(orders.refundable(payment.getOrderId())).thenReturn(Optional.empty());
+
+    assertThat(settlement.settle(dashboard(RefundStatus.SUCCEEDED, "4")))
+        .isEqualTo(Outcome.UNKNOWN);
+
+    verify(refunds, never()).saveAndFlush(any());
+    verify(fees, never()).returnShare(any(), any(), anyLong(), anyLong());
+  }
+
+  @Test
+  void aStripeRefundWhoseFeeReturnFails_isNotSaved_soStripesRetryTriesAgain() {
+    Payment payment = payment();
+    when(refunds.findByExternalId("re_7")).thenReturn(Optional.empty());
+    when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(orders.refundable(payment.getOrderId()))
+        .thenReturn(Optional.of(refundable(Money.of("10", "USD"), Money.of("0", "USD"))));
+    when(fees.returnShare(any(), any(), anyLong(), anyLong()))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "Stripe is down"));
+
+    assertThatThrownBy(() -> settlement.settle(dashboard(RefundStatus.SUCCEEDED, "4")))
+        .isInstanceOf(DomainException.class);
+
+    verify(refunds, never()).saveAndFlush(any());
+    verify(orders, never()).recordRefund(any(), any(), any(), anyBoolean());
+  }
+
+  private static ReportedRefund dashboard(RefundStatus status, String amount) {
+    return new ReportedRefund(
+        Optional.empty(),
+        "re_7",
+        status,
+        Optional.empty(),
+        Optional.of(new ReportedRefund.Charged("pi_1", "ch_1", Money.of(amount, "USD"))));
+  }
+
+  private static RefundableOrder refundable(Money total, Money refunded) {
+    return new RefundableOrder(
+        total, Money.of("0", "USD"), Money.of("0", "USD"), total, refunded, List.of());
+  }
+
+  private static Refund withId(Refund refund) {
+    if (refund.getId() == null) {
+      ReflectionTestUtils.setField(refund, "id", UUID.randomUUID());
+    }
+    return refund;
+  }
+
+  private static Payment payment() {
+    Payment payment =
+        Payment.stripe(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            1,
+            "pi_1",
+            PaymentStatus.SUCCEEDED,
+            Money.of("10", "USD"));
+    ReflectionTestUtils.setField(payment, "id", UUID.randomUUID());
+    return payment;
   }
 
   private Refund stored(RefundKind kind, Map<UUID, Integer> units, boolean full) {
