@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
+import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
@@ -13,6 +14,7 @@ import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.support.TestData;
@@ -27,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Placing orders over real HTTP (KAN-193): a guest's order is placed once whatever the retries, a
  * signed-in customer's shows in their order list, and staff, missing keys and wrong details are
- * refused.
+ * refused. Each order pays the online fees its location's fee payer gives it (KAN-230).
  */
 class CheckoutE2eIT extends ApiE2eTest {
 
@@ -87,8 +90,10 @@ class CheckoutE2eIT extends ApiE2eTest {
             .isEqualTo(email)
             .jsonPath("$.lines.length()")
             .isEqualTo(2)
+            // 26.62 for the food, tax, restaurant fee and tip, and the $1.00 Dishpatch fee new
+            // locations pass to the customer.
             .jsonPath("$.totals.total")
-            .isEqualTo("26.62")
+            .isEqualTo("27.62")
             .returnResult()
             .getResponseBody();
     String id = JsonMapper.shared().readTree(first).get("id").asString();
@@ -235,6 +240,83 @@ class CheckoutE2eIT extends ApiE2eTest {
         .jsonPath("$.code")
         .isEqualTo("PAYMENT_METHOD_NOT_ACCEPTED");
     place(browser(newTenant()), "other-1", guestOrder(guestEmail)).expectStatus().isNotFound();
+  }
+
+  @Test
+  void onlineOrders_payTheDishpatchFee_onlyWhenTheLocationPassesItOn() {
+    ApiSession guest = browser(tenant);
+    place(guest, "fee-1", guestOrder(TestData.email()))
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.totals.total")
+        .isEqualTo("27.62");
+
+    changeLocation(location -> location.changeFeePayer(FeePayer.RESTAURANT));
+
+    place(guest, "fee-2", guestOrder(TestData.email()))
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.totals.total")
+        .isEqualTo("26.62");
+  }
+
+  @Test
+  void cashOrders_payNoOnlineFee() {
+    changeLocation(location ->
+        location.changeSettings(
+            new LocationSettings(
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+    Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
+    cash.put("paymentMethod", "CASH_ON_PICKUP");
+
+    place(browser(tenant), "cash-fee-1", cash)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.totals.total")
+        .isEqualTo("26.62");
+  }
+
+  private void changeLocation(Consumer<Location> change) {
+    TwoTenants.as(
+        tenant,
+        () ->
+            transactions.execute(status -> {
+              Location saved = locations.findById(location).orElseThrow();
+              change.accept(saved);
+              return locations.save(saved);
+            }));
+  }
+
+  @Test
+  void freeText_isKeptAsTyped_butNullBytesAndControlCharactersAreRefused() {
+    ApiSession guest = browser(tenant);
+    String email = TestData.email();
+    Map<String, Object> typed = new HashMap<>(guestOrder(email));
+    typed.put("specialInstructions", "<no onions>\nRing twice");
+
+    place(guest, "text-1", typed)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.specialInstructions")
+        .isEqualTo("<no onions>\nRing twice");
+    Map<String, Object> nullByte = new HashMap<>(guestOrder(email));
+    nullByte.put("specialInstructions", "No onions\u0000");
+    place(guest, "text-2", nullByte).expectStatus().isBadRequest();
+    Map<String, Object> escape = new HashMap<>(guestOrder(email));
+    escape.put(
+        "guest",
+        Map.of(
+            "name",
+            "%s\u001b[2J".formatted(TestData.fullName()),
+            "email",
+            email,
+            "phone",
+            "+12125550123"));
+    place(guest, "text-3", escape).expectStatus().isBadRequest();
   }
 
   private ResponseSpec place(ApiSession session, String key, Map<String, Object> body) {

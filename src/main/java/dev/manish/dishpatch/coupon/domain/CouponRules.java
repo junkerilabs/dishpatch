@@ -7,6 +7,7 @@ import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 
@@ -81,8 +82,10 @@ public final class CouponRules {
    * @return the discount, zero or more
    */
   public static Money discount(CouponTerms terms, CouponScopes scopes, List<CouponLine> lines) {
-    Money subtotal = sum(lines);
-    Money base = terms.type() == CouponType.FREE_ITEM ? subtotal : sum(eligible(scopes, lines));
+    Currency currency = lines.getFirst().lineTotal().currency();
+    Money subtotal = sum(lines, currency);
+    Money base =
+        terms.type() == CouponType.FREE_ITEM ? subtotal : sum(eligible(scopes, lines), currency);
     Money discount =
         switch (terms.type()) {
           case PERCENTAGE -> percentage(base, terms.percentOff());
@@ -141,8 +144,9 @@ public final class CouponRules {
         .toList();
   }
 
-  private static Money sum(List<CouponLine> lines) {
-    Money total = Money.zero(lines.getFirst().lineTotal().currency());
+  /** Adds up line totals; no lines, as when none is eligible, add up to zero. */
+  private static Money sum(List<CouponLine> lines, Currency currency) {
+    Money total = Money.zero(currency);
     for (CouponLine line : lines) {
       total = total.plus(line.lineTotal());
     }

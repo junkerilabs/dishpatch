@@ -97,7 +97,9 @@ class TokenFamiliesTest {
 
     @Override
     public void save(UUID subjectId, UUID familyId, String tokenHash, Instant expiresAt) {
-      byHash.put(tokenHash, new OperatorRefreshToken(subjectId, familyId, tokenHash, expiresAt));
+      byHash.put(
+          tokenHash,
+          new OperatorRefreshToken(subjectId, familyId, tokenHash, expiresAt, true, expiresAt));
     }
 
     @Override

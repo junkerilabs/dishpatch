@@ -45,7 +45,7 @@ class ExistingAccountE2eIT extends ApiE2eTest {
   @Test
   void owner_connectsTheirExistingAccount_once() {
     Tenant tenant = newTenant();
-    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     String accountId = "acct_%s".formatted(TestData.hex(16));
     stubConnection(accountId);
     ApiSession owner = signedIn(tenant, Role.OWNER);
@@ -79,7 +79,7 @@ class ExistingAccountE2eIT extends ApiE2eTest {
   @Test
   void forgedAndDeclinedAnswers_changeNothing() {
     Tenant tenant = newTenant();
-    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     stubConnection("acct_%s".formatted(TestData.hex(16)));
     ApiSession owner = signedIn(tenant, Role.OWNER);
 
@@ -96,7 +96,7 @@ class ExistingAccountE2eIT extends ApiE2eTest {
   @Test
   void anotherOwnersState_isRefused() {
     Tenant tenant = newTenant();
-    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     stubConnection("acct_%s".formatted(TestData.hex(16)));
     String state = start(signedIn(tenant, Role.OWNER), location);
 
@@ -108,7 +108,7 @@ class ExistingAccountE2eIT extends ApiE2eTest {
   @Test
   void managersAndSignedOutCallers_areRefused() {
     Tenant tenant = newTenant();
-    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID location = stripeAccounts.saveUnconnectedLocation(tenant);
     ApiSession manager = signedIn(tenant, Role.MANAGER);
     ApiSession stranger = browser(tenant);
 

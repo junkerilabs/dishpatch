@@ -10,6 +10,7 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.ScenarioColumns;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -116,6 +117,8 @@ class OrderStatusScenarioTest {
             PaymentMethod.ONLINE,
             placed.taxRate(),
             placed.breakdown(),
+            OrderFixtures.noFees(placed.breakdown(), PaymentMethod.ONLINE),
+            Optional.empty(),
             placed.lines(),
             placed.coupon(),
             placed.specialInstructions(),

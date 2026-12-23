@@ -64,7 +64,20 @@ public class PrintJobs {
    *     one frame; nothing is sent then
    */
   public PrintOutcome print(String commandTopic, byte[] escPos) {
-    String ticketId = UUID.randomUUID().toString();
+    return print(commandTopic, UUID.randomUUID().toString(), escPos);
+  }
+
+  /**
+   * Sends a document with a ticket id of the caller's choosing (KAN-271). The printer prints a
+   * ticket id only once, so a copy sent again after a crash, with its saved id, is not printed
+   * twice; the printer answers that it discarded it.
+   *
+   * @param commandTopic the printer's command topic
+   * @param ticketId printable ASCII, at most 64 characters
+   * @param escPos the document
+   * @return how it ended
+   */
+  public PrintOutcome print(String commandTopic, String ticketId, byte[] escPos) {
     byte[] frame = PrintFrame.job(ticketId, settings.replyTopic(), escPos);
     PrintOutcome outcome;
     try (Replies replies = connection.expect(ticketId)) {

@@ -14,8 +14,10 @@ import org.springframework.http.HttpMethod;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Over real HTTP (KAN-127): a customer joins, a manager finds them in the member list, reads their
- * page, gives them points and reads their history, and an owner puts them in a tier and clears it.
+ * Over real HTTP (KAN-127, KAN-261): a customer joins, a manager finds them in the member list,
+ * reads their page, gives them points and reads their history, and an owner puts them in a tier and
+ * clears it. A manager's adjustment over their limit waits for an owner, who approves it, and
+ * nobody adjusts their own points.
  */
 class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
 
@@ -117,6 +119,69 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
         .isEqualTo(200)
         .jsonPath("$.standing.pointsOwed")
         .isEqualTo(0);
+  }
+
+  @Test
+  void managerAdjustmentOverTheLimit_waitsForAnOwner_andNobodyAdjustsTheirOwnPoints() {
+    Tenant tenant = newTenant();
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    String managerEmail = newEmail();
+    final UUID managerId = saveUser(tenant, managerEmail, Role.MANAGER).getId();
+    String customerEmail = newEmail();
+    final UUID customerId = saveUser(tenant, customerEmail, Role.CUSTOMER).getId();
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    ApiSession manager = browser(tenant);
+    manager.signIn(managerEmail, PASSWORD);
+    owner
+        .send(HttpMethod.PUT, LOYALTY + "/settings", settings(), h -> h.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+    String member = "%s/%s".formatted(MEMBERS, customerId);
+
+    manager
+        .post(
+            "%s/%s/adjustments".formatted(MEMBERS, managerId), Map.of("points", 5, "reason", "Me"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_ADJUSTMENT_SELF");
+    byte[] waiting =
+        manager
+            .post(
+                "%s/adjustments".formatted(member), Map.of("points", 800, "reason", "Big apology"))
+            .expectStatus()
+            .isAccepted()
+            .expectBody()
+            .returnResult()
+            .getResponseBody();
+    assertThat(waiting).isNotNull();
+    final String request = JsonMapper.shared().readTree(waiting).get("id").asString();
+    owner
+        .get(LOYALTY + "/pending-adjustments")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$[0].id")
+        .isEqualTo(request)
+        .jsonPath("$[0].why")
+        .isEqualTo("OVER_ONE_ADJUSTMENT");
+    owner
+        .post("%s/pending-adjustments/%s/approve".formatted(LOYALTY, request), null)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("APPROVED");
+    manager
+        .get(member)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.standing.balance")
+        .isEqualTo(800);
   }
 
   private static String etag(ApiSession session, String member) {

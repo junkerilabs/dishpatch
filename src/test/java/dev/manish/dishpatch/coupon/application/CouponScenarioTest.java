@@ -87,22 +87,29 @@ class CouponScenarioTest {
     ScenarioColumns columns = ScenarioColumns.of(DISCOUNTS_CORRECTED);
     CouponType type = CouponType.valueOf(columns.get(row, "type"));
     UUID freeItem = UUID.randomUUID();
-    CouponTerms terms =
-        new CouponTerms(
-            type,
-            decimal(columns, row, "percentage_off").orElse(null),
-            decimal(columns, row, "fixed_amount_off")
-                .or(() -> decimal(columns, row, "get_amount_off"))
-                .orElse(null),
-            decimal(columns, row, "minimum_spend").orElse(null),
-            type == CouponType.FREE_ITEM ? freeItem : null,
-            decimal(columns, row, "maximum_discount_amount").orElse(null),
-            null,
-            NOW,
-            null,
-            1,
-            null,
-            false);
+    CouponTerms terms;
+    try {
+      terms =
+          new CouponTerms(
+              type,
+              decimal(columns, row, "percentage_off").orElse(null),
+              decimal(columns, row, "fixed_amount_off")
+                  .or(() -> decimal(columns, row, "get_amount_off"))
+                  .orElse(null),
+              decimal(columns, row, "minimum_spend").orElse(null),
+              type == CouponType.FREE_ITEM ? freeItem : null,
+              decimal(columns, row, "maximum_discount_amount").orElse(null),
+              null,
+              NOW,
+              null,
+              1,
+              null,
+              false);
+    } catch (DomainException refusedAtSave) {
+      // A coupon that takes nothing off (0%, $0) never gets saved (KAN-264).
+      assertThat(refusedAtSave.code()).isEqualTo(CouponErrorCode.COUPON_TERMS_INVALID);
+      return;
+    }
     Money subtotal = Money.of(columns.get(row, "subtotal"), "USD");
     boolean freeItemInCart =
         columns.find(row, "free_item_in_cart").map(Boolean::parseBoolean).orElse(false);

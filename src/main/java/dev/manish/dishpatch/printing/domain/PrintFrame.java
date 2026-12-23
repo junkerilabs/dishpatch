@@ -14,6 +14,13 @@ public final class PrintFrame {
   /** The largest frame the printer accepts. */
   public static final int MAX_BYTES = 16_378;
 
+  /**
+   * The most a document may hold so its frame fits in {@link #MAX_BYTES}: what is left after the
+   * frame's header, with room for a reply topic of up to 100 characters and a ticket id of up to 64
+   * (KAN-271). Longer documents are printed in parts.
+   */
+  public static final int MAX_DOCUMENT_BYTES = MAX_BYTES - 256;
+
   /** Ask the printer to report receipt and completion on the reply topic. */
   private static final int REPORT_STATUS = 0x01;
 
