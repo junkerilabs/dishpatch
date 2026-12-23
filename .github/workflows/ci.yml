@@ -222,7 +222,9 @@ jobs:
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
-          mkdir -p "$HOME/.m2"
+          # Fills ~/.m2/wrapper on a cache miss (the build inside Docker can't write to the
+          # runner), so the cache step saves the Maven distribution for the next run.
+          ./mvnw -B -ntp --version
           docker buildx build --build-context maven-home="$HOME/.m2" \
             --output type=oci,dest=image-oci,tar=false,name=dishpatch:ci,rewrite-timestamp=true .
 
