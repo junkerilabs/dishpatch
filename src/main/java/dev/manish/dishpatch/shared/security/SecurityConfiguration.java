@@ -242,7 +242,11 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/orders",
     // A guest's order lookup (KAN-208), behind Turnstile and rate limited.
     "/api/v1/orders/lookup",
-    "/api/v1/orders/lookup/*"
+    "/api/v1/orders/lookup/*",
+    // A guest starting and confirming the card payment for their order by its link (KAN-229),
+    // rate limited.
+    "/api/v1/orders/lookup/*/payment",
+    "/api/v1/orders/lookup/*/payment/confirmation"
   };
 
   /**

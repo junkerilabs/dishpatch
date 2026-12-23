@@ -90,6 +90,9 @@ public class PrintJobs {
     return outcome;
   }
 
+  /** How many acknowledgement timeouts a printer that confirmed receipt has to finish printing. */
+  static final int PRINTING_TIMEOUTS = 4;
+
   /** Publishes until the printer confirms receipt, then waits for the job's end. */
   private PrintOutcome send(String commandTopic, byte[] frame, Replies replies) {
     for (int attempt = 1; attempt <= settings.maxAttempts(); attempt++) {
@@ -109,7 +112,10 @@ public class PrintJobs {
    * did get an earlier attempt whose receipt was lost, so that attempt's end is awaited instead.
    */
   private PrintOutcome afterFirstReply(PrinterMessage first, Replies replies, int attempt) {
-    Instant deadline = clock.instant().plus(settings.ackTimeout());
+    // A printer that confirmed receipt may still be printing a long ticket after one
+    // acknowledgement timeout (KAN-286), so it gets this many before the job counts as received
+    // but not printed.
+    Instant deadline = clock.instant().plus(settings.ackTimeout().multipliedBy(PRINTING_TIMEOUTS));
     PrinterMessage reply = first;
     while (reply.type() == PrinterMessage.Type.RECEIVED
         || (reply.type() == PrinterMessage.Type.DISCARDED && attempt > 1)) {

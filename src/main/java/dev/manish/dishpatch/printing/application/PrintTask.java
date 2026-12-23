@@ -5,6 +5,7 @@ import dev.manish.dishpatch.printing.domain.PrintDocument;
 import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.shared.jobs.RequestIdTaskData;
 import dev.manish.dishpatch.shared.jobs.TenantTaskData;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -19,6 +20,9 @@ import java.util.UUID;
  * @param requestedBy the staff member who asked; {@code null} for automatic printing
  * @param tenantId the tenant
  * @param requestId the request or event that asked, for the log lines
+ * @param requestedAt when the task was asked for, so a task that waited too long is recorded as
+ *     expired instead of printing late (KAN-286); {@code null} on tasks stored before this field
+ *     existed, which count as fresh so they drain
  */
 public record PrintTask(
     PrintReason reason,
@@ -28,14 +32,15 @@ public record PrintTask(
     UUID printerId,
     UUID requestedBy,
     UUID tenantId,
-    String requestId)
+    String requestId,
+    Instant requestedAt)
     implements TenantTaskData, RequestIdTaskData {
 
   /** The db-scheduler task that runs print tasks. */
   public static final TaskDescriptor<PrintTask> TASK =
       TaskDescriptor.of("printing-print", PrintTask.class);
 
-  static PrintTask automatic(UUID locationId, UUID orderId) {
+  static PrintTask automatic(UUID locationId, UUID orderId, Instant requestedAt) {
     return new PrintTask(
         PrintReason.AUTOMATIC,
         locationId,
@@ -44,11 +49,16 @@ public record PrintTask(
         null,
         null,
         currentTenant(),
-        currentRequest());
+        currentRequest(),
+        requestedAt);
   }
 
   static PrintTask reprint(
-      UUID locationId, UUID orderId, PrintDocument document, UUID requestedBy) {
+      UUID locationId,
+      UUID orderId,
+      PrintDocument document,
+      UUID requestedBy,
+      Instant requestedAt) {
     return new PrintTask(
         PrintReason.REPRINT,
         locationId,
@@ -57,10 +67,11 @@ public record PrintTask(
         null,
         requestedBy,
         currentTenant(),
-        currentRequest());
+        currentRequest(),
+        requestedAt);
   }
 
-  static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy) {
+  static PrintTask test(UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {
     return new PrintTask(
         PrintReason.TEST,
         locationId,
@@ -69,7 +80,8 @@ public record PrintTask(
         printerId,
         requestedBy,
         currentTenant(),
-        currentRequest());
+        currentRequest(),
+        requestedAt);
   }
 
   /**
@@ -78,9 +90,11 @@ public record PrintTask(
    * @param locationId the location
    * @param printerId the printer
    * @param requestedBy the manager who added the printer or asked for a new code
+   * @param requestedAt when it was asked for
    * @return the task
    */
-  static PrintTask claimCode(UUID locationId, UUID printerId, UUID requestedBy) {
+  static PrintTask claimCode(
+      UUID locationId, UUID printerId, UUID requestedBy, Instant requestedAt) {
     return new PrintTask(
         PrintReason.CLAIM_CODE,
         locationId,
@@ -89,7 +103,8 @@ public record PrintTask(
         printerId,
         requestedBy,
         currentTenant(),
-        currentRequest());
+        currentRequest(),
+        requestedAt);
   }
 
   private static UUID currentTenant() {

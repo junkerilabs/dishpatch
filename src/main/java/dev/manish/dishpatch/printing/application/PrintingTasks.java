@@ -7,6 +7,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
+import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
 import dev.manish.dishpatch.shared.jobs.SideEffectRetries;
 import java.time.Clock;
 import org.springframework.context.ApplicationEventPublisher;
@@ -53,6 +54,7 @@ public class PrintingTasks {
    * @param printers the printer table
    * @param jobs the print job history
    * @param brokers picks the broker for a location
+   * @param printing how long a silent printer takes to count as offline
    * @param clock the time source
    * @param transactions saves a new claim code in a transaction of its own
    * @param passwordEncoder hashes a new claim code before it is saved
@@ -66,11 +68,21 @@ public class PrintingTasks {
       PrinterRepository printers,
       PrintJobRepository jobs,
       PrinterBrokers brokers,
+      PrintingSettings printing,
       Clock clock,
       PlatformTransactionManager transactions,
       PasswordEncoder passwordEncoder) {
     return new OrderPrinter(
-        orders, locations, settings, printers, jobs, brokers, clock, transactions, passwordEncoder);
+        orders,
+        locations,
+        settings,
+        printers,
+        jobs,
+        brokers,
+        printing,
+        clock,
+        transactions,
+        passwordEncoder);
   }
 
   /**

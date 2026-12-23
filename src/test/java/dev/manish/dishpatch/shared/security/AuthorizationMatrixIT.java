@@ -1073,6 +1073,12 @@ class AuthorizationMatrixIT {
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/orders/lookup/{token}/payment", PUBLIC),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/orders/lookup/{token}/payment/confirmation",
+              PUBLIC,
+              "{\"confirmationToken\":\"ctoken_matrix\"}"),
           new Endpoint(
               HttpMethod.GET, "/api/v1/coupons/{couponId}/stats", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}/uses", EnumSet.of(Caller.OWNER)),

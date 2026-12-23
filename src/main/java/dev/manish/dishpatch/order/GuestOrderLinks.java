@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -18,4 +19,13 @@ public interface GuestOrderLinks {
    * @throws IllegalStateException when a signed-in customer placed the order
    */
   String issueLink(UUID orderId);
+
+  /**
+   * The guest's order a link opens, while the link still works, so the guest can pay for it by card
+   * (KAN-229).
+   *
+   * @param token the token from the link
+   * @return the order, or empty when no guest order has that link or the link has run out
+   */
+  Optional<UUID> orderFor(String token);
 }

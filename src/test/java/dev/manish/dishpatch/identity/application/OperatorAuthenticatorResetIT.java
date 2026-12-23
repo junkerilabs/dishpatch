@@ -14,6 +14,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.OperatorSignInFlow;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import jakarta.servlet.http.Cookie;
 import java.util.Locale;
@@ -69,6 +70,7 @@ class OperatorAuthenticatorResetIT {
   @Autowired private MockMvc mvc;
   @Autowired private JsonMapper json;
   @Autowired private DataSource dataSource;
+  @Autowired private SchemaOwner schemaOwner;
 
   // The real command would stop the application once it ran.
   @MockitoBean private OperatorAuthenticatorResetCommand command;
@@ -101,7 +103,12 @@ class OperatorAuthenticatorResetIT {
 
   @AfterEach
   void removeOperator() {
-    jdbc.sql("delete from platform_operators where id = ?").param(operator.getId()).update();
+    // The runtime login may not delete operators (V545), so the schema owner cleans up.
+    schemaOwner
+        .jdbc()
+        .sql("delete from platform_operators where id = ?")
+        .param(operator.getId())
+        .update();
   }
 
   @Test
