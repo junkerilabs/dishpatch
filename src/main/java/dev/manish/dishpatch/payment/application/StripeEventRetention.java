@@ -64,13 +64,15 @@ public class StripeEventRetention {
         OffsetDateTime.ofInstant(clock.instant().minus(properties.retention()), ZoneOffset.UTC);
     int total = 0;
     for (int batch = 0; batch < MAX_BATCHES; batch++) {
+      // The empty-payload test is a literal, matching the partial index (V535), so the planner
+      // skips events already emptied.
       int emptied =
           jdbc.acrossTenants(
                   """
                   UPDATE integration_events SET payload = :empty
                   WHERE id IN (
                     SELECT id FROM integration_events
-                    WHERE processed_at < :cutoff AND payload <> :empty
+                    WHERE processed_at < :cutoff AND payload <> CAST('{}' AS jsonb)
                     ORDER BY processed_at
                     FETCH FIRST (:batchSize) ROWS ONLY)
                   """)
