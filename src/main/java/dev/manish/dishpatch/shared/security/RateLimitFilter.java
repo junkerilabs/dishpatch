@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.AuthenticationTrustResolver;
 import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
@@ -33,9 +34,14 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * The client address is the one Tomcat's remote IP valve settled on, so forwarded headers count
  * only from trusted proxies.
  *
- * <p>Known shortcut: the buckets live in this instance's memory, which is right for the single
- * instance at go-live. With a second instance, move them to Bucket4j's PostgreSQL proxy manager so
- * all instances share one count.
+ * <p>Above the per-endpoint policies, every API request also takes from one aggregate bucket
+ * (KAN-252): the signed-in user's {@code authenticated} bucket, or the client address's {@code
+ * global} bucket for anonymous calls. Signed-in staff are counted per user, not per address, so a
+ * restaurant's staff behind one shared address do not use up each other's limit.
+ *
+ * <p>Known shortcut: every bucket lives in this instance's memory, which is right for the single
+ * instance at go-live. Before a second instance, move them to Bucket4j's PostgreSQL proxy manager
+ * so all instances share one count (KAN-294).
  */
 final class RateLimitFilter extends OncePerRequestFilter {
 
@@ -44,25 +50,30 @@ final class RateLimitFilter extends OncePerRequestFilter {
 
   private final List<Rule> rules;
   private final Cache<String, Bucket> buckets;
+  private final RateLimitProperties.Limit global;
+  private final RateLimitProperties.Limit authenticated;
   private final SecurityProblems problems;
   private final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
 
   /**
    * Creates the filter.
    *
-   * @param properties the policies
+   * @param properties the policies and aggregate limits
    * @param problems writes the 429 problem document
    */
   RateLimitFilter(RateLimitProperties properties, SecurityProblems problems) {
     this.problems = problems;
+    this.global = properties.global();
+    this.authenticated = properties.authenticated();
     this.rules = properties.policies().stream().map(Rule::new).toList();
     // An idle bucket refills completely within its period, so dropping it after the longest
     // period loses nothing.
     Duration idle =
-        properties.policies().stream()
-            .map(RateLimitProperties.Policy::period)
+        Stream.concat(
+                properties.policies().stream().map(RateLimitProperties.Policy::period),
+                Stream.of(global.period(), authenticated.period()))
             .max(Comparator.naturalOrder())
-            .orElse(Duration.ofMinutes(1));
+            .orElseThrow();
     this.buckets = Caffeine.newBuilder().maximumSize(MAX_BUCKETS).expireAfterAccess(idle).build();
   }
 
@@ -70,18 +81,57 @@ final class RateLimitFilter extends OncePerRequestFilter {
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
+    long waitNanos = consumeAggregate(request);
     for (Rule rule : rules) {
+      if (waitNanos > 0) {
+        break;
+      }
       if (rule.matcher.matches(request)) {
-        long waitNanos = consume(rule, keys(request));
-        if (waitNanos > 0) {
-          long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(waitNanos - 1) + 1);
-          response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(seconds));
-          problems.tooManyRequests(request, response);
-          return;
-        }
+        waitNanos = consume(rule, keys(request));
       }
     }
+    if (waitNanos > 0) {
+      long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(waitNanos - 1) + 1);
+      response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(seconds));
+      problems.tooManyRequests(request, response);
+      return;
+    }
     chain.doFilter(request, response);
+  }
+
+  /**
+   * Takes from the aggregate bucket (KAN-252): the signed-in user's, or the client address's for an
+   * anonymous call. Webhooks and health checks are not API paths and are not counted here.
+   *
+   * @param request the request
+   * @return 0 when a token was taken, otherwise nanoseconds to wait for one
+   */
+  private long consumeAggregate(HttpServletRequest request) {
+    if (!request.getRequestURI().startsWith("/api/")) {
+      return 0;
+    }
+    Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+    if (trustResolver.isAuthenticated(caller)) {
+      return take("authenticated|user:%s".formatted(caller.getName()), authenticated);
+    }
+    return take("global|ip:%s".formatted(request.getRemoteAddr()), global);
+  }
+
+  private long take(String key, RateLimitProperties.Limit limit) {
+    ConsumptionProbe probe =
+        buckets
+            .get(
+                key,
+                ignored ->
+                    Bucket.builder()
+                        .addLimit(
+                            Bandwidth.builder()
+                                .capacity(limit.capacity())
+                                .refillGreedy(limit.capacity(), limit.period())
+                                .build())
+                        .build())
+            .tryConsumeAndReturnRemaining(1);
+    return probe.isConsumed() ? 0 : probe.getNanosToWaitForRefill();
   }
 
   /**

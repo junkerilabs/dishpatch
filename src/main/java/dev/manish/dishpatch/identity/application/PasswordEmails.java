@@ -1,29 +1,45 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.AccountExistsMail;
+import dev.manish.dishpatch.identity.EmailVerificationMail;
 import dev.manish.dishpatch.identity.InvitationMail;
 import dev.manish.dishpatch.identity.PasswordChangedMail;
 import dev.manish.dishpatch.identity.PasswordResetMail;
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
+import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * Builds the account emails when their tasks run, in the task's tenant. A reset email gets a fresh
- * token each time it is built, and every older unused token of the user is spent, so a retried task
- * or a second request leaves only the newest link working.
+ * Builds the account emails when their tasks run, in the task's tenant. An email with a link gets a
+ * fresh token each time it is built, and every older unused token of the same purpose is spent, so
+ * a retried task or a second request leaves only the newest link of that purpose working, while a
+ * pending invitation survives a reset request and the other way round (KAN-251). Verification and
+ * account-exists links are reset-purpose links: they only prove that the person reads the inbox.
  */
 public class PasswordEmails {
+
+  private static final PasswordResetTokenPurpose RESET = PasswordResetTokenPurpose.RESET;
+
+  private static final Logger LOG = LoggerFactory.getLogger(PasswordEmails.class);
+
+  /** The window of the hourly cap on emails with a link. */
+  private static final Duration HOURLY_WINDOW = Duration.ofHours(1);
 
   private final UserRepository users;
   private final PasswordResetTokenRepository tokens;
@@ -60,16 +76,53 @@ public class PasswordEmails {
     Instant now = clock.instant();
     return lockedActiveUser(userId)
         .map(user -> {
-          tokens.spendUnusedForUser(userId, now);
-          String value = OpaqueTokens.generate();
-          Instant expiresAt = now.plus(properties.tokenTimeToLive());
-          tokens.save(new PasswordResetToken(userId, OpaqueTokens.hash(value), expiresAt));
-          String link =
-              UriComponentsBuilder.fromUri(properties.url())
-                  .queryParam("token", value)
-                  .build()
-                  .toUriString();
-          return new PasswordResetMail(user.getEmail(), user.getName(), link, expiresAt);
+          Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now, RESET);
+          return new PasswordResetMail(
+              user.getEmail(), user.getName(), link.url(), link.expiresAt());
+        });
+  }
+
+  /**
+   * Issues a verification token and builds the email that asks a new customer to confirm their
+   * address (KAN-241). The token is a reset token: both only prove that the person reads the inbox,
+   * which is all a verification needs, and the verify endpoint sets no password.
+   *
+   * @param userId the user who signed up or asked for a new link
+   * @param verification the verification page and how long a link works
+   * @return the email, or empty when the user is gone, disabled or already verified
+   */
+  @Transactional
+  public Optional<EmailVerificationMail> issueVerification(
+      UUID userId, EmailVerificationProperties verification) {
+    Instant now = clock.instant();
+    return lockedActiveUser(userId)
+        .filter(user -> user.getEmailVerifiedAt().isEmpty())
+        .filter(user -> underHourlyCap(user, now))
+        .map(user -> {
+          Link link =
+              issueLink(user, verification.url(), verification.tokenTimeToLive(), now, RESET);
+          return new EmailVerificationMail(
+              user.getEmail(), user.getName(), link.url(), link.expiresAt());
+        });
+  }
+
+  /**
+   * Issues a reset token and builds the notice that someone tried to sign up with the account's
+   * address (KAN-241). The reset link is how the owner claims the account back if they lost the
+   * password, or if someone else registered the address first and never confirmed it.
+   *
+   * @param userId the account's user
+   * @return the email, or empty when the user is gone or disabled
+   */
+  @Transactional
+  public Optional<AccountExistsMail> issueAccountExists(UUID userId) {
+    Instant now = clock.instant();
+    return lockedActiveUser(userId)
+        .filter(user -> underHourlyCap(user, now))
+        .map(user -> {
+          Link link = newLink(user, properties.url(), properties.tokenTimeToLive(), now, RESET);
+          return new AccountExistsMail(
+              user.getEmail(), user.getName(), link.url(), link.expiresAt());
         });
   }
 
@@ -89,17 +142,53 @@ public class PasswordEmails {
 
   private InvitationMail invitation(
       User user, Role role, InvitationProperties invitations, Instant now) {
-    tokens.spendUnusedForUser(user.getId(), now);
-    String value = OpaqueTokens.generate();
-    Instant expiresAt = now.plus(invitations.tokenTimeToLive());
-    tokens.save(new PasswordResetToken(user.getId(), OpaqueTokens.hash(value), expiresAt));
-    String link =
-        UriComponentsBuilder.fromUri(invitations.url())
-            .queryParam("token", value)
-            .build()
-            .toUriString();
+    Link link =
+        newLink(
+            user,
+            invitations.url(),
+            invitations.tokenTimeToLive(),
+            now,
+            PasswordResetTokenPurpose.INVITATION);
     return new InvitationMail(
-        user.getEmail(), user.getName(), role.name().toLowerCase(Locale.ROOT), link, expiresAt);
+        user.getEmail(),
+        user.getName(),
+        role.name().toLowerCase(Locale.ROOT),
+        link.url(),
+        link.expiresAt());
+  }
+
+  /**
+   * Spends the user's unused tokens and issues a new one, so only the newest link works.
+   *
+   * @param user the user the link is for
+   * @param page the web app page the link opens
+   * @param timeToLive how long the link works
+   * @param now the time of issue
+   * @return the link with the token in its {@code token} query parameter, and when it expires
+   */
+  private Link newLink(
+      User user, URI page, Duration timeToLive, Instant now, PasswordResetTokenPurpose purpose) {
+    tokens.spendUnusedForUser(user.getId(), purpose, now);
+    return issueLink(user, page, timeToLive, now, purpose);
+  }
+
+  /**
+   * Issues a new token and leaves the user's other tokens as they are.
+   *
+   * @param user the user the link is for
+   * @param page the web app page the link opens
+   * @param timeToLive how long the link works
+   * @param now the time of issue
+   * @return the link with the token in its {@code token} query parameter, and when it expires
+   */
+  private Link issueLink(
+      User user, URI page, Duration timeToLive, Instant now, PasswordResetTokenPurpose purpose) {
+    String value = OpaqueTokens.generate();
+    Instant expiresAt = now.plus(timeToLive);
+    tokens.save(new PasswordResetToken(user.getId(), OpaqueTokens.hash(value), expiresAt, purpose));
+    String url =
+        UriComponentsBuilder.fromUri(page).queryParam("token", value).build().toUriString();
+    return new Link(url, expiresAt);
   }
 
   /**
@@ -121,6 +210,32 @@ public class PasswordEmails {
    */
   private Optional<User> activeUser(UUID userId) {
     return users.findByIdAndStatus(userId, UserStatus.ACTIVE);
+  }
+
+  /**
+   * A link with a single-use token.
+   *
+   * @param url the page with the token in it
+   * @param expiresAt when the token stops working
+   */
+  private record Link(String url, Instant expiresAt) {}
+
+  /**
+   * Whether the user got fewer emails with a link this hour than a reset allows. Checked again
+   * here, with the user locked, because requests only schedule these emails: a burst of requests
+   * all see the count from before any of their emails went out.
+   */
+  private boolean underHourlyCap(User user, Instant now) {
+    boolean under =
+        tokens.countByUserIdAndCreatedAtAfter(user.getId(), now.minus(HOURLY_WINDOW))
+            < properties.maxEmailsPerHour();
+    if (!under) {
+      LOG.atWarn()
+          .setMessage("Email with a link skipped: hourly limit reached")
+          .addKeyValue("userId", user.getId())
+          .log();
+    }
+    return under;
   }
 
   /**

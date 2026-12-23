@@ -1,11 +1,13 @@
 package dev.manish.dishpatch.e2e;
 
+import com.jayway.jsonpath.JsonPath;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TestData;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -69,5 +71,46 @@ class PlatformMemberE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.content[0].email")
         .isEqualTo(ownerEmail);
+  }
+
+  @Test
+  void resendingOneInvitationTooOften_isRefusedWith429() {
+    String operatorEmail = newEmail();
+    operators.saveAndFlush(
+        new Operator(
+            operatorEmail,
+            passwordEncoder.encode(PASSWORD),
+            TestData.fullName(),
+            OperatorRole.ADMIN));
+    Tenant tenant = newTenant();
+    ApiSession operator = browser(tenant);
+    operator.signInAsOperator(operatorEmail, PASSWORD);
+    String members = "/api/v1/platform/tenants/%s/members".formatted(tenant.getId());
+    String invited =
+        new String(
+            operator
+                .post(
+                    "%s/invitations".formatted(members),
+                    Map.of("email", newEmail(), "name", TestData.fullName(), "role", "OWNER"))
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .returnResult()
+                .getResponseBody(),
+            StandardCharsets.UTF_8);
+    String userId = JsonPath.read(invited, "$.id");
+    String resend = "%s/%s/invitation".formatted(members, userId);
+
+    // Three resends an hour per invitation (KAN-252); the fourth is refused.
+    for (int i = 0; i < 3; i++) {
+      operator.post(resend, Map.of()).expectStatus().isOk();
+    }
+    operator
+        .post(resend, Map.of())
+        .expectStatus()
+        .isEqualTo(429)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("INVITATION_RATE_LIMITED");
   }
 }

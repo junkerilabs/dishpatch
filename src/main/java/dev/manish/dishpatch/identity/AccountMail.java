@@ -42,4 +42,19 @@ public interface AccountMail {
    * @param mail the old address
    */
   void sendEmailChanged(EmailChangedMail mail);
+
+  /**
+   * Asks a new customer to confirm their email address before they order (KAN-241).
+   *
+   * @param mail the recipient and the link
+   */
+  void sendEmailVerification(EmailVerificationMail mail);
+
+  /**
+   * Tells the owner of an address that someone tried to sign up with it, with a link to choose a
+   * new password (KAN-241).
+   *
+   * @param mail the recipient and the link
+   */
+  void sendAccountExists(AccountExistsMail mail);
 }

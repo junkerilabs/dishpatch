@@ -18,6 +18,12 @@ public enum SecurityErrorCode implements ErrorCode {
    */
   STEP_UP_REQUIRED(HttpStatus.FORBIDDEN, "Fresh authenticator code required"),
 
+  /**
+   * The caller has not confirmed their email address yet, which ordering, saved addresses and
+   * loyalty need (KAN-241); they confirm it with the link they were sent and sign in again.
+   */
+  EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "Email not verified"),
+
   /** The caller sent more requests to a rate-limited endpoint than its policy allows. */
   RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests"),
 

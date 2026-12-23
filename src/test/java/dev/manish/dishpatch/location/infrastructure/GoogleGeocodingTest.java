@@ -29,7 +29,7 @@ class GoogleGeocodingTest {
 
   private final GoogleGeocodingClient client = mock(GoogleGeocodingClient.class);
   private final GoogleGeocoding google =
-      new GoogleGeocoding(client, new MapsProperties(KEY, null, Duration.ofDays(30)));
+      new GoogleGeocoding(client, new MapsProperties(KEY, null, Duration.ofDays(30), 1000, 10000));
 
   @Test
   void ok_givesTheBestMatch() {
@@ -93,7 +93,8 @@ class GoogleGeocodingTest {
   @NullAndEmptySource
   void refusal_withoutServerKey_isStillReported(String key) {
     GoogleGeocoding keyless =
-        new GoogleGeocoding(client, new MapsProperties(key, null, Duration.ofDays(30)));
+        new GoogleGeocoding(
+            client, new MapsProperties(key, null, Duration.ofDays(30), 1000, 10000));
     given(client.geocode("a", key)).willReturn(new Answer("REQUEST_DENIED", null, "No key"));
 
     assertThatThrownBy(() -> keyless.lookUp("a"))
@@ -102,10 +103,12 @@ class GoogleGeocodingTest {
 
   @Test
   void settings_hideTheServerKeyAndSayWhetherLookupsWork() {
-    MapsProperties set = new MapsProperties(KEY, "browser", Duration.ofDays(30));
+    MapsProperties set = new MapsProperties(KEY, "browser", Duration.ofDays(30), 1000, 10000);
 
     assertThat(set.toString()).doesNotContain(KEY).contains("canGeocode=true");
-    assertThat(new MapsProperties(null, null, Duration.ofDays(1)).canGeocode()).isFalse();
-    assertThat(new MapsProperties("", null, Duration.ofDays(1)).canGeocode()).isFalse();
+    assertThat(new MapsProperties(null, null, Duration.ofDays(1), 1000, 10000).canGeocode())
+        .isFalse();
+    assertThat(new MapsProperties("", null, Duration.ofDays(1), 1000, 10000).canGeocode())
+        .isFalse();
   }
 }

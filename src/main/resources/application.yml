@@ -143,6 +143,11 @@ dishpatch:
       browser-key: ${GOOGLE_MAPS_BROWSER_KEY:}
       # How long a stored lookup is reused and kept; Google's terms allow at most 30 days.
       stored-answer-lifetime: 30d
+      # Google lookups a day the public delivery check may spend, per restaurant and across the
+      # platform (KAN-266). Stored answers are free; over budget the check answers 429 and a point
+      # still works. Checkout and staff lookups never spend or wait on these budgets.
+      daily-tenant-budget: ${GOOGLE_MAPS_DAILY_TENANT_BUDGET:1000}
+      daily-global-budget: ${GOOGLE_MAPS_DAILY_GLOBAL_BUDGET:10000}
     fees:
       # Whether operators may set option 3, where the customer pays the service fee and a credit
       # card surcharge (KAN-228, KAN-238). Off by default; turning it off changes no location.
@@ -220,14 +225,39 @@ dishpatch:
       # The web app page where an invited staff member chooses a password; the email links to it
       # with ?token=... and the page sends the token to the password reset endpoint.
       url: ${INVITATION_URL:http://localhost:5173/accept-invite}
+      # Invitation email caps (KAN-252): per restaurant per day, and resends per invitation per hour.
+      max-per-day: ${INVITATION_MAX_PER_DAY:50}
+      max-resends-per-hour: ${INVITATION_MAX_RESENDS_PER_HOUR:3}
       # How long an invitation link works (1h to 14d).
       token-time-to-live: ${INVITATION_TTL:7d}
+    email-verification:
+      # The web app page that confirms a new customer's email address; the email links to it with
+      # ?token=... and the page sends the token to POST /api/v1/auth/email/verify.
+      url: ${EMAIL_VERIFICATION_URL:http://localhost:5173/verify-email}
+      # How long a verification link works (1h to 7d).
+      token-time-to-live: ${EMAIL_VERIFICATION_TTL:48h}
+      # How long an unconfirmed customer account is kept before the nightly cleanup removes it.
+      unverified-account-lifetime: ${UNVERIFIED_ACCOUNT_LIFETIME:7d}
     email-change:
       # The web app page that confirms a new email address; the email links to it with ?token=...
       url: ${EMAIL_CHANGE_URL:http://localhost:5173/confirm-email}
       # How long a confirmation link works.
       token-time-to-live: ${EMAIL_CHANGE_TTL:24h}
   rate-limit:
+    # Aggregate limits over the whole API (KAN-252), kept in memory (KAN-294 shares them across
+    # instances): per client address for anonymous calls, per user when signed in. Over the
+    # limit, 429 with Retry-After.
+    global:
+      capacity: ${RATE_LIMIT_GLOBAL:600}
+      period: 1m
+    authenticated:
+      capacity: ${RATE_LIMIT_AUTHENTICATED:300}
+      period: 1m
+    # Refused credentials (401) per address, bad tokens included; past this the address's
+    # anonymous requests (such as sign-in attempts) get 429. Requests with a token still pass.
+    unauthorized:
+      capacity: ${RATE_LIMIT_UNAUTHORIZED:60}
+      period: 1m
     # Requests allowed per period for each client address, and for each user when signed in. Over
     # the limit, the answer is 429 with Retry-After.
     policies:
@@ -337,6 +367,11 @@ dishpatch:
         method: POST
         path: /api/v1/auth/email/confirm
         capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
+        period: 15m
+      - name: email-verify
+        method: POST
+        path: /api/v1/auth/email/verify
+        capacity: ${RATE_LIMIT_EMAIL_VERIFY:10}
         period: 15m
       - name: reprint
         method: POST

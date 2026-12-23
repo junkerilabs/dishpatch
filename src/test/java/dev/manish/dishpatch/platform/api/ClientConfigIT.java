@@ -209,7 +209,8 @@ class ClientConfigIT {
   private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
     String token =
         tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role))
+            .issueForTenant(
+                TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role), true)
             .value();
     return mvc.perform(
         request

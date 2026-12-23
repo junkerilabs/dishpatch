@@ -20,16 +20,38 @@ import org.springframework.validation.annotation.Validated;
  * each client address and, when the caller is signed in, for each user as well. A story that adds a
  * sensitive endpoint, such as password reset or order creation, adds its policy here.
  *
+ * <p>Above the policies sit aggregate limits over every API path (KAN-252): {@code global} per
+ * client address for anonymous calls, {@code authenticated} per signed-in user, and {@code
+ * unauthorized} per client address counting only refused credentials (401). All buckets live in
+ * this instance's memory (KAN-294 shares them across instances).
+ *
  * @param policies the limits, each for one method and path
+ * @param global the aggregate limit per client address over anonymous API calls
+ * @param authenticated the aggregate limit per signed-in user over the whole API
+ * @param unauthorized refused credentials allowed per client address before it gets 429
  */
 @Validated
 @ConfigurationProperties("dishpatch.rate-limit")
-public record RateLimitProperties(@DefaultValue List<@Valid Policy> policies) {
+public record RateLimitProperties(
+    @DefaultValue List<@Valid Policy> policies,
+    @Valid @NotNull @DefaultValue Limit global,
+    @Valid @NotNull @DefaultValue Limit authenticated,
+    @Valid @NotNull @DefaultValue Limit unauthorized) {
 
   /** Keeps the list immutable once bound. */
   public RateLimitProperties {
     policies = List.copyOf(policies);
   }
+
+  /**
+   * One aggregate limit.
+   *
+   * @param capacity requests allowed per period, which is also the largest burst
+   * @param period how long the bucket takes to refill completely
+   */
+  public record Limit(
+      @Min(1) @DefaultValue("600") int capacity,
+      @NotNull @DurationMin(seconds = 1) @DefaultValue("1m") Duration period) {}
 
   /**
    * One limit.

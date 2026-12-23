@@ -16,7 +16,10 @@ import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -63,6 +66,9 @@ abstract class ApiE2eTest {
   /** Another password that no account has, for refused sign-ins. */
   static final String WRONG_PASSWORD = TestData.password();
 
+  /** The token in an emailed link. */
+  static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
+
   /** The one browser origin allowed to call the API cross-origin. */
   static final String ALLOWED_ORIGIN = "https://shop.e2e.test";
 
@@ -105,14 +111,33 @@ abstract class ApiE2eTest {
 
   /**
    * Saves an account with {@link #PASSWORD} for a role the API cannot create yet, such as owner or
-   * staff. Customers sign up through the API instead.
+   * staff, or a customer who signed up long ago. Its email is confirmed, as an account in use is.
    */
   User saveUser(Tenant tenant, String email, Role role) {
     return TwoTenants.as(
         tenant,
         () ->
-            transactions.execute(status ->
-                users.save(new User(email, passwordEncoder.encode(PASSWORD), "Ana", role))));
+            transactions.execute(status -> {
+              User user = new User(email, passwordEncoder.encode(PASSWORD), "Ana", role);
+              user.markEmailVerified(Instant.now());
+              return users.save(user);
+            }));
+  }
+
+  /**
+   * Confirms a new account's email address with the link from its verification email, as the web
+   * app does when the person opens it (KAN-241). The browser then signs in again, or refreshes, to
+   * get an access token that carries the confirmed address.
+   *
+   * @param browser the session that sends the token
+   * @param email the address that signed up
+   */
+  void confirmEmail(ApiSession browser, String email) {
+    String link = Mailbox.text(mailbox().await("Confirm your email address", email));
+    browser
+        .post("/api/v1/auth/email/verify", Map.of("token", Mailbox.find(TOKEN_PARAM, link)))
+        .expectStatus()
+        .isNoContent();
   }
 
   /**

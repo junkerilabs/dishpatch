@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Optional;
@@ -52,7 +53,8 @@ public interface PasswordResetTokenRepository extends Repository<PasswordResetTo
   Optional<PasswordResetToken> findLockedByTokenHash(String tokenHash);
 
   /**
-   * Counts the tokens issued to a user since a time, to cap how many reset emails one account gets.
+   * Counts the tokens issued to a user since a time, to cap how many verification and
+   * account-exists emails one account gets (KAN-241).
    *
    * @param userId the user
    * @param since the start of the window
@@ -61,15 +63,17 @@ public interface PasswordResetTokenRepository extends Repository<PasswordResetTo
   long countByUserIdAndCreatedAtAfter(UUID userId, Instant since);
 
   /**
-   * Spends every unused token of a user, so only the newest link, or none after a reset, works.
+   * Spends every unused token of one purpose of a user, so only the newest link of that purpose, or
+   * none after a reset, works. The other purpose's links keep working (KAN-251).
    *
    * @param userId the user
+   * @param purpose what the tokens are for
    * @param now the time to record as their use
    * @return the number of tokens spent
    */
   @Modifying(flushAutomatically = true)
   @Query(
       "update PasswordResetToken t set t.usedAt = :now"
-          + " where t.userId = :userId and t.usedAt is null")
-  int spendUnusedForUser(UUID userId, Instant now);
+          + " where t.userId = :userId and t.purpose = :purpose and t.usedAt is null")
+  int spendUnusedForUser(UUID userId, PasswordResetTokenPurpose purpose, Instant now);
 }
