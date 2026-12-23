@@ -30,9 +30,10 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
  * Refunds of an order with an online ordering fee, over real HTTP (KAN-226), on the $40.00 example:
- * four $10.00 items where the customer paid every fee, $2.53. An item refund gives back the items'
- * share of the fee, a full refund gives back everything, Stripe is asked to return the Dishpatch
- * fee in proportion, and the order's snapshot decides, whatever the location's setting is now.
+ * four $10.00 items where the customer paid the $1.00 service fee. An item refund gives back the
+ * items' share of the fee, a full refund gives back everything, Stripe is asked to return the
+ * Dishpatch fee in proportion, and the order's snapshot decides, whatever the location's setting is
+ * now.
  */
 class RefundFeeE2eIT extends ApiE2eTest {
 
@@ -59,9 +60,9 @@ class RefundFeeE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.amount")
-        .isEqualTo("10.63")
+        .isEqualTo("10.25")
         .jsonPath("$.feeShare")
-        .isEqualTo("0.63");
+        .isEqualTo("0.25");
     refund(owner, paid.order(), itemBody(1)).expectStatus().isAccepted();
 
     await()
@@ -70,7 +71,7 @@ class RefundFeeE2eIT extends ApiE2eTest {
             stripeApi.verify(
                 1,
                 postRequestedFor(urlPathEqualTo("/v1/refunds"))
-                    .withRequestBody(containing("amount=1063"))
+                    .withRequestBody(containing("amount=1025"))
                     .withRequestBody(containing("refund_application_fee=true"))));
   }
 
@@ -86,7 +87,7 @@ class RefundFeeE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.amount")
-        .isEqualTo("42.53")
+        .isEqualTo("41.00")
         .jsonPath("$.paidBackInFull")
         .isEqualTo(true);
     refund(owner, paid.order(), Map.of("kind", "FULL", "reason", "Cold food"))
@@ -99,7 +100,7 @@ class RefundFeeE2eIT extends ApiE2eTest {
             stripeApi.verify(
                 1,
                 postRequestedFor(urlPathEqualTo("/v1/refunds"))
-                    .withRequestBody(containing("amount=4253"))
+                    .withRequestBody(containing("amount=4100"))
                     .withRequestBody(containing("refund_application_fee=true"))));
   }
 
@@ -118,9 +119,9 @@ class RefundFeeE2eIT extends ApiE2eTest {
         .isOk()
         .expectBody()
         .jsonPath("$.feeShare")
-        .isEqualTo("0.63");
+        .isEqualTo("0.25");
     owner
-        .post(quotePath(paid.order()), Map.of("kind", "AMOUNT", "amount", "42.54"))
+        .post(quotePath(paid.order()), Map.of("kind", "AMOUNT", "amount", "41.01"))
         .expectStatus()
         .is4xxClientError()
         .expectBody()
@@ -170,7 +171,7 @@ class RefundFeeE2eIT extends ApiE2eTest {
                 OrderFixtures.withFees(
                     OrderFixtures.customerPickupPaidOnline(
                         location, customer, cola, "MS-1", Money.of("10.00", "USD"), 4),
-                    FeePayer.CUSTOMER_ALL,
+                    FeePayer.CUSTOMER_PLATFORM_FEE,
                     DishpatchFee.of(Money.of("1.00", "USD")),
                     Optional.empty()));
     stripeOrders.paid(tenant, order, "pi_%s".formatted(TestData.hex(24)));
