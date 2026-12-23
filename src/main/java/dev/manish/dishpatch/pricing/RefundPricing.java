@@ -105,7 +105,11 @@ public class RefundPricing {
     Money taxShare = stepShare(order.tax(), alreadyRefundedValue, afterValue, order.subtotal());
     Money discountShare =
         stepShare(order.discount(), alreadyRefundedValue, afterValue, order.subtotal());
-    Money amount = selectedValue.plus(taxShare).minus(discountShare);
+    // The surcharge goes back in the same proportion as tax, by the units' share of the item value,
+    // the rule fee money uses for the service fee (KAN-226).
+    Money surchargeShare =
+        stepShare(order.creditCardSurcharge(), alreadyRefundedValue, afterValue, order.subtotal());
+    Money amount = selectedValue.plus(taxShare).plus(surchargeShare).minus(discountShare);
     if (amount.isNegative() || amount.amount().signum() == 0) {
       throw new DomainException(
           RefundErrorCode.REFUND_NOTHING_LEFT, "The selected items have nothing left to refund");
@@ -116,6 +120,7 @@ public class RefundPricing {
         selectedValue,
         taxShare,
         discountShare,
+        surchargeShare,
         units,
         everyUnitGone,
         amount.equals(order.remaining()));
@@ -163,7 +168,7 @@ public class RefundPricing {
   private static RefundQuote amountRefund(RefundableOrder order, Money amount) {
     Money zero = Money.zero(amount.currency());
     return new RefundQuote(
-        amount, zero, zero, zero, Map.of(), false, amount.equals(order.remaining()));
+        amount, zero, zero, zero, zero, Map.of(), false, amount.equals(order.remaining()));
   }
 
   /**

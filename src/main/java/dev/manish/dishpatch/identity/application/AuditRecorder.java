@@ -14,7 +14,6 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
-import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import org.aopalliance.intercept.MethodInvocation;
@@ -58,7 +57,7 @@ public class AuditRecorder {
 
   private final AuditEntryRepository entries;
   private final PlatformAuditEntryRepository platformEntries;
-  private final AuditFloodGuard floodGuard = new AuditFloodGuard(Clock.systemUTC());
+  private final AuditFloodGuard floodGuard = new AuditFloodGuard();
 
   /**
    * Creates the recorder.

@@ -55,24 +55,17 @@ public class ExpiredTokenCleanup {
           int emailChanges = rows.deleteEmailChangesExpiredBefore(cutoff);
           int operatorRefresh = rows.deleteOperatorRefreshTokensExpiredBefore(cutoff);
           int resetRequests = rows.deleteResetEmailRequestsBefore(cutoff);
-          int rateLimitBuckets = rows.deleteRateLimitBucketsBefore(cutoff);
           LOG.info(
               """
               Removed {} expired refresh tokens, {} reset tokens, {} email changes, {} operator \
-              refresh tokens, {} reset email requests and {} rate-limit buckets\
+              refresh tokens and {} reset email requests\
               """,
               refresh,
               reset,
               emailChanges,
               operatorRefresh,
-              resetRequests,
-              rateLimitBuckets);
-          return refresh
-              + reset
-              + emailChanges
-              + operatorRefresh
-              + resetRequests
-              + rateLimitBuckets;
+              resetRequests);
+          return refresh + reset + emailChanges + operatorRefresh + resetRequests;
         });
   }
 

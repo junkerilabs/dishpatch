@@ -63,7 +63,7 @@ class OrderPricingScenarioTest {
             usd(columns.get(row, "subtotal")),
             usd(columns.get(row, "discount")),
             usd(columns.get(row, "tax")),
-            usd(columns.get(row, "service_fee")),
+            usd(columns.get(row, "restaurant_fee")),
             usd(columns.get(row, "delivery_fee")),
             usd(columns.get(row, "tip")));
 
@@ -147,7 +147,7 @@ class OrderPricingScenarioTest {
     LocationCharges charges =
         new LocationCharges(
             new BigDecimal(columns.get(row, "tax_rate")),
-            usd(columns.get(row, "service_fee")),
+            usd(columns.get(row, "restaurant_fee")),
             true,
             usd(columns.get(row, "location_delivery_fee")));
     PricingRequest request =

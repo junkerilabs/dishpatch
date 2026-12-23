@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,7 +31,9 @@ import org.springframework.test.web.servlet.ResultActions;
       "dishpatch.rate-limit.policies[0].capacity=2",
       "dishpatch.rate-limit.policies[0].period=1m",
       "dishpatch.rate-limit.global.capacity=4",
-      "dishpatch.rate-limit.global.period=1m"
+      "dishpatch.rate-limit.global.period=1m",
+      "dishpatch.rate-limit.unauthorized.capacity=10",
+      "dishpatch.rate-limit.unauthorized.period=1m"
     })
 @AutoConfigureMockMvc
 @Import(PostgresContainerConfiguration.class)
@@ -62,14 +65,36 @@ class RateLimitIT {
 
   @Test
   void globalLimit_coversPathsWithoutTheirOwnPolicy() throws Exception {
-    // Four requests from this address pass the shared global bucket; the fifth is refused
+    // Four anonymous requests from this address pass the global bucket; the fifth is refused
     // before it reaches the endpoint (KAN-252).
+    String address = TestData.ipv4();
     for (int i = 0; i < 4; i++) {
-      mvc.perform(get("/api/v1/me").remoteAddress("203.0.113.7"))
+      mvc.perform(get("/api/v1/me").remoteAddress(address)).andExpect(status().isUnauthorized());
+    }
+    mvc.perform(get("/api/v1/me").remoteAddress(address))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+  }
+
+  @Test
+  void aFloodOfBadAccessTokens_isRefusedBeforeTheTokensAreChecked() throws Exception {
+    // A bad bearer token is refused with 401 before the policy and aggregate limits run, so
+    // refused credentials have their own per-address bucket (KAN-252).
+    String address = TestData.ipv4();
+    String bearer = "Bearer %s".formatted(TestData.secret("", 40));
+    for (int i = 0; i < 10; i++) {
+      mvc.perform(
+              get("/api/v1/locations")
+                  .remoteAddress(address)
+                  .header(HttpHeaders.AUTHORIZATION, bearer))
           .andExpect(status().isUnauthorized());
     }
-    mvc.perform(get("/api/v1/me").remoteAddress("203.0.113.7"))
+    mvc.perform(
+            get("/api/v1/locations")
+                .remoteAddress(address)
+                .header(HttpHeaders.AUTHORIZATION, bearer))
         .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"))
         .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
   }
 

@@ -111,6 +111,7 @@ public class PlatformMemberController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
+  @InvitationRateLimitedResponse
   public ResponseEntity<AdminUserResponse> inviteTenantMember(
       @PathVariable UUID tenantId, @Valid @RequestBody InviteRequest request) {
     AdminUserResponse invited =
@@ -140,6 +141,7 @@ public class PlatformMemberController {
       description = "OK",
       content = @Content(schema = @Schema(implementation = AdminUserResponse.class)))
   @InvitationNotPendingResponse
+  @InvitationRateLimitedResponse
   public AdminUserResponse resendTenantInvitation(
       @PathVariable UUID tenantId, @PathVariable UUID userId) {
     return tenants.within(tenantId, () -> AdminUserResponse.of(staff.resendInvitation(userId)));

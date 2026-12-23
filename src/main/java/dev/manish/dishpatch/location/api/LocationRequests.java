@@ -94,7 +94,7 @@ final class LocationRequests {
    * @param email the contact email, or null
    * @param timeZone the IANA zone its hours are in
    * @param taxRate the tax rate as a fraction, from 0 to 1
-   * @param serviceFee the fee added to every order
+   * @param restaurantFee the fee added to every order
    * @param deliveryFee the default delivery fee
    * @param minOrderAmount the smallest subtotal taken
    * @param pickupMinOrderAmount the smallest pickup subtotal, or null for the general one
@@ -124,7 +124,7 @@ final class LocationRequests {
       @Schema(type = "string", example = "0.08875")
           @NotNull @PositiveOrZero @Max(1) @Digits(integer = 1, fraction = 5) BigDecimal taxRate,
       @NotNull @DecimalMin("0") @Digits(integer = 10, fraction = 2) @Schema(type = "string")
-          BigDecimal serviceFee,
+          BigDecimal restaurantFee,
       @NotNull @DecimalMin("0") @Digits(integer = 10, fraction = 2) @Schema(type = "string")
           BigDecimal deliveryFee,
       @NotNull @DecimalMin("0") @Digits(integer = 10, fraction = 2) @Schema(type = "string")
@@ -157,7 +157,7 @@ final class LocationRequests {
           timeZone,
           new OrderingRules(
               taxRate,
-              serviceFee,
+              restaurantFee,
               deliveryFee,
               minOrderAmount,
               pickupMinOrderAmount,

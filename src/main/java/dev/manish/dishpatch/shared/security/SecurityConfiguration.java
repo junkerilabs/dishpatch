@@ -1,18 +1,15 @@
 package dev.manish.dishpatch.shared.security;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.authorization.AllRequiredFactorsAuthorizationManager;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
@@ -291,8 +288,6 @@ public class SecurityConfiguration {
    * @param accessTokens picks the access-token verifier for a request
    * @param jsonMapper the application's JSON mapper, for the 401, 403 and 429 problem documents
    * @param rateLimits the request rate limits
-   * @param jdbc the database client behind the shared aggregate rate-limit buckets; absent only in
-   *     web-slice tests with no data source, where the aggregate buckets stay in memory
    * @return the configured filter chain
    * @throws Exception if Spring Security cannot build the chain
    */
@@ -303,8 +298,7 @@ public class SecurityConfiguration {
       AuthenticationManagerResolver<HttpServletRequest> accessTokens,
       JsonMapper jsonMapper,
       RateLimitProperties rateLimits,
-      PlatformAccessProperties platformAccess,
-      ObjectProvider<JdbcClient> jdbc)
+      PlatformAccessProperties platformAccess)
       throws Exception {
     AuthorizationManager<RequestAuthorizationContext> platformNetwork =
         fromNetworks(platformAccess.matchers());
@@ -413,28 +407,12 @@ public class SecurityConfiguration {
                 .anyRequest()
                 .denyAll())
         // After the access token is read, so a signed-in caller is also limited per user.
+        .addFilterBefore(
+            new FailedAuthenticationRateLimitFilter(rateLimits, problems),
+            BearerTokenAuthenticationFilter.class)
         .addFilterAfter(
-            rateLimitFilter(rateLimits, problems, jdbc), BearerTokenAuthenticationFilter.class)
+            new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
         .build();
-  }
-
-  /**
-   * The rate-limit filter: aggregate buckets shared in PostgreSQL when a database client is
-   * present, in memory otherwise (web-slice tests have no data source; the running application
-   * always has one, so its aggregate limits stay shared across instances).
-   *
-   * @param rateLimits the request rate limits
-   * @param problems writes the 429 problem document
-   * @param jdbc the database client, when present
-   * @return the filter
-   */
-  private static RateLimitFilter rateLimitFilter(
-      RateLimitProperties rateLimits, SecurityProblems problems, ObjectProvider<JdbcClient> jdbc) {
-    JdbcClient client = jdbc.getIfAvailable();
-    return client == null
-        ? new RateLimitFilter(rateLimits, problems)
-        : new RateLimitFilter(
-            rateLimits, problems, new SharedRateLimitBuckets(client), Clock.systemUTC());
   }
 
   /**

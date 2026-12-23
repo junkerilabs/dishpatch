@@ -1,0 +1,81 @@
+package dev.manish.dishpatch.shared.security;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import io.github.bucket4j.Bandwidth;
+import io.github.bucket4j.Bucket;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.concurrent.TimeUnit;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+/**
+ * Counts refused credentials per client address (KAN-252). A request with a bad or expired access
+ * token is refused with 401 before {@link RateLimitFilter} runs, so without this a flood of bad
+ * tokens would go uncounted. Each 401 an API request gets takes a token from the address's {@code
+ * unauthorized} bucket; once it is empty, further requests from that address get 429 before any
+ * token is checked. Requests that succeed cost nothing here, so staff sharing an address are not
+ * limited by each other's traffic.
+ *
+ * <p>Known shortcut: the buckets live in this instance's memory, like the other rate limits
+ * (KAN-294).
+ */
+final class FailedAuthenticationRateLimitFilter extends OncePerRequestFilter {
+
+  private static final long MAX_BUCKETS = 100_000;
+
+  private final RateLimitProperties.Limit limit;
+  private final Cache<String, Bucket> buckets;
+  private final SecurityProblems problems;
+
+  /**
+   * Creates the filter.
+   *
+   * @param properties the {@code unauthorized} limit
+   * @param problems writes the 429 problem document
+   */
+  FailedAuthenticationRateLimitFilter(RateLimitProperties properties, SecurityProblems problems) {
+    this.limit = properties.unauthorized();
+    this.problems = problems;
+    this.buckets =
+        Caffeine.newBuilder().maximumSize(MAX_BUCKETS).expireAfterAccess(limit.period()).build();
+  }
+
+  @Override
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    return !request.getRequestURI().startsWith("/api/");
+  }
+
+  @Override
+  protected void doFilterInternal(
+      HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+      throws ServletException, IOException {
+    Bucket bucket = buckets.get(request.getRemoteAddr(), ignored -> newBucket());
+    if (bucket.getAvailableTokens() <= 0) {
+      long waitNanos = bucket.estimateAbilityToConsume(1).getNanosToWaitForRefill();
+      long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(waitNanos - 1) + 1);
+      response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(seconds));
+      problems.tooManyRequests(request, response);
+      return;
+    }
+    chain.doFilter(request, response);
+    if (response.getStatus() == HttpStatus.UNAUTHORIZED.value()) {
+      bucket.tryConsume(1);
+    }
+  }
+
+  private Bucket newBucket() {
+    return Bucket.builder()
+        .addLimit(
+            Bandwidth.builder()
+                .capacity(limit.capacity())
+                .refillGreedy(limit.capacity(), limit.period())
+                .build())
+        .build();
+  }
+}

@@ -1,9 +1,9 @@
 package dev.manish.dishpatch.identity.application;
 
-import java.time.Clock;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
@@ -15,22 +15,32 @@ import org.slf4j.LoggerFactory;
  * locked-account flood cannot fill the append-only log. The first entries, which show the attack,
  * are always kept.
  *
- * <p>State is per instance: with several instances the bound multiplies by the instance count,
- * which still keeps volume bounded, and the shared global rate limit caps the request rate behind
- * it.
+ * <p>Windows live in a bounded Caffeine cache that drops each one when it ends, so memory stays
+ * bounded however many keys arrive. State is per instance: with several instances the bound
+ * multiplies by the instance count, which still keeps volume bounded.
  */
 final class AuditFloodGuard {
 
   private static final Logger LOG = LoggerFactory.getLogger(AuditFloodGuard.class);
   private static final int MAX_ENTRIES_PER_WINDOW = 20;
   private static final Duration WINDOW = Duration.ofMinutes(1);
-  private static final int MAX_KEYS = 10_000;
+  private static final long MAX_KEYS = 10_000;
 
-  private final Clock clock;
-  private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
+  private final Cache<String, Window> windows;
 
-  AuditFloodGuard(Clock clock) {
-    this.clock = clock;
+  /** Creates the guard on the system clock. */
+  AuditFloodGuard() {
+    this(Ticker.systemTicker());
+  }
+
+  /**
+   * Creates the guard.
+   *
+   * @param ticker the time source windows end by, a fake one in tests
+   */
+  AuditFloodGuard(Ticker ticker) {
+    this.windows =
+        Caffeine.newBuilder().maximumSize(MAX_KEYS).expireAfterWrite(WINDOW).ticker(ticker).build();
   }
 
   /**
@@ -40,17 +50,7 @@ final class AuditFloodGuard {
    * @return true while the window's cap has not been reached
    */
   boolean allow(String key) {
-    Instant now = clock.instant();
-    if (windows.size() > MAX_KEYS) {
-      windows.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().endsAt));
-    }
-    Window window =
-        windows.compute(
-            key,
-            (ignored, current) ->
-                current == null || !now.isBefore(current.endsAt)
-                    ? new Window(now.plus(WINDOW))
-                    : current);
+    Window window = windows.get(key, ignored -> new Window());
     if (window.count.incrementAndGet() <= MAX_ENTRIES_PER_WINDOW) {
       return true;
     }
@@ -65,12 +65,7 @@ final class AuditFloodGuard {
 
   private static final class Window {
 
-    private final Instant endsAt;
     private final AtomicInteger count = new AtomicInteger();
     private final AtomicBoolean warned = new AtomicBoolean();
-
-    private Window(Instant endsAt) {
-      this.endsAt = endsAt;
-    }
   }
 }

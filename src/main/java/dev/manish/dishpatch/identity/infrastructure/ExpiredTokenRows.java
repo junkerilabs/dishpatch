@@ -87,17 +87,4 @@ public class ExpiredTokenRows {
         .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
         .update();
   }
-
-  /**
-   * Deletes shared rate-limit buckets untouched since the cutoff (KAN-252); a bucket idle that long
-   * has refilled completely, so removing it changes no limit.
-   *
-   * @param cutoff buckets last touched before this time are deleted
-   * @return how many were deleted
-   */
-  public int deleteRateLimitBucketsBefore(Instant cutoff) {
-    return jdbc.acrossTenants("DELETE FROM rate_limit_buckets WHERE updated_at < ?")
-        .param(OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
-        .update();
-  }
 }

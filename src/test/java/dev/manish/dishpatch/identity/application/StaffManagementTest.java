@@ -13,9 +13,9 @@ import dev.manish.dishpatch.identity.domain.IdentityErrorCode;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
-import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
 import java.net.URI;
 import java.time.Clock;
@@ -38,7 +38,6 @@ class StaffManagementTest {
   private final StaffManagement staff =
       new StaffManagement(
           users,
-          mock(PasswordResetTokenRepository.class),
           new InvitationProperties(
               URI.create("https://shop.test/invite"), Duration.ofDays(7), 50, 3),
           mock(AccountEmails.class),
@@ -93,7 +92,7 @@ class StaffManagementTest {
 
   @Test
   void invite_racingAnotherInviteForTheSameEmail_isAlreadyExists() {
-    User caller = user(Role.OWNER);
+    final User caller = user(Role.OWNER);
     String email = TestData.email();
     given(users.findByEmail(email)).willReturn(Optional.empty());
     given(encoder.encode(any())).willReturn("{noop}x");
@@ -102,8 +101,10 @@ class StaffManagementTest {
             new DataIntegrityViolationException(
                 "duplicate key value violates unique constraint \"uq_users_tenant_id_email\""));
 
-    assertThatThrownBy(() -> staff.invite(caller.getId(), email, "New", Role.STAFF))
-        .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
+    try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
+      assertThatThrownBy(() -> staff.invite(caller.getId(), email, "New", Role.STAFF))
+          .satisfies(e -> assertCode(e, IdentityErrorCode.USER_ALREADY_EXISTS));
+    }
   }
 
   @Test

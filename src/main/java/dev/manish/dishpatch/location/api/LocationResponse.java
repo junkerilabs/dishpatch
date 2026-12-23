@@ -39,7 +39,7 @@ import java.util.UUID;
  * @param acceptsPickup whether customers may collect orders
  * @param acceptsDelivery whether it delivers
  * @param taxRate the tax rate as a decimal fraction
- * @param serviceFee the fee added to every order
+ * @param restaurantFee the fee added to every order
  * @param deliveryFee the delivery fee where no delivery zone sets its own
  * @param minOrderAmount the smallest subtotal taken
  * @param pickupMinOrderAmount the smallest pickup subtotal, left out when the general one applies
@@ -75,7 +75,7 @@ public record LocationResponse(
     boolean acceptsPickup,
     boolean acceptsDelivery,
     @Schema(type = "string", example = "0.08875") BigDecimal taxRate,
-    Money serviceFee,
+    Money restaurantFee,
     Money deliveryFee,
     Money minOrderAmount,
     Money pickupMinOrderAmount,
@@ -111,7 +111,7 @@ public record LocationResponse(
         rules.acceptsPickup(),
         rules.acceptsDelivery(),
         rules.taxRate(),
-        money(rules.serviceFee(), currency),
+        money(rules.restaurantFee(), currency),
         money(rules.deliveryFee(), currency),
         money(rules.minOrderAmount(), currency),
         money(rules.pickupMinOrderAmount(), currency),

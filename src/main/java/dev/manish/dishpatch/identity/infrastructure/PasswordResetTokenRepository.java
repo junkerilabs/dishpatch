@@ -53,28 +53,6 @@ public interface PasswordResetTokenRepository extends Repository<PasswordResetTo
   Optional<PasswordResetToken> findLockedByTokenHash(String tokenHash);
 
   /**
-   * Counts the tokens of one purpose issued to a user since a time, to cap invitation resends
-   * (KAN-252).
-   *
-   * @param userId the user
-   * @param purpose what the tokens are for
-   * @param since the start of the window
-   * @return the number of tokens created after {@code since}
-   */
-  long countByUserIdAndPurposeAndCreatedAtAfter(
-      UUID userId, PasswordResetTokenPurpose purpose, Instant since);
-
-  /**
-   * Counts the tokens of one purpose issued in the tenant since a time, to cap invitation emails
-   * (KAN-252).
-   *
-   * @param purpose what the tokens are for
-   * @param since the start of the window
-   * @return the number of tokens created after {@code since}
-   */
-  long countByPurposeAndCreatedAtAfter(PasswordResetTokenPurpose purpose, Instant since);
-
-  /**
    * Spends every unused token of one purpose of a user, so only the newest link of that purpose, or
    * none after a reset, works. The other purpose's links keep working (KAN-251).
    *

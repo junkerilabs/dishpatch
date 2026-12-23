@@ -243,17 +243,7 @@ class PasswordResetIT {
   @Test
   void forgot_doesNotInvalidatePendingInvitation() throws Exception {
     User user = saveUser();
-    String invitation = TestData.secret("", 43);
-    jdbc.sql(
-            "insert into password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at,"
-                + " purpose) values (?, ?, ?, ?, ?, 'INVITATION')")
-        .params(
-            UUID.randomUUID(),
-            tenantId,
-            user.getId(),
-            sha256(invitation),
-            OffsetDateTime.now(ZoneOffset.UTC).plusDays(7))
-        .update();
+    String invitation = invitationToken(user);
 
     forgot(email).andExpect(status().isAccepted());
     awaitMail("Reset your password");
@@ -261,6 +251,55 @@ class PasswordResetIT {
     // The invitation link still works after the reset email was issued (KAN-251).
     reset(invitation, newPassword).andExpect(status().isNoContent());
     login(newPassword).andExpect(status().isOk());
+  }
+
+  @Test
+  void resetThroughTheForgotLink_endsThePendingInvitationLinkToo() throws Exception {
+    User user = saveUser();
+    String invitation = invitationToken(user);
+    forgot(email).andExpect(status().isAccepted());
+    String resetLink = token(text(awaitMail("Reset your password")));
+
+    reset(resetLink, newPassword).andExpect(status().isNoContent());
+
+    // The password changed, so the invitation link must not set another one (KAN-251).
+    reset(invitation, TestData.password())
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
+    login(newPassword).andExpect(status().isOk());
+  }
+
+  @Test
+  void passwordSetThroughTheInvitation_endsThePendingResetLinkToo() throws Exception {
+    User user = saveUser();
+    forgot(email).andExpect(status().isAccepted());
+    String resetLink = token(text(awaitMail("Reset your password")));
+    String invitation = invitationToken(user);
+
+    reset(invitation, newPassword).andExpect(status().isNoContent());
+
+    reset(resetLink, TestData.password())
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVALID_RESET_TOKEN"));
+    login(newPassword).andExpect(status().isOk());
+  }
+
+  /** Stores a pending invitation link for the user, as the invitation email would. */
+  private String invitationToken(User user) throws Exception {
+    String invitation = TestData.secret("", 43);
+    jdbc.sql(
+            """
+            insert into password_reset_tokens (id, tenant_id, user_id, token_hash, expires_at,
+                purpose) values (?, ?, ?, ?, ?, 'INVITATION')\
+            """)
+        .params(
+            UUID.randomUUID(),
+            tenantId,
+            user.getId(),
+            sha256(invitation),
+            OffsetDateTime.now(ZoneOffset.UTC).plusDays(7))
+        .update();
+    return invitation;
   }
 
   @Test

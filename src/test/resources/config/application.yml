@@ -17,6 +17,9 @@ dishpatch:
     authenticated:
       capacity: 1000000
       period: 1m
+    unauthorized:
+      capacity: 1000000
+      period: 1m
     # Integration tests sign in many times from one address; RateLimitIT sets its own low limits.
     policies:
       - name: sign-in

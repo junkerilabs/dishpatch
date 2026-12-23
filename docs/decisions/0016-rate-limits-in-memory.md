@@ -38,15 +38,13 @@ longer than the policy's period. The client IP is Tomcat's, set from trusted pro
 
 ## Update (KAN-252)
 
-Above the per-endpoint policies, two aggregate limits now cover the whole API: per client address
-and per signed-in user. Their token buckets live in PostgreSQL (`rate_limit_buckets`), refilled and
-spent by one atomic statement, so the aggregate limits hold across instances and bound the total
-request rate whatever the instance count. The per-endpoint policy buckets stay in memory as decided
-above; with a second instance each policy's effective limit multiplies by the instance count,
-bounded by the shared aggregate cap. Moving the policies to shared buckets is the follow-up when a
-second instance is actually planned.
+Above the per-endpoint policies, every API call now also takes from one aggregate bucket: the
+signed-in user's (`authenticated`), or the client address's for an anonymous call (`global`).
+Signed-in staff count per user, so a restaurant's staff behind one shared address do not use up each
+other's limit. A request with a bad or expired token is refused before the policies run, so refused
+credentials are counted separately, per address (`unauthorized`), before any token is checked.
+Invitation emails are capped per restaurant per day and per invitation per hour.
 
-The shared aggregate store above is hand-written for now, with exact-decimal token counts
-(`numeric(12, 6)`). Replacing it with Bucket4j's JDBC/PostgreSQL proxy manager
-(`bucket4j_jdk17-postgresql`, per the Consequences above) is the follow-up; it needs that
-dependency fetched, which the offline build cannot do yet.
+All of these stay in memory, as decided above: go-live runs one instance (Manish, 2026-12-23: shared
+limits after launch). Moving every bucket to Bucket4j's PostgreSQL proxy manager is KAN-294, to do
+before a second instance is added.

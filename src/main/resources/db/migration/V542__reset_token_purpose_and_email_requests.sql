@@ -12,7 +12,7 @@ CREATE INDEX ix_password_reset_tokens_tenant_id_user_id_purpose_created_at
 -- Accepted password reset email requests, reserved in the request transaction so the hourly cap
 -- holds while the email tasks are still queued (KAN-251).
 CREATE TABLE password_reset_email_requests (
-    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    id uuid NOT NULL,
     tenant_id uuid NOT NULL,
     user_id uuid NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -30,22 +30,3 @@ CREATE TRIGGER trg_password_reset_email_requests_set_updated_at
 
 CREATE INDEX ix_password_reset_email_requests_tenant_id_user_id_created_at
     ON password_reset_email_requests (tenant_id, user_id, created_at);
-
--- Shared token buckets for the global and authenticated rate limits, so the aggregate limits hold
--- across instances (KAN-252). Not tenant-owned: a bucket is a client address or a signed-in user.
-CREATE TABLE rate_limit_buckets (
-    id uuid NOT NULL DEFAULT gen_random_uuid(),
-    bucket_key text NOT NULL,
-    tokens numeric(12, 6) NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT pk_rate_limit_buckets PRIMARY KEY (id),
-    CONSTRAINT uq_rate_limit_buckets_bucket_key UNIQUE (bucket_key),
-    CONSTRAINT ck_rate_limit_buckets_tokens CHECK (tokens >= 0)
-);
-
-CREATE TRIGGER trg_rate_limit_buckets_set_updated_at
-    BEFORE UPDATE ON rate_limit_buckets
-    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-CREATE INDEX ix_rate_limit_buckets_updated_at ON rate_limit_buckets (updated_at);
