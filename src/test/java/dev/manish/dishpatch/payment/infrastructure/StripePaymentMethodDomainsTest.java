@@ -76,4 +76,20 @@ class StripePaymentMethodDomainsTest {
 
     assertThat(domains.register("acct_1", "localhost")).isFalse();
   }
+
+  @Test
+  void register_whenStripeIsDown_isLoggedNotRaised() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_method_domains"))
+            .willReturn(
+                aResponse()
+                    .withStatus(500)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"error":{"type":"api_error","message":"down"}}\
+                        """)));
+
+    assertThat(domains.register("acct_1", "pasta.example")).isFalse();
+  }
 }
