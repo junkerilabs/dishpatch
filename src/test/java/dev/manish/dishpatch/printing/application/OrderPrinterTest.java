@@ -402,6 +402,8 @@ class OrderPrinterTest {
             money("0.00"),
             money("0.00"),
             money("0.00"),
+            money("0.00"),
+            money("0.00"),
             money("14.85"),
             money("0.00")),
         OrderView.Payment.PAID,

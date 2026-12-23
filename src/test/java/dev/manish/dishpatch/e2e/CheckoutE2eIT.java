@@ -243,21 +243,63 @@ class CheckoutE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void onlineOrders_payTheDishpatchFee_onlyWhenTheLocationPassesItOn() {
+  void onlineOrders_showTheRestaurantFeeAndTheServiceFee_asTheirOwnLines_onEachOption() {
     ApiSession guest = browser(tenant);
+    // Option 2, the default: the customer pays the $1.00 Dishpatch fee as the service fee.
     place(guest, "fee-1", guestOrder(TestData.email()))
         .expectStatus()
         .isCreated()
         .expectBody()
+        .jsonPath("$.totals.restaurantFee")
+        .isEqualTo("1.00")
+        .jsonPath("$.totals.serviceFee")
+        .isEqualTo("1.00")
+        .jsonPath("$.totals.creditCardSurcharge")
+        .isEqualTo("0.00")
         .jsonPath("$.totals.total")
         .isEqualTo("27.62");
 
     changeLocation(location -> location.changeFeePayer(FeePayer.RESTAURANT));
-
     place(guest, "fee-2", guestOrder(TestData.email()))
         .expectStatus()
         .isCreated()
         .expectBody()
+        .jsonPath("$.totals.restaurantFee")
+        .isEqualTo("1.00")
+        .jsonPath("$.totals.serviceFee")
+        .isEqualTo("0.00")
+        .jsonPath("$.totals.total")
+        .isEqualTo("26.62");
+
+    // Option 3: the service fee stays the Dishpatch fee, and the credit card surcharge is its own
+    // line. Checkout can't know the card's funding yet, so the line is zero until the payment adds
+    // it for a credit card (KAN-238).
+    changeLocation(
+        location -> location.changeFeePayer(FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE));
+    place(guest, "fee-3", guestOrder(TestData.email()))
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.totals.serviceFee")
+        .isEqualTo("1.00")
+        .jsonPath("$.totals.creditCardSurcharge")
+        .isEqualTo("0.00")
+        .jsonPath("$.totals.total")
+        .isEqualTo("27.62");
+  }
+
+  @Test
+  void aLocationWithNoRestaurantFee_showsOnlyTheServiceFee() {
+    changeLocation(location -> location.changeOrderingRules(rules(new BigDecimal("0.00"))));
+
+    place(browser(tenant), "no-fee-1", guestOrder(TestData.email()))
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.totals.restaurantFee")
+        .isEqualTo("0.00")
+        .jsonPath("$.totals.serviceFee")
+        .isEqualTo("1.00")
         .jsonPath("$.totals.total")
         .isEqualTo("26.62");
   }
@@ -275,6 +317,8 @@ class CheckoutE2eIT extends ApiE2eTest {
         .expectStatus()
         .isCreated()
         .expectBody()
+        .jsonPath("$.totals.serviceFee")
+        .isEqualTo("0.00")
         .jsonPath("$.totals.total")
         .isEqualTo("26.62");
   }
@@ -357,21 +401,25 @@ class CheckoutE2eIT extends ApiE2eTest {
         Arrays.stream(DayOfWeek.values())
             .map(day -> new OpeningWindow(day, LocalTime.MIDNIGHT, LocalTime.MIDNIGHT))
             .toList());
-    BigDecimal zero = new BigDecimal("0.00");
-    location.changeOrderingRules(
-        new OrderingRules(
-            new BigDecimal("0.08"),
-            new BigDecimal("1.00"),
-            new BigDecimal("4.00"),
-            zero,
-            null,
-            null,
-            30,
-            null,
-            null,
-            0,
-            true,
-            true));
+    location.changeOrderingRules(rules(new BigDecimal("1.00")));
     return location;
+  }
+
+  /** Taxes at 8%, a $4.00 delivery fee and the given restaurant fee, pickup and delivery on. */
+  private static OrderingRules rules(BigDecimal restaurantFee) {
+    BigDecimal zero = new BigDecimal("0.00");
+    return new OrderingRules(
+        new BigDecimal("0.08"),
+        restaurantFee,
+        new BigDecimal("4.00"),
+        zero,
+        null,
+        null,
+        30,
+        null,
+        null,
+        0,
+        true,
+        true);
   }
 }

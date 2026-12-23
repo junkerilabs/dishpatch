@@ -134,6 +134,109 @@ class PaymentE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void unknownPaymentWebhookForOwnOrder_isRetriedNotIgnored_andStoredWithoutPii() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String eventId = "evt_%s".formatted(TestData.hex(24));
+    String billingEmail = TestData.email();
+    String body =
+        """
+        {"id":"%s","object":"event","type":"payment_intent.succeeded","data":{"object":\
+        {"id":"pi_unknown_%s","object":"payment_intent","status":"succeeded","amount":250,\
+        "currency":"usd","receipt_email":"%s",\
+        "payment_method_details":{"card":{"brand":"visa","last4":"4242"}},\
+        "metadata":{"orderId":"%s"}}}}\
+        """
+            .formatted(eventId, TestData.hex(16), billingEmail, order);
+
+    StripeStub.deliverFrom(browser(tenant), location, body).expectStatus().isOk();
+
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    // This restaurant's order but no payment stored yet, so the task fails and is retried
+    // rather than the event being ignored (KAN-255).
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> failedRuns(jdbc, storedEventId(jdbc, eventId)) >= 1);
+    assertThat(eventStatus(jdbc, eventId)).isEqualTo("RECEIVED");
+    // No billing or card details were stored (KAN-260).
+    assertThat(
+            jdbc.sql(
+                    """
+                    select payload::text from integration_events where external_event_id = ?
+                    """)
+                .param(eventId)
+                .query(String.class)
+                .single())
+        .contains("pi_unknown_")
+        .doesNotContain(
+            billingEmail, "\"receipt_email\"", "\"payment_method_details\"", "\"last4\"");
+  }
+
+  @Test
+  void unknownRefundWebhookForAnotherRestaurantsOrder_isIgnoredAtOnce() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    Tenant other = newTenant();
+    UUID otherLocation = stripeAccounts.saveLocation(other);
+    UUID otherCustomer = saveUser(other, newEmail(), Role.CUSTOMER).getId();
+    UUID otherOrder =
+        saveOrder(
+            other,
+            cola ->
+                OrderFixtures.customerPickupPaidOnline(otherLocation, otherCustomer, cola, "MS-2"));
+    String eventId = "evt_%s".formatted(TestData.hex(24));
+    String body =
+        """
+        {"id":"%s","object":"event","type":"refund.updated","data":{"object":\
+        {"id":"re_%s","object":"refund","status":"succeeded","amount":250,"currency":"usd",\
+        "metadata":{"refundId":"%s","orderId":"%s"}}}}\
+        """
+            .formatted(eventId, TestData.hex(16), UUID.randomUUID(), otherOrder);
+
+    StripeStub.deliverFrom(browser(tenant), location, body).expectStatus().isOk();
+
+    // The refund names another restaurant's order, so this tenant can never store it: ignored
+    // at once instead of retried for hours (KAN-255).
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> "IGNORED".equals(eventStatus(jdbc, eventId)));
+    assertThat(failedRuns(jdbc, storedEventId(jdbc, eventId))).isZero();
+  }
+
+  private static String eventStatus(JdbcClient jdbc, String externalId) {
+    return jdbc.sql("select status from integration_events where external_event_id = ?")
+        .param(externalId)
+        .query(String.class)
+        .optional()
+        .orElse("");
+  }
+
+  private static String storedEventId(JdbcClient jdbc, String externalId) {
+    return jdbc.sql("select id::text from integration_events where external_event_id = ?")
+        .param(externalId)
+        .query(String.class)
+        .optional()
+        .orElse("");
+  }
+
+  private static int failedRuns(JdbcClient jdbc, String taskInstance) {
+    return jdbc.sql(
+            """
+            select coalesce(max(consecutive_failures), 0) from scheduled_tasks
+             where task_instance = ?
+            """)
+        .param(taskInstance)
+        .query(Integer.class)
+        .single();
+  }
+
+  @Test
   void locationStillOnboarding_takesNoCardPayment_andStripeIsNotCalled() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant, false);
@@ -301,6 +404,8 @@ class PaymentE2eIT extends ApiE2eTest {
     UUID otherLocation = stripeAccounts.saveLocation(otherRestaurant);
     StripeStub.deliverFrom(browser(otherRestaurant), otherLocation, success).expectStatus().isOk();
     JdbcClient jdbc = JdbcClient.create(dataSource);
+    // Another restaurant's order, so it can never match there and is ignored at once rather
+    // than retried (KAN-255); it changes nothing there.
     await()
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() ->

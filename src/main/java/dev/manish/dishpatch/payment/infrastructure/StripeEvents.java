@@ -11,6 +11,7 @@ import com.stripe.model.StripeObject;
 import com.stripe.net.ApiResource;
 import dev.manish.dishpatch.payment.domain.DisputeStatus;
 import dev.manish.dishpatch.payment.domain.PaymentAccount.AccountStatus;
+import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
@@ -87,7 +88,8 @@ public class StripeEvents {
       return new Data.DisputeUpdate(reported(object(payload, Dispute.class)));
     }
     if (REFUND_EVENTS.contains(eventType)) {
-      return new Data.RefundUpdate(reported(object(payload, Refund.class)));
+      Refund refund = object(payload, Refund.class);
+      return new Data.RefundUpdate(reported(refund), orderId(refund));
     }
     if (ACCOUNT_UPDATED.equals(eventType)) {
       Event event = event(payload);
@@ -165,6 +167,13 @@ public class StripeEvents {
                 currency)));
   }
 
+  /** The order id this application put in the refund's metadata, if it is there and readable. */
+  private static Optional<UUID> orderId(Refund refund) {
+    return Optional.ofNullable(refund.getMetadata())
+        .map(metadata -> metadata.get(PaymentVerification.ORDER_ID))
+        .flatMap(StripeEvents::uuid);
+  }
+
   private static Optional<UUID> uuid(String text) {
     try {
       return Optional.of(UUID.fromString(text));
@@ -235,8 +244,19 @@ public class StripeEvents {
      * A refund's latest state.
      *
      * @param refund the report
+     * @param orderId the order this application named in the refund's metadata, if any
      */
-    record RefundUpdate(ReportedRefund refund) implements Data {}
+    record RefundUpdate(ReportedRefund refund, Optional<UUID> orderId) implements Data {
+
+      /**
+       * A refund report with no order id in its metadata.
+       *
+       * @param refund the report
+       */
+      public RefundUpdate(ReportedRefund refund) {
+        this(refund, Optional.empty());
+      }
+    }
 
     /**
      * What a connected account can do now (KAN-219).

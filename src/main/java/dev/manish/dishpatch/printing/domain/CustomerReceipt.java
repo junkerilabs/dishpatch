@@ -200,7 +200,9 @@ public final class CustomerReceipt {
     if (options.shows(TOTALS_BREAKDOWN)) {
       writer.row(" Subtotal", money(order, totals.subtotal()), LineStyle.NORMAL);
       optionalRow(writer, order, " Delivery fee", totals.deliveryFee(), false);
+      optionalRow(writer, order, " Restaurant fee", totals.restaurantFee(), false);
       optionalRow(writer, order, " Service fee", totals.serviceFee(), false);
+      optionalRow(writer, order, " Credit card surcharge", totals.creditCardSurcharge(), false);
       optionalRow(writer, order, " Tax", totals.tax(), false);
       optionalRow(writer, order, " Discount", totals.discount(), true);
       optionalRow(writer, order, " Tip", totals.tip(), false);

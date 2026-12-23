@@ -273,6 +273,19 @@ public class LocationFees implements LocationOrderFees {
             .map(LocationSubscription.Billing::planId));
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<BigDecimal> creditCardSurchargeRate(UUID locationId) {
+    Location location = load(locationId);
+    if (!properties.creditCardSurchargeEnabled()
+        || effectiveFeePayer(location) != FeePayer.CUSTOMER_SERVICE_FEE_AND_SURCHARGE) {
+      return Optional.empty();
+    }
+    return processing(location)
+        .map(rate -> surchargeRate(location, rate))
+        .filter(rate -> rate.signum() > 0);
+  }
+
   private FeeSetting setting(Location location) {
     List<Option> options =
         Arrays.stream(FeePayer.values())
