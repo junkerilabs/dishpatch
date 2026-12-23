@@ -28,6 +28,17 @@ final class ConnectedAccounts {
    * @return the platform
    */
   static StripePlatform platform(String apiBase) {
+    return platformWith(
+        new StripeProperties(Duration.ofSeconds(5), Duration.ofSeconds(5), 0, apiBase));
+  }
+
+  /**
+   * The platform client with its own timeouts and retries.
+   *
+   * @param properties timeouts, retries and the stub's address
+   * @return the platform
+   */
+  static StripePlatform platformWith(StripeProperties properties) {
     return new StripePlatform(
         new StripePlatformProperties(
             SECRET_KEY,
@@ -35,7 +46,7 @@ final class ConnectedAccounts {
             TestData.secret("whsec_", 24),
             TestData.secret("whsec_", 24),
             null),
-        new StripeProperties(Duration.ofSeconds(5), Duration.ofSeconds(5), 0, apiBase));
+        properties);
   }
 
   /**

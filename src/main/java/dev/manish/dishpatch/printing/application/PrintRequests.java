@@ -136,7 +136,7 @@ public class PrintRequests {
     }
     Instant now = clock.instant();
     schedule(
-        "reprint:%s:%s:%d".formatted(orderId, document, now.toEpochMilli()),
+        "reprint:%s:%s:%s".formatted(orderId, document, UUID.randomUUID()),
         PrintTask.reprint(locationId, orderId, document, requestedBy),
         now);
     events.publishEvent(
@@ -170,7 +170,7 @@ public class PrintRequests {
     }
     Instant now = clock.instant();
     schedule(
-        "test:%s:%d".formatted(printerId, now.toEpochMilli()),
+        "test:%s:%s".formatted(printerId, UUID.randomUUID()),
         PrintTask.test(locationId, printerId, requestedBy),
         now);
     events.publishEvent(
@@ -194,7 +194,7 @@ public class PrintRequests {
   public void printClaimCode(UUID locationId, UUID printerId, UUID requestedBy) {
     Instant now = clock.instant();
     schedule(
-        "claim:%s:%d".formatted(printerId, now.toEpochMilli()),
+        "claim:%s:%s".formatted(printerId, UUID.randomUUID()),
         PrintTask.claimCode(locationId, printerId, requestedBy),
         now);
   }
