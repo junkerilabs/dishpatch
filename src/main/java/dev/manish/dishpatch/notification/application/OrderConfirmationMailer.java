@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -79,10 +80,10 @@ public class OrderConfirmationMailer {
    */
   public void send(UUID orderId) {
     // The email goes out after the transaction commits, so a slow mail server holds no connection.
-    Optional<MailMessage> message = transactions.execute(status -> prepare(orderId));
-    if (message != null) {
-      message.ifPresent(mailer::send);
-    }
+    // TransactionTemplate.execute is declared nullable; prepare never returns null.
+    Objects.requireNonNullElse(
+            transactions.execute(status -> prepare(orderId)), Optional.<MailMessage>empty())
+        .ifPresent(mailer::send);
   }
 
   private Optional<MailMessage> prepare(UUID orderId) {

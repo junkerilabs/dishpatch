@@ -9,6 +9,7 @@ import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -70,10 +71,10 @@ public class OrderStatusMailer {
    */
   public void send(UUID orderId, OrderStatus status) {
     // The email goes out after the transaction commits, so a slow mail server holds no connection.
-    Optional<MailMessage> message = transactions.execute(tx -> prepare(orderId, status));
-    if (message != null) {
-      message.ifPresent(mailer::send);
-    }
+    // TransactionTemplate.execute is declared nullable; prepare never returns null.
+    Objects.requireNonNullElse(
+            transactions.execute(tx -> prepare(orderId, status)), Optional.<MailMessage>empty())
+        .ifPresent(mailer::send);
   }
 
   private Optional<MailMessage> prepare(UUID orderId, OrderStatus status) {
