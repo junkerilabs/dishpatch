@@ -14,6 +14,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Currency;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -166,7 +167,7 @@ class CartCheckE2eIT extends ApiE2eTest {
   }
 
   @Test
-  void badBodies_unknownLocations_andAnotherRestaurantsLocation_areRefused() {
+  void badBodies_controlCharacters_unknownLocations_andAnotherRestaurantsLocation_areRefused() {
     browser(tenant)
         .post(path(location), pickup(line(lassi, 0, List.of())))
         .expectStatus()
@@ -175,6 +176,9 @@ class CartCheckE2eIT extends ApiE2eTest {
         .post(path(location), Map.of("fulfillment", "PICKUP", "lines", List.of()))
         .expectStatus()
         .isBadRequest();
+    Map<String, Object> nullByte = new HashMap<>(line(lassi, 1, List.of()));
+    nullByte.put("specialInstructions", "Less sugar\u0000");
+    browser(tenant).post(path(location), pickup(nullByte)).expectStatus().isBadRequest();
     browser(tenant)
         .post(path(UUID.randomUUID()), pickup(line(lassi, 3, List.of())))
         .expectStatus()

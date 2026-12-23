@@ -3,20 +3,25 @@ package dev.manish.dishpatch.order.infrastructure;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestData;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Checks that each shape of the order list (KAN-97) can be read from an index in list order, so a
- * page stays fast however many orders a restaurant has. Sequential scans are switched off for the
- * check, so the planner shows which index serves the query even on an empty table.
+ * Checks that each shape of the order list (KAN-97), and the daily analytics (KAN-212), can be read
+ * from an index, so a page or report stays fast however many orders a restaurant has. Sequential
+ * scans are switched off for the check, so the planner shows which index serves the query. A list
+ * shape's order picks its index even on an empty table; the analytics checks add orders first.
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
@@ -30,6 +35,7 @@ class OrderListPlansIT {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TransactionTemplate transaction;
+  @Autowired private Flyway flyway;
 
   @ParameterizedTest(name = "{0}")
   @CsvSource(
@@ -52,5 +58,79 @@ class OrderListPlansIT {
         });
 
     assertThat(String.join("\n", plan)).as(shape).contains(index);
+  }
+
+  /**
+   * The analytics queries have no order to match an index by, so on an empty table every index
+   * costs the same and the planner's pick says nothing. This check fills a rolled-back transaction
+   * with a restaurant's orders and gathers statistics, as the schema owner because only the owner
+   * may analyze, so the plan is the one a busy restaurant gets.
+   */
+  @ParameterizedTest(name = "{0}")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "one location's days | DAILY | ix_orders_tenant_id_location_id_placed_at_id",
+        "an owner's locations | LOCATIONS_WITH_ORDERS | ix_orders_tenant_id_placed_at_id"
+      })
+  void analytics_readFromTheOrdersByTimeIndexes(String shape, String query, String index) {
+    String named =
+        "DAILY".equals(query)
+            ? OrderAnalyticsQueries.DAILY
+            : OrderAnalyticsQueries.LOCATIONS_WITH_ORDERS;
+    DataSource owner = flyway.getConfiguration().getDataSource();
+
+    List<String> plan =
+        new TransactionTemplate(new DataSourceTransactionManager(owner))
+            .execute(status -> {
+              status.setRollbackOnly();
+              JdbcTemplate sql = new JdbcTemplate(owner);
+              UUID tenant = UUID.randomUUID();
+              UUID location = saveBusyRestaurant(sql, tenant);
+              sql.execute("ANALYZE orders");
+              sql.execute("SET LOCAL enable_seqscan = off");
+              return sql.queryForList(
+                  "EXPLAIN %s"
+                      .formatted(named)
+                      .replace(":zone", "'America/New_York'")
+                      .replace(":tenantId", "'%s'".formatted(tenant))
+                      .replace(":locationId", "'%s'".formatted(location))
+                      .replace(":fromInstant", "'2027-03-01T05:00:00Z'")
+                      .replace(":toInstant", "'2027-04-01T04:00:00Z'"),
+                  String.class);
+            });
+
+    assertThat(String.join("\n", plan)).as(shape).contains(index);
+  }
+
+  /** Saves a restaurant with eight locations and a thousand orders each; returns one location. */
+  private static UUID saveBusyRestaurant(JdbcTemplate sql, UUID tenant) {
+    sql.update(
+        "INSERT INTO tenants (id, slug, name) VALUES (?, ?, 'Plans')",
+        tenant,
+        "plans-%s".formatted(TestData.hex(8)));
+    sql.update(
+        """
+        INSERT INTO locations (id, tenant_id, slug, name, address_line1, city, region,
+                               postal_code, country_code, phone, time_zone, currency, order_prefix)
+        SELECT gen_random_uuid(), ?, format('loc-%s', n), 'Main', '1 Main St', 'New York', 'NY',
+               '10001', 'US', '+12125550123', 'America/New_York', 'USD', 'MS-'
+          FROM generate_series(1, 8) AS n
+        """,
+        tenant);
+    sql.update(
+        """
+        INSERT INTO orders (id, tenant_id, location_id, order_number, guest_name, guest_email,
+                            guest_phone, fulfillment, payment_method, currency, tax_rate,
+                            subtotal, tax, total, placed_at)
+        SELECT gen_random_uuid(), l.tenant_id, l.id, format('MS-%s', n), 'Ana',
+               'ana@example.com', '+12125550123', 'PICKUP', 'CASH_ON_PICKUP', 'USD', 0,
+               10, 0, 10, timestamptz '2027-01-01 00:00Z' + n * interval '13 minutes'
+          FROM locations l, generate_series(1, 1000) AS n
+         WHERE l.tenant_id = ?
+        """,
+        tenant);
+    return sql.queryForObject(
+        "SELECT id FROM locations WHERE tenant_id = ? ORDER BY slug LIMIT 1", UUID.class, tenant);
   }
 }

@@ -1,9 +1,9 @@
 package dev.manish.dishpatch.e2e;
 
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.TestLocations;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -50,7 +50,8 @@ class LocationFeeOptionThreeE2eIT extends ApiE2eTest {
   private ApiSession operator() {
     ApiSession session = browser(newTenant());
     session.get("/api/v1/auth/csrf").expectStatus().isNoContent();
-    session.useAccessToken(tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value());
+    session.useAccessToken(
+        tokens.issueForOperator(UUID.randomUUID(), OperatorRole.BILLING.tokenRoles()).value());
     return session;
   }
 }

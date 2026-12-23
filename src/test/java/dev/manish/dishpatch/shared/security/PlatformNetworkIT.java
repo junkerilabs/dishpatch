@@ -30,7 +30,8 @@ class PlatformNetworkIT {
 
   @Test
   void platformRoutes_fromOutsideTheNetworks_areRefusedEvenWithAnOperatorToken() throws Exception {
-    String operator = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    String operator =
+        tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
 
     mvc.perform(
             get("/api/v1/platform/plans").header("Authorization", "Bearer %s".formatted(operator)))
@@ -41,7 +42,8 @@ class PlatformNetworkIT {
 
   @Test
   void platformRoutes_fromAnAllowedNetwork_answer() throws Exception {
-    String operator = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    String operator =
+        tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
 
     mvc.perform(
             get("/api/v1/platform/plans")

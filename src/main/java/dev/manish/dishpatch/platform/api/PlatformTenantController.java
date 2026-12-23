@@ -78,6 +78,7 @@ public class PlatformTenantController {
    * @return the new tenant with its version
    */
   @PostMapping
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "createTenant", summary = "Open a tenant")
   @ApiResponse(
       responseCode = "201",
@@ -120,6 +121,7 @@ public class PlatformTenantController {
    * @return the tenant with its new version
    */
   @PutMapping("/{tenantId}")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "updateTenant", summary = "Rename a tenant")
   @IfMatchResponses
   public ResponseEntity<TenantResponse> updateTenant(
@@ -137,6 +139,7 @@ public class PlatformTenantController {
    * @return the tenant with its new version
    */
   @PostMapping("/{tenantId}/suspend")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "suspendTenant", summary = "Suspend a tenant")
   @IfMatchResponses
   @StatusConflictResponse
@@ -154,6 +157,7 @@ public class PlatformTenantController {
    * @return the tenant with its new version
    */
   @PostMapping("/{tenantId}/reactivate")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "reactivateTenant", summary = "Reactivate a tenant")
   @IfMatchResponses
   @StatusConflictResponse
@@ -171,6 +175,7 @@ public class PlatformTenantController {
    * @return the tenant with its new version
    */
   @PostMapping("/{tenantId}/archive")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "archiveTenant", summary = "Archive a tenant")
   @IfMatchResponses
   @StatusConflictResponse
@@ -201,6 +206,7 @@ public class PlatformTenantController {
    * @return the branding with the tenant's new version
    */
   @PutMapping("/{tenantId}/branding")
+  @PreAuthorize("hasRole('OPERATOR_ADMIN')")
   @Operation(operationId = "updateTenantBranding", summary = "Change a tenant's branding")
   @IfMatchResponses
   public ResponseEntity<BrandingResponse> updateTenantBranding(
