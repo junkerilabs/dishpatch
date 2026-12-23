@@ -127,7 +127,9 @@ public record PrintableOrder(
    *
    * @param subtotal items before fees, tax and discounts
    * @param deliveryFee the delivery fee, or zero
-   * @param serviceFee the service fee, or zero
+   * @param restaurantFee the location's own fee, or zero
+   * @param serviceFee the Dishpatch service fee the customer paid, or zero
+   * @param creditCardSurcharge the credit card surcharge the customer paid, or zero
    * @param tax the tax, or zero
    * @param discount the discount as a positive amount, or zero
    * @param tip the tip, or zero
@@ -137,7 +139,9 @@ public record PrintableOrder(
   public record Totals(
       BigDecimal subtotal,
       BigDecimal deliveryFee,
+      BigDecimal restaurantFee,
       BigDecimal serviceFee,
+      BigDecimal creditCardSurcharge,
       BigDecimal tax,
       BigDecimal discount,
       BigDecimal tip,
@@ -148,7 +152,9 @@ public record PrintableOrder(
     public Totals {
       requireNonNull(subtotal, "subtotal");
       requireNonNull(deliveryFee, "deliveryFee");
+      requireNonNull(restaurantFee, "restaurantFee");
       requireNonNull(serviceFee, "serviceFee");
+      requireNonNull(creditCardSurcharge, "creditCardSurcharge");
       requireNonNull(tax, "tax");
       requireNonNull(discount, "discount");
       requireNonNull(tip, "tip");

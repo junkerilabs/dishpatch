@@ -36,8 +36,8 @@ names which. No row holds real customer data.
 | --- | --- | --- | --- |
 | `pricing/line-items.csv` | 12 | Unit price is the item price plus its chosen modifiers' prices; line total is unit price times quantity | KAN-93 |
 | `pricing/minimum-order.csv` | 8 | Pickup and delivery minimums, each falling back to the shared minimum; equal to the minimum is enough | KAN-95 |
-| `pricing/order-totals.csv` | 8 | Total is subtotal plus tax, service fee, delivery fee and tip, less the discount | KAN-93 |
-| `pricing/order-quotes.csv` | 8 | A whole order with no coupon: tax on the subtotal only, service fee on every order, delivery fee on delivery only | KAN-93 |
+| `pricing/order-totals.csv` | 8 | Total is subtotal plus tax, restaurant fee, delivery fee and tip, less the discount | KAN-93 |
+| `pricing/order-quotes.csv` | 8 | A whole order with no coupon: tax on the subtotal only, restaurant fee on every order, delivery fee on delivery only | KAN-93 |
 | `pricing/order-quotes-corrected.csv` | 1 | Tax on what is left after the store's coupon ([BR-017](business-rules-log.md#br-017-tax-is-charged-on-the-subtotal-before-the-coupon)) | KAN-93 |
 | `tax/tax.csv` | 13 | Tax is the subtotal times the location's tax rate, rounded once to the cent, half up | KAN-93 |
 | `tips/tips.csv` | 8 | A missing tip is zero; a tip of zero or more in whole cents is kept as given; a negative tip is refused | KAN-93, KAN-95 |
@@ -54,7 +54,7 @@ Rules these rows keep that are easy to miss:
 
 - One coupon per order; coupons do not stack.
 - The location's minimum order is checked on the subtotal before the coupon.
-- The service fee, the delivery fee and the tip are not taxed, and the coupon never reduces them.
+- The restaurant fee, the delivery fee and the tip are not taxed, and the coupon never reduces them.
 - A free item coupon takes off one of that item at its base price; its modifiers are still
   charged.
 - The coupon's maximum discount caps every coupon type, not only percentages.

@@ -179,7 +179,7 @@ class OrderStatusMailerTest {
         guest,
         Optional.empty(),
         List.of(),
-        new OrderView.Totals(zero, zero, zero, zero, zero, zero, zero, zero),
+        new OrderView.Totals(zero, zero, zero, zero, zero, zero, zero, zero, zero, zero),
         OrderView.Payment.CASH_DUE,
         "");
   }

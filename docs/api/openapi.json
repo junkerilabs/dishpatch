@@ -12473,6 +12473,64 @@
         "tags" : [ "payment-controller" ]
       }
     },
+    "/api/v1/orders/{orderId}/payment/confirmation" : {
+      "post" : {
+        "operationId" : "confirmOrderPayment",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaymentConfirmationBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Pay for an order with the card the customer entered",
+        "tags" : [ "payment-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}/refunds" : {
       "get" : {
         "operationId" : "listOrderRefunds",
@@ -17049,7 +17107,7 @@
           "privacyPolicy" : {
             "type" : "string"
           },
-          "serviceFee" : {
+          "restaurantFee" : {
             "type" : "string"
           },
           "settings" : {
@@ -17623,6 +17681,9 @@
       "CartCheckResponse" : {
         "type" : "object",
         "properties" : {
+          "creditCardSurcharge" : {
+            "$ref" : "#/components/schemas/CreditCardSurchargeNotice"
+          },
           "deliveryFee" : {
             "$ref" : "#/components/schemas/Money"
           },
@@ -18468,6 +18529,18 @@
         },
         "required" : [ "address", "currency", "name", "orderPrefix", "phone", "slug", "timeZone" ]
       },
+      "CreditCardSurchargeNotice" : {
+        "type" : "object",
+        "properties" : {
+          "disclosure" : {
+            "type" : "string"
+          },
+          "rate" : {
+            "type" : "string",
+            "description" : "The rate a credit card pays, such as 0.029 for 2.9%"
+          }
+        }
+      },
       "DayPoints" : {
         "type" : "object",
         "properties" : {
@@ -19263,7 +19336,7 @@
             "type" : "integer",
             "format" : "int32"
           },
-          "serviceFee" : {
+          "restaurantFee" : {
             "$ref" : "#/components/schemas/Money"
           },
           "slug" : {
@@ -20403,6 +20476,9 @@
       "OrderTotals" : {
         "type" : "object",
         "properties" : {
+          "creditCardSurcharge" : {
+            "type" : "string"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -20413,6 +20489,9 @@
             "type" : "string"
           },
           "refunded" : {
+            "type" : "string"
+          },
+          "restaurantFee" : {
             "type" : "string"
           },
           "serviceFee" : {
@@ -20768,6 +20847,18 @@
             "enum" : [ "NOT_STARTED", "ONBOARDING", "RESTRICTED", "ACTIVE", "DISCONNECTED" ]
           }
         }
+      },
+      "PaymentConfirmationBody" : {
+        "type" : "object",
+        "properties" : {
+          "confirmationToken" : {
+            "type" : "string",
+            "description" : "The confirmation token from stripe.createConfirmationToken, such as ctoken_123",
+            "minLength" : 1,
+            "pattern" : "^ctoken_[A-Za-z0-9_]{1,200}$"
+          }
+        },
+        "required" : [ "confirmationToken" ]
       },
       "PaymentMethods" : {
         "type" : "object",
@@ -21565,6 +21656,9 @@
         "type" : "object",
         "properties" : {
           "amount" : {
+            "type" : "string"
+          },
+          "creditCardSurchargeShare" : {
             "type" : "string"
           },
           "currency" : {
@@ -23036,11 +23130,11 @@
             "maxLength" : 100000,
             "minLength" : 0
           },
+          "restaurantFee" : {
+            "type" : "string"
+          },
           "sendOrderEmails" : {
             "type" : "boolean"
-          },
-          "serviceFee" : {
-            "type" : "string"
           },
           "socialLinks" : {
             "$ref" : "#/components/schemas/SocialLinksRequest"
@@ -23063,7 +23157,7 @@
             "$ref" : "#/components/schemas/TipsRequest"
           }
         },
-        "required" : [ "address", "deliveryFee", "minOrderAmount", "name", "paymentMethods", "phone", "serviceFee", "socialLinks", "taxRate", "timeZone", "tips" ]
+        "required" : [ "address", "deliveryFee", "minOrderAmount", "name", "paymentMethods", "phone", "restaurantFee", "socialLinks", "taxRate", "timeZone", "tips" ]
       },
       "UploadTicket" : {
         "type" : "object",

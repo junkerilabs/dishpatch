@@ -132,7 +132,11 @@ public record OrderView(
    * @param subtotal the lines before discount
    * @param discount the coupon discount
    * @param tax the tax
-   * @param serviceFee the service fee
+   * @param restaurantFee the location's own fee, shown as "Restaurant fee" (KAN-227)
+   * @param serviceFee the Dishpatch fee the customer pays on top, shown as "Service fee"; zero when
+   *     the restaurant pays it, for cash and when a plan waives it
+   * @param creditCardSurcharge the card processing part the customer pays on top under option 3,
+   *     shown as its own line; zero otherwise
    * @param deliveryFee the delivery fee
    * @param tip the tip
    * @param total what the customer pays
@@ -142,7 +146,9 @@ public record OrderView(
       Money subtotal,
       Money discount,
       Money tax,
+      Money restaurantFee,
       Money serviceFee,
+      Money creditCardSurcharge,
       Money deliveryFee,
       Money tip,
       Money total,
