@@ -75,6 +75,30 @@ services:
       ACCESS_TOKEN_OPERATOR_KEYS: ${ACCESS_TOKEN_OPERATOR_KEYS:?Set ACCESS_TOKEN_OPERATOR_KEYS in deploy/.env}
       # Cloudflare Turnstile's secret key for this site; the prod profile has no default.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in deploy/.env}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY in deploy/.env}
+      # The platform's Stripe account (docs/operations/stripe-connect.md). The application refuses
+      # to start without the two keys and two webhook signing secrets, or with a live key beside a
+      # test key. The client id is only needed to connect existing Stripe accounts.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?Set STRIPE_SECRET_KEY in deploy/.env}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:?Set STRIPE_PUBLISHABLE_KEY in deploy/.env}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?Set STRIPE_WEBHOOK_SECRET in deploy/.env}
+      STRIPE_CONNECT_WEBHOOK_SECRET: ${STRIPE_CONNECT_WEBHOOK_SECRET:?Set STRIPE_CONNECT_WEBHOOK_SECRET in deploy/.env}
+      STRIPE_CONNECT_CLIENT_ID: ${STRIPE_CONNECT_CLIENT_ID:-}
+      # Pages of the admin app Stripe sends owners back to; the defaults point at a developer's
+      # machine, so each deployment sets its own.
+      STRIPE_ONBOARDING_RETURN_URL: ${STRIPE_ONBOARDING_RETURN_URL:?Set STRIPE_ONBOARDING_RETURN_URL in deploy/.env}
+      STRIPE_ONBOARDING_REFRESH_URL: ${STRIPE_ONBOARDING_REFRESH_URL:?Set STRIPE_ONBOARDING_REFRESH_URL in deploy/.env}
+      STRIPE_OAUTH_REDIRECT_URL: ${STRIPE_OAUTH_REDIRECT_URL:?Set STRIPE_OAUTH_REDIRECT_URL in deploy/.env}
+      # Web app pages that emails link to; the defaults point at a developer's machine.
+      PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:?Set PASSWORD_RESET_URL in deploy/.env}
+      INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
+      EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
+      # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
+      PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
+      # Optional providers: without them, address lookups and image uploads answer 503.
+      GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
+      GOOGLE_MAPS_BROWSER_KEY: ${GOOGLE_MAPS_BROWSER_KEY:-}
+      CLOUDINARY_URL: ${CLOUDINARY_URL:-}
       # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are
       # encrypted with. Mail needs MAIL_STARTTLS or MAIL_IMPLICIT_TLS: the app refuses to start
       # with both off, except for staging's Mailpit (KAN-270).
@@ -100,9 +124,12 @@ services:
     # API's domain to this port; nothing else reaches the application directly.
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
-    # The size the image was checked against (docs/operations/container-image.md).
-    mem_limit: 512m
-    memswap_limit: 512m
+    # Staging runs in 512 MB, the size the image was checked against; production may grow to 2 GB
+    # with 512 MB kept for it (docs/operations/container-image.md). The JVM sizes its heap from
+    # the limit.
+    mem_limit: ${APP_MEMORY_LIMIT:-512m}
+    memswap_limit: ${APP_MEMORY_LIMIT:-512m}
+    mem_reservation: ${APP_MEMORY_RESERVATION:-512m}
     cpus: 0.5
     read_only: true
     tmpfs:
