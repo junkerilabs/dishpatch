@@ -30,6 +30,14 @@ class CouponRulesTest {
           new CouponLine(COLA, DRINKS, usd("2.50"), usd("5.00")));
 
   @Test
+  void discount_isZero_whenNoLineIsEligible() {
+    CouponScopes otherItem = scopes(Set.of(UUID.randomUUID()), Set.of());
+
+    assertThat(CouponRules.discount(percent("10"), otherItem, LINES)).isEqualTo(usd("0.00"));
+    assertThat(CouponRules.discount(fixed("3.00"), otherItem, LINES)).isEqualTo(usd("0.00"));
+  }
+
+  @Test
   void discount_appliesOnlyToTheItemsListed() {
     CouponScopes burgersOnly = scopes(Set.of(BURGER), Set.of());
 

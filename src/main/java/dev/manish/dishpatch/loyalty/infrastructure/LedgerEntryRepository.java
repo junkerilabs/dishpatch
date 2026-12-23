@@ -107,6 +107,65 @@ public interface LedgerEntryRepository extends Repository<LedgerEntry, UUID> {
       @Param("since") Instant since);
 
   /**
+   * The points a member of staff added by hand since a time, across all members (KAN-261).
+   *
+   * @param staffId the member of staff
+   * @param since the start of the window
+   * @return the sum of their positive adjustments; zero when there are none
+   */
+  default long addedBySince(UUID staffId, Instant since) {
+    return sumAddedBySince(staffId, LedgerEntry.Type.ADJUSTMENT, since);
+  }
+
+  /**
+   * The points of one type a member of staff added since a time; see {@link #addedBySince}.
+   *
+   * @param staffId the member of staff
+   * @param type {@link LedgerEntry.Type#ADJUSTMENT}
+   * @param since the start of the window
+   * @return the sum of their positive rows of that type
+   */
+  @Query(
+      """
+      select coalesce(sum(e.points), 0) from LedgerEntry e
+       where e.createdBy = :staffId and e.entryType = :type and e.points > 0
+         and e.createdAt >= :since
+      """)
+  long sumAddedBySince(
+      @Param("staffId") UUID staffId,
+      @Param("type") LedgerEntry.Type type,
+      @Param("since") Instant since);
+
+  /**
+   * How many adjustments a member of staff made since a time, either way (KAN-261).
+   *
+   * @param staffId the member of staff
+   * @param since the start of the window
+   * @return the count
+   */
+  default long adjustmentsBySince(UUID staffId, Instant since) {
+    return countBySince(staffId, LedgerEntry.Type.ADJUSTMENT, since);
+  }
+
+  /**
+   * How many rows of one type a member of staff made since a time; see {@link #adjustmentsBySince}.
+   *
+   * @param staffId the member of staff
+   * @param type {@link LedgerEntry.Type#ADJUSTMENT}
+   * @param since the start of the window
+   * @return the count
+   */
+  @Query(
+      """
+      select count(e) from LedgerEntry e
+       where e.createdBy = :staffId and e.entryType = :type and e.createdAt >= :since
+      """)
+  long countBySince(
+      @Param("staffId") UUID staffId,
+      @Param("type") LedgerEntry.Type type,
+      @Param("since") Instant since);
+
+  /**
    * An order's rows of some types that no row reverses yet, oldest first: what a cancel or refund
    * still has to reverse.
    *

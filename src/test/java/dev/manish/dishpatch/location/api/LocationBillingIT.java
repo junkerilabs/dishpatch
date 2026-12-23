@@ -290,7 +290,8 @@ class LocationBillingIT {
   }
 
   private ResultActions asOperator(MockHttpServletRequestBuilder request) throws Exception {
-    String token = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    String token =
+        tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR", "OPERATOR_ADMIN")).value();
     return mvc.perform(
         request
             .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))

@@ -36,4 +36,10 @@ class AdjustmentLimitTest {
     assertThat(limit.points()).isEqualTo(points);
     assertThat(AdjustmentLimit.MANAGER_POINTS).isEqualTo(AdjustmentLimit.MANAGER.points());
   }
+
+  @ParameterizedTest(name = "{0} adjustments in a day alert: {1}")
+  @CsvSource({"0, false", "1, false", "9, false", "10, true", "11, false", "20, true"})
+  void alertsAt_everyTenthAdjustment_butNeverAtNone(long adjustments, boolean alerts) {
+    assertThat(AdjustmentLimit.alertsAt(adjustments)).isEqualTo(alerts);
+  }
 }

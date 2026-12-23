@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.payment.application;
 
-import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
@@ -8,6 +7,7 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
+import dev.manish.dishpatch.payment.domain.RefundKind;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.RefundRepository;
@@ -23,6 +23,7 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentRequests;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.security.StaffMemberLock;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -31,6 +32,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
@@ -54,15 +56,18 @@ public class RefundRequests {
   /** No order has anywhere near this many refunds. */
   static final int MAX_REFUNDS = 200;
 
+  /** The reason kept with the refund a cancellation sets off (KAN-253). */
+  static final String CANCELLED_REASON = "The order was cancelled, so its card payment goes back.";
+
   private final PayableOrders orders;
   private final PaymentRepository payments;
   private final RefundRepository refunds;
   private final RefundPricing pricing;
   private final RefundProperties properties;
   private final IdempotentRequests idempotentRequests;
-  private final SchedulerClient scheduler;
-  private final ApplicationEventPublisher events;
+  private final StaffMemberLock staffLock;
   private final Clock clock;
+  private final ApplicationEventPublisher events;
 
   /**
    * Creates the service.
@@ -73,9 +78,9 @@ public class RefundRequests {
    * @param pricing works out refund amounts
    * @param properties the managers' limit
    * @param idempotentRequests answers retried requests
-   * @param scheduler schedules the send to the provider
-   * @param events publishes audit events
-   * @param clock when the send is due
+   * @param staffLock locks a manager while their cumulative refund total is read (KAN-254)
+   * @param clock the current day for that total
+   * @param events publishes the recorded refunds and audit events
    */
   @SuppressWarnings("checkstyle:ParameterNumber") // each collaborator is a separate concern
   RefundRequests(
@@ -85,18 +90,18 @@ public class RefundRequests {
       RefundPricing pricing,
       RefundProperties properties,
       IdempotentRequests idempotentRequests,
-      SchedulerClient scheduler,
-      ApplicationEventPublisher events,
-      Clock clock) {
+      StaffMemberLock staffLock,
+      Clock clock,
+      ApplicationEventPublisher events) {
     this.orders = orders;
     this.payments = payments;
     this.refunds = refunds;
     this.pricing = pricing;
     this.properties = properties;
     this.idempotentRequests = idempotentRequests;
-    this.scheduler = scheduler;
-    this.events = events;
+    this.staffLock = staffLock;
     this.clock = clock;
+    this.events = events;
   }
 
   /**
@@ -170,6 +175,51 @@ public class RefundRequests {
         all.stream().map(RefundView::of).toList());
   }
 
+  /**
+   * Gives back everything left on a cancelled card-paid order (KAN-253), as asked by whoever
+   * cancelled it, so a customer's money is not held until someone notices. It runs once the order
+   * is cancelled and again when a payment arrives after the cancellation; the paid payment is
+   * locked and refunds still waiting on the provider count as given back, so the money goes back
+   * once however often or concurrently it runs, and alongside any refund staff asked for. The
+   * managers' limit does not apply: cancelling the order is the decision, and the refund only
+   * follows it.
+   *
+   * @param orderId the order
+   * @return the refund it asked for, or empty when the order is not a cancelled, card-paid order
+   *     with money left, or the system cancelled it, so staff decide
+   */
+  @Transactional
+  public Optional<RefundView> refundCancelled(UUID orderId) {
+    Optional<PayableOrder> found = orders.find(orderId);
+    if (found.isEmpty() || !found.get().isCancelled() || !found.get().payableOnline()) {
+      return Optional.empty();
+    }
+    Optional<Payment> paid =
+        payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED);
+    if (paid.isEmpty() || found.get().awaitingPayment()) {
+      return Optional.empty();
+    }
+    RefundableOrder left = refundable(orderId);
+    if (!left.remaining().isGreaterThan(Money.zero(left.total().currency()))) {
+      return Optional.empty();
+    }
+    Optional<UUID> cancelledBy = orders.cancelledBy(orderId);
+    if (cancelledBy.isEmpty()) {
+      return Optional.empty();
+    }
+    RefundQuote quote = pricing.full(left);
+    return Optional.of(
+        save(
+            paid.get(),
+            RefundKind.FULL,
+            new Refund.Request(
+                quote.amount(),
+                quote.units(),
+                quote.paidBackInFull(),
+                CANCELLED_REASON,
+                cancelledBy.get())));
+  }
+
   private RefundView record(UUID orderId, RefundAsk ask, String reason, StaffMember staff) {
     PayableOrder order = order(orderId, staff);
     Payment payment =
@@ -179,28 +229,24 @@ public class RefundRequests {
                 .findFirstByOrderIdAndStatusOrderByAttemptDesc(orderId, PaymentStatus.SUCCEEDED)
                 .orElse(null));
     RefundQuote quote = price(ask, refundable(orderId));
+    if (!staff.everyLocation()) {
+      // Lock the manager's row before summing what they already refunded, so two concurrent
+      // requests on different orders cannot both pass the daily cap (KAN-254). The lock is held
+      // until this transaction commits the pending refund the next request then counts. A quote
+      // only previews the answer, so it sums without the lock.
+      staffLock.lock(staff.userId());
+    }
     if (needsOwner(orderId, quote, staff)) {
       throw new DomainException(
           PaymentErrorCode.REFUND_NEEDS_OWNER,
           "Refunds above this amount need an owner. Ask an owner to give it back.");
     }
-    Refund refund =
-        refunds.saveAndFlush(
-            Refund.request(
-                payment,
-                ask.kind(),
-                new Refund.Request(
-                    quote.amount(),
-                    quote.units(),
-                    quote.paidBackInFull(),
-                    reason,
-                    staff.userId())));
-    RefundSubmitTask task = RefundSubmitTask.of(refund.getId());
-    scheduler.scheduleIfNotExists(
-        RefundSubmitTask.TASK
-            .instance(refund.getId().toString())
-            .data(task)
-            .scheduledTo(clock.instant()));
+    RefundView refund =
+        save(
+            payment,
+            ask.kind(),
+            new Refund.Request(
+                quote.amount(), quote.units(), quote.paidBackInFull(), reason, staff.userId()));
     if (staff.everyLocation()
         && quote.amount().amount().compareTo(properties.ownerApprovalAbove()) > 0) {
       // An owner giving back more than a manager may is an override of the limit (KAN-254).
@@ -210,13 +256,23 @@ public class RefundRequests {
               AuditEvent.Outcome.SUCCESS,
               staff.userId(),
               "refund",
-              refund.getId().toString()));
+              refund.id().toString()));
     }
+    return refund;
+  }
+
+  /**
+   * Saves a pending refund and audits it; {@link PaymentFollowUps} schedules its send to the
+   * provider in the same transaction.
+   */
+  private RefundView save(Payment payment, RefundKind kind, Refund.Request request) {
+    Refund refund = refunds.saveAndFlush(Refund.request(payment, kind, request));
+    events.publishEvent(new RefundRecorded(refund.getId()));
     events.publishEvent(
         new AuditEvent(
             "REFUND_REQUESTED",
             AuditEvent.Outcome.SUCCESS,
-            staff.userId(),
+            request.requestedBy(),
             "refund",
             refund.getId().toString()));
     return RefundView.of(refund);
@@ -290,9 +346,9 @@ public class RefundRequests {
   /**
    * Whether this refund needs an owner: the manager's pending and succeeded refunds count towards
    * the limit both on this order and across the current UTC day, so splitting one refund into many
-   * cannot defeat it (KAN-254). Failed refunds gave nothing back and do not count. The per-order
-   * check runs under the payment lock a request already holds; two requests on different orders at
-   * the same moment can both pass the day check, which the audit log shows.
+   * cannot defeat it (KAN-254). Failed refunds gave nothing back and do not count. A request holds
+   * the manager's row lock while this sums, so concurrent requests by one manager count one after
+   * the other; a quote previews without the lock.
    */
   private boolean needsOwner(UUID orderId, RefundQuote quote, StaffMember staff) {
     if (staff.everyLocation()) {

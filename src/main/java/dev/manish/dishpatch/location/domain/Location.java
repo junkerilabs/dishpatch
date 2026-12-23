@@ -1,10 +1,14 @@
 package dev.manish.dishpatch.location.domain;
 
+import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -91,7 +95,14 @@ public class Location extends TenantOwnedEntity {
 
   private String imagePublicId;
 
-  @OneToMany(mappedBy = "location", cascade = CascadeType.ALL, orphanRemoval = true)
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private FeePayer feePayer;
+
+  // The hours own no link back: Hibernate refuses a lazy to-one link to an entity with
+  // @SoftDelete, and whether it notices depends on the order it reads the entities in.
+  @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
+  @JoinColumn(name = "location_id", nullable = false, updatable = false)
   // Hours live in their own table, so without this a change to the hours alone would not raise
   // the version that If-Match checks.
   @OptimisticLock(excluded = false)
@@ -134,6 +145,7 @@ public class Location extends TenantOwnedEntity {
     this.rules = OrderingRules.defaults();
     this.settings = LocationSettings.defaults();
     this.acceptingOrders = true;
+    this.feePayer = FeePayer.CUSTOMER_PLATFORM_FEE;
   }
 
   /**
@@ -157,7 +169,7 @@ public class Location extends TenantOwnedEntity {
    */
   public void replaceWeeklyHours(Collection<OpeningWindow> windows) {
     hours.clear();
-    windows.stream().map(window -> new WeeklyHours(this, window)).forEach(hours::add);
+    windows.stream().map(WeeklyHours::new).forEach(hours::add);
   }
 
   /**
@@ -411,6 +423,26 @@ public class Location extends TenantOwnedEntity {
         .map(WeeklyHours::window)
         .sorted(Comparator.comparing(OpeningWindow::day).thenComparing(OpeningWindow::opensAt))
         .toList();
+  }
+
+  /**
+   * Who pays the fees on the location's online card orders (KAN-221). Only a platform operator
+   * changes it; each order keeps the choice it was placed with.
+   *
+   * @return the fee payer, the customer paying the Dishpatch fee unless an operator chose another
+   */
+  public FeePayer getFeePayer() {
+    return feePayer;
+  }
+
+  /**
+   * Changes who pays the fees, for orders placed from now on. Only the platform operator's fee
+   * setting calls this; staff routes never do.
+   *
+   * @param feePayer the new fee payer
+   */
+  public void changeFeePayer(FeePayer feePayer) {
+    this.feePayer = Objects.requireNonNull(feePayer, "feePayer");
   }
 
   /**

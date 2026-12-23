@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
 import dev.manish.dishpatch.pricing.OrderPricing;
@@ -56,7 +57,7 @@ class OrderRefundScenarioTest {
     }
     Money before = usd(columns.get(row, "already_refunded"));
     if (before.isGreaterThan(Money.zero(before.currency()))) {
-      order.recordRefund(before, Map.of(), false);
+      order.recordRefund(before, Map.of());
     }
     Money amount =
         "full".equals(columns.get(row, "refund_type"))
@@ -64,14 +65,13 @@ class OrderRefundScenarioTest {
             : usd(columns.get(row, "amount"));
 
     if ("ACCEPTED".equals(outcome)) {
-      order.recordRefund(amount, Map.of(), false);
+      order.recordRefund(amount, Map.of());
       assertThat(order.getRefundedAmount()).isEqualTo(before.plus(amount));
       assertThat(order.getPaymentStatus().name())
           .isEqualTo(upper(columns, row, "expected_payment_status"));
     } else {
       Order refused = order;
-      assertThatIllegalStateException()
-          .isThrownBy(() -> refused.recordRefund(amount, Map.of(), false));
+      assertThatIllegalStateException().isThrownBy(() -> refused.recordRefund(amount, Map.of()));
       assertThat(refused.getRefundedAmount()).isEqualTo(before);
     }
   }
@@ -99,6 +99,8 @@ class OrderRefundScenarioTest {
         method,
         BigDecimal.ZERO,
         priced.breakdown(),
+        OrderFixtures.noFees(priced.breakdown(), method),
+        Optional.empty(),
         List.of(
             new NewOrderLine(
                 UUID.randomUUID(), "Meal", total.amount(), List.of(), "", priced.lines().get(0))),
