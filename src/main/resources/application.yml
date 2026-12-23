@@ -587,12 +587,13 @@ springdoc:
       - url: /
 
 ---
-# The first-operator command (KAN-164): no web server, and the command stops the application once
-# the operator exists. See OperatorSetupConfiguration for how to run it.
+# The first-operator command (KAN-164) and the break-glass authenticator reset (KAN-243): no web
+# server, and the command stops the application once it is done. See OperatorSetupConfiguration
+# and OperatorAuthenticatorResetConfiguration for how to run them.
 spring:
   config:
     activate:
-      on-profile: create-operator
+      on-profile: create-operator | reset-operator-authenticator
   main:
     web-application-type: none
 
