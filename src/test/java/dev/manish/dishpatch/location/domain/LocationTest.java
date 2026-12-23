@@ -4,14 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.support.TestData;
+import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -190,5 +193,20 @@ class LocationTest {
 
   private static PostalAddress address() {
     return new PostalAddress("1 Main St", null, "New York", "NY", "10001", "us");
+  }
+
+  @Test
+  void aNewCostOfAcceptance_clearsTheOwnersAcknowledgement_butTheSameOneKeepsIt() {
+    Location location = location("main-street");
+    LocalDate notice = LocalDate.of(2026, 12, 1);
+    location.recordSurchargeNotice(notice, new BigDecimal("0.030"));
+    location.acknowledgeSurchargeGap(UUID.randomUUID(), Instant.parse("2026-12-02T00:00:00Z"));
+
+    location.recordSurchargeNotice(notice, new BigDecimal("0.03"));
+    assertThat(location.getSurchargeSetup().acknowledgedAt()).isPresent();
+
+    location.recordSurchargeNotice(notice, new BigDecimal("0.02"));
+    assertThat(location.getSurchargeSetup().acknowledgedAt()).isEmpty();
+    assertThat(location.getSurchargeSetup().acknowledgedBy()).isEmpty();
   }
 }

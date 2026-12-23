@@ -53,7 +53,7 @@ class LocationFeeE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.feePayer")
         .isEqualTo("CUSTOMER_PLATFORM_FEE")
-        .jsonPath("$.options[?(@.feePayer == 'CUSTOMER_ALL')].available")
+        .jsonPath("$.options[?(@.feePayer == 'CUSTOMER_SERVICE_FEE_AND_SURCHARGE')].available")
         .isEqualTo(List.of(false))
         .jsonPath("$.previews.length()")
         .isEqualTo(2)
@@ -127,7 +127,7 @@ class LocationFeeE2eIT extends ApiE2eTest {
   @Test
   void staleVersion_andOptionThreeWhileItIsOff_areRefused() {
     change("\"7\"", "RESTAURANT").expectStatus().isEqualTo(412);
-    change("\"0\"", "CUSTOMER_ALL")
+    change("\"0\"", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE")
         .expectStatus()
         .isEqualTo(422)
         .expectBody()
