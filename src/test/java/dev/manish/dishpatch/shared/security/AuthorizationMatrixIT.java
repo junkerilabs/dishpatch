@@ -1048,6 +1048,10 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/locations/{locationId}/fees/surcharge-acknowledgement",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.POST,
               "/api/v1/orders/lookup",
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
