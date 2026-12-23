@@ -36,14 +36,19 @@ jobs:
           fetch-depth: 0 # the target branch's contract is read from history
           persist-credentials: false
 
+      # The checkout is GitHub's merge of the pull request into the target branch, so its first
+      # parent is the exact target commit the merge was made from. Comparing with that commit, and
+      # not with the branch's newest one, keeps endpoints that reached the target after the merge
+      # was made from reading as removed by this pull request.
       - name: Read the target branch's contract
         id: base
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           mkdir -p "$RUNNER_TEMP/contract"
-          if git cat-file -e "origin/${BASE_REF}:docs/api/openapi.json" 2>/dev/null; then
-            git show "origin/${BASE_REF}:docs/api/openapi.json" > "$RUNNER_TEMP/contract/base.json"
+          base="$(git rev-parse --verify --quiet 'HEAD^2' >/dev/null && echo 'HEAD^1' || echo "origin/${BASE_REF}")"
+          if git cat-file -e "${base}:docs/api/openapi.json" 2>/dev/null; then
+            git show "${base}:docs/api/openapi.json" > "$RUNNER_TEMP/contract/base.json"
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::${BASE_REF} has no docs/api/openapi.json yet, so there is nothing to compare."

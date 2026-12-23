@@ -251,6 +251,23 @@ dishpatch:
         path: /api/v1/locations/*/orders
         capacity: ${RATE_LIMIT_ORDER_CREATE:10}
         period: 1m
+      # Adding a printer prints a claim code on it, and a claim tries a code (KAN-269): few of each,
+      # so nobody can fill a printer they don't have with codes or work through the codes.
+      - name: printer-add
+        method: POST
+        path: /api/v1/locations/*/printers
+        capacity: ${RATE_LIMIT_PRINTER_ADD:10}
+        period: 1h
+      - name: printer-claim-code
+        method: POST
+        path: /api/v1/locations/*/printers/*/claim-code
+        capacity: ${RATE_LIMIT_PRINTER_CLAIM_CODE:10}
+        period: 1h
+      - name: printer-claim
+        method: POST
+        path: /api/v1/locations/*/printers/*/claim
+        capacity: ${RATE_LIMIT_PRINTER_CLAIM:20}
+        period: 1h
       # Guests checking an order (KAN-208): a wrong number and email pair answers 404, so this keeps
       # anyone from guessing pairs.
       - name: guest-order-lookup
@@ -331,6 +348,11 @@ dishpatch:
     # default: the application does not start without it. Tests set a throwaway key set in
     # src/test/resources/config. See docs/operations/secret-encryption.md.
     keyset: ${SECRETS_KEYSET:}
+
+  order-emails:
+    # The web app page where a guest opens their order; a guest's confirmation email links to it
+    # with ?token=... (KAN-105, KAN-208).
+    guest-order-url: ${GUEST_ORDER_URL:http://localhost:5173/orders/lookup}
 
   abandoned-orders:
     # Online orders still unpaid after this long are checked and closed (KAN-108), 12 hours as in

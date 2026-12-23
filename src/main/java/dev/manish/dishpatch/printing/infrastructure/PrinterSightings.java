@@ -37,15 +37,18 @@ public class PrinterSightings {
   }
 
   /**
-   * Records a message. An offline message marks the printer offline at once; any other message
-   * marks it seen now and keeps its status, unless the status is missing or garbled.
+   * Records a message from a claimed printer; an unclaimed row is never updated, so it never shows
+   * whether the printer exists (KAN-269). An offline message marks the printer offline at once; any
+   * other message marks it seen now and keeps its status, unless the status is missing or garbled.
    *
    * @param message the message
    */
   public void record(PrinterMessage message) {
     String cpuId = Printer.cpuIdOf(message.printerId());
     if (message.type() == PrinterMessage.Type.OFFLINE) {
-      jdbc.acrossTenants("update printers set signed_off = true where cpu_id = :cpuId")
+      jdbc.acrossTenants(
+              "update printers set signed_off = true where cpu_id = :cpuId and claimed_at is not"
+                  + " null")
           .param("cpuId", cpuId)
           .update();
       return;
@@ -58,6 +61,7 @@ public class PrinterSightings {
                    last_state = coalesce(:state, last_state),
                    signed_off = false
              where cpu_id = :cpuId
+               and claimed_at is not null
             """)
         .param("seenAt", OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
         .param("state", state)

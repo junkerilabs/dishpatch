@@ -12,7 +12,7 @@ Configure in **GitHub > dishpatch > Settings > Rules > Rulesets > New branch rul
 | Name | `Protect main` | |
 | Enforcement status | Active | |
 | Target branches | Include default branch | Follows `main` if the default branch is ever renamed |
-| Bypass list | Empty | No one pushes around the checks, including admins |
+| Bypass list | Organization admin, for pull requests only | The repository owner can merge a pull request that is blocked only by a broken third-party check; nobody pushes to `main` directly, and the delivery streams never use the bypass |
 | Restrict deletions | On | `main` cannot be deleted |
 | Block force pushes | On | History on `main` is never rewritten |
 | Require linear history | On | Matches squash-only merging |
@@ -21,17 +21,28 @@ Configure in **GitHub > dishpatch > Settings > Rules > Rulesets > New branch rul
 | Dismiss stale approvals on new commits | On | An approval covers the code that was reviewed |
 | Require conversation resolution | On | Review comments are answered before merge |
 | Allowed merge methods | Squash only | One commit per change, with a Conventional Commit title |
-| Require status checks to pass | On, without "Require branches to be up to date" | The merge queue tests every pull request on top of `main` instead |
-| Required checks | `Build, test and analyze`, `Build and scan container image`, `Scan history for secrets`, `Breaking changes` and `Third-party reviews` | The build, style, tests and coverage, the image build and its vulnerability scan, the secret scan of the whole history, the OpenAPI breaking-change check, and the SonarCloud quality gate, DeepSource's Java analysis and CodePeel's pre-merge check |
-| Require merge queue | On: squash, build concurrency 5, merge 1 to 5 pull requests at a time, wait 5 minutes, status check timeout 60 minutes, only merge non-failing pull requests | See "Merge queue" below |
+| Require status checks to pass | On, without "Require branches to be up to date" | Merging `main` into every open pull request after each merge would re-run all their checks; a pull request is updated from `main` only for a conflict or when it is stuck |
+| Required checks | `Build, test and analyze`, `SonarCloud Code Analysis`, `Build and scan container image`, `Scan history for secrets`, `Breaking changes` and `Aiven integration tests` | The build, style, unit tests and coverage; the SonarCloud quality gate; the image build and its vulnerability scan; the secret scan of the whole history; the OpenAPI breaking-change check; and the migrations and integration tests against PostgreSQL 18 |
+| Require merge queue | Off for now | See "Merge queue" below |
 
 `Breaking changes` comes from `.github/workflows/api-contract.yml`. It runs on every pull request,
 so requiring it never blocks a pull request that leaves the API alone. A pull request that breaks
 the contract on purpose carries the `api-breaking-change` label, which turns the failure into a
-notice. In the merge queue the job is skipped, which GitHub counts as passing: the pull request run
-already compared its changes with `main`. The other DeepSource checks are not required.
+notice. The job compares with the `main` commit GitHub merged the pull request into, not the
+newest one, so endpoints that land on `main` meanwhile never read as removed by the pull request.
+In the merge queue the job is skipped, which GitHub counts as passing: the pull request run
+already compared its changes with `main`. DeepSource and CodePeel are not required checks. PR-Agent (`.github/workflows/pr-agent.yml`) is
+the code review, and CodePeel's review is advisory; their comments are answered and resolved before
+merge because conversation resolution is required.
 
 ## Merge queue
+
+The merge queue is not turned on yet: it was not available while the repository belonged to a
+personal account, so pull requests merge through auto-merge once their required checks pass. The
+rest of this section describes the setup to use once it is turned on (squash, build concurrency 5,
+merge 1 to 5 pull requests at a time, wait 5 minutes, status check timeout 60 minutes, only merge
+non-failing pull requests), with `Third-party reviews` added to the required checks and
+`SonarCloud Code Analysis` removed from them.
 
 A pull request that passes its checks is added to the merge queue rather than merged directly.
 The queue builds it on top of `main` and the pull requests ahead of it, on a temporary
