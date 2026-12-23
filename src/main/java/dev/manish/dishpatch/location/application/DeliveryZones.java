@@ -157,8 +157,8 @@ public class DeliveryZones {
   }
 
   /**
-   * Whether a location delivers to an address. The address is geocoded once and the answer stored,
-   * so repeat checks make no Google call.
+   * Whether a location delivers to an address, for checkout: no lookup budget refuses it. The
+   * address is geocoded once and the answer stored, so repeat checks make no Google call.
    *
    * @param locationId the location
    * @param address where the customer is
@@ -167,9 +167,34 @@ public class DeliveryZones {
    *     the geocoder's codes
    */
   public DeliveryQuote quote(UUID locationId, PostalAddress address) {
+    return quoteAddress(locationId, address, false);
+  }
+
+  /**
+   * Whether a location delivers to an address, for the public delivery check: a Google lookup
+   * spends from the restaurant's and the platform's daily budgets (KAN-266).
+   *
+   * @param locationId the location
+   * @param address where the customer is
+   * @return the answer
+   * @throws DomainException with {@code ADDRESS_NOT_FOUND} when Google found no place for it,
+   *     {@code MAPS_BUDGET_EXHAUSTED} when today's budget is spent, or the geocoder's codes
+   */
+  public DeliveryQuote quoteWithinBudget(UUID locationId, PostalAddress address) {
+    return quoteAddress(locationId, address, true);
+  }
+
+  private DeliveryQuote quoteAddress(UUID locationId, PostalAddress address, boolean budgeted) {
+    // Validate the location before geocoding (KAN-266): an unknown location, or one that does
+    // not deliver, must not spend Google quota or store the caller's address.
+    Boolean delivers =
+        readOnly.execute(status -> location(locationId).getOrderingRules().acceptsDelivery());
+    if (!Boolean.TRUE.equals(delivers)) {
+      return DeliveryQuote.refused(DeliveryQuote.Reason.DELIVERY_NOT_OFFERED);
+    }
+    String line = address.singleLine();
     Coordinates point =
-        geocoder
-            .locate(address.singleLine())
+        (budgeted ? geocoder.locateWithinBudget(line) : geocoder.locate(line))
             .orElseThrow(() ->
                 new DomainException(
                     LocationErrorCode.ADDRESS_NOT_FOUND, "Google found no place for the address"));

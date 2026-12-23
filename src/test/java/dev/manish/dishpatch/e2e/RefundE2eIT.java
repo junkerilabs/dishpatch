@@ -15,9 +15,13 @@ import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -160,7 +164,7 @@ class RefundE2eIT extends ApiE2eTest {
   void refundFailedWebhooks_giveTheMoneyBackToRefund() {
     Tenant tenant = newTenant();
     UUID location = stripeAccounts.saveLocation(tenant);
-    UUID order = paidOrder(tenant, location);
+    final UUID order = paidOrder(tenant, location);
     String stripeRefund = stubRefund("pending");
     ApiSession owner = signedIn(tenant, Role.OWNER);
     String refundId =
@@ -227,6 +231,213 @@ class RefundE2eIT extends ApiE2eTest {
         .param(order)
         .query(String.class)
         .single();
+  }
+
+  @Test
+  void managerSplitRefunds_hitTheCumulativeLimit() {
+    // The test limit is 2.00 and the order is 2.50 (KAN-254): one 1.20 refund fits, a second
+    // 1.20 split is within what is left but over the cumulative limit.
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    final UUID order = paidOrder(tenant, location);
+    stubRefund("pending");
+    String email = newEmail();
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, location);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    Map<String, String> amount = Map.of("kind", "AMOUNT", "amount", "1.20", "reason", "Cold");
+
+    refund(manager, order, "key-1", amount).expectStatus().isAccepted();
+    manager
+        .post(quotePath(order), Map.of("kind", "AMOUNT", "amount", "1.20"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.needsOwner")
+        .isEqualTo(true);
+    refund(manager, order, "key-2", amount)
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_NEEDS_OWNER");
+  }
+
+  @Test
+  void managersDailyLimit_spansTheirOrders_butNotFailedOrEarlierRefunds() {
+    // Limit 2.00 (KAN-254): 1.20 on one order and 1.20 on another pass it within one UTC day.
+    startAwayFromUtcMidnight();
+    Tenant tenant = newTenant();
+    UUID first = stripeAccounts.saveLocation(tenant);
+    UUID second = stripeAccounts.saveLocation(tenant);
+    final UUID firstOrder = paidOrder(tenant, first);
+    final UUID secondOrder = paidOrder(tenant, second);
+    stubRefund("pending");
+    String email = newEmail();
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    TestStaff.assign(jdbc, tenant.getId(), managerId, first);
+    TestStaff.assign(jdbc, tenant.getId(), managerId, second);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    Map<String, String> amount = Map.of("kind", "AMOUNT", "amount", "1.20", "reason", "Cold");
+
+    refund(manager, firstOrder, "key-1", amount).expectStatus().isAccepted();
+    assertNeedsOwner(manager, secondOrder, true);
+
+    // A refund that failed gave nothing back, so it no longer counts.
+    jdbc.sql("update refunds set status = 'FAILED' where order_id = ?").param(firstOrder).update();
+    assertNeedsOwner(manager, secondOrder, false);
+
+    // Nor does yesterday's, though it is still pending.
+    jdbc.sql(
+            """
+            update refunds set status = 'PENDING', created_at = created_at - interval '1' day
+            where order_id = ?
+            """)
+        .param(firstOrder)
+        .update();
+    assertNeedsOwner(manager, secondOrder, false);
+    refund(manager, secondOrder, "key-2", amount).expectStatus().isAccepted();
+  }
+
+  /**
+   * The daily limit counts the current UTC day, read from the system clock the app uses. A run that
+   * starts in the last minute of the day waits for the next one, so every refund it makes and
+   * checks falls in the same day.
+   */
+  private static void startAwayFromUtcMidnight() {
+    Instant now = Instant.now();
+    Instant midnight = now.truncatedTo(ChronoUnit.DAYS).plus(1, ChronoUnit.DAYS);
+    Duration left = Duration.between(now, midnight);
+    if (left.compareTo(Duration.ofMinutes(1)) < 0) {
+      LockSupport.parkNanos(left.plusSeconds(1).toNanos());
+    }
+  }
+
+  private static void assertNeedsOwner(ApiSession session, UUID order, boolean needsOwner) {
+    session
+        .post(quotePath(order), Map.of("kind", "AMOUNT", "amount", "1.20"))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.needsOwner")
+        .isEqualTo(needsOwner);
+  }
+
+  @Test
+  void moreThanTwoHundredPendingRefunds_stillCountAgainstWhatIsLeft() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    String email = newEmail();
+    UUID ownerId = saveUser(tenant, email, Role.OWNER).getId();
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    UUID paymentId =
+        jdbc.sql("select id from payments where order_id = ?")
+            .param(order)
+            .query(UUID.class)
+            .single();
+    UUID locationId =
+        jdbc.sql("select location_id from orders where id = ?")
+            .param(order)
+            .query(UUID.class)
+            .single();
+    // 201 pending refunds of 0.01 against a 2.50 order (KAN-259).
+    for (int i = 0; i < 201; i++) {
+      jdbc.sql(
+              """
+              insert into refunds (id, tenant_id, order_id, payment_id, location_id, kind, amount,
+                currency, paid_back_in_full, reason, status, requested_by)
+              values (?, ?, ?, ?, ?, 'AMOUNT', 0.01, 'USD', false, 'Split', 'PENDING', ?)
+              """)
+          .params(UUID.randomUUID(), tenant.getId(), order, paymentId, locationId, ownerId)
+          .update();
+    }
+
+    owner
+        .get(path(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.pending")
+        .isEqualTo("2.01")
+        .jsonPath("$.remaining")
+        .isEqualTo("0.49");
+    owner
+        .post(quotePath(order), Map.of("kind", "AMOUNT", "amount", "0.50"))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_EXCEEDS_REMAINING");
+  }
+
+  @Test
+  void twoRestaurantsSharingOneStripeAccount_canHoldTheSameExternalIdentifiers() {
+    // The same PaymentIntent and refund ids under two tenants (KAN-273): neither insert clashes,
+    // and each restaurant sees only its own refund.
+    String intent = "pi_shared_%s".formatted(TestData.hex(16));
+    String externalRefund = "re_shared_%s".formatted(TestData.hex(16));
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    for (int restaurant = 0; restaurant < 2; restaurant++) {
+      Tenant tenant = newTenant();
+      UUID location = stripeAccounts.saveLocation(tenant);
+      UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+      UUID order =
+          stripeOrders.save(
+              tenant,
+              cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+      stripeOrders.paid(tenant, order, intent);
+      String email = newEmail();
+      UUID ownerId = saveUser(tenant, email, Role.OWNER).getId();
+      UUID paymentId =
+          jdbc.sql("select id from payments where order_id = ?")
+              .param(order)
+              .query(UUID.class)
+              .single();
+      jdbc.sql(
+              """
+              insert into refunds (id, tenant_id, order_id, payment_id, location_id, kind, amount,
+                currency, paid_back_in_full, reason, status, external_id, requested_by)
+              values (?, ?, ?, ?, ?, 'AMOUNT', 0.01, 'USD', false, 'Shared', 'PENDING', ?, ?)
+              """)
+          .params(
+              UUID.randomUUID(),
+              tenant.getId(),
+              order,
+              paymentId,
+              location,
+              externalRefund,
+              ownerId)
+          .update();
+
+      ApiSession owner = browser(tenant);
+      owner.signIn(email, PASSWORD);
+      owner
+          .get(path(order))
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.refunds.length()")
+          .isEqualTo(1)
+          .jsonPath("$.pending")
+          .isEqualTo("0.01");
+    }
+    assertThat(
+            jdbc.sql("select count(*) from payments where external_id = ?")
+                .param(intent)
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
+    assertThat(
+            jdbc.sql("select count(*) from refunds where external_id = ?")
+                .param(externalRefund)
+                .query(Long.class)
+                .single())
+        .isEqualTo(2);
   }
 
   @Test

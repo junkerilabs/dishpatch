@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -23,6 +24,7 @@ import dev.manish.dishpatch.payment.infrastructure.PaymentRepository;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.NewIntent;
+import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -85,7 +88,8 @@ class PaymentIntentsTest {
     ArgumentCaptor<NewIntent> created = ArgumentCaptor.forClass(NewIntent.class);
     verify(stripe).create(created.capture(), eq("order-%s-payment-1".formatted(orderId)));
     assertThat(created.getValue())
-        .isEqualTo(new NewIntent(tenantId, orderId, locationId, "MS-1", TOTAL));
+        .isEqualTo(
+            new NewIntent(tenantId, orderId, locationId, "MS-1", TOTAL, Money.of("0.00", "USD")));
     assertThat(start.clientSecret()).isEqualTo("pi_1_secret");
     assertThat(start.publishableKey()).isEqualTo(PUBLISHABLE_KEY);
     assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
@@ -95,6 +99,37 @@ class PaymentIntentsTest {
     verify(payments).saveAndFlush(saved.capture());
     assertThat(saved.getValue().getAttempt()).isOne();
     assertThat(saved.getValue().getExternalId()).isEqualTo("pi_1");
+  }
+
+  @Test
+  void theOrdersSnapshotDishpatchFee_isTheApplicationFee_andThePaymentKeepsIt() {
+    when(orders.find(orderId))
+        .thenReturn(
+            Optional.of(
+                new PayableOrder(
+                    orderId,
+                    locationId,
+                    "MS-1",
+                    Optional.of(customerId),
+                    OrderStatus.PENDING,
+                    true,
+                    true,
+                    TOTAL,
+                    Money.of("1.00", "USD"),
+                    Money.of("0.40", "USD"))));
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, customer);
+
+    ArgumentCaptor<NewIntent> created = ArgumentCaptor.forClass(NewIntent.class);
+    verify(stripe).create(created.capture(), anyString());
+    assertThat(created.getValue().amount()).isEqualTo(TOTAL);
+    assertThat(created.getValue().applicationFee()).isEqualTo(Money.of("1.00", "USD"));
+    ArgumentCaptor<Payment> saved = ArgumentCaptor.forClass(Payment.class);
+    verify(payments).saveAndFlush(saved.capture());
+    assertThat(saved.getValue().getApplicationFee()).isEqualTo(Money.of("1.00", "USD"));
+    assertThat(saved.getValue().getApplicationFeeId()).isEmpty();
   }
 
   @Test
@@ -360,5 +395,44 @@ class PaymentIntentsTest {
     assertThatThrownBy(() -> intents.start(orderId, payer))
         .isInstanceOfSatisfying(
             DomainException.class, error -> assertThat(error.code()).isEqualTo(code));
+  }
+
+  @Test
+  void confirmation_chargesTheCardsSurchargeFirst_thenConfirmsForTheNewTotal() {
+    order(OrderStatus.PENDING, true, true);
+    Payment live = stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD)));
+    when(stripe.funding(locationId, "ctoken_1")).thenReturn(CardFunding.CREDIT);
+    Money surcharged = Money.of("2.57", "USD");
+    when(orders.chargeCreditCardSurcharge(orderId, CardFunding.CREDIT)).thenReturn(surcharged);
+    String key = "order-%s-payment-1-confirm-ctoken_1".formatted(orderId);
+    when(stripe.confirm(locationId, "pi_1", surcharged, "ctoken_1", key))
+        .thenReturn(intent("pi_1", PaymentStatus.SUCCEEDED));
+
+    PaymentStart start = intents.confirm(orderId, customer, "ctoken_1");
+
+    assertThat(start.status()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(start.amount()).isEqualTo(surcharged);
+    assertThat(live.getAmount()).isEqualTo(surcharged);
+    InOrder steps = inOrder(stripe, orders);
+    steps.verify(stripe).funding(locationId, "ctoken_1");
+    steps.verify(orders).chargeCreditCardSurcharge(orderId, CardFunding.CREDIT);
+    steps.verify(stripe).confirm(locationId, "pi_1", surcharged, "ctoken_1", key);
+  }
+
+  @Test
+  void confirmation_ofPaymentsWaitingForTheBank_isRefused_andChargesNothing() {
+    order(OrderStatus.PENDING, true, true);
+    stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_ACTION)));
+
+    assertThatThrownBy(() -> intents.confirm(orderId, customer, "ctoken_1"))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_IN_PROGRESS));
+    verify(stripe, never()).funding(any(), anyString());
+    verify(orders, never()).chargeCreditCardSurcharge(any(), any());
   }
 }

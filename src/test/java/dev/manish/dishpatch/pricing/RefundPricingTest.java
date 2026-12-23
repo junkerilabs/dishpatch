@@ -77,7 +77,7 @@ class RefundPricingTest {
   @Test
   void quote_copiesTheUnits() {
     Map<UUID, Integer> units = new HashMap<>(Map.of(BURGER, 1));
-    RefundQuote quote = new RefundQuote(ZERO, ZERO, ZERO, ZERO, units, false, false);
+    RefundQuote quote = new RefundQuote(ZERO, ZERO, ZERO, ZERO, ZERO, units, false, false, ZERO);
     units.put(UUID.randomUUID(), 2);
 
     assertThat(quote.units()).hasSize(1);
@@ -125,5 +125,74 @@ class RefundPricingTest {
 
   private static Money usd(String amount) {
     return Money.of(amount, "USD");
+  }
+
+  @Test
+  void itemRefund_givesBackTheItemsShareOfTheCreditCardSurcharge() {
+    RefundableOrder order =
+        new RefundableOrder(
+            usd("20.00"),
+            ZERO,
+            ZERO,
+            usd("20.58"),
+            ZERO,
+            List.of(new RefundableOrder.Line(BURGER, usd("10.00"), 2, 0)),
+            ZERO,
+            usd("0.58"));
+
+    RefundQuote first = refunds.items(order, List.of(new RefundPricing.Selection(BURGER, 1)));
+
+    assertThat(first.creditCardSurchargeShare()).isEqualTo(usd("0.29"));
+    assertThat(first.amount()).isEqualTo(usd("10.29"));
+    RefundableOrder afterFirst =
+        new RefundableOrder(
+            order.subtotal(),
+            order.tax(),
+            order.discount(),
+            order.total(),
+            first.amount(),
+            List.of(new RefundableOrder.Line(BURGER, usd("10.00"), 2, 1)),
+            order.onlineOrderingFee(),
+            order.creditCardSurcharge());
+    RefundQuote second = refunds.items(afterFirst, List.of(new RefundPricing.Selection(BURGER, 1)));
+    assertThat(second.creditCardSurchargeShare()).isEqualTo(usd("0.29"));
+    assertThat(second.paidBackInFull()).isTrue();
+  }
+
+  @Test
+  void amountRefunds_andOrdersWithoutSurcharge_takeNoSurchargeShare() {
+    assertThat(refunds.full(order(ZERO)).creditCardSurchargeShare()).isEqualTo(ZERO);
+    assertThat(
+            refunds
+                .items(order(ZERO), List.of(new RefundPricing.Selection(BURGER, 1)))
+                .creditCardSurchargeShare())
+        .isEqualTo(ZERO);
+    assertThatNullPointerException()
+        .isThrownBy(() -> new RefundableOrder(ZERO, ZERO, ZERO, ZERO, ZERO, List.of(), ZERO, null));
+    assertThatNullPointerException()
+        .isThrownBy(() -> new RefundableOrder(ZERO, ZERO, ZERO, ZERO, ZERO, List.of(), null, ZERO));
+  }
+
+  @Test
+  void itemRefund_givesBackItsShareOfBothTheServiceFeeAndTheSurcharge() {
+    RefundableOrder order =
+        new RefundableOrder(
+            usd("20.00"),
+            ZERO,
+            ZERO,
+            usd("21.58"),
+            ZERO,
+            List.of(new RefundableOrder.Line(BURGER, usd("10.00"), 2, 0)),
+            usd("1.00"),
+            usd("0.58"));
+
+    RefundQuote half = refunds.items(order, List.of(new RefundPricing.Selection(BURGER, 1)));
+
+    assertThat(half.feeShare()).isEqualTo(usd("0.50"));
+    assertThat(half.creditCardSurchargeShare()).isEqualTo(usd("0.29"));
+    assertThat(half.amount()).isEqualTo(usd("10.79"));
+    RefundQuote all = refunds.items(order, List.of(new RefundPricing.Selection(BURGER, 2)));
+    assertThat(all.amount()).isEqualTo(usd("21.58"));
+    assertThat(all.paidBackInFull()).isTrue();
   }
 }

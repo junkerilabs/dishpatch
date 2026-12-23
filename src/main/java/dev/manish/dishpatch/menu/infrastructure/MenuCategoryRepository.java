@@ -57,6 +57,21 @@ public interface MenuCategoryRepository extends Repository<MenuCategory, UUID> {
   void flush();
 
   /**
+   * Counts the rows of one location's menu that are not archived, for the menu caps (KAN-267).
+   *
+   * @param locationId the location
+   * @return the count
+   */
+  long countByLocationIdAndArchivedAtIsNull(UUID locationId);
+
+  /**
+   * Counts the brand-wide rows that are not archived, for the menu caps (KAN-267).
+   *
+   * @return the count
+   */
+  long countByLocationIdIsNullAndArchivedAtIsNull();
+
+  /**
    * The active categories a location's storefront shows: the brand-wide ones by position, then the
    * location's own by position.
    *

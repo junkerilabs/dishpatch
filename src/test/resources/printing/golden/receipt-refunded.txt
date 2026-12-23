@@ -26,11 +26,13 @@ L----|--------------------------------------------|
 L----| 3 ITEMS|
 L----| Subtotal                             $30.95|
 L----| Delivery fee                          $3.99|
-L----| Service fee                           $1.50|
+L----| Restaurant fee                        $1.50|
+L----| Service fee                           $1.00|
+L----| Credit card surcharge                 $0.35|
 L----| Tax                                   $1.86|
 L----| Discount                             -$5.00|
 L----| Tip                                   $4.00|
-LBT--| TOTAL                                $37.30|
+LBT--| TOTAL                                $38.65|
 LB---| REFUNDED                            -$12.95|
 L----|============================================|
 LB--I|          REFUNDED - DO NOT CHARGE          |

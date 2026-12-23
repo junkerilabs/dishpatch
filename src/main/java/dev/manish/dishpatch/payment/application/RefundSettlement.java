@@ -4,6 +4,7 @@ import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.RefundSucceeded;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
@@ -27,10 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The one place the provider's word on a refund changes the refund and its order (KAN-118).
  * Stripe's answer to the send and its webhooks both come here, in any order and any number of
- * times: the refund only moves on from pending once, so the order records the money exactly once. A
- * full refund gives the order's coupon use back (BR-014). A refund made in the restaurant's Stripe
- * Dashboard is recorded the first time Stripe reports it, matched by Stripe's refund id, and then
- * settles like any other (KAN-224).
+ * times: the refund only moves on from pending once, so the order records the money exactly once.
+ * Whether the customer has everything back is decided here, from the cumulative settled total, not
+ * at quote time when other refunds were still pending and might fail (KAN-256); only then is the
+ * order marked refunded and its coupon use given back (BR-014). A refund made in the restaurant's
+ * Stripe Dashboard is recorded the first time Stripe reports it, matched by Stripe's refund id, and
+ * then settles like any other (KAN-224).
  */
 @Service
 public class RefundSettlement {
@@ -91,6 +94,11 @@ public class RefundSettlement {
       return Outcome.UNKNOWN;
     }
     Refund refund = stored.get();
+    // Take the order's payment lock, the one a refund request holds while it checks what is left,
+    // so a request never reads the order's settled total and its pending refunds on either side of
+    // this change (KAN-259).
+    payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(
+        refund.getOrderId(), PaymentStatus.SUCCEEDED);
     refund.recordProviderId(reported.externalId());
     Outcome outcome =
         switch (reported.status()) {
@@ -152,9 +160,13 @@ public class RefundSettlement {
     if (!refund.succeed()) {
       return Outcome.UNCHANGED;
     }
-    orders.recordRefund(
-        refund.getOrderId(), refund.getAmount(), refund.getUnits(), refund.isPaidBackInFull());
-    if (refund.isPaidBackInFull()) {
+    // Settled money only: the order decides from its settled total, which excludes pending
+    // refunds, so a pending refund that later fails cannot make this one look like full
+    // repayment, and a quote that counted one is not trusted here (KAN-256).
+    boolean paidBackInFull =
+        orders.recordRefund(refund.getOrderId(), refund.getAmount(), refund.getUnits());
+    refund.recordPaidBackInFull(paidBackInFull);
+    if (paidBackInFull) {
       coupons.release(refund.getOrderId());
     }
     audit("REFUND_SUCCEEDED", AuditEvent.Outcome.SUCCESS, refund);

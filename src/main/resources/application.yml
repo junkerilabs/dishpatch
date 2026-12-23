@@ -143,6 +143,11 @@ dishpatch:
       browser-key: ${GOOGLE_MAPS_BROWSER_KEY:}
       # How long a stored lookup is reused and kept; Google's terms allow at most 30 days.
       stored-answer-lifetime: 30d
+      # Google lookups a day the public delivery check may spend, per restaurant and across the
+      # platform (KAN-266). Stored answers are free; over budget the check answers 429 and a point
+      # still works. Checkout and staff lookups never spend or wait on these budgets.
+      daily-tenant-budget: ${GOOGLE_MAPS_DAILY_TENANT_BUDGET:1000}
+      daily-global-budget: ${GOOGLE_MAPS_DAILY_GLOBAL_BUDGET:10000}
     fees:
       # Whether operators may set option 3, where the customer pays the service fee and a credit
       # card surcharge (KAN-228, KAN-238). Off by default; turning it off changes no location.
@@ -222,6 +227,14 @@ dishpatch:
       url: ${INVITATION_URL:http://localhost:5173/accept-invite}
       # How long an invitation link works (1h to 14d).
       token-time-to-live: ${INVITATION_TTL:7d}
+    email-verification:
+      # The web app page that confirms a new customer's email address; the email links to it with
+      # ?token=... and the page sends the token to POST /api/v1/auth/email/verify.
+      url: ${EMAIL_VERIFICATION_URL:http://localhost:5173/verify-email}
+      # How long a verification link works (1h to 7d).
+      token-time-to-live: ${EMAIL_VERIFICATION_TTL:48h}
+      # How long an unconfirmed customer account is kept before the nightly cleanup removes it.
+      unverified-account-lifetime: ${UNVERIFIED_ACCOUNT_LIFETIME:7d}
     email-change:
       # The web app page that confirms a new email address; the email links to it with ?token=...
       url: ${EMAIL_CHANGE_URL:http://localhost:5173/confirm-email}
@@ -326,6 +339,11 @@ dishpatch:
         path: /api/v1/auth/email/confirm
         capacity: ${RATE_LIMIT_EMAIL_CONFIRM:10}
         period: 15m
+      - name: email-verify
+        method: POST
+        path: /api/v1/auth/email/verify
+        capacity: ${RATE_LIMIT_EMAIL_VERIFY:10}
+        period: 15m
       - name: reprint
         method: POST
         path: /api/v1/locations/*/orders/*/print-jobs
@@ -355,9 +373,22 @@ dishpatch:
     batch-size: 100
     interval: 5m
     enabled: true
+  processing-fees:
+    # Succeeded payments whose processing fee Stripe has not reported this long after they were
+    # created are flagged for staff (KAN-225). Each run flags at most batch-size per restaurant.
+    missing-after: 48h
+    batch-size: 100
+    interval: 1h
+    enabled: true
 
-  # refunds.owner-approval-above: refunds above this amount, in the order's currency, need an
-  # owner (KAN-117). Left unset, managers refund any amount at their own locations.
+  # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
+  # before the nightly job empties it (KAN-260). Defaults to 90d.
+  refunds:
+    # The most a manager may refund, in the order's currency, counting their pending and
+    # succeeded refunds on one order and across one UTC day; above it an owner must ask
+    # (KAN-117, KAN-254). Defaults to 50.00; 0 sends every manager refund to an owner.
+    owner-approval-above: ${REFUND_OWNER_APPROVAL_ABOVE:50.00}
+
   stripe:
     # Dishpatch's own Stripe account, which reaches each location's connected account (KAN-213,
     # ADR 0019). No defaults: the application does not start without them. Tests set throwaway

@@ -216,11 +216,32 @@ public final class OrderFixtures {
    */
   public static NewOrder customerPickupPaidOnline(
       UUID locationId, UUID customerId, UUID colaId, String orderNumber) {
+    return customerPickupPaidOnline(locationId, customerId, colaId, orderNumber, usd("2.50"), 1);
+  }
+
+  /**
+   * A signed-in customer's pickup order of colas at a price, paid by card, with no tax or fees.
+   *
+   * @param locationId the location
+   * @param customerId the customer
+   * @param colaId the cola menu item
+   * @param orderNumber the order number
+   * @param unitPrice the price of one cola
+   * @param quantity how many colas
+   * @return the order to write
+   */
+  public static NewOrder customerPickupPaidOnline(
+      UUID locationId,
+      UUID customerId,
+      UUID colaId,
+      String orderNumber,
+      Money unitPrice,
+      int quantity) {
     PricedOrder priced =
         new OrderPricing()
             .price(
                 new PricingRequest(
-                    List.of(new PriceLine(usd("2.50"), List.of(), 1)),
+                    List.of(new PriceLine(unitPrice, List.of(), quantity)),
                     Fulfillment.PICKUP,
                     new LocationCharges(BigDecimal.ZERO, usd("0"), true, usd("4.00")),
                     usd("0"),
@@ -238,7 +259,7 @@ public final class OrderFixtures {
         Optional.empty(),
         List.of(
             new NewOrderLine(
-                colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(0))),
+                colaId, "Cola", unitPrice.amount(), List.of(), "", priced.lines().get(0))),
         Optional.empty(),
         "",
         PLACED_AT);
