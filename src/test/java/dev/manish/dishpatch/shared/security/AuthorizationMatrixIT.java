@@ -949,7 +949,8 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/lookup",
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
-          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC));
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/orders/lookup/{token}/payment", PUBLIC));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =

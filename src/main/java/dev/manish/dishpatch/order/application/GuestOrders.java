@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.domain.GuestOrderLink;
+import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.infrastructure.GuestOrderLinkRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -11,6 +12,7 @@ import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -90,11 +92,19 @@ public class GuestOrders implements GuestOrderLinks {
    */
   @Transactional(readOnly = true)
   public Detail byLink(String token) {
+    return live(token).map(queries::detailOf).orElseThrow(OrderQueries::notFound);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<UUID> orderFor(String token) {
+    return live(token).map(Order::getId);
+  }
+
+  private Optional<Order> live(String token) {
     return links
         .findByTokenHash(OpaqueTokens.hash(token))
         .flatMap(link -> orders.findById(link.getOrderId()))
-        .filter(order -> order.getPlacedAt().plus(LINK_VALIDITY).isAfter(clock.instant()))
-        .map(queries::detailOf)
-        .orElseThrow(OrderQueries::notFound);
+        .filter(order -> order.getPlacedAt().plus(LINK_VALIDITY).isAfter(clock.instant()));
   }
 }

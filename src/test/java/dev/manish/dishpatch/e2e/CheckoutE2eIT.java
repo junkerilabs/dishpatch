@@ -1,7 +1,15 @@
 package dev.manish.dishpatch.e2e;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationSettings;
@@ -17,6 +25,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.pricing.FeePayer;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
+import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
@@ -30,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,7 +52,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Placing orders over real HTTP (KAN-193): a guest's order is placed once whatever the retries, a
  * signed-in customer's shows in their order list, and staff, missing keys and wrong details are
- * refused. Each order pays the online fees its location's fee payer gives it (KAN-230).
+ * refused. Each order pays the online fees its location's fee payer gives it (KAN-230), shown as
+ * their own lines, and a guest pays by card on the restaurant's account with the token they get
+ * when placing the order (KAN-229).
  */
 class CheckoutE2eIT extends ApiE2eTest {
 
@@ -51,6 +63,8 @@ class CheckoutE2eIT extends ApiE2eTest {
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private StripeStub.StripeAccounts stripeAccounts;
+  @Autowired private WireMockServer stripeApi;
 
   private Tenant tenant;
   private UUID location;
@@ -67,6 +81,11 @@ class CheckoutE2eIT extends ApiE2eTest {
               menu = OrderMenu.save(categories, items, groups);
               return null;
             }));
+  }
+
+  @AfterEach
+  void resetStripe() {
+    stripeApi.resetAll();
   }
 
   @Test
@@ -317,6 +336,126 @@ class CheckoutE2eIT extends ApiE2eTest {
             "phone",
             "+12125550123"));
     place(guest, "text-3", escape).expectStatus().isBadRequest();
+  }
+
+  @Test
+  void guest_paysByCardOnTheRestaurantsAccount_withTheTokenFromPlacingTheOrder() {
+    stripeAccounts.connect(tenant, location, true);
+    JsonNode placed =
+        JsonMapper.shared()
+            .readTree(
+                place(browser(tenant), "pay-1", guestOrder(TestData.email()))
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody());
+    // The lines the checkout page shows before the pay button (KAN-229).
+    JsonNode totals = placed.get("totals");
+    assertThat(totals.get("restaurantFee").asString()).isEqualTo("1.00");
+    assertThat(totals.get("serviceFee").asString()).isEqualTo("1.00");
+    assertThat(totals.get("creditCardSurcharge").asString()).isEqualTo("0.00");
+    assertThat(totals.get("total").asString()).isEqualTo("27.62");
+    String token = placed.get("guestToken").asString();
+    String intentId = "pi_%s".formatted(TestData.hex(24));
+    stubIntent(intentId, 2762);
+
+    ApiSession guest = browser(tenant);
+    for (int ask = 0; ask < 2; ask++) {
+      guest
+          .post(guestPaymentPath(token), Map.of())
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.clientSecret")
+          .isEqualTo("%s_secret_e2e".formatted(intentId))
+          .jsonPath("$.publishableKey")
+          .isEqualTo(StripeStub.PUBLISHABLE_KEY)
+          .jsonPath("$.stripeAccount")
+          .isEqualTo(StripeStub.accountId(location))
+          .jsonPath("$.amount")
+          .isEqualTo("27.62");
+    }
+    stripeApi.verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withHeader("Stripe-Account", equalTo(StripeStub.accountId(location)))
+            .withRequestBody(containing("amount=2762")));
+  }
+
+  @Test
+  void aWrongLink_paysForNothing_andSignedInCustomersGetNoLink() {
+    stripeAccounts.connect(tenant, location, true);
+    browser(tenant)
+        .post(guestPaymentPath(OpaqueTokens.generate()), Map.of())
+        .expectStatus()
+        .isNotFound();
+    String email = newEmail();
+    saveUser(tenant, email, Role.CUSTOMER);
+    ApiSession customer = browser(tenant);
+    customer.signIn(email, PASSWORD);
+    Map<String, Object> body = new HashMap<>(guestOrder(email));
+    body.remove("guest");
+
+    place(customer, "pay-cust-1", body)
+        .expectStatus()
+        .isCreated()
+        .expectBody()
+        .jsonPath("$.guestToken")
+        .doesNotExist();
+    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/payment_intents")));
+  }
+
+  @Test
+  void aGuestsCashOrder_needsNoCardPayment() {
+    stripeAccounts.connect(tenant, location, true);
+    changeLocation(location ->
+        location.changeSettings(
+            new LocationSettings(
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+    Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
+    cash.put("paymentMethod", "CASH_ON_PICKUP");
+    String token =
+        JsonMapper.shared()
+            .readTree(
+                place(browser(tenant), "pay-cash-1", cash)
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+            .get("guestToken")
+            .asString();
+
+    browser(tenant)
+        .post(guestPaymentPath(token), Map.of())
+        .expectStatus()
+        .is4xxClientError()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENT_NOT_NEEDED");
+    stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/payment_intents")));
+  }
+
+  private static String guestPaymentPath(String token) {
+    return "/api/v1/orders/lookup/%s/payment".formatted(token);
+  }
+
+  private void stubIntent(String id, long cents) {
+    String intent =
+        """
+        {"id":"%1$s","object":"payment_intent","amount":%2$d,"currency":"usd",\
+        "status":"requires_payment_method","client_secret":"%1$s_secret_e2e"}\
+        """
+            .formatted(id, cents);
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents"))
+            .willReturn(
+                aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/payment_intents/%s".formatted(id)))
+            .willReturn(
+                aResponse().withHeader("Content-Type", "application/json").withBody(intent)));
   }
 
   private ResponseSpec place(ApiSession session, String key, Map<String, Object> body) {
