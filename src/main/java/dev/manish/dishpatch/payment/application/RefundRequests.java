@@ -29,11 +29,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
@@ -53,7 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 @EnableConfigurationProperties(RefundProperties.class)
 public class RefundRequests {
 
-  /** No order has anywhere near this many refunds. */
+  /** The most refunds a summary lists; the totals are summed in the database, never cut short. */
   static final int MAX_REFUNDS = 200;
 
   /** The reason kept with the refund a cancellation sets off (KAN-253). */
@@ -157,22 +157,17 @@ public class RefundRequests {
    */
   @Transactional(readOnly = true)
   public RefundSummary summary(UUID orderId, StaffMember staff) {
-    PayableOrder order = order(orderId, staff);
+    order(orderId, staff);
     RefundableOrder stored = orders.refundable(orderId).orElseThrow(RefundRequests::notFound);
-    List<Refund> all =
+    List<Refund> listed =
         refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, Limit.of(MAX_REFUNDS));
-    Money pending = Money.zero(order.total().currency());
-    for (Refund refund : all) {
-      if (refund.getStatus() == RefundStatus.PENDING) {
-        pending = pending.plus(refund.getAmount());
-      }
-    }
+    RefundableOrder withPending = withPending(orderId, stored);
     return new RefundSummary(
         stored.total(),
         stored.refunded(),
-        pending,
-        withPending(stored, all).remaining(),
-        all.stream().map(RefundView::of).toList());
+        withPending.refunded().minus(stored.refunded()),
+        withPending.remaining(),
+        listed.stream().map(RefundView::of).toList());
   }
 
   /**
@@ -297,36 +292,39 @@ public class RefundRequests {
     return payment;
   }
 
-  /** The order as stored, with refunds still waiting on the provider counted as given back. */
+  /**
+   * The order as stored, with refunds still waiting on the provider counted as given back. The
+   * pending totals are summed in the database (KAN-259), so they stay exact however many refunds
+   * the order has.
+   */
   private RefundableOrder refundable(UUID orderId) {
-    RefundableOrder stored = orders.refundable(orderId).orElseThrow(RefundRequests::notFound);
-    return withPending(
-        stored, refunds.findByOrderIdOrderByCreatedAtAscIdAsc(orderId, Limit.of(MAX_REFUNDS)));
+    return withPending(orderId, orders.refundable(orderId).orElseThrow(RefundRequests::notFound));
   }
 
-  private static RefundableOrder withPending(RefundableOrder stored, List<Refund> all) {
-    Money refunded = stored.refunded();
-    Map<UUID, Integer> units = new HashMap<>();
-    for (Refund refund : all) {
-      if (refund.getStatus() == RefundStatus.PENDING) {
-        refunded = refunded.plus(refund.getAmount());
-        refund.getUnits().forEach((line, count) -> units.merge(line, count, Integer::sum));
-      }
-    }
+  private RefundableOrder withPending(UUID orderId, RefundableOrder stored) {
+    Money pending =
+        new Money(
+            refunds.sumForOrder(orderId, List.of(RefundStatus.PENDING)), stored.total().currency());
+    Map<UUID, Long> units =
+        refunds.sumUnitsForOrder(orderId, RefundStatus.PENDING).stream()
+            .collect(
+                Collectors.toMap(
+                    RefundRepository.LineUnits::orderLineId, RefundRepository.LineUnits::units));
     return new RefundableOrder(
         stored.subtotal(),
         stored.tax(),
         stored.discount(),
         stored.total(),
-        refunded,
+        stored.refunded().plus(pending),
         stored.lines().stream()
             .map(line ->
                 new RefundableOrder.Line(
                     line.lineId(),
                     line.unitPrice(),
                     line.quantity(),
-                    line.refundedUnits() + units.getOrDefault(line.lineId(), 0)))
+                    line.refundedUnits() + Math.toIntExact(units.getOrDefault(line.lineId(), 0L))))
             .toList(),
+        stored.onlineOrderingFee(),
         stored.creditCardSurcharge());
   }
 

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.payment.infrastructure;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -11,6 +12,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Payments in the current tenant. */
@@ -96,4 +98,30 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
    */
   Page<Payment> findByFlagReasonIsNotNullAndFlagResolvedAtIsNullAndLocationIdIn(
       Collection<UUID> locationIds, Pageable pageable);
+
+  /**
+   * The payment of a charge (KAN-225).
+   *
+   * @param chargeId Stripe's id for the charge, such as {@code ch_123}
+   * @return the payment, or empty when the tenant has none for that charge
+   */
+  Optional<Payment> findByChargeId(String chargeId);
+
+  /**
+   * Succeeded payments, oldest first, whose processing fee Stripe never reported since before a
+   * time, and that are not flagged yet (KAN-225).
+   *
+   * @param status {@link PaymentStatus#SUCCEEDED}
+   * @param before created before this time
+   * @param limit the most to return
+   * @return the payments
+   */
+  @Query(
+      """
+      select p from Payment p
+      where p.status = :status and p.balanceTransactionId is null and p.flaggedAt is null
+        and p.createdAt < :before
+      order by p.createdAt, p.id
+      """)
+  List<Payment> findMissingProcessingFees(PaymentStatus status, Instant before, Limit limit);
 }

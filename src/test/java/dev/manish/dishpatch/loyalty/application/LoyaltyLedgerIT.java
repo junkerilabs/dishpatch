@@ -276,7 +276,7 @@ class LoyaltyLedgerIT {
                 .update())
         .isInstanceOf(DataAccessException.class)
         .rootCause()
-        .hasMessageContaining("append-only");
+        .hasMessageContaining("permission denied for table loyalty_ledger_entries");
     assertThat(inOwner(() -> entries.findById(entry.getId())).map(LedgerEntry::getPoints))
         .contains(10);
   }

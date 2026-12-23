@@ -50,6 +50,21 @@ class PrinterMessageTest {
   }
 
   @Test
+  void parse_oversizedPayload_isEmpty() {
+    assertThat(PrinterMessage.parse("2;[P1];" + "x".repeat(2_000))).isEmpty();
+  }
+
+  @Test
+  void parse_tooManyFields_isEmpty() {
+    assertThat(PrinterMessage.parse("2;[P1]" + ";x".repeat(20))).isEmpty();
+  }
+
+  @Test
+  void parse_oversizedTicketId_isEmpty() {
+    assertThat(PrinterMessage.parse("4;[P1];9800;" + "t".repeat(200))).isEmpty();
+  }
+
+  @Test
   void parse_singleBracket_keepsTheField() {
     assertThat(PrinterMessage.parse("0;["))
         .contains(new PrinterMessage(PrinterMessage.Type.OFFLINE, "[", "", ""));

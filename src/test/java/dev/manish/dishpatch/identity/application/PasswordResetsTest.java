@@ -4,13 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.domain.PasswordResetToken;
+import dev.manish.dishpatch.identity.domain.PasswordResetTokenPurpose;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
+import dev.manish.dishpatch.identity.infrastructure.PasswordResetEmailRequestRepository;
 import dev.manish.dishpatch.identity.infrastructure.PasswordResetTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -38,6 +41,7 @@ class PasswordResetsTest {
       new PasswordResets(
           users,
           tokens,
+          mock(PasswordResetEmailRequestRepository.class),
           emails,
           mock(PasswordPolicy.class),
           encoder,
@@ -82,5 +86,9 @@ class PasswordResetsTest {
     InOrder locks = inOrder(users, tokens);
     locks.verify(users).lockById(token.getUserId());
     locks.verify(tokens).findLockedByTokenHash(OpaqueTokens.hash(code));
+    // A completed reset spends outstanding links of both kinds, not only its own.
+    Instant now = Instant.parse("2027-01-01T12:00:00Z");
+    verify(tokens).spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.RESET, now);
+    verify(tokens).spendUnusedForUser(user.getId(), PasswordResetTokenPurpose.INVITATION, now);
   }
 }

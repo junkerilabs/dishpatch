@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -38,6 +39,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -74,6 +76,22 @@ class RefundSettlementTest {
                 refund.getAmount(),
                 true));
     assertThat(audits()).containsExactly("REFUND_SUCCEEDED");
+  }
+
+  @Test
+  void settling_takesTheOrdersPaymentLock_beforeItChangesTheRefund() {
+    // A refund request checks what is left under this lock, so settlement must not change the
+    // order's settled total or its pending refunds while a request holds it (KAN-259).
+    Refund refund = stored(RefundKind.FULL, Map.of(), true);
+
+    settlement.settle(report(refund, RefundStatus.SUCCEEDED, null));
+
+    InOrder order = inOrder(payments, orders);
+    order
+        .verify(payments)
+        .findFirstByOrderIdAndStatusOrderByAttemptDesc(
+            refund.getOrderId(), PaymentStatus.SUCCEEDED);
+    order.verify(orders).recordRefund(refund.getOrderId(), refund.getAmount(), Map.of());
   }
 
   @Test

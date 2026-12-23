@@ -178,6 +178,7 @@ class PayableOrderAccess implements PayableOrders {
                     line.getQuantity(),
                     line.getRefundedQuantity()))
             .toList(),
+        order.getOnlineOrderingFee(),
         order
             .getCreditCardSurcharge()
             .map(CreditCardSurcharge::amount)
@@ -198,6 +199,8 @@ class PayableOrderAccess implements PayableOrders {
         order.getStatus(),
         order.getPaymentMethod() == PaymentMethod.ONLINE,
         payment == PaymentStatus.PENDING || payment == PaymentStatus.FAILED,
-        order.getTotal());
+        order.getTotal(),
+        order.getFees().dishpatchFee(),
+        order.getFees().estimatedProcessingFee());
   }
 }

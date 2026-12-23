@@ -47,6 +47,7 @@ public class StripeEventProcessor {
   private final PaymentSettlement settlement;
   private final RefundSettlement refunds;
   private final Disputes disputes;
+  private final PaymentCharges charges;
   private final PaymentAccountSync accounts;
   private final PayableOrders orders;
   private final MeterRegistry meters;
@@ -60,6 +61,7 @@ public class StripeEventProcessor {
    * @param settlement applies payment reports
    * @param refunds applies refund reports
    * @param disputes applies dispute reports
+   * @param charges applies charge and application fee reports
    * @param accounts applies connected account reports
    * @param orders tells whether an event's order belongs to this tenant
    * @param meters counts unknown events
@@ -71,6 +73,7 @@ public class StripeEventProcessor {
       PaymentSettlement settlement,
       RefundSettlement refunds,
       Disputes disputes,
+      PaymentCharges charges,
       PaymentAccountSync accounts,
       PayableOrders orders,
       MeterRegistry meters,
@@ -80,6 +83,7 @@ public class StripeEventProcessor {
     this.settlement = settlement;
     this.refunds = refunds;
     this.disputes = disputes;
+    this.charges = charges;
     this.accounts = accounts;
     this.orders = orders;
     this.meters = meters;
@@ -121,6 +125,14 @@ public class StripeEventProcessor {
                   : Outcome.HANDLED;
           case StripeEvents.Data.DisputeUpdate update ->
               disputes.report(update.dispute()) ? Outcome.HANDLED : Outcome.NEVER_MATCHES;
+          // A charge or fee report for a payment not stored yet needs nothing: PaymentCharges logs
+          // it, and the charge's later events carry the same values.
+          case StripeEvents.Data.ChargeUpdate charge ->
+              charges.report(charge) ? Outcome.HANDLED : Outcome.OTHER;
+          case StripeEvents.Data.ApplicationFeeCreated fee ->
+              charges.applicationFee(fee.chargeId(), fee.applicationFeeId())
+                  ? Outcome.HANDLED
+                  : Outcome.OTHER;
           case StripeEvents.Data.RefundUpdate update ->
               refunds.settle(update.refund()) == RefundSettlement.Outcome.UNKNOWN
                   ? update.refund().refundId().isPresent()

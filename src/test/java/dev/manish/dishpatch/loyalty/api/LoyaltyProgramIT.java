@@ -243,7 +243,9 @@ class LoyaltyProgramIT {
         .param("name", TestData.fullName())
         .update();
     String token =
-        tokens.issueForTenant(TokenAudience.STAFF, owner, tenant.getId(), List.of("OWNER")).value();
+        tokens
+            .issueForTenant(TokenAudience.STAFF, owner, tenant.getId(), List.of("OWNER"), true)
+            .value();
     return mvc.perform(
         request
             .header("X-Tenant", tenant.getSlug())

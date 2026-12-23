@@ -60,6 +60,7 @@ class StripeEventProcessorTest {
   private final RefundSettlement refunds = mock(RefundSettlement.class);
   private final PaymentAccountSync accounts = mock(PaymentAccountSync.class);
   private final Disputes disputes = mock(Disputes.class);
+  private final PaymentCharges charges = mock(PaymentCharges.class);
   private final PayableOrders orders = mock(PayableOrders.class);
   private final StripeEventProcessor processor =
       new StripeEventProcessor(
@@ -68,6 +69,7 @@ class StripeEventProcessorTest {
           settlement,
           refunds,
           disputes,
+          charges,
           accounts,
           orders,
           meters,
@@ -313,5 +315,26 @@ class StripeEventProcessorTest {
             UUID.randomUUID(), IntegrationProvider.STRIPE, "evt_1", type, Map.of());
     when(events.findById(id)).thenReturn(Optional.of(event));
     return event;
+  }
+
+  @Test
+  void chargeAndApplicationFeeEvents_goThroughPaymentCharges() {
+    StripeEvents.Data.ChargeUpdate charge =
+        new StripeEvents.Data.ChargeUpdate(
+            "pi_1", "ch_1", Optional.of("fee_1"), Optional.of("txn_1"));
+    final IntegrationEvent known = stored("charge.updated");
+    when(stripeEvents.read(any(), any())).thenReturn(charge);
+    when(charges.report(charge)).thenReturn(true);
+    processor.process(id);
+
+    final IntegrationEvent early = stored("application_fee.created");
+    when(stripeEvents.read(any(), any()))
+        .thenReturn(new StripeEvents.Data.ApplicationFeeCreated("ch_9", "fee_9"));
+    when(charges.applicationFee("ch_9", "fee_9")).thenReturn(false);
+    processor.process(id);
+
+    assertThat(known.getStatus()).isEqualTo(IntegrationEvent.Status.PROCESSED);
+    assertThat(early.getStatus()).isEqualTo(IntegrationEvent.Status.IGNORED);
+    verify(charges).report(charge);
   }
 }

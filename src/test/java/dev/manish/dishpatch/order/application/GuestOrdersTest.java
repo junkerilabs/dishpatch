@@ -125,6 +125,19 @@ class GuestOrdersTest {
         .isEqualTo(OrderErrorCode.ORDER_NOT_FOUND);
   }
 
+  @Test
+  void orderFor_answersTheLinksOrder_untilTheLinkRunsOut() {
+    Order order = guestOrder();
+    when(links.findByTokenHash(OpaqueTokens.hash("token")))
+        .thenReturn(Optional.of(GuestOrderLink.of(order.getId(), OpaqueTokens.hash("token"))));
+    when(orders.findById(order.getId())).thenReturn(Optional.of(order));
+    Instant lastMoment = OrderFixtures.PLACED_AT.plus(GuestOrders.LINK_VALIDITY).minusSeconds(1);
+
+    assertThat(at(lastMoment).orderFor("token")).contains(order.getId());
+    assertThat(at(lastMoment.plusSeconds(1)).orderFor("token")).isEmpty();
+    assertThat(at(lastMoment).orderFor("another")).isEmpty();
+  }
+
   private GuestOrders at(Instant now) {
     when(history.findByOrderIdOrderByChangedAtAscIdAsc(any(), any())).thenReturn(List.of());
     return new GuestOrders(

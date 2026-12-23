@@ -56,6 +56,28 @@ public final class Mailbox {
   }
 
   /**
+   * Waits for an email with this subject to this address whose text contains a phrase, for when
+   * several emails share a subject.
+   *
+   * @param subject the exact subject
+   * @param recipient the address in the To header
+   * @param phrase text the plain-text part must contain
+   * @return the latest matching email
+   */
+  public MimeMessage await(String subject, String recipient, String phrase) {
+    return Awaitility.await()
+        .atMost(WAIT)
+        .until(
+            () ->
+                Arrays.stream(smtp.getReceivedMessages())
+                    .filter(m -> subject.equals(subject(m)) && recipient.equals(to(m)))
+                    .filter(m -> text(m).contains(phrase))
+                    .reduce((earlier, later) -> later),
+            Optional::isPresent)
+        .orElseThrow();
+  }
+
+  /**
    * Returns the plain-text part of an email.
    *
    * @param message the email

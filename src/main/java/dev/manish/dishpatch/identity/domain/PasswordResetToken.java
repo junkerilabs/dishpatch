@@ -3,6 +3,8 @@ package dev.manish.dishpatch.identity.domain;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.Objects;
@@ -26,6 +28,10 @@ public class PasswordResetToken extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private Instant expiresAt;
 
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, updatable = false)
+  private PasswordResetTokenPurpose purpose;
+
   private Instant usedAt;
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -37,11 +43,34 @@ public class PasswordResetToken extends TenantOwnedEntity {
    * @param userId the user whose password the token resets
    * @param tokenHash the SHA-256 hash of the token value, as 64 lower-case hex digits
    * @param expiresAt when the token stops being accepted
+   * @param purpose what the token is for; only same-purpose tokens are spent together (KAN-251)
    */
-  public PasswordResetToken(UUID userId, String tokenHash, Instant expiresAt) {
+  public PasswordResetToken(
+      UUID userId, String tokenHash, Instant expiresAt, PasswordResetTokenPurpose purpose) {
     this.userId = Objects.requireNonNull(userId, "userId");
     this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash");
     this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+    this.purpose = Objects.requireNonNull(purpose, "purpose");
+  }
+
+  /**
+   * A reset token.
+   *
+   * @param userId the user whose password the token resets
+   * @param tokenHash the SHA-256 hash of the token value, as 64 lower-case hex digits
+   * @param expiresAt when the token stops being accepted
+   */
+  public PasswordResetToken(UUID userId, String tokenHash, Instant expiresAt) {
+    this(userId, tokenHash, expiresAt, PasswordResetTokenPurpose.RESET);
+  }
+
+  /**
+   * What the token is for.
+   *
+   * @return the purpose
+   */
+  public PasswordResetTokenPurpose getPurpose() {
+    return purpose;
   }
 
   /**

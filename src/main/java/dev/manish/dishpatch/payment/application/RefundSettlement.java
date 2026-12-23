@@ -4,6 +4,7 @@ import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.RefundSucceeded;
 import dev.manish.dishpatch.payment.domain.Payment;
+import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.RefundStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
@@ -93,6 +94,11 @@ public class RefundSettlement {
       return Outcome.UNKNOWN;
     }
     Refund refund = stored.get();
+    // Take the order's payment lock, the one a refund request holds while it checks what is left,
+    // so a request never reads the order's settled total and its pending refunds on either side of
+    // this change (KAN-259).
+    payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(
+        refund.getOrderId(), PaymentStatus.SUCCEEDED);
     refund.recordProviderId(reported.externalId());
     Outcome outcome =
         switch (reported.status()) {

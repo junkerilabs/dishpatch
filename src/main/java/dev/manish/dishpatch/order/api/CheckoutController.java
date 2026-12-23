@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.api;
 
+import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.Checkout;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
@@ -40,14 +41,17 @@ public class CheckoutController {
   static final String PATH = "/api/v1/locations/{locationId}/orders";
 
   private final Checkout checkout;
+  private final GuestOrderLinks links;
 
   /**
    * Creates the controller.
    *
    * @param checkout places orders
+   * @param links issues the link of a guest's order
    */
-  public CheckoutController(Checkout checkout) {
+  public CheckoutController(Checkout checkout, GuestOrderLinks links) {
     this.checkout = checkout;
+    this.links = links;
   }
 
   /**
@@ -84,7 +88,10 @@ public class CheckoutController {
     }
     return builder.body(
         accessToken == null
+            // The guest has no account, so the order's link is what lets them pay for it and see
+            // it again (KAN-229).
             ? OrderResponse.forGuest(placed.detail())
+                .withGuestToken(links.issueLink(placed.detail().order().id()))
             : OrderResponse.of(placed.detail()));
   }
 
