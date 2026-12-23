@@ -356,6 +356,8 @@ dishpatch:
     interval: 5m
     enabled: true
 
+  # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
+  # before the nightly job empties it (KAN-260). Defaults to 90d.
   refunds:
     # The most a manager may refund, in the order's currency, counting their pending and
     # succeeded refunds on one order and across one UTC day; above it an owner must ask
