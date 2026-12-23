@@ -76,7 +76,7 @@ deletes it.
 | `deploy` | Starts the database, Mailpit and the broker, then runs `deploy.sh` with the digest: the environment is created from code | `deploy.sh` reports `Deployed`, so `/livez` and `/readyz` answered 200 |
 | `migrations` | Reads Flyway's history in the database | At least one migration applied, no failed rows, and the latest version is the one given |
 | `operator` | Creates the first platform operator with the `create-operator` profile ([README](../../README.md#first-platform-operator)) | The command logs `Created platform operator` |
-| `location` | As the operator: signs in with the authenticator code, creates a test restaurant, invites its owner and creates a location. As the owner: reads the invitation from Mailpit, sets a generated password, signs in, sees the location, starts Stripe onboarding, adds each printer by CPU id and prints a test page on each | Every call answers as expected and every test page's job ends `PRINTED` |
+| `location` | As the operator: signs in with the authenticator code, creates a test restaurant, invites its owner and creates a location. As the owner: reads the invitation from Mailpit, sets a generated password, signs in, sees the location, adds each printer by CPU id and prints a test page on each, then starts Stripe onboarding | Every call answers as expected and every test page's job ends `PRINTED` |
 | `smoke` | `/livez` and `/readyz`; an unknown restaurant gets 404; an admin route without a token gets 401; the test restaurant's client config, location and menu answer 200; the owner signs in and lists the location | Every check prints `PASS` |
 | `backup` | Takes the app out of traffic, takes the staging export from [backup and restore](backup-and-restore.md#staging-the-database-container) into `backups/`, records its row counts, and puts the app back | The export is not empty and `/readyz` answers 200 again |
 | `rollback` | Takes the app out of traffic, restores the latest export over the database, compares row counts with the export's, starts the app. Needs `--yes-delete-staging-data` | Row counts match, the app is healthy and `/readyz` answers 200 |
@@ -85,10 +85,11 @@ deletes it.
 ### Payments
 
 Stripe's webhooks are registered once for the platform, not per location, so the per-location step
-is the owner's Stripe onboarding. The `location` step starts it and prints the link. If Stripe
-refused, the record shows `manual` for `location: payments`: record it as a finding, fix the Stripe
-settings in `.env` and restart the app, then run `./staging-rehearsal.sh payments`, which signs the
-test owner in again and prints a new link. After onboarding, check in Stripe's test-mode dashboard,
+is the owner's Stripe onboarding. The `location` step starts it and prints the link. The app does not
+start without every Stripe setting in `.env`, so if Stripe refuses, the step fails: record it as a
+finding, fix the Stripe values (test-mode keys, webhook secrets and the three return pages) and
+restart the app, then run `./staging-rehearsal.sh payments`, which signs the test owner in again and
+prints a new link. Finishing onboarding on Stripe's page stays a manual step for a person. After onboarding, check in Stripe's test-mode dashboard,
 Developers, Webhooks, that both endpoints show successful deliveries for the new account.
 
 ### The printer rehearsal
