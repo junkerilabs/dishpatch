@@ -24,7 +24,7 @@ final class AuditFloodGuard {
   private static final Logger LOG = LoggerFactory.getLogger(AuditFloodGuard.class);
   private static final int MAX_ENTRIES_PER_WINDOW = 20;
   private static final Duration WINDOW = Duration.ofMinutes(1);
-  private static final long MAX_KEYS = 10_000;
+  static final long MAX_KEYS = 10_000;
 
   private final Cache<String, Window> windows;
 
@@ -61,6 +61,12 @@ final class AuditFloodGuard {
           .log();
     }
     return false;
+  }
+
+  /** How many windows are held, after dropping ended ones; for tests of the bound. */
+  long heldWindows() {
+    windows.cleanUp();
+    return windows.estimatedSize();
   }
 
   private static final class Window {

@@ -42,7 +42,9 @@ Above the per-endpoint policies, every API call now also takes from one aggregat
 signed-in user's (`authenticated`), or the client address's for an anonymous call (`global`).
 Signed-in staff count per user, so a restaurant's staff behind one shared address do not use up each
 other's limit. A request with a bad or expired token is refused before the policies run, so refused
-credentials are counted separately, per address (`unauthorized`), before any token is checked.
+credentials are counted separately, per address (`unauthorized`). Once that is spent, the address's
+anonymous requests (such as sign-in attempts) get 429, while requests carrying a token are still
+checked as usual, so one device retrying an expired token cannot lock out the other staff.
 Invitation emails are capped per restaurant per day and per invitation per hour.
 
 All of these stay in memory, as decided above: go-live runs one instance (Manish, 2026-12-23: shared

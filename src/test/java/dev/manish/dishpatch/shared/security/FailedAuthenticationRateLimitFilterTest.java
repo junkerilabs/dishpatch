@@ -42,6 +42,21 @@ class FailedAuthenticationRateLimitFilterTest {
   }
 
   @Test
+  void requestsWithTokens_stillGoThroughOnceTheAddressIsSpent() throws Exception {
+    send(clients.get(0), 401);
+    send(clients.get(0), 401);
+
+    // Staff signed in behind the same address keep working; the token is checked as usual.
+    MockHttpServletRequest signedIn = new MockHttpServletRequest("GET", "/api/v1/me");
+    signedIn.setRemoteAddr(clients.get(0));
+    signedIn.addHeader("Authorization", "Bearer %s".formatted(TestData.secret("", 40)));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(signedIn, response, answering(200));
+
+    assertThat(response.getStatus()).isEqualTo(200);
+  }
+
+  @Test
   void acceptedRequests_costNothing() throws Exception {
     for (int i = 0; i < 10; i++) {
       assertThat(send(clients.get(0), 200).getStatus()).isEqualTo(200);

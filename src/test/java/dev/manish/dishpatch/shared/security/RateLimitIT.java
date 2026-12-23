@@ -77,9 +77,10 @@ class RateLimitIT {
   }
 
   @Test
-  void aFloodOfBadAccessTokens_isRefusedBeforeTheTokensAreChecked() throws Exception {
+  void refusedCredentials_fromOneAddress_stopItsAnonymousRequests() throws Exception {
     // A bad bearer token is refused with 401 before the policy and aggregate limits run, so
-    // refused credentials have their own per-address bucket (KAN-252).
+    // refused credentials have their own per-address bucket (KAN-252). Once it is spent, the
+    // address's anonymous requests get 429; requests with a token are still checked as usual.
     String address = TestData.ipv4();
     String bearer = "Bearer %s".formatted(TestData.secret("", 40));
     for (int i = 0; i < 10; i++) {
@@ -89,13 +90,15 @@ class RateLimitIT {
                   .header(HttpHeaders.AUTHORIZATION, bearer))
           .andExpect(status().isUnauthorized());
     }
+    mvc.perform(get("/api/v1/me").remoteAddress(address))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists("Retry-After"))
+        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
     mvc.perform(
             get("/api/v1/locations")
                 .remoteAddress(address)
                 .header(HttpHeaders.AUTHORIZATION, bearer))
-        .andExpect(status().isTooManyRequests())
-        .andExpect(header().exists("Retry-After"))
-        .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+        .andExpect(status().isUnauthorized());
   }
 
   private ResultActions login(String slug) throws Exception {

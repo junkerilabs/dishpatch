@@ -16,11 +16,13 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Counts refused credentials per client address (KAN-252). A request with a bad or expired access
- * token is refused with 401 before {@link RateLimitFilter} runs, so without this a flood of bad
- * tokens would go uncounted. Each 401 an API request gets takes a token from the address's {@code
- * unauthorized} bucket; once it is empty, further requests from that address get 429 before any
- * token is checked. Requests that succeed cost nothing here, so staff sharing an address are not
- * limited by each other's traffic.
+ * token is refused with 401 before {@link RateLimitFilter} runs, so without this those refusals
+ * would go uncounted. Each 401 an API request gets takes a token from the address's {@code
+ * unauthorized} bucket; once it is empty, further anonymous requests from that address, such as
+ * sign-in attempts, get 429 before they are handled. A request that carries an access token still
+ * goes through: the token is checked locally and cheaply, so one device retrying an expired token
+ * cannot lock out the other staff signed in behind the same address. Requests that succeed cost
+ * nothing here.
  *
  * <p>Known shortcut: the buckets live in this instance's memory, like the other rate limits
  * (KAN-294).
@@ -56,7 +58,7 @@ final class FailedAuthenticationRateLimitFilter extends OncePerRequestFilter {
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
     Bucket bucket = buckets.get(request.getRemoteAddr(), ignored -> newBucket());
-    if (bucket.getAvailableTokens() <= 0) {
+    if (request.getHeader(HttpHeaders.AUTHORIZATION) == null && bucket.getAvailableTokens() <= 0) {
       long waitNanos = bucket.estimateAbilityToConsume(1).getNanosToWaitForRefill();
       long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(waitNanos - 1) + 1);
       response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(seconds));

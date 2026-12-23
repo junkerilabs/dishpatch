@@ -240,8 +240,8 @@ dishpatch:
     authenticated:
       capacity: ${RATE_LIMIT_AUTHENTICATED:300}
       period: 1m
-    # Refused credentials (401) per address; past this the address gets 429 before any token is
-    # checked, so a flood of bad tokens is counted too.
+    # Refused credentials (401) per address, bad tokens included; past this the address's
+    # anonymous requests (such as sign-in attempts) get 429. Requests with a token still pass.
     unauthorized:
       capacity: ${RATE_LIMIT_UNAUTHORIZED:60}
       period: 1m

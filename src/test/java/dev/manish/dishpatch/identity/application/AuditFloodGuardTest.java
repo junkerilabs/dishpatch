@@ -37,5 +37,7 @@ class AuditFloodGuardTest {
     for (int i = 0; i < 20_000; i++) {
       assertThat(guard.allow("ACCESS_DENIED:user-%d".formatted(i))).isTrue();
     }
+
+    assertThat(guard.heldWindows()).isLessThanOrEqualTo(AuditFloodGuard.MAX_KEYS);
   }
 }
