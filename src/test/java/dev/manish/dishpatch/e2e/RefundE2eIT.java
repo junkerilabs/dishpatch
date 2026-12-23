@@ -17,8 +17,11 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -264,6 +267,7 @@ class RefundE2eIT extends ApiE2eTest {
   @Test
   void managersDailyLimit_spansTheirOrders_butNotFailedOrEarlierRefunds() {
     // Limit 2.00 (KAN-254): 1.20 on one order and 1.20 on another pass it within one UTC day.
+    startAwayFromUtcMidnight();
     Tenant tenant = newTenant();
     UUID first = stripeAccounts.saveLocation(tenant);
     UUID second = stripeAccounts.saveLocation(tenant);
@@ -288,12 +292,28 @@ class RefundE2eIT extends ApiE2eTest {
 
     // Nor does yesterday's, though it is still pending.
     jdbc.sql(
-            "update refunds set status = 'PENDING', created_at = created_at - interval '1' day"
-                + " where order_id = ?")
+            """
+            update refunds set status = 'PENDING', created_at = created_at - interval '1' day
+            where order_id = ?
+            """)
         .param(firstOrder)
         .update();
     assertNeedsOwner(manager, secondOrder, false);
     refund(manager, secondOrder, "key-2", amount).expectStatus().isAccepted();
+  }
+
+  /**
+   * The daily limit counts the current UTC day, read from the system clock the app uses. A run that
+   * starts in the last minute of the day waits for the next one, so every refund it makes and
+   * checks falls in the same day.
+   */
+  private static void startAwayFromUtcMidnight() {
+    Instant now = Instant.now();
+    Instant midnight = now.truncatedTo(ChronoUnit.DAYS).plus(1, ChronoUnit.DAYS);
+    Duration left = Duration.between(now, midnight);
+    if (left.compareTo(Duration.ofMinutes(1)) < 0) {
+      LockSupport.parkNanos(left.plusSeconds(1).toNanos());
+    }
   }
 
   private static void assertNeedsOwner(ApiSession session, UUID order, boolean needsOwner) {
