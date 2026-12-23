@@ -34,11 +34,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Modifier groups, choices and the groups items offer, against the real schema (KAN-89): limits
@@ -61,6 +63,7 @@ class MenuModifiersIT {
   @Autowired private LocationRepository locations;
   @Autowired private TenantRepository tenantRepository;
   @Autowired private MenuRevisions revisions;
+  @Autowired private DataSource dataSource;
 
   private TwoTenants tenants;
   private StaffMember owner;
@@ -363,6 +366,28 @@ class MenuModifiersIT {
     assertCode(
         () -> modifiers.list(manager, Optional.of(airport)),
         LocationScopeErrorCode.LOCATION_NOT_ASSIGNED);
+  }
+
+  @Test
+  void create_atTheCap_isRefused_untilOneIsArchived() {
+    UUID tenantId = tenants.owner().getId();
+    // Fill the brand-wide part to one below the cap without going through the service each time.
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            insert into menu_modifier_groups (id, tenant_id, location_id, name)
+            select gen_random_uuid(), ?, null, 'Group ' || g
+            from generate_series(1, ?) g
+            """)
+        .params(tenantId, MenuLimits.MAX_MODIFIER_GROUPS - 1)
+        .update();
+
+    ModifierGroup last = shared(new Limits(0, null));
+    assertCode(
+        () -> modifiers.create(owner, null, "One too many", new Limits(0, null), SPICE),
+        MenuErrorCode.MENU_LIMIT_REACHED);
+    as(() -> modifiers.archive(owner, last.getId(), ifMatch(last.getVersion()), true));
+    assertThat(shared(new Limits(0, null)).getName()).startsWith("Spice");
   }
 
   private ModifierGroup shared(Limits limits) {

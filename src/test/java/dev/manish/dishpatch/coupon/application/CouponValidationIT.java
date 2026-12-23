@@ -241,13 +241,19 @@ class CouponValidationIT {
         CouponErrorCode.COUPON_NO_DISCOUNT);
     assertThat(inOwner(() -> coupons.findById(spendId).orElseThrow().getUsesCount())).isZero();
 
+    // A real menu item that is not in the cart, so the free item takes nothing off.
+    UUID dessertId =
+        inOwner(() ->
+            items
+                .save(MenuItem.brandWide(categoryId, "Dessert", "", new BigDecimal("4.00"), 2))
+                .getId());
     CouponTerms freeItem =
         new CouponTerms(
             CouponType.FREE_ITEM,
             null,
             null,
             null,
-            UUID.randomUUID(),
+            dessertId,
             null,
             null,
             STARTED,
