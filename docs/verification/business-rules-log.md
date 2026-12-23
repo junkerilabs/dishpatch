@@ -62,7 +62,7 @@ on hold until loyalty returns.
 | BR-021 | Fix | Approved |
 | BR-022 | Fix | Approved |
 | BR-023 | Fix | Answered |
-| BR-024 | Fix | Proposed |
+| BR-024 | Fix | Approved |
 
 ## Entries
 
@@ -397,8 +397,8 @@ on hold until loyalty returns.
 ### BR-024: A zero-discount coupon spends a limited use
 
 - **Kind:** fix
-- **Status:** proposed (2026-12-22, KAN-264). The corrected scenarios name this entry; the
-  product owner's approval is still needed before merge, as the log's rules require.
+- **Status:** approved (2026-12-23, KAN-264). The product owner approved it, following Toast and
+  Square, which hold a discount back until its conditions are met.
 - **Legacy behaviour:** a coupon whose computed discount is $0 is accepted and its use is
   consumed: a spend-x-get-y coupon below its spend, or a free-item coupon whose item is not in
   the cart, burns one of a limited number of uses for nothing.
