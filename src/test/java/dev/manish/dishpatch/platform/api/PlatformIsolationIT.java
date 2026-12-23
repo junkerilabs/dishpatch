@@ -81,7 +81,7 @@ class PlatformIsolationIT {
     String owner =
         tokens
             .issueForTenant(
-                TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of("OWNER"))
+                TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of("OWNER"), true)
             .value();
 
     // The same token works on its own routes, so the 401 below comes from the route boundary.

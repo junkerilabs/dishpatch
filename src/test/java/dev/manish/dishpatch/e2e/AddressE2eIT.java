@@ -17,6 +17,7 @@ class AddressE2eIT extends ApiE2eTest {
         .post("/api/v1/auth/register", Map.of("email", email, "password", PASSWORD, "name", "Ana"))
         .expectStatus()
         .isAccepted();
+    confirmEmail(browser, email);
     browser.signIn(email, PASSWORD);
 
     String id =
