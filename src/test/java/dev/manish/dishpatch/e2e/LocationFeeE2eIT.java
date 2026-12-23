@@ -82,6 +82,49 @@ class LocationFeeE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void operator_seesEachChange_newestFirst_forThisLocationOnly() {
+    UUID other = TestLocations.insert(jdbc, tenant.getId());
+    String otherPath =
+        "/api/v1/platform/tenants/%s/locations/%s/fees".formatted(tenant.getId(), other);
+    change("\"0\"", "RESTAURANT").expectStatus().isOk();
+    change("\"1\"", "CUSTOMER_PLATFORM_FEE").expectStatus().isOk();
+    operator()
+        .send(
+            HttpMethod.PUT,
+            otherPath,
+            Map.of("feePayer", "RESTAURANT"),
+            headers -> headers.setIfMatch("\"0\""))
+        .expectStatus()
+        .isOk();
+
+    operator()
+        .get(operatorPath + "/history")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.length()")
+        .isEqualTo(2)
+        .jsonPath("$[0].from")
+        .isEqualTo("RESTAURANT")
+        .jsonPath("$[0].to")
+        .isEqualTo("CUSTOMER_PLATFORM_FEE")
+        .jsonPath("$[1].from")
+        .isEqualTo("CUSTOMER_PLATFORM_FEE")
+        .jsonPath("$[1].to")
+        .isEqualTo("RESTAURANT")
+        .jsonPath("$[0].changedBy")
+        .exists()
+        .jsonPath("$[0].at")
+        .exists();
+    operator()
+        .get(
+            "/api/v1/platform/tenants/%s/locations/%s/fees/history"
+                .formatted(tenant.getId(), UUID.randomUUID()))
+        .expectStatus()
+        .isNotFound();
+  }
+
+  @Test
   void staleVersion_andOptionThreeWhileItIsOff_areRefused() {
     change("\"7\"", "RESTAURANT").expectStatus().isEqualTo(412);
     change("\"0\"", "CUSTOMER_SERVICE_FEE_AND_SURCHARGE")
@@ -119,6 +162,8 @@ class LocationFeeE2eIT extends ApiE2eTest {
     }
     browser(tenant).get(operatorPath).expectStatus().isUnauthorized();
     browser(tenant).get(ownerPath).expectStatus().isUnauthorized();
+    browser(tenant).get(operatorPath + "/history").expectStatus().isUnauthorized();
+    owner.get(operatorPath + "/history").expectStatus().isUnauthorized();
   }
 
   private org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec change(

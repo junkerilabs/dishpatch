@@ -202,6 +202,14 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # The Maven distribution the wrapper downloads, kept beside the dependency cache so jobs
+      # don't fetch it from Maven Central each run.
+      - name: Cache the Maven distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       # The same image the tests' own containers run, with the same script creating the application's
       # login (KAN-209). The superuser's password is new for each run and never leaves the runner.
       - name: Start a throwaway database

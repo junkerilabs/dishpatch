@@ -3,6 +3,7 @@ package dev.manish.dishpatch.location.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
 import dev.manish.dishpatch.location.application.LocationFees.FeeChange;
 import dev.manish.dishpatch.location.application.LocationFees.FeePreview;
@@ -75,6 +77,7 @@ class LocationFeesTest {
       mock(LocationSubscriptionRepository.class);
   private final FeeSchedules schedules = mock(FeeSchedules.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private final AuditTrail audit = mock(AuditTrail.class);
   private final TransactionTemplate transactions = mock(TransactionTemplate.class);
   private Location location;
 
@@ -391,6 +394,65 @@ class LocationFeesTest {
     verify(schedules, never()).processingFee(any(), any(), any(), any(), any());
   }
 
+  @Test
+  void history_readsEachChangeBackFromTheAuditLog() {
+    UUID operator = UUID.randomUUID();
+    String prefix = LOCATION + ":";
+    when(audit.recent("LOCATION_FEE_PAYER_CHANGED", "location_fee_payer", prefix, 50))
+        .thenReturn(
+            List.of(
+                new AuditTrail.Entry(
+                    NOW, Optional.of(operator), prefix + "RESTAURANT>CUSTOMER_PLATFORM_FEE"),
+                new AuditTrail.Entry(
+                    NOW.minusSeconds(60),
+                    Optional.of(operator),
+                    prefix + "CUSTOMER_PLATFORM_FEE>RESTAURANT")));
+
+    assertThat(fees(false).history(TENANT, LOCATION))
+        .containsExactly(
+            new LocationFees.FeePayerChange(
+                NOW, operator, FeePayer.RESTAURANT, FeePayer.CUSTOMER_PLATFORM_FEE),
+            new LocationFees.FeePayerChange(
+                NOW.minusSeconds(60),
+                operator,
+                FeePayer.CUSTOMER_PLATFORM_FEE,
+                FeePayer.RESTAURANT));
+  }
+
+  @Test
+  void history_leavesOutEntriesItCannotRead_insteadOfFailing() {
+    UUID operator = UUID.randomUUID();
+    String prefix = LOCATION + ":";
+    when(audit.recent("LOCATION_FEE_PAYER_CHANGED", "location_fee_payer", prefix, 50))
+        .thenReturn(
+            List.of(
+                new AuditTrail.Entry(NOW, Optional.of(operator), prefix + "RESTAURANT>GONE"),
+                new AuditTrail.Entry(NOW, Optional.of(operator), prefix + "RESTAURANT"),
+                new AuditTrail.Entry(
+                    NOW, Optional.empty(), prefix + "RESTAURANT>CUSTOMER_PLATFORM_FEE"),
+                new AuditTrail.Entry(
+                    NOW.minusSeconds(60),
+                    Optional.of(operator),
+                    prefix + "CUSTOMER_PLATFORM_FEE>RESTAURANT")));
+
+    assertThat(fees(false).history(TENANT, LOCATION))
+        .containsExactly(
+            new LocationFees.FeePayerChange(
+                NOW.minusSeconds(60),
+                operator,
+                FeePayer.CUSTOMER_PLATFORM_FEE,
+                FeePayer.RESTAURANT));
+  }
+
+  @Test
+  void history_ofAnUnknownLocation_isNotFound() {
+    when(locations.findById(LOCATION)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> fees(false).history(TENANT, LOCATION))
+        .isInstanceOf(DomainException.class);
+    verify(audit, never()).recent(any(), any(), any(), anyInt());
+  }
+
   private LocationFees fees(boolean optionThree) {
     return new LocationFees(
         locations,
@@ -403,6 +465,7 @@ class LocationFeesTest {
                 Set.of("CT", "ME", "MA", "CO", "KS", "NY", "PR"),
                 Map.of("OK", new BigDecimal("0.02")))),
         events,
+        audit,
         transactions,
         Clock.fixed(NOW, ZoneOffset.UTC));
   }
