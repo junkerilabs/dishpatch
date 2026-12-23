@@ -7,7 +7,7 @@
 #   docker compose run --rm database-setup
 #
 # POSTGRES_USER owns the schema and runs the migrations. APP_DB_USERNAME gets no rights here: the
-# Flyway migration V24 grants it read and write access to the tables and nothing more, and V538
+# Flyway migration V24 grants it read and write access to the tables and nothing more, and V545
 # takes back the deletes it never needs. A login that already exists is stripped of every
 # powerful attribute and role membership (KAN-288), so re-running this script cannot leave a
 # pre-existing superuser or group membership in place.

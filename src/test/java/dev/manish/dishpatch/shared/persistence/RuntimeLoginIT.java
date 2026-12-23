@@ -63,7 +63,7 @@ class RuntimeLoginIT {
   private static final String LOGIN_SCRIPT =
       "/docker-entrypoint-initdb.d/10-create-runtime-login.sh";
 
-  /** Tables the runtime login may not delete from (V538, KAN-288). */
+  /** Tables the runtime login may not delete from (V545, KAN-288). */
   private static final List<String> PROTECTED =
       List.of(
           "tenants",
