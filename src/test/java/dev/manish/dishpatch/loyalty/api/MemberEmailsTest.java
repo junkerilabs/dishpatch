@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.Redemption;
+import dev.manish.dishpatch.support.TestData;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -14,8 +15,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 class MemberEmailsTest {
 
-  private static final String EMAIL = "ana@example.com";
-  private static final String MASKED = "a***@example.com";
+  private static final String EMAIL = TestData.email();
+  private static final String MASKED =
+      "%c***%s".formatted(EMAIL.charAt(0), EMAIL.substring(EMAIL.indexOf('@')));
 
   @Test
   void mask_hidesTheLocalPart_andHandlesOddAddresses() {

@@ -233,8 +233,10 @@ public class LoyaltyTiers {
         || campaigns.existsByMinTierIdAndArchivedAtIsNull(tierId)) {
       throw new DomainException(
           LoyaltyErrorCode.LOYALTY_TIER_IN_USE,
-          "A reward or campaign still names this tier as its minimum; "
-              + "point it at another tier or archive it first.");
+          """
+          A reward or campaign still names this tier as its minimum; point it at another tier \
+          or archive it first.\
+          """);
     }
   }
 

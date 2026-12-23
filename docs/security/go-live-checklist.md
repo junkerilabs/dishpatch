@@ -63,6 +63,8 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 |---|---|---|
 | Under the `prod` profile a missing or weak setting stops startup: database logins, token keys, mail encryption key, CORS origins | `DeploymentDatabaseSettingsTest`, `AccessTokenPropertiesTest`, `CorsPropertiesTest`, `ArchitectureRulesTest` (every settings class is validated) | Met |
 | Secret values never reach logs or `toString` | `SensitiveDataMaskerTest`, the `toString` tests of each settings and token class | Met |
+| Loyalty member emails: only owners see full addresses and export member, ledger and redemption CSVs; managers see masked addresses on every loyalty list and page (KAN-262). A manager can still search by email, which confirms an address exists, as Square and Toast allow staff with customer access | `MemberEmailsTest`, `LoyaltyLedgerListsIT`, `LoyaltyLedgerE2eIT` | Met |
+| A tier that a live reward or campaign names as its minimum can't be archived or switched off, so the gate never opens for everyone (KAN-263) | `LoyaltyTiersIT`, `LoyaltyTierE2eIT` | Met |
 | Restaurants' SMTP passwords are encrypted in the database | `TenantMailSettingsTest`, `TenantMailSettingsServiceTest` | Met |
 | Payment and integration keys are encrypted in the database | KAN-143 (in progress) | Open |
 | Secrets live only in environment variables and `deploy/.env`; the whole Git history is scanned for secrets in CI | `docs/operations/security-scanning.md`, required check "Scan history for secrets" | Met |

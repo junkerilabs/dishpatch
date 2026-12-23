@@ -27,7 +27,7 @@ final class MemberEmails {
   /** An email with its local part hidden, for callers who do not need the full address. */
   static String mask(String email) {
     int at = email.indexOf('@');
-    return at <= 0 ? "***" : email.charAt(0) + "***" + email.substring(at);
+    return at <= 0 ? "***" : "%c***%s".formatted(email.charAt(0), email.substring(at));
   }
 
   /** The address as this caller may see it. */

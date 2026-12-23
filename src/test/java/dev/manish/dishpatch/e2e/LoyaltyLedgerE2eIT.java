@@ -44,7 +44,9 @@ class LoyaltyLedgerE2eIT extends ApiE2eTest {
         .isOk();
 
     String maskedEmail =
-        customerEmail.charAt(0) + "***" + customerEmail.substring(customerEmail.indexOf('@'));
+        "%c***%s"
+            .formatted(
+                customerEmail.charAt(0), customerEmail.substring(customerEmail.indexOf('@')));
     manager
         .get("%s/transactions?userId=%s".formatted(LOYALTY, customerId))
         .expectStatus()
