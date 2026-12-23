@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.identity.application;
 
+import dev.manish.dishpatch.identity.AuditTrail;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.identity.infrastructure.AuditEntryRepository;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -10,8 +12,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Reads the current tenant's security audit log for its admins. */
-public class AuditLog {
+/** Reads the current tenant's security audit log for its admins and for other modules. */
+public class AuditLog implements AuditTrail {
 
   /** Newest first, with the id breaking ties between entries written in the same instant. */
   private static final Sort NEWEST_FIRST =
@@ -47,6 +49,22 @@ public class AuditLog {
         filter.from() != null ? filter.from() : EARLIEST,
         filter.to() != null ? filter.to() : LATEST,
         PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), NEWEST_FIRST));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<Entry> recent(String action, String targetType, String targetIdPrefix, int limit) {
+    return entries
+        .findForTargets(
+            action, targetType, likePrefix(targetIdPrefix), PageRequest.of(0, limit, NEWEST_FIRST))
+        .map(entry ->
+            new Entry(entry.getCreatedAt(), entry.getActorId(), entry.getTargetId().orElseThrow()))
+        .getContent();
+  }
+
+  /** A {@code like} pattern that matches the prefix literally, then anything after it. */
+  static String likePrefix(String prefix) {
+    return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
   }
 
   /**

@@ -38,6 +38,14 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # The Maven distribution the wrapper downloads, kept beside the dependency cache so jobs
+      # don't fetch it from Maven Central each run.
+      - name: Cache the Maven distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Cache SonarCloud packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -56,6 +64,11 @@ jobs:
         run: |
           scripts/check-migration-order-test.sh
           scripts/check-migration-order.sh "$BASE_SHA"
+
+      # The launch rehearsal script deletes staging data, so its guards are tested on every build
+      # with a fake docker command (docs/operations/launch-rehearsal.md).
+      - name: Test the launch rehearsal script's guards
+        run: scripts/staging-rehearsal-test.sh
 
       - name: Format, style, bug checks, tests and coverage
         run: ./mvnw -B -ntp verify
@@ -95,6 +108,30 @@ jobs:
           path: target/site/jacoco/jacoco.xml
           if-no-files-found: warn
           retention-days: 14
+
+      # What analysis.yml needs to analyse this pull request without running its code: the compiled
+      # classes, the libraries they were compiled against, the test and coverage reports, and which
+      # pull request and merge commit they came from (analysis.yml checks both with GitHub).
+      - name: Collect the analysis input
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ./mvnw -B -ntp -q dependency:copy-dependencies -DincludeScope=test \
+            -DoutputDirectory=target/analysis-input/libraries
+          cp -R target/classes target/test-classes target/surefire-reports target/analysis-input/
+          cp target/site/jacoco/jacoco.xml target/analysis-input/
+          echo "$PR_NUMBER" > target/analysis-input/pull-request-number
+          echo "$GITHUB_SHA" > target/analysis-input/merge-sha
+
+      - name: Upload the analysis input
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analysis-input
+          path: target/analysis-input/
+          if-no-files-found: error
+          retention-days: 1
 
       # SonarCloud and DeepSource analyse pull requests and main, not merge queue commits. The queue
       # reads their pull request results in review-gate.yml instead, so their steps are skipped here.
@@ -166,6 +203,22 @@ jobs:
         with:
           persist-credentials: false
 
+      # The build stage reads dependencies from the runner's Maven cache, shared with the build
+      # job, instead of downloading them from Maven Central on every run.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # The Maven distribution the wrapper downloads, kept beside the dependency cache so jobs
+      # don't fetch it from Maven Central each run.
+      - name: Cache the Maven distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
       # SOURCE_DATE_EPOCH and rewrite-timestamp make the image byte-for-byte reproducible from the
       # commit. The image is written as an OCI layout on disk rather than loaded into Docker, because
       # the runner's image store cannot load a timestamp-rewritten image. Publishing the image belongs
@@ -174,7 +227,10 @@ jobs:
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
-          docker buildx build \
+          # Fills ~/.m2/wrapper on a cache miss (the build inside Docker can't write to the
+          # runner), so the cache step saves the Maven distribution for the next run.
+          ./mvnw -B -ntp --version
+          docker buildx build --build-context maven-home="$HOME/.m2" \
             --output type=oci,dest=image-oci,tar=false,name=dishpatch:ci,rewrite-timestamp=true .
 
       # Trivy runs from its image, pinned by digest, and reads the OCI layout from the workspace.

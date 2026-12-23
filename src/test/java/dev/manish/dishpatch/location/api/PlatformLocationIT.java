@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
@@ -76,7 +77,8 @@ class PlatformLocationIT {
     tenant =
         tenantRepository.save(
             new Tenant("pl-%s".formatted(UUID.randomUUID()), "Platform Locations"));
-    operatorToken = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    operatorToken =
+        tokens.issueForOperator(UUID.randomUUID(), OperatorRole.ADMIN.tokenRoles()).value();
   }
 
   @Test

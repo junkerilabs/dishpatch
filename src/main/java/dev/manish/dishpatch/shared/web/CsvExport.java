@@ -1,6 +1,5 @@
-package dev.manish.dishpatch.loyalty.api;
+package dev.manish.dishpatch.shared.web;
 
-import dev.manish.dishpatch.loyalty.application.LoyaltyLedgerReports;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -9,7 +8,6 @@ import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -22,9 +20,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
- * The loyalty CSV exports (KAN-128): a header row, then one row per record, written to the response
- * as the rows are read, with Apache Commons CSV for quoting. At most {@value #MAX_ROWS} rows, the
- * newest or first in the list's order; narrow the filters for more.
+ * CSV exports (KAN-128, KAN-211): a header row, then one row per record, written to the response as
+ * the rows are read, with Apache Commons CSV for quoting. Each export sets its own row limit.
  *
  * <p>A text cell that starts with {@code =}, {@code +}, {@code -}, {@code @}, a tab or a carriage
  * return gets a leading single quote, so a spreadsheet shows it as text instead of running it as a
@@ -34,13 +31,10 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
  * <p>The rows are written on Spring MVC's async thread after the controller returns, so the export
  * runs there in the tenant of the request.
  */
-final class CsvExport {
-
-  /** The most rows an export holds, as legacy allowed; the query reads no more. */
-  static final int MAX_ROWS = LoyaltyLedgerReports.EXPORT_ROWS;
+public final class CsvExport {
 
   /** The media type of every export. */
-  static final String TEXT_CSV = "text/csv";
+  public static final String TEXT_CSV = "text/csv";
 
   private static final String FORMULA_STARTS = "=+-@\t\r";
 
@@ -50,23 +44,23 @@ final class CsvExport {
   private CsvExport() {}
 
   /**
-   * The response for an export, named {@code loyalty-<name>-<date>.csv}.
+   * The response for an export.
    *
-   * @param name what is exported, such as {@code transactions}
-   * @param today the date in the file name
+   * @param fileName the name the browser saves the file as
+   * @param maxRows the most rows the file holds; rows past it are left out
    * @param header the column names
    * @param rows writes the rows to the table it is given, in the request's tenant
    * @return the response, which streams the file
    */
   // The tenant scope is only closed, never read, which javac's "try" lint reports.
   @SuppressWarnings("try")
-  static ResponseEntity<StreamingResponseBody> response(
-      String name, LocalDate today, List<String> header, Consumer<Table> rows) {
+  public static ResponseEntity<StreamingResponseBody> response(
+      String fileName, int maxRows, List<String> header, Consumer<Table> rows) {
     UUID tenantId = TenantContext.require();
     StreamingResponseBody body =
         out -> {
           try (TenantContext.Scope scope = TenantContext.open(tenantId);
-              Table table = new Table(out, header, MAX_ROWS)) {
+              Table table = new Table(out, header, maxRows)) {
             rows.accept(table);
           }
         };
@@ -74,10 +68,7 @@ final class CsvExport {
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .header(
             HttpHeaders.CONTENT_DISPOSITION,
-            ContentDisposition.attachment()
-                .filename("loyalty-%s-%s.csv".formatted(name, today))
-                .build()
-                .toString())
+            ContentDisposition.attachment().filename(fileName).build().toString())
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
         .body(body);
   }
@@ -99,7 +90,7 @@ final class CsvExport {
   }
 
   /** An open export: the header is written, and rows are added up to the limit. */
-  static final class Table implements AutoCloseable {
+  public static final class Table implements AutoCloseable {
 
     private final Writer writer;
     private final int limit;
@@ -124,7 +115,7 @@ final class CsvExport {
      * @param values the cells, in the header's order
      * @return true when the row was added, false once the limit is reached
      */
-    boolean add(Object... values) {
+    public boolean add(Object... values) {
       if (rows >= limit) {
         return false;
       }

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
@@ -195,7 +196,8 @@ class LocationFeeOptionThreeE2eIT extends ApiE2eTest {
   private ApiSession operator() {
     ApiSession session = browser(newTenant());
     session.get("/api/v1/auth/csrf").expectStatus().isNoContent();
-    session.useAccessToken(tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value());
+    session.useAccessToken(
+        tokens.issueForOperator(UUID.randomUUID(), OperatorRole.BILLING.tokenRoles()).value());
     return session;
   }
 }

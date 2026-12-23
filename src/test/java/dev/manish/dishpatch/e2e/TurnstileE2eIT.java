@@ -31,7 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
  * siteverify endpoint on a local port through its real HTTP service client, timeouts included.
  *
  * <p>The stand-in answers like Cloudflare: token {@code good} passes, {@code slow} answers after
- * the read timeout, and any other token is refused with {@code invalid-input-response}.
+ * the read timeout, {@code down} gets a 500 as during an outage, and any other token is refused
+ * with {@code invalid-input-response}.
  */
 class TurnstileE2eIT extends ApiE2eTest {
 
@@ -102,6 +103,12 @@ class TurnstileE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void cloudflareFailing_answers503_andNeverLetsTheRequestThrough() {
+    assertThat(problemCode(forgot(browser(newTenant()), "down").expectStatus().isEqualTo(503)))
+        .isEqualTo("SERVICE_UNAVAILABLE");
+  }
+
+  @Test
   void signIn_asksForTokenOnlyAfterRefusedSignIns() {
     Tenant tenant = newTenant();
     ApiSession browser = browser(tenant);
@@ -159,6 +166,14 @@ class TurnstileE2eIT extends ApiE2eTest {
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
+    }
+    if ("down".equals(token)) {
+      byte[] outage = "{\"error\":\"internal\"}".getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().set("Content-Type", "application/json");
+      exchange.sendResponseHeaders(500, outage.length);
+      exchange.getResponseBody().write(outage);
+      exchange.close();
+      return;
     }
     String answer =
         "good".equals(token)
