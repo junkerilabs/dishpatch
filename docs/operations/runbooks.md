@@ -142,9 +142,9 @@ OPERATOR_SECURITY_ALERT action=OPERATOR_TOTP_ENROLLED operator=<id> actor=<id>
 ```
 
 (`dc logs app | grep OPERATOR_SECURITY_ALERT`) and an email, "Platform operator security alert",
-to every active operator. A setup nobody expected means someone else has that operator's
-password: reset that operator's authenticator at once, check the platform audit log and start
-an incident.
+to the active admin operators and the operator it happened to. A setup nobody expected means
+someone else has that operator's password: reset that operator's authenticator at once, check the
+platform audit log and start an incident.
 
 The same alert fires for an authenticator reset (`OPERATOR_TOTP_RESET`,
 `OPERATOR_TOTP_RESET_BREAK_GLASS`), a recovery code used, a lockout, a new operator, and a refresh
@@ -172,8 +172,8 @@ SELECT (SELECT count(*) FROM platform_operators WHERE status = 'ACTIVE') AS acti
   recovery codes: on the production host run the
   [reset command](../../README.md#reset-an-operators-authenticator-break-glass) with their email.
   It removes the authenticator and recovery codes, ends their sessions, clears any lockout, writes
-  `OPERATOR_TOTP_RESET_BREAK_GLASS` to the platform audit log and alerts every operator. The
-  operator then signs in and sets up a new authenticator immediately. Write the use into the
+  `OPERATOR_TOTP_RESET_BREAK_GLASS` to the platform audit log and alerts the admin operators and
+  the operator. The operator then signs in and sets up a new authenticator immediately. Write the use into the
   incident record.
 
 ## Restore from backup

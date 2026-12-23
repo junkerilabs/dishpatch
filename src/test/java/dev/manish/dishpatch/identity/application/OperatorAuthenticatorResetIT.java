@@ -9,6 +9,7 @@ import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.OperatorSignInFlow;
@@ -91,7 +92,11 @@ class OperatorAuthenticatorResetIT {
     flow = new OperatorSignInFlow(mvc, json);
     operator =
         operators.saveAndFlush(
-            new Operator(TestData.email(), passwordEncoder.encode(password), TestData.fullName()));
+            new Operator(
+                TestData.email(),
+                passwordEncoder.encode(password),
+                TestData.fullName(),
+                OperatorRole.SUPPORT));
   }
 
   @AfterEach

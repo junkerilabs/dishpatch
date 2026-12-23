@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 
 import dev.manish.dishpatch.identity.application.OperatorAuthenticatorReset.Result;
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,7 +28,11 @@ class OperatorAuthenticatorResetCommandTest {
   void run_resetsTheOperatorSaysWhatItDidAndStops(CapturedOutput output) {
     String email = TestData.email();
     given(reset.reset(email))
-        .willReturn(new Result(new Operator(email, "{noop}x", TestData.fullName()), true, true));
+        .willReturn(
+            new Result(
+                new Operator(email, "{noop}x", TestData.fullName(), OperatorRole.SUPPORT),
+                true,
+                true));
 
     command(email).run(new DefaultApplicationArguments());
 

@@ -4,6 +4,7 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.TaskDescriptor;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.jobs.RequestIdTaskData;
@@ -11,6 +12,8 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.AuditEvent.Outcome;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -110,8 +113,7 @@ public class OperatorSecurityAlerts {
       return;
     }
     Instant at = clock.instant();
-    // Every active operator for now; KAN-242 narrows the recipients to admins.
-    for (Operator recipient : operators.findByStatus(UserStatus.ACTIVE)) {
+    for (Operator recipient : recipients(operatorId)) {
       OperatorAlert data =
           new OperatorAlert(
               audit.action(),
@@ -127,6 +129,22 @@ public class OperatorSecurityAlerts {
               .data(data)
               .scheduledTo(at));
     }
+  }
+
+  /**
+   * Who hears about an event: the active admins, who can act on it, and the operator it happened
+   * to, who can tell whether it was them.
+   */
+  private Collection<Operator> recipients(UUID operatorId) {
+    Map<UUID, Operator> recipients = new LinkedHashMap<>();
+    operators
+        .findByStatusAndRole(UserStatus.ACTIVE, OperatorRole.ADMIN)
+        .forEach(admin -> recipients.put(admin.getId(), admin));
+    operators
+        .findById(operatorId)
+        .filter(subject -> subject.getStatus() == UserStatus.ACTIVE)
+        .ifPresent(subject -> recipients.putIfAbsent(subject.getId(), subject));
+    return recipients.values();
   }
 
   /**

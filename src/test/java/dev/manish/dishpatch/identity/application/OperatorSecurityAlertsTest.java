@@ -14,6 +14,7 @@ import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
 import dev.manish.dishpatch.identity.application.OperatorSecurityAlerts.OperatorAlert;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorAuditEvent;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -26,6 +27,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,12 +48,19 @@ class OperatorSecurityAlertsTest {
   private final OperatorSecurityAlerts alerts =
       new OperatorSecurityAlerts(scheduler, operators, Clock.fixed(NOW, ZoneOffset.UTC));
 
-  private final Operator first = operator();
-  private final Operator second = operator();
+  private final Operator first = operator(OperatorRole.ADMIN);
+  private final Operator second = operator(OperatorRole.ADMIN);
+  private final Operator support = operator(OperatorRole.SUPPORT);
 
   @BeforeEach
-  void twoActiveOperators() {
-    given(operators.findByStatus(UserStatus.ACTIVE)).willReturn(List.of(first, second));
+  void twoActiveAdminsAndSupport() {
+    given(operators.findByStatusAndRole(UserStatus.ACTIVE, OperatorRole.ADMIN))
+        .willReturn(List.of(first, second));
+    given(operators.findById(any()))
+        .willAnswer(call ->
+            Stream.of(first, second, support)
+                .filter(operator -> operator.getId().equals(call.getArgument(0)))
+                .findFirst());
   }
 
   @ParameterizedTest
@@ -64,7 +73,7 @@ class OperatorSecurityAlertsTest {
     "OPERATOR_REFRESH_WITHOUT_SECOND_STEP, DENIED",
     "OPERATOR_REFRESH_WITHOUT_AUTHENTICATOR, DENIED"
   })
-  void alertedAction_logsTheMarkerAndEmailsEveryActiveOperator(
+  void alertedAction_logsTheMarkerAndEmailsTheActiveAdmins(
       String action, Outcome outcome, CapturedOutput output) {
     UUID operatorId = first.getId();
 
@@ -119,6 +128,16 @@ class OperatorSecurityAlertsTest {
   }
 
   @Test
+  void alertOnSupportOperator_goesToTheAdminsAndThatOperatorOnly() {
+    alerts.onOperatorAuditEvent(
+        onOperator("OPERATOR_TOTP_RESET", Outcome.SUCCESS, support.getId()));
+
+    assertThat(scheduled(3))
+        .extracting(OperatorAlert::recipientId)
+        .containsExactlyInAnyOrder(first.getId(), second.getId(), support.getId());
+  }
+
+  @Test
   void taskData_asStored_holdsNoAddress() {
     alerts.onOperatorAuditEvent(
         onOperator("OPERATOR_TOTP_ENROLLED", Outcome.SUCCESS, first.getId()));
@@ -169,8 +188,8 @@ class OperatorSecurityAlertsTest {
         .toList();
   }
 
-  private static Operator operator() {
-    Operator operator = new Operator(TestData.email(), "{noop}x", TestData.fullName());
+  private static Operator operator(OperatorRole role) {
+    Operator operator = new Operator(TestData.email(), "{noop}x", TestData.fullName(), role);
     ReflectionTestUtils.setField(operator, "id", UUID.randomUUID());
     return operator;
   }

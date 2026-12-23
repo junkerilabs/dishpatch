@@ -530,6 +530,18 @@ spring:
     import: optional:file:.env[.properties]
 
 ---
+# Demo data for local development (KAN-27): `-Dspring-boot.run.profiles=local,seed` makes one tenant,
+# location, menu and a user per role on startup when they are missing; every demo user signs in with
+# DISHPATCH_SEED_PASSWORD. It refuses to run with the prod profile.
+spring:
+  config:
+    activate:
+      on-profile: seed
+dishpatch:
+  seed:
+    password: ${DISHPATCH_SEED_PASSWORD:}
+
+---
 # Staging and production (the container image turns this profile on). The database settings have
 # no development defaults here: DeploymentDatabaseSettings and DeploymentMigrationSettings stop the
 # application when one is missing or a password is shorter than 16 characters. The API documentation is never served.

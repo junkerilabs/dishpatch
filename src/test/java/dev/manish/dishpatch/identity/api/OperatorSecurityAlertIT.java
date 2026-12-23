@@ -8,6 +8,7 @@ import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.OperatorSignInFlow;
@@ -36,8 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * An operator setting up an authenticator through the real API raises a security alert: a marked
- * {@code WARN} line and an email, sent by the real side-effect task, to every active operator
- * (KAN-243).
+ * {@code WARN} line and an email, sent by the real side-effect task, to the active admins and the
+ * operator it happened to (KAN-243).
  */
 @SpringBootTest(properties = "db-scheduler.polling-interval=200ms")
 @AutoConfigureMockMvc
@@ -73,8 +74,8 @@ class OperatorSecurityAlertIT {
   @BeforeEach
   void createOperators() throws Exception {
     SMTP.purgeEmailFromAllMailboxes();
-    enrolling = operator();
-    watching = operator();
+    enrolling = operator(OperatorRole.SUPPORT);
+    watching = operator(OperatorRole.ADMIN);
   }
 
   @AfterEach
@@ -86,7 +87,8 @@ class OperatorSecurityAlertIT {
   }
 
   @Test
-  void enrolment_logsTheAlertAndEmailsTheOtherOperators(CapturedOutput output) throws Exception {
+  void enrolment_logsTheAlertAndEmailsTheAdminsAndTheOperator(CapturedOutput output)
+      throws Exception {
     new OperatorSignInFlow(mvc, json).signInFirstTime(enrolling.getEmail(), password);
 
     MimeMessage alert = mailbox.await(SUBJECT, watching.getEmail());
@@ -105,8 +107,9 @@ class OperatorSecurityAlertIT {
                 .formatted(enrolling.getId(), enrolling.getId()));
   }
 
-  private Operator operator() {
+  private Operator operator(OperatorRole role) {
     return operators.saveAndFlush(
-        new Operator(TestData.email(), passwordEncoder.encode(password), TestData.fullName()));
+        new Operator(
+            TestData.email(), passwordEncoder.encode(password), TestData.fullName(), role));
   }
 }
