@@ -47,7 +47,8 @@ class PlatformTenantIT {
   @BeforeEach
   void signInOperator() {
     operatorId = UUID.randomUUID();
-    operatorToken = tokens.issueForOperator(operatorId, List.of("OPERATOR")).value();
+    operatorToken =
+        tokens.issueForOperator(operatorId, List.of("OPERATOR", "OPERATOR_ADMIN")).value();
   }
 
   @Test

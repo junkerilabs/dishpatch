@@ -6,11 +6,15 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
+import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -23,6 +27,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,14 +89,26 @@ class AuthorizationMatrixIT {
     STAFF,
     MANAGER,
     OWNER,
-    PLATFORM_OPERATOR,
+    /** Operators by role (KAN-242), each with a code entered just now. */
+    OPERATOR_SUPPORT,
+    OPERATOR_BILLING,
+    OPERATOR_ADMIN,
+    /** An administrator whose last authenticator code is older than the step-up window. */
+    OPERATOR_ADMIN_OLD_CODE,
     /** An operator after the password and before the second step (KAN-199). */
     OPERATOR_PASSWORD_STEP
   }
 
+  /** Every fully signed-in operator, whatever their role. */
+  private static final Set<Caller> SIGNED_IN_OPERATORS =
+      EnumSet.of(
+          Caller.OPERATOR_SUPPORT,
+          Caller.OPERATOR_BILLING,
+          Caller.OPERATOR_ADMIN,
+          Caller.OPERATOR_ADMIN_OLD_CODE);
+
   /** Anyone signed in to the tenant, or no one. An operator token is for platform routes only. */
-  private static final Set<Caller> PUBLIC =
-      EnumSet.complementOf(EnumSet.of(Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP));
+  private static final Set<Caller> PUBLIC = EnumSet.complementOf(EnumSet.copyOf(operatorCallers()));
 
   private static final Set<Caller> TENANT_ACCOUNTS =
       EnumSet.of(Caller.CUSTOMER, Caller.STAFF, Caller.MANAGER, Caller.OWNER);
@@ -117,21 +134,33 @@ class AuthorizationMatrixIT {
 
   private static final Set<Caller> CUSTOMERS = EnumSet.of(Caller.CUSTOMER);
 
-  private static final Set<Caller> OPERATORS = EnumSet.of(Caller.PLATFORM_OPERATOR);
+  /** Reading the platform: every operator role (KAN-242). */
+  private static final Set<Caller> OPERATORS = SIGNED_IN_OPERATORS;
+
+  /** Changing plans, fees and processing rates: billing operators and administrators. */
+  private static final Set<Caller> BILLING_OPERATORS =
+      EnumSet.of(Caller.OPERATOR_BILLING, Caller.OPERATOR_ADMIN, Caller.OPERATOR_ADMIN_OLD_CODE);
+
+  /** Changing tenants and their members: administrators. */
+  private static final Set<Caller> ADMIN_OPERATORS =
+      EnumSet.of(Caller.OPERATOR_ADMIN, Caller.OPERATOR_ADMIN_OLD_CODE);
+
+  /** Sensitive actions: administrators who entered a code within the step-up window. */
+  private static final Set<Caller> STEPPED_UP_ADMINS = EnumSet.of(Caller.OPERATOR_ADMIN);
 
   /**
    * Operator sign-in: open to no one signed in, and to operators. A tenant token sent there is
    * checked against the operators' keys, fails, and is refused.
    */
   private static final Set<Caller> OPERATOR_SIGN_IN =
-      EnumSet.of(Caller.ANONYMOUS, Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
+      union(EnumSet.of(Caller.ANONYMOUS, Caller.OPERATOR_PASSWORD_STEP), SIGNED_IN_OPERATORS);
 
   /**
    * The operators' second sign-in step: open to an operator whose password was right, and to a
    * fully signed-in one. Every other platform route needs both factors.
    */
   private static final Set<Caller> OPERATOR_SECOND_STEP =
-      EnumSet.of(Caller.PLATFORM_OPERATOR, Caller.OPERATOR_PASSWORD_STEP);
+      union(EnumSet.of(Caller.OPERATOR_PASSWORD_STEP), SIGNED_IN_OPERATORS);
 
   /** A coupon that passes validation. */
   private static final String SAMPLE_COUPON =
@@ -415,58 +444,65 @@ class AuthorizationMatrixIT {
               json("code", TestData.digits(6))),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/platform/auth/totp/step-up",
+              OPERATORS,
+              json("code", TestData.digits(6))),
+          new Endpoint(
+              HttpMethod.POST,
               "/api/v1/platform/auth/totp/recovery",
               OPERATOR_SECOND_STEP,
               json("code", TestData.hex(10))),
           new Endpoint(
-              HttpMethod.DELETE, "/api/v1/platform/operators/{operatorId}/totp", OPERATORS),
+              HttpMethod.DELETE, "/api/v1/platform/operators/{operatorId}/totp", STEPPED_UP_ADMINS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants",
-              OPERATORS,
+              ADMIN_OPERATORS,
               json("slug", "matrix-%d".formatted(System.nanoTime()), "name", "Matrix Bistro")),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}", OPERATORS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}",
-              OPERATORS,
+              ADMIN_OPERATORS,
               json("name", "Matrix Bistro")),
-          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/suspend", OPERATORS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/reactivate", OPERATORS),
-          new Endpoint(HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/archive", OPERATORS),
+              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/suspend", STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/reactivate", ADMIN_OPERATORS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/archive", STEPPED_UP_ADMINS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/members/invitations",
-              OPERATORS,
+              STEPPED_UP_ADMINS,
               json("email", TestData.email(), "name", TestData.fullName(), "role", "OWNER")),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
-              OPERATORS),
+              STEPPED_UP_ADMINS),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/platform/tenants/{tenantId}/members/{userId}/invitation",
-              OPERATORS),
+              ADMIN_OPERATORS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/members/{userId}/role",
-              OPERATORS,
+              STEPPED_UP_ADMINS,
               json("role", "STAFF")),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/branding",
-              OPERATORS,
+              ADMIN_OPERATORS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/locations", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/locations",
-              OPERATORS,
+              ADMIN_OPERATORS,
               NEW_LOCATION.formatted("matrix-%d".formatted(System.nanoTime()))),
           new Endpoint(
               HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/locations/archived", OPERATORS),
@@ -477,36 +513,36 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}",
-              OPERATORS,
+              ADMIN_OPERATORS,
               LOCATION_DETAILS),
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}",
-              OPERATORS),
+              STEPPED_UP_ADMINS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/restore",
-              OPERATORS),
+              ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/location-categories", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/location-categories",
-              OPERATORS,
+              ADMIN_OPERATORS,
               json("name", "Matrix %d".formatted(System.nanoTime()))),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/location-categories/{categoryId}",
-              OPERATORS,
+              ADMIN_OPERATORS,
               json("name", "Matrix %d".formatted(System.nanoTime()))),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/location-categories/order",
-              OPERATORS,
+              ADMIN_OPERATORS,
               CATEGORY_IDS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/location-categories/{categoryId}/archive",
-              OPERATORS),
+              ADMIN_OPERATORS),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/categories",
@@ -514,13 +550,13 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/categories",
-              OPERATORS,
+              ADMIN_OPERATORS,
               CATEGORY_IDS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/domains", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants/{tenantId}/domains",
-              OPERATORS,
+              STEPPED_UP_ADMINS,
               json("domain", "matrix-%d.example.com".formatted(System.nanoTime()))),
           new Endpoint(
               HttpMethod.POST,
@@ -529,13 +565,14 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/platform/tenants/{tenantId}/domains/{domainId}",
-              OPERATORS),
+              STEPPED_UP_ADMINS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/plans",
-              OPERATORS,
+              BILLING_OPERATORS,
               NEW_PLAN.formatted("matrix-%d".formatted(System.nanoTime()), PLAN_TERMS)),
-          new Endpoint(HttpMethod.PUT, "/api/v1/platform/plans/{planId}", OPERATORS, PLAN_UPDATE),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/platform/plans/{planId}", BILLING_OPERATORS, PLAN_UPDATE),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
@@ -543,7 +580,7 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/billing",
-              OPERATORS,
+              BILLING_OPERATORS,
               LOCATION_BILLING.formatted(UUID.randomUUID())),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/users/{userId}", MANAGERS),
@@ -797,6 +834,12 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, PRINTERS + "/{printerId}", STAFF_AND_ABOVE),
           new Endpoint(HttpMethod.DELETE, PRINTERS + "/{printerId}", MANAGERS_AND_OWNERS),
           new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/test-print", MANAGERS_AND_OWNERS),
+          new Endpoint(HttpMethod.POST, PRINTERS + "/{printerId}/claim-code", MANAGERS_AND_OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              PRINTERS + "/{printerId}/claim",
+              MANAGERS_AND_OWNERS,
+              json("code", "48201937")),
           new Endpoint(HttpMethod.GET, PRINT_JOBS, STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST, PRINT_JOBS, STAFF_AND_ABOVE, json("document", "KITCHEN_TICKET")),
@@ -924,15 +967,18 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST, "/api/v1/coupons/{couponId}/restore", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, FEES + "/tiers", OPERATORS),
-          new Endpoint(HttpMethod.POST, FEES + "/tiers", OPERATORS, FEE_TIER),
-          new Endpoint(HttpMethod.PUT, FEES + "/tiers/{id}", OPERATORS, FEE_TIER),
+          new Endpoint(HttpMethod.POST, FEES + "/tiers", BILLING_OPERATORS, FEE_TIER),
+          new Endpoint(HttpMethod.PUT, FEES + "/tiers/{id}", BILLING_OPERATORS, FEE_TIER),
           new Endpoint(HttpMethod.GET, FEES + "/processing-rates", OPERATORS),
-          new Endpoint(HttpMethod.POST, FEES + "/processing-rates", OPERATORS, PROCESSING_RATE),
-          new Endpoint(HttpMethod.PUT, FEES + "/processing-rates/{id}", OPERATORS, PROCESSING_RATE),
-          new Endpoint(HttpMethod.POST, LOCATION_RATES, OPERATORS, PROCESSING_RATE),
-          new Endpoint(HttpMethod.PUT, LOCATION_RATES + "/{id}", OPERATORS, PROCESSING_RATE),
+          new Endpoint(
+              HttpMethod.POST, FEES + "/processing-rates", BILLING_OPERATORS, PROCESSING_RATE),
+          new Endpoint(
+              HttpMethod.PUT, FEES + "/processing-rates/{id}", BILLING_OPERATORS, PROCESSING_RATE),
+          new Endpoint(HttpMethod.POST, LOCATION_RATES, BILLING_OPERATORS, PROCESSING_RATE),
+          new Endpoint(
+              HttpMethod.PUT, LOCATION_RATES + "/{id}", BILLING_OPERATORS, PROCESSING_RATE),
           new Endpoint(HttpMethod.GET, LOCATION_TIERS, OPERATORS),
-          new Endpoint(HttpMethod.PUT, LOCATION_TIERS, OPERATORS, LOCATION_FEE_TIERS),
+          new Endpoint(HttpMethod.PUT, LOCATION_TIERS, BILLING_OPERATORS, LOCATION_FEE_TIERS),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees",
@@ -940,7 +986,7 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/platform/tenants/{tenantId}/locations/{locationId}/fees",
-              OPERATORS,
+              BILLING_OPERATORS,
               json("feePayer", "RESTAURANT")),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/fees", EnumSet.of(Caller.OWNER)),
@@ -949,13 +995,23 @@ class AuthorizationMatrixIT {
               "/api/v1/orders/lookup",
               PUBLIC,
               json("orderNumber", "MS-1", "email", TestData.email())),
-          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC));
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/lookup/{token}", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/coupons/{couponId}/stats", EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/coupons/{couponId}/uses", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/coupons/{couponId}/uses/export", EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/orders/analytics",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
       Set.of(
           SecurityErrorCode.UNAUTHENTICATED.name(),
           PlatformErrorCode.ACCESS_DENIED.name(),
+          SecurityErrorCode.STEP_UP_REQUIRED.name(),
           TenancyErrorCode.TENANT_MISMATCH.name());
 
   /**
@@ -988,6 +1044,18 @@ class AuthorizationMatrixIT {
     JdbcClient.create(dataSource)
         .sql("insert into tenants (id, slug, name) values (?, ?, ?)")
         .params(tenantId, slug, slug)
+        .update();
+  }
+
+  /**
+   * Removes the sample fee tier, which more than one operator role now creates. A second identical
+   * tier breaks the tiers' unique key, which is not what this test is about.
+   */
+  @AfterEach
+  void removeSampleFeeTiers() {
+    JdbcClient.create(dataSource)
+        .sql("delete from platform_fee_tiers where effective_from >= ?")
+        .param(OffsetDateTime.parse("2090-01-01T00:00:00Z"))
         .update();
   }
 
@@ -1078,6 +1146,25 @@ class AuthorizationMatrixIT {
         .isEqualTo(readBody);
   }
 
+  /** Every caller that holds an operator token, signed in fully or not. */
+  private static Set<Caller> operatorCallers() {
+    return union(EnumSet.of(Caller.OPERATOR_PASSWORD_STEP), SIGNED_IN_OPERATORS);
+  }
+
+  private static Set<Caller> union(Set<Caller> first, Set<Caller> second) {
+    Set<Caller> both = EnumSet.copyOf(first);
+    both.addAll(second);
+    return both;
+  }
+
+  /** An operator token for a role, with the code entered the given minutes ago. */
+  private IssuedAccessToken operatorToken(OperatorRole role, long minutesSinceCode) {
+    return tokens.issueForOperator(
+        UUID.randomUUID(),
+        role.tokenRoles(),
+        Instant.now().minus(Duration.ofMinutes(minutesSinceCode)));
+  }
+
   /**
    * The status a refused caller gets: 401 when the caller holds no token this route accepts
    * (anonymous, an operator token on a tenant route, a tenant token on a platform route), and 403
@@ -1085,8 +1172,7 @@ class AuthorizationMatrixIT {
    */
   private static int refusalStatus(Endpoint endpoint, Caller caller) {
     boolean platformRoute = endpoint.path().startsWith(PLATFORM_PREFIX);
-    boolean operator =
-        caller == Caller.PLATFORM_OPERATOR || caller == Caller.OPERATOR_PASSWORD_STEP;
+    boolean operator = operatorCallers().contains(caller);
     if (caller == Caller.ANONYMOUS || platformRoute != operator) {
       return 401;
     }
@@ -1130,8 +1216,14 @@ class AuthorizationMatrixIT {
     }
     return switch (caller) {
       case ANONYMOUS -> request.with(csrf());
-      case PLATFORM_OPERATOR ->
-          bearer(request, tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")));
+      case OPERATOR_SUPPORT -> bearer(request, operatorToken(OperatorRole.SUPPORT, 0));
+      case OPERATOR_BILLING -> bearer(request, operatorToken(OperatorRole.BILLING, 0));
+      case OPERATOR_ADMIN -> bearer(request, operatorToken(OperatorRole.ADMIN, 0));
+      case OPERATOR_ADMIN_OLD_CODE ->
+          bearer(
+              request,
+              operatorToken(
+                  OperatorRole.ADMIN, SecurityConfiguration.STEP_UP_WINDOW.toMinutes() + 1));
       case OPERATOR_PASSWORD_STEP ->
           bearer(request, tokens.issueForOperatorPasswordStep(UUID.randomUUID()));
       case CUSTOMER ->
