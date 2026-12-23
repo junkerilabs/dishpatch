@@ -64,8 +64,25 @@ public class PrintJobs {
    *     one frame; nothing is sent then
    */
   public PrintOutcome print(String commandTopic, byte[] escPos) {
-    String ticketId = UUID.randomUUID().toString();
-    byte[] frame = PrintFrame.job(ticketId, settings.replyTopic(), escPos);
+    return print(commandTopic, UUID.randomUUID().toString(), escPos);
+  }
+
+  /**
+   * Sends a document with a ticket id of the caller's choosing (KAN-271). The printer prints a
+   * ticket id only once, so a copy sent again after a crash, with its saved id, is not printed
+   * twice; the printer answers that it discarded it.
+   *
+   * @param commandTopic the printer's command topic
+   * @param ticketId printable ASCII, at most 64 characters
+   * @param escPos the document
+   * @return how it ended
+   */
+  public PrintOutcome print(String commandTopic, String ticketId, byte[] escPos) {
+    // The reply topic names the printer (KAN-272): the broker lets a printer write only
+    // <reply topic>/<its authenticated account>, so the frame must ask for that topic.
+    String cpuId =
+        commandTopic.startsWith("Prn") ? commandTopic.substring("Prn".length()) : commandTopic;
+    byte[] frame = PrintFrame.job(ticketId, settings.replyTopic() + "/" + cpuId, escPos);
     PrintOutcome outcome;
     try (Replies replies = connection.expect(ticketId)) {
       outcome = send(commandTopic, frame, replies);

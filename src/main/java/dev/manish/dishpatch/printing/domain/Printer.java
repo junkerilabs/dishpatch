@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -60,6 +61,19 @@ public class Printer extends TenantOwnedEntity {
 
   @Column(insertable = false, updatable = false)
   private boolean signedOff;
+
+  // KAN-269: set once someone types in the code the printer printed. Until then the printer gets
+  // no jobs and no status, so its row says nothing about whether the printer exists.
+  private Instant claimedAt;
+
+  private String claimCodeHash;
+
+  private Instant claimCodeExpiresAt;
+
+  private int claimAttempts;
+
+  /** Wrong codes allowed for one printed code before it stops working. */
+  public static final int MAX_CLAIM_ATTEMPTS = 5;
 
   /** For Hibernate, which creates instances when it loads rows. */
   protected Printer() {}
@@ -161,6 +175,67 @@ public class Printer extends TenantOwnedEntity {
    */
   public Optional<Instant> getLastSeenAt() {
     return Optional.ofNullable(lastSeenAt);
+  }
+
+  /**
+   * Whether someone at the printer has typed in the code it printed (KAN-269). Only claimed
+   * printers get jobs and report their status.
+   *
+   * @return whether the printer is claimed
+   */
+  public boolean isClaimed() {
+    return claimedAt != null;
+  }
+
+  /**
+   * Starts a new claim code, replacing any earlier one and its wrong tries. Only the code's hash is
+   * kept; the code itself goes to the printer and nowhere else.
+   *
+   * @param codeHash the code the printer is about to print, hashed with the application's password
+   *     encoder, a slow salted hash, so a copy of the table can't be searched for an 8-digit code
+   * @param expiresAt when the code stops working
+   * @throws IllegalStateException when the printer is already claimed
+   */
+  public void startClaim(String codeHash, Instant expiresAt) {
+    if (isClaimed()) {
+      throw new IllegalStateException("Printer is already claimed");
+    }
+    this.claimCodeHash = Objects.requireNonNull(codeHash, "codeHash");
+    this.claimCodeExpiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+    this.claimAttempts = 0;
+  }
+
+  /**
+   * Claims the printer if the code is its current one, unexpired and not used up. A wrong code
+   * counts against the code; after {@link #MAX_CLAIM_ATTEMPTS} wrong codes it stops working and a
+   * new one has to be printed.
+   *
+   * @param codeMatches whether the code typed in matches a stored hash, as the password encoder
+   *     checks it
+   * @param now the current time
+   * @return whether the printer is now claimed
+   */
+  public boolean claim(Predicate<String> codeMatches, Instant now) {
+    if (isClaimed() || claimCodeHash == null) {
+      return false;
+    }
+    boolean current = !now.isAfter(claimCodeExpiresAt);
+    if (current && codeMatches.test(claimCodeHash)) {
+      claimedAt = now;
+      clearClaimCode();
+      return true;
+    }
+    claimAttempts++;
+    if (!current || claimAttempts >= MAX_CLAIM_ATTEMPTS) {
+      clearClaimCode();
+    }
+    return false;
+  }
+
+  private void clearClaimCode() {
+    claimCodeHash = null;
+    claimCodeExpiresAt = null;
+    claimAttempts = 0;
   }
 
   /**

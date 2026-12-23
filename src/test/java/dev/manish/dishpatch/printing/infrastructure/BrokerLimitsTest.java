@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -59,5 +60,20 @@ class BrokerLimitsTest {
 
     assertThat(caps).isEqualTo(listeners);
     assertThat(firstCap).isGreaterThan(firstListener);
+  }
+
+  /**
+   * The deploy broker is TLS on 8883 only (KAN-272): its own config declares no plain listener, and
+   * the default compose file neither publishes 1883 nor turns the plain listener on. The plain port
+   * exists only in the separate opt-in override.
+   */
+  @Test
+  void deployBroker_isTlsOnlyAndThePlainListenerStaysClosed() throws IOException {
+    String config = Files.readString(Path.of("deploy/mosquitto/mosquitto.conf"));
+    String compose = Files.readString(Path.of("deploy/compose.yaml"));
+
+    assertThat(config.lines().filter(line -> line.startsWith("listener ")))
+        .containsExactly("listener 8883 0.0.0.0");
+    assertThat(compose).doesNotContain(":1883").doesNotContain("MQTT_PLAIN_PRINTER_LISTENER");
   }
 }

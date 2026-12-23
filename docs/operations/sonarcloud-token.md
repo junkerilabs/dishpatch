@@ -1,6 +1,13 @@
 # SonarCloud token renewal
 
-CI sends analysis to SonarCloud with the `SONAR_TOKEN` repository secret. If that token
+CI sends analysis to SonarCloud with the `SONAR_TOKEN` repository secret: the build workflow
+(`ci.yml`) for `main`, and `analysis.yml` for pull requests. `analysis.yml` starts when a pull
+request's build finishes and works only from that build's compiled classes, libraries and reports,
+so the token never sits in an environment where the pull request's own code runs (KAN-268). It
+reads its scanner settings from `sonar-project.properties` on `main`, which must match the `sonar.*`
+properties in `pom.xml` (`SonarPropertiesTest` checks this). Until the second KAN-268 change
+merges, the build also still analyses pull requests itself, because a `workflow_run` workflow only
+runs once it is on `main`. If that token
 stops working, the **SonarCloud analysis** step fails with an authorization error and the
 build on `main` turns red. This page explains how to replace the token before that happens.
 
@@ -14,7 +21,7 @@ skips SonarCloud and the coverage upload on Dependabot pull requests, and the re
 
 | Item | Value |
 | --- | --- |
-| Token type | Personal access token of the SonarCloud account that owns organization `mshrestha60` |
+| Token type | Personal access token of a SonarCloud account that administers organization `junkerilabs` |
 | Token name | `dishpatch-ci` |
 | Where it is stored | GitHub > dishpatch > Settings > Secrets and variables > **Actions** and **Dependabot** > `SONAR_TOKEN` (same value in both) |
 | Expiry | No fixed date. SonarCloud keeps a token with no expiry valid for 60 days after its last use, so it stays valid while CI runs at least once every 60 days. |

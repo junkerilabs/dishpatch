@@ -3,12 +3,10 @@ package dev.manish.dishpatch.printing.infrastructure;
 import com.hivemq.client.mqtt.MqttClient;
 import com.hivemq.client.mqtt.MqttGlobalPublishFilter;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
-import com.hivemq.client.mqtt.exceptions.ConnectionFailedException;
 import com.hivemq.client.mqtt.exceptions.MqttClientStateException;
 import com.hivemq.client.mqtt.lifecycle.MqttClientDisconnectedContext;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient;
 import com.hivemq.client.mqtt.mqtt3.Mqtt3ClientBuilder;
-import com.hivemq.client.mqtt.mqtt3.exceptions.Mqtt3ConnAckException;
 import com.hivemq.client.mqtt.mqtt3.exceptions.Mqtt3SubAckException;
 import com.hivemq.client.mqtt.mqtt3.message.publish.Mqtt3Publish;
 import dev.manish.dishpatch.printing.domain.PrinterMessage;
@@ -196,7 +194,10 @@ public final class MqttPrinterConnection implements SmartLifecycle {
   void connect() {
     try {
       client.toBlocking().connectWith().cleanSession(true).send();
-    } catch (ConnectionFailedException | Mqtt3ConnAckException e) {
+    } catch (RuntimeException e) {
+      // ConnectionFailedException and Mqtt3ConnAckException are the usual ends, but a broker (or
+      // whatever answers on that port) can also drop the handshake with a disconnect exception;
+      // none of them may escape the connect thread.
       log.debug("Stopped connecting to the printer broker: {}", e.getMessage());
     }
   }
@@ -225,18 +226,22 @@ public final class MqttPrinterConnection implements SmartLifecycle {
     }
   }
 
-  /** Subscribes to the reply and heartbeat topics. */
+  /**
+   * Subscribes to every printer's reply and heartbeat topics. Each printer may write only its own
+   * ({@code <topic>/<printer id>}, enforced by the broker's ACL on the authenticated account,
+   * KAN-272), so the topic suffix names the sender in a way the payload cannot forge.
+   */
   void subscribe() {
     try {
       client
           .toBlocking()
           .subscribeWith()
           .addSubscription()
-          .topicFilter(settings.replyTopic())
+          .topicFilter(settings.replyTopic() + "/+")
           .qos(MqttQos.AT_LEAST_ONCE)
           .applySubscription()
           .addSubscription()
-          .topicFilter(settings.heartbeatTopic())
+          .topicFilter(settings.heartbeatTopic() + "/+")
           .qos(MqttQos.AT_MOST_ONCE)
           .applySubscription()
           .send();
@@ -251,7 +256,12 @@ public final class MqttPrinterConnection implements SmartLifecycle {
    * Hands a printer message to the listener and, when it is about a job, to whoever waits for that
    * ticket id; other traffic is ignored.
    */
-  private void onMessage(Mqtt3Publish publish) {
+  void onMessage(Mqtt3Publish publish) {
+    String sender = authenticatedSender(publish.getTopic().toString());
+    if (sender == null) {
+      log.warn("Dropping a printer message on unexpected topic {}", publish.getTopic());
+      return;
+    }
     if (publish.getPayload().map(bytes -> bytes.remaining() > MAX_PAYLOAD_BYTES).orElse(false)) {
       log.warn("Dropping an oversized printer message on {}", publish.getTopic());
       return;
@@ -262,7 +272,12 @@ public final class MqttPrinterConnection implements SmartLifecycle {
             .map(bytes -> StandardCharsets.UTF_8.decode(bytes).toString())
             .orElse("");
     PrinterMessage.parse(payload)
-        .filter(message -> rateLimit.allow(message.printerId()))
+        // The rate limit keys the authenticated sender from the topic, not the id the payload
+        // claims (KAN-272): one printer flooding messages that name another must not use up the
+        // other printer's allowance and silence it. A message naming a different printer than
+        // the authenticated sender is forged and dropped.
+        .filter(message -> sender.equals(message.printerId()))
+        .filter(message -> rateLimit.allow(sender))
         .ifPresent(message -> {
           messages.execute(() -> notifyListener(message));
           BlockingQueue<PrinterMessage> queue = waiting.get(message.ticketId());
@@ -270,6 +285,24 @@ public final class MqttPrinterConnection implements SmartLifecycle {
             log.warn("Dropping a surplus reply for print job {}", message.ticketId());
           }
         });
+  }
+
+  /**
+   * The authenticated printer id a reply or heartbeat topic names, or null for any other topic. The
+   * broker's ACL lets a printer write only {@code <reply topic>/<its account>} and {@code
+   * <heartbeat topic>/<its account>}, so this suffix is the signed-in client, unlike the printer id
+   * inside the payload, which any printer could write.
+   */
+  private String authenticatedSender(String topic) {
+    for (String base : new String[] {settings.replyTopic(), settings.heartbeatTopic()}) {
+      if (topic.startsWith(base + "/")) {
+        String sender = topic.substring(base.length() + 1);
+        if (!sender.isEmpty() && !sender.contains("/")) {
+          return sender;
+        }
+      }
+    }
+    return null;
   }
 
   /** Runs the listener; a failure is logged, never thrown into the client. */

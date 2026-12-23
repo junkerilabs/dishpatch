@@ -38,7 +38,8 @@ class AuthorizationConfiguration {
    * The staff role ladder, used by URL rules and method security alike. Static, as Spring Security
    * advises, so method security can read it before this configuration is created.
    *
-   * @return owner above manager above staff
+   * @return owner above manager above staff, and for platform operators admin above billing above
+   *     support (KAN-242)
    */
   @Bean
   static RoleHierarchy roleHierarchy() {
@@ -47,6 +48,12 @@ class AuthorizationConfiguration {
         .implies("MANAGER")
         .role("MANAGER")
         .implies("STAFF")
+        .role("OPERATOR_ADMIN")
+        .implies("OPERATOR_BILLING")
+        .role("OPERATOR_BILLING")
+        .implies("OPERATOR_SUPPORT")
+        .role("OPERATOR_SUPPORT")
+        .implies("OPERATOR")
         .build();
   }
 

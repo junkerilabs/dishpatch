@@ -8,10 +8,16 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.support.TestData;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.support.HttpRequestWrapper;
 import org.springframework.security.authentication.password.CompromisedPasswordChecker;
 import org.springframework.security.authentication.password.CompromisedPasswordDecision;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -130,5 +136,54 @@ class PasswordConfigurationTest {
             password -> new CompromisedPasswordDecision(true));
 
     assertThat(checker.check(PASSWORD).isCompromised()).isTrue();
+  }
+
+  @Test
+  void combined_apiTooSlow_givesUpAtTheTimeout_andAllowsUnlistedPassword() throws IOException {
+    HttpServer slowApi = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    slowApi.createContext(
+        "/range/",
+        exchange -> {
+          try {
+            Thread.sleep(PasswordConfiguration.HIBP_TIMEOUT.multipliedBy(3).toMillis());
+            exchange.sendResponseHeaders(200, -1);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          } catch (IOException clientGone) {
+            // The checker stopped waiting, which is what this test is about.
+          } finally {
+            exchange.close();
+          }
+        });
+    slowApi.start();
+    URI local = URI.create("http://127.0.0.1:%d".formatted(slowApi.getAddress().getPort()));
+    // The real client, timeouts included, with each request sent to the slow stand-in.
+    RestClient.Builder client =
+        RestClient.builder()
+            .requestFactory(PasswordConfiguration.requestFactory())
+            .requestInterceptor((request, body, execution) ->
+                execution.execute(
+                    new HttpRequestWrapper(request) {
+                      @Override
+                      public URI getURI() {
+                        return local.resolve(request.getURI().getRawPath());
+                      }
+                    },
+                    body));
+    CompromisedPasswordChecker checker =
+        PasswordConfiguration.combined(
+            new CommonPasswords(CommonPasswords.LIST),
+            PasswordConfiguration.pwnedPasswords(client));
+    try {
+      long started = System.nanoTime();
+
+      assertThat(checker.check(PASSWORD).isCompromised()).isFalse();
+      assertThat(Duration.ofNanos(System.nanoTime() - started))
+          .isBetween(
+              PasswordConfiguration.HIBP_TIMEOUT.minusMillis(200),
+              PasswordConfiguration.HIBP_TIMEOUT.multipliedBy(2));
+    } finally {
+      slowApi.stop(0);
+    }
   }
 }

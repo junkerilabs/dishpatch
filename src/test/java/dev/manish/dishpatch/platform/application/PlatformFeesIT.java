@@ -3,6 +3,8 @@ package dev.manish.dishpatch.platform.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
+import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
 import dev.manish.dishpatch.platform.PlatformFeeErrorCode;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.pricing.DishpatchFee;
@@ -105,6 +107,46 @@ class PlatformFeesIT {
   }
 
   @Test
+  void locationTiers_replaceTheDefault_untilTheLocationGoesBack() {
+    String currency = "HKD";
+    clear(currency);
+    TwoTenants tenants =
+        TwoTenants.create(tenantRepository, "tiers-%s".formatted(UUID.randomUUID()));
+    UUID tenantId = tenants.owner().getId();
+    UUID location = TestLocations.insert(jdbc, tenantId);
+    final UUID otherLocation = TestLocations.insert(jdbc, tenantId);
+    final Instant sep = Instant.parse("2025-09-01T00:00:00Z");
+    tier(currency, JAN, "0.00", "1.00");
+    locationTier(currency, JUN, tenantId, location, "0.00", "0.50");
+    locationTier(currency, JUN, tenantId, location, "25.00", "1.00");
+    locationTier(currency, sep, tenantId, location, "0.00", null);
+
+    assertThat(tierFeeAt(tenantId, location, "24.99", currency, JUN))
+        .isEqualTo(money("0.50", currency));
+    assertThat(tierFeeAt(tenantId, location, "25.00", currency, JUN))
+        .isEqualTo(money("1.00", currency));
+    assertThat(tierFeeAt(tenantId, location, "500.00", currency, JUN))
+        .isEqualTo(money("1.00", currency));
+    assertThat(tierFeeAt(tenantId, location, "10.00", currency, JAN))
+        .isEqualTo(money("1.00", currency));
+    assertThat(tierFeeAt(tenantId, otherLocation, "10.00", currency, JUN))
+        .isEqualTo(money("1.00", currency));
+    assertThat(tierFeeAt(tenantId, location, "10.00", currency, sep))
+        .isEqualTo(money("1.00", currency));
+    assertThat(fees.tierFee(money("10.00", currency), JUN)).isEqualTo(money("1.00", currency));
+
+    FeeTiers own = fees.dishpatchFeeTiers(tenantId, location, Currency.getInstance(currency), JUN);
+    assertThat(own.locationOwn()).isTrue();
+    assertThat(own.tiers())
+        .extracting(FeeTier::dishpatchFee)
+        .containsExactly(money("0.50", currency), money("1.00", currency));
+    assertThat(
+            fees.dishpatchFeeTiers(tenantId, location, Currency.getInstance(currency), sep)
+                .locationOwn())
+        .isFalse();
+  }
+
+  @Test
   void processingFee_mostSpecificRowWins_thenTheLatest() {
     String currency = "DKK";
     clear(currency);
@@ -178,6 +220,30 @@ class PlatformFeesIT {
         .param("start", start.atOffset(ZoneOffset.UTC))
         .param("from", new BigDecimal(from))
         .param("fee", new BigDecimal(fee))
+        .update();
+  }
+
+  private Money tierFeeAt(
+      UUID tenantId, UUID locationId, String foodSubtotal, String currency, Instant at) {
+    return fees.tierFee(tenantId, locationId, money(foodSubtotal, currency), at);
+  }
+
+  private void locationTier(
+      String currency, Instant start, UUID tenantId, UUID locationId, String from, String fee) {
+    jdbc.sql(
+            """
+            insert into platform_fee_tiers
+                (id, tenant_id, location_id, currency, effective_from, food_subtotal_from,
+                 dishpatch_fee)
+            values (:id, :tenantId, :locationId, :currency, :start, :from, :fee)
+            """)
+        .param("id", UUID.randomUUID())
+        .param("tenantId", tenantId)
+        .param("locationId", locationId)
+        .param("currency", currency)
+        .param("start", start.atOffset(ZoneOffset.UTC))
+        .param("from", new BigDecimal(from))
+        .param("fee", fee == null ? null : new BigDecimal(fee))
         .update();
   }
 

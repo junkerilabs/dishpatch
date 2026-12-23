@@ -4,17 +4,16 @@
 # use every topic.
 #
 # Each printer signs in with an account named after its printer id (the CPU id its self-test page
-# shows). It may read only its own command topic, Prn followed by that id, and write its replies
-# and heartbeats. Staging and production use the same layout (KAN-205).
+# shows). It may read only its own command topic, Prn followed by that id, and write only its own
+# reply and heartbeat topics, PrintSuccess/<id> and heartbeat/<id> (KAN-272), so it cannot
+# publish as another printer. Staging and production use the same layout (KAN-205).
 #
 # A client that matches no rule here is refused every topic. Pattern lines apply to every account
-# (plain topic lines before the first user line would apply only to anonymous clients). The broker
-# warns at start that the reply and heartbeat patterns hold no %u; that is expected, since every
-# printer shares those two topics.
+# (plain topic lines before the first user line would apply only to anonymous clients).
 
 pattern read Prn%u
-pattern write PrintSuccess
-pattern write heartbeat
+pattern write PrintSuccess/%u
+pattern write heartbeat/%u
 
 user ${MQTT_WORKER_USERNAME}
 topic readwrite #

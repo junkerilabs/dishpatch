@@ -7,7 +7,11 @@
 # the old one. Passwords reach mosquitto_passwd on stdin, never in argv, where any local user
 # could read them from the process list. Account names are restricted to letters, digits, hyphens
 # and underscores, which keeps them safe in the ACL template substitution below and stops a
-# printer account from colliding with the worker account.
+# printer account from colliding with the worker account. The plain printer listener, when
+# turned on, gets its own accounts from MQTT_PLAIN_PRINTER_ACCOUNTS (KAN-270), validated the
+# same way and refused when a plain password repeats a TLS one, the worker's or another plain
+# account's: a password sent over the plain port can be read on the way, so it must open
+# nothing else.
 set -eu
 
 : "${MQTT_WORKER_USERNAME:?MQTT_WORKER_USERNAME is required}"
@@ -67,6 +71,47 @@ for account in ${MQTT_PRINTER_ACCOUNTS:-}; do
   seen="$seen$printer "
 done
 
+# The plain listener's accounts are validated before anything is written too, so a refused
+# start leaves the previous password files untouched.
+if [ "${MQTT_PLAIN_PRINTER_LISTENER:-false}" = "true" ]; then
+  : "${MQTT_PLAIN_PRINTER_ACCOUNTS:?MQTT_PLAIN_PRINTER_ACCOUNTS is required for the plain printer listener}"
+  seen_plain=' '
+  for account in $MQTT_PLAIN_PRINTER_ACCOUNTS; do
+    case $account in
+      *:* ) ;;
+      *) fail "plain printer account '$account' must be printer-id:password" ;;
+    esac
+    printer=${account%%:*}
+    check_name "$printer"
+    [ -n "${account#*:}" ] || fail "plain printer account '$printer' has an empty password"
+    if [ "$printer" = "$MQTT_WORKER_USERNAME" ]; then
+      echo "A plain-port account may not use the worker's name." >&2
+      exit 1
+    fi
+    case $seen_plain in
+      *" $printer "*) fail "plain printer account '$printer' is listed twice" ;;
+    esac
+    seen_plain="$seen_plain$printer "
+    if [ "${account#*:}" = "$MQTT_WORKER_PASSWORD" ]; then
+      echo "A plain-port printer password is the worker's; give it its own." >&2
+      exit 1
+    fi
+    for tls_account in ${MQTT_PRINTER_ACCOUNTS:-}; do
+      if [ "${account#*:}" = "${tls_account#*:}" ]; then
+        echo "A plain-port printer password is also used on the TLS port; give it its own." >&2
+        exit 1
+      fi
+    done
+  done
+  shared_passwords="$(for account in $MQTT_PLAIN_PRINTER_ACCOUNTS; do
+    printf '%s\n' "${account#*:}"
+  done | sort | uniq -d)"
+  if [ -n "$shared_passwords" ]; then
+    echo "Two plain-port printers share a password; give each its own." >&2
+    exit 1
+  fi
+fi
+
 mkdir -p "$auth_dir" "$data_dir" "$conf_d"
 umask 077
 # Rebuilt from scratch, so removed or rotated accounts take effect at this start.
@@ -81,11 +126,11 @@ sed "s/\${MQTT_WORKER_USERNAME}/$MQTT_WORKER_USERNAME/" "$config_dir/acl" > "$au
 
 # The staging and production config loads any listener placed in conf.d. The plain printer
 # listener (deploy/mosquitto/printer-plain.conf) goes there only when it is turned on, with a
-# password file that holds the printer accounts and not the worker's.
+# password file of its own (KAN-270): the plain accounts validated above, never the TLS
+# accounts or the worker's.
 rm -f "$conf_d/printer-plain.conf" "$auth_dir/printers-passwd"
 if [ "${MQTT_PLAIN_PRINTER_LISTENER:-false}" = "true" ]; then
-  : "${MQTT_PRINTER_ACCOUNTS:?MQTT_PRINTER_ACCOUNTS is required for the plain printer listener}"
-  for account in $MQTT_PRINTER_ACCOUNTS; do
+  for account in $MQTT_PLAIN_PRINTER_ACCOUNTS; do
     add_account "$auth_dir/printers-passwd" "${account%%:*}" "${account#*:}"
   done
   cp "$config_dir/printer-plain.conf" "$conf_d/printer-plain.conf"

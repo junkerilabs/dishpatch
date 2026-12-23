@@ -8,9 +8,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * A fixed-window cap on the messages one printer may send (KAN-272). A printer heartbeats about
  * every 30 seconds and answers each job a few times, so the cap is far above honest traffic; a
- * printer flooding the shared reply and heartbeat topics is dropped here before its messages can
- * fill the application's queue or the database, and other printers keep working. The window map is
- * itself capped, so invented printer ids cannot grow it without bound.
+ * printer flooding its reply and heartbeat topics is dropped here before its messages can fill the
+ * application's queue or the database, and other printers keep working. The window map is itself
+ * capped, so invented printer ids cannot grow it without bound.
  */
 final class PrinterMessageRateLimit {
 
@@ -42,7 +42,8 @@ final class PrinterMessageRateLimit {
   /**
    * Whether a message from this printer may be processed, counting it when it may.
    *
-   * @param printerId the id the message names
+   * @param printerId the authenticated sender, from the topic the broker let it write (KAN-272),
+   *     never the id the payload claims
    * @return false when the printer is over its cap for this window
    */
   boolean allow(String printerId) {

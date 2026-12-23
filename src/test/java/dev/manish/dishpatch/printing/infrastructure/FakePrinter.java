@@ -53,7 +53,8 @@ public final class FakePrinter implements AutoCloseable {
               for (String payload : answers.apply(jobs.size(), job.ticketId())) {
                 client
                     .publishWith()
-                    .topic(job.replyTopic().isEmpty() ? "PrintSuccess" : job.replyTopic())
+                    .topic(
+                        job.replyTopic().isEmpty() ? "PrintSuccess/" + printerId : job.replyTopic())
                     .qos(MqttQos.AT_LEAST_ONCE)
                     .payload(payload.getBytes(StandardCharsets.US_ASCII))
                     .send();
@@ -79,7 +80,7 @@ public final class FakePrinter implements AutoCloseable {
   public void heartbeat(String state) {
     client
         .publishWith()
-        .topic("heartbeat")
+        .topic("heartbeat/" + printerId)
         .qos(MqttQos.AT_MOST_ONCE)
         .payload(
             "2;[%s];%s;-61;35;2026-12-19 12:00:00"

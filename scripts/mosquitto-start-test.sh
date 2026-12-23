@@ -35,16 +35,20 @@ echo "broker started $@" >>"$STUB_LOG.argv"
 STUB
 chmod +x "$work/bin/mosquitto_passwd" "$work/bin/mosquitto"
 
-run_start() {
-  PATH="$work/bin:$PATH" STUB_LOG="$work/stub" \
-    MOSQUITTO_AUTH_DIR="$work/auth" MOSQUITTO_CONFIG_DIR="$work/config" \
-    MOSQUITTO_DATA_DIR="$work/data" MOSQUITTO_CONF_D="$work/conf.d" \
-    MQTT_WORKER_USERNAME="${WORKER:-dishpatch-worker}" \
-    MQTT_WORKER_PASSWORD='worker-secret-value' \
-    MQTT_PRINTER_ACCOUNTS="${ACCOUNTS:-}" \
-    MQTT_PLAIN_PRINTER_LISTENER="${PLAIN:-false}" \
-    sh "$START" >"$work/out" 2>"$work/err"
-}
+run_start() (
+  export PATH="$work/bin:$PATH" STUB_LOG="$work/stub"
+  export MOSQUITTO_AUTH_DIR="$work/auth" MOSQUITTO_CONFIG_DIR="$work/config"
+  export MOSQUITTO_DATA_DIR="$work/data" MOSQUITTO_CONF_D="$work/conf.d"
+  export MQTT_WORKER_USERNAME="${WORKER:-dishpatch-worker}"
+  # A stub test value for the local broker, not a credential.
+  # skipcq: SCT-A000
+  export MQTT_WORKER_PASSWORD="${WORKER_PASSWORD:-worker-secret}"
+  export MQTT_PRINTER_ACCOUNTS="${ACCOUNTS:-}"
+  export MQTT_PLAIN_PRINTER_LISTENER="${PLAIN:-false}"
+  # The plain port has its own accounts and passwords (KAN-270), never the TLS ones.
+  export MQTT_PLAIN_PRINTER_ACCOUNTS="${PLAIN_ACCOUNTS:-PRINTER2:plain-secret-2}"
+  sh "$START" >"$work/out" 2>"$work/err"
+)
 
 check() {
   local name=$1
@@ -75,6 +79,16 @@ check removed-printer-gone bash -c "! grep -qx 'PRINTER1' '$work/auth/passwd'"
 ACCOUNTS='PRINTER2:printer-secret-2' PLAIN=true run_start
 check plain-file-has-printer grep -qx 'PRINTER2' "$work/auth/printers-passwd"
 check plain-file-excludes-worker bash -c "! grep -qx 'dishpatch-worker' '$work/auth/printers-passwd'"
+check plain-password-not-in-argv bash -c "! grep -q 'plain-secret' '$work/stub.argv'"
+
+# A plain password that repeats a TLS password is refused (KAN-270).
+if ACCOUNTS='PRINTER2:printer-secret-2' PLAIN=true \
+  PLAIN_ACCOUNTS='PRINTER2:printer-secret-2' run_start 2>/dev/null; then
+  echo "FAIL plain-reusing-tls-password-refused"
+  failures=$((failures + 1))
+else
+  echo "ok   plain-reusing-tls-password-refused"
+fi
 
 # Refusals: worker collision, duplicates, malformed pairs, empty passwords, and names that
 # would break the ACL substitution.

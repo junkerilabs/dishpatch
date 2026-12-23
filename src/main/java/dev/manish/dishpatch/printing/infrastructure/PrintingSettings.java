@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import org.hibernate.validator.constraints.time.DurationMax;
 import org.hibernate.validator.constraints.time.DurationMin;
@@ -37,7 +38,7 @@ public record PrintingSettings(
     @DefaultValue("true") boolean tls,
     @DefaultValue("") String username,
     @DefaultValue("") String password,
-    @DefaultValue("PrintSuccess") @Pattern(regexp = TOPIC) String replyTopic,
+    @DefaultValue("PrintSuccess") @Pattern(regexp = TOPIC) @Size(max = 100) String replyTopic,
     @DefaultValue("heartbeat") @Pattern(regexp = TOPIC) String heartbeatTopic,
     @DefaultValue("15s") @NotNull @DurationMin(seconds = 1) @DurationMax(minutes = 5)
         Duration ackTimeout,

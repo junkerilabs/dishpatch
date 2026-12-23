@@ -45,6 +45,9 @@ class DeployBrokerIT {
   private static final String PRINTER = "DEPLOYPRINTER1";
   private static final String OTHER_PRINTER = "DEPLOYPRINTER2";
   private static final String PRINTER_PASSWORD = TestData.password();
+  // The plain port's own passwords for the same printers, one each (KAN-270).
+  private static final String PLAIN_PASSWORD = TestData.password();
+  private static final String OTHER_PLAIN_PASSWORD = TestData.password();
   private static final char[] STORE_PASSWORD = TestData.password().toCharArray();
   private static final Duration QUIET = Duration.ofSeconds(1);
 
@@ -64,10 +67,18 @@ class DeployBrokerIT {
     Key key = keyStore.getKey("broker", STORE_PASSWORD);
     Files.writeString(privkey, pem("PRIVATE KEY", key.getEncoded()));
 
-    broker = brokerContainer(fullchain, privkey, false);
+    broker = brokerContainer(fullchain, privkey, false, plainAccounts(PLAIN_PASSWORD));
     broker.start();
-    plainBroker = brokerContainer(fullchain, privkey, true);
+    plainBroker = brokerContainer(fullchain, privkey, true, plainAccounts(PLAIN_PASSWORD));
     plainBroker.start();
+  }
+
+  /**
+   * Both printers' plain-port accounts: {@code printerPassword} for the first, its own for the
+   * other.
+   */
+  private static String plainAccounts(String printerPassword) {
+    return "%s:%s %s:%s".formatted(PRINTER, printerPassword, OTHER_PRINTER, OTHER_PLAIN_PASSWORD);
   }
 
   /**
@@ -75,7 +86,7 @@ class DeployBrokerIT {
    * deploy/compose.plain-printers.yaml adds the plain 1883 listener for printers.
    */
   private static GenericContainer<?> brokerContainer(
-      Path fullchain, Path privkey, boolean plainPrinters) {
+      Path fullchain, Path privkey, boolean plainPrinters, String plainAccounts) {
     GenericContainer<?> container =
         new GenericContainer<>(MosquittoContainer.IMAGE)
             .withEnv("MQTT_WORKER_USERNAME", WORKER)
@@ -83,6 +94,7 @@ class DeployBrokerIT {
             .withEnv(
                 "MQTT_PRINTER_ACCOUNTS",
                 "%s:%s %s:%s".formatted(PRINTER, PRINTER_PASSWORD, OTHER_PRINTER, PRINTER_PASSWORD))
+            .withEnv("MQTT_PLAIN_PRINTER_ACCOUNTS", plainAccounts)
             .withEnv("MQTT_PLAIN_PRINTER_LISTENER", String.valueOf(plainPrinters))
             .withCopyFileToContainer(
                 MountableFile.forHostPath("deploy/mosquitto/mosquitto.conf"),
@@ -128,7 +140,7 @@ class DeployBrokerIT {
     try (Mqtt3Publishes workerInbox = worker.publishes(MqttGlobalPublishFilter.ALL);
         Mqtt3Publishes printerInbox = printer.publishes(MqttGlobalPublishFilter.ALL);
         Mqtt3Publishes otherInbox = other.publishes(MqttGlobalPublishFilter.ALL)) {
-      worker.subscribeWith().topicFilter("PrintSuccess").qos(MqttQos.AT_LEAST_ONCE).send();
+      worker.subscribeWith().topicFilter("PrintSuccess/+").qos(MqttQos.AT_LEAST_ONCE).send();
       printer.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
       // Refused by the access rules: another printer's command topic.
       other.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
@@ -137,8 +149,14 @@ class DeployBrokerIT {
       assertThat(text(printerInbox.receive(5, TimeUnit.SECONDS))).contains("job");
       assertThat(otherInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
 
-      send(printer, "PrintSuccess", "4;[%s];9800;ticket".formatted(PRINTER));
+      send(printer, "PrintSuccess/" + PRINTER, "4;[%s];9800;ticket".formatted(PRINTER));
       assertThat(text(workerInbox.receive(5, TimeUnit.SECONDS))).contains("ticket");
+
+      // Refused by the access rules (KAN-272): another printer publishing on this printer's
+      // reply topic, which is how a forged reply or a rate-limit flood naming this printer
+      // would arrive. The worker sees nothing.
+      send(other, "PrintSuccess/" + PRINTER, "4;[%s];9800;forged".formatted(PRINTER));
+      assertThat(workerInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
     } finally {
       worker.disconnect();
       printer.disconnect();
@@ -187,8 +205,71 @@ class DeployBrokerIT {
   void plainPort_isClosed_unlessTurnedOn() {
     Mqtt3BlockingClient plain = plainClient(broker, PRINTER);
 
+    assertThatThrownBy(() -> signIn(plain, PRINTER, PLAIN_PASSWORD))
+        .isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void plainPort_refusesThePrintersTlsPassword() {
+    Mqtt3BlockingClient plain = plainClient(plainBroker, PRINTER);
+
     assertThatThrownBy(() -> signIn(plain, PRINTER, PRINTER_PASSWORD))
         .isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void tlsPort_refusesThePrintersPlainPassword() {
+    assertThatThrownBy(() -> connect(plainBroker, PRINTER, PLAIN_PASSWORD))
+        .isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void plainAccount_reusingTlsPassword_stopsTheBroker() {
+    assertThat(startupRefusal(plainAccounts(PRINTER_PASSWORD)))
+        .contains("also used on the TLS port");
+  }
+
+  @Test
+  void plainAccounts_sharingOnePassword_stopTheBroker() {
+    assertThat(startupRefusal(plainAccounts(OTHER_PLAIN_PASSWORD))).contains("share a password");
+  }
+
+  @Test
+  void plainAccount_reusingTheWorkersPassword_stopsTheBroker() {
+    assertThat(startupRefusal(plainAccounts(WORKER_PASSWORD))).contains("is the worker's");
+  }
+
+  @Test
+  void plainAccount_withTheWorkersName_stopsTheBroker() {
+    String accounts =
+        "%s %s:%s".formatted(plainAccounts(PLAIN_PASSWORD), WORKER, TestData.password());
+
+    assertThat(startupRefusal(accounts)).contains("may not use the worker's name");
+  }
+
+  /**
+   * Runs the broker's start script with these plain-port accounts and returns its output once the
+   * script has refused to start the broker. A broker that starts instead never prints the line this
+   * waits for, so the start times out and the test fails. Waiting for the script's own exit, not
+   * for a failed start, keeps the check independent of how fast Docker reports a container that
+   * stopped (on CI, a container that exited at once was once reported as started).
+   */
+  private static String startupRefusal(String plainAccounts) {
+    Path fullchain = certificates.resolve("fullchain.pem");
+    Path privkey = certificates.resolve("privkey.pem");
+    try (GenericContainer<?> refused =
+        brokerContainer(fullchain, privkey, true, plainAccounts)
+            .withCreateContainerCmdModifier(cmd ->
+                cmd.withEntrypoint(
+                    "/bin/sh",
+                    "-c",
+                    "sh /mosquitto/config/start.sh; echo \"start.sh exited with $?\"; sleep 60"))
+            .waitingFor(
+                Wait.forLogMessage(".*start\\.sh exited with [1-9].*\\n", 1)
+                    .withStartupTimeout(Duration.ofSeconds(30)))) {
+      refused.start();
+      return refused.getLogs();
+    }
   }
 
   @Test
@@ -196,12 +277,12 @@ class DeployBrokerIT {
     Mqtt3BlockingClient worker = connect(plainBroker, WORKER, WORKER_PASSWORD);
     Mqtt3BlockingClient printer = plainClient(plainBroker, PRINTER);
     Mqtt3BlockingClient other = plainClient(plainBroker, OTHER_PRINTER);
-    signIn(printer, PRINTER, PRINTER_PASSWORD);
-    signIn(other, OTHER_PRINTER, PRINTER_PASSWORD);
+    signIn(printer, PRINTER, PLAIN_PASSWORD);
+    signIn(other, OTHER_PRINTER, OTHER_PLAIN_PASSWORD);
     try (Mqtt3Publishes workerInbox = worker.publishes(MqttGlobalPublishFilter.ALL);
         Mqtt3Publishes printerInbox = printer.publishes(MqttGlobalPublishFilter.ALL);
         Mqtt3Publishes otherInbox = other.publishes(MqttGlobalPublishFilter.ALL)) {
-      worker.subscribeWith().topicFilter("heartbeat").qos(MqttQos.AT_LEAST_ONCE).send();
+      worker.subscribeWith().topicFilter("heartbeat/+").qos(MqttQos.AT_LEAST_ONCE).send();
       printer.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
       // Refused by the same access rules as on 8883: another printer's command topic.
       other.subscribeWith().topicFilter("Prn" + PRINTER).qos(MqttQos.EXACTLY_ONCE).send();
@@ -210,7 +291,7 @@ class DeployBrokerIT {
       assertThat(text(printerInbox.receive(5, TimeUnit.SECONDS))).contains("job");
       assertThat(otherInbox.receive(QUIET.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
 
-      send(printer, "heartbeat", PRINTER);
+      send(printer, "heartbeat/" + PRINTER, PRINTER);
       assertThat(text(workerInbox.receive(5, TimeUnit.SECONDS))).contains(PRINTER);
     } finally {
       worker.disconnect();

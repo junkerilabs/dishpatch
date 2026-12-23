@@ -78,7 +78,7 @@ class PrintJobsIT {
           .singleElement()
           .satisfies(job -> {
             assertThat(job.qos()).isEqualTo(MqttQos.EXACTLY_ONCE);
-            assertThat(job.replyTopic()).isEqualTo("PrintSuccess");
+            assertThat(job.replyTopic()).isEqualTo("PrintSuccess/" + PRINTER);
             assertThat(job.contentHex()).isEqualTo(HexFormat.of().formatHex(DOCUMENT));
           });
     }

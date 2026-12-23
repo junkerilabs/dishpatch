@@ -1,5 +1,6 @@
-# Runs the application on a self-managed Docker host: staging now, and production later on
-# whichever host is chosen. See docs/operations/environments.md for setup and operation.
+# Runs the application on a self-managed Docker host: staging with its own database container, and
+# production with a managed PostgreSQL cluster (KAN-196). See docs/operations/environments.md for
+# setup and operation.
 #
 # Every value comes from deploy/.env on the host, which Git ignores and only its owner can read.
 # Start with: docker compose -f deploy/compose.yaml up -d
@@ -15,17 +16,22 @@ x-logging: &logging
 services:
   app:
     # The image built and scanned in CI, referenced by digest so a deploy is exactly what was
-    # tested: ghcr.io/manishshres/dishpatch@sha256:...
+    # tested: ghcr.io/junkerilabs/dishpatch@sha256:...
     image: ${APP_IMAGE:?Set APP_IMAGE in deploy/.env}
     restart: unless-stopped
     # Shutdown gives in-flight requests up to SHUTDOWN_TIMEOUT (30s by default) and then running
     # tasks up to SHUTDOWN_TIMEOUT again, so this stays above twice that before Docker kills it.
     stop_grace_period: 75s
     depends_on:
+      # Only where the local-db profile runs the database container; production's managed cluster
+      # is outside Compose.
       postgres:
         condition: service_healthy
+        required: false
     environment:
-      DATABASE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      # The database container by default. Production sets the managed cluster's URL, which
+      # checks the cluster's certificate against its CA (DATABASE_CA_DIR, mounted below).
+      DATABASE_URL: ${DATABASE_URL:-jdbc:postgresql://postgres:5432/${POSTGRES_DB}}
       # The application's own login, which only reads and writes rows, and the schema owner,
       # which runs the migrations on startup (KAN-209).
       DATABASE_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in deploy/.env}
@@ -59,6 +65,9 @@ services:
       RATE_LIMIT_EMAIL_CONFIRM: ${RATE_LIMIT_EMAIL_CONFIRM:-10}
       RATE_LIMIT_REPRINT: ${RATE_LIMIT_REPRINT:-20}
       RATE_LIMIT_TEST_PRINT: ${RATE_LIMIT_TEST_PRINT:-5}
+      RATE_LIMIT_PRINTER_ADD: ${RATE_LIMIT_PRINTER_ADD:-10}
+      RATE_LIMIT_PRINTER_CLAIM_CODE: ${RATE_LIMIT_PRINTER_CLAIM_CODE:-10}
+      RATE_LIMIT_PRINTER_CLAIM: ${RATE_LIMIT_PRINTER_CLAIM:-20}
       API_DOCS_ENABLED: "false"
       # The reverse proxy reaches the app through this project's network gateway, so that is the
       # only address whose forwarded headers are trusted (see networks below).
@@ -72,8 +81,36 @@ services:
       ACCESS_TOKEN_OPERATOR_KEYS: ${ACCESS_TOKEN_OPERATOR_KEYS:?Set ACCESS_TOKEN_OPERATOR_KEYS in deploy/.env}
       # Cloudflare Turnstile's secret key for this site; the prod profile has no default.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY in deploy/.env}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY in deploy/.env}
+      # The platform's Stripe account (docs/operations/stripe-connect.md). The application refuses
+      # to start without the two keys and two webhook signing secrets, or with a live key beside a
+      # test key. The client id is only needed to connect existing Stripe accounts.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?Set STRIPE_SECRET_KEY in deploy/.env}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:?Set STRIPE_PUBLISHABLE_KEY in deploy/.env}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?Set STRIPE_WEBHOOK_SECRET in deploy/.env}
+      STRIPE_CONNECT_WEBHOOK_SECRET: ${STRIPE_CONNECT_WEBHOOK_SECRET:?Set STRIPE_CONNECT_WEBHOOK_SECRET in deploy/.env}
+      STRIPE_CONNECT_CLIENT_ID: ${STRIPE_CONNECT_CLIENT_ID:-}
+      # Pages of the admin app Stripe sends owners back to; the defaults point at a developer's
+      # machine, so each deployment sets its own.
+      STRIPE_ONBOARDING_RETURN_URL: ${STRIPE_ONBOARDING_RETURN_URL:?Set STRIPE_ONBOARDING_RETURN_URL in deploy/.env}
+      STRIPE_ONBOARDING_REFRESH_URL: ${STRIPE_ONBOARDING_REFRESH_URL:?Set STRIPE_ONBOARDING_REFRESH_URL in deploy/.env}
+      STRIPE_OAUTH_REDIRECT_URL: ${STRIPE_OAUTH_REDIRECT_URL:?Set STRIPE_OAUTH_REDIRECT_URL in deploy/.env}
+      # Web app pages that emails link to; the defaults point at a developer's machine.
+      PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:?Set PASSWORD_RESET_URL in deploy/.env}
+      INVITATION_URL: ${INVITATION_URL:?Set INVITATION_URL in deploy/.env}
+      EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
+      GUEST_ORDER_URL: ${GUEST_ORDER_URL:?Set GUEST_ORDER_URL in deploy/.env}
+      # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
+      PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
+      # Optional providers: without them, address lookups and image uploads answer 503.
+      GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
+      GOOGLE_MAPS_BROWSER_KEY: ${GOOGLE_MAPS_BROWSER_KEY:-}
+      CLOUDINARY_URL: ${CLOUDINARY_URL:-}
+      # Only the seed profile reads it, and that profile refuses to run in production.
+      DISHPATCH_SEED_PASSWORD: ${DISHPATCH_SEED_PASSWORD:-}
       # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are
-      # encrypted with. STARTTLS is required unless MAIL_STARTTLS=false.
+      # encrypted with. Mail needs MAIL_STARTTLS or MAIL_IMPLICIT_TLS: the app refuses to start
+      # with both off, except for staging's Mailpit (KAN-270).
       MAIL_HOST: ${MAIL_HOST:?Set MAIL_HOST in deploy/.env}
       MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
@@ -84,7 +121,8 @@ services:
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
       SECRETS_KEYSET: ${SECRETS_KEYSET:?Set SECRETS_KEYSET in deploy/.env}
       # The printers' MQTT broker (KAN-205) and the worker account on it. Printing stays off until
-      # PRINTING_ENABLED=true; TLS on 8883 is the default.
+      # PRINTING_ENABLED=true; TLS on 8883 is required, so the app refuses to start with
+      # MQTT_TLS=false (KAN-270).
       PRINTING_ENABLED: ${PRINTING_ENABLED:-false}
       MQTT_HOST: ${MQTT_HOST:-}
       MQTT_PORT: ${MQTT_PORT:-8883}
@@ -95,13 +133,19 @@ services:
     # API's domain to this port; nothing else reaches the application directly.
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
-    # The size the image was checked against (docs/operations/container-image.md).
-    mem_limit: 512m
-    memswap_limit: 512m
+    # Staging runs in 512 MB, the size the image was checked against; production may grow to 2 GB
+    # with 512 MB kept for it (docs/operations/container-image.md). The JVM sizes its heap from
+    # the limit.
+    mem_limit: ${APP_MEMORY_LIMIT:-512m}
+    memswap_limit: ${APP_MEMORY_LIMIT:-512m}
+    mem_reservation: ${APP_MEMORY_RESERVATION:-512m}
     cpus: 0.5
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      # The managed cluster's CA certificate (ca-certificate.crt), which DATABASE_URL names.
+      - ${DATABASE_CA_DIR:-./postgres/ca}:/etc/dishpatch/database-ca:ro
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     # The image has no shell or HTTP client, so a small JVM calls the readiness endpoint
@@ -126,8 +170,11 @@ services:
     logging: *logging
 
   postgres:
-    # Same image as local development and the tests: PostgreSQL 18 with PostGIS.
-    image: postgis/postgis:18-3.7
+    # Same image as local development and the tests: PostgreSQL 18 with PostGIS. It runs only where
+    # COMPOSE_PROFILES includes "local-db" in deploy/.env, which staging sets. Production uses a
+    # managed PostgreSQL cluster instead (KAN-196).
+    profiles: [local-db]
+    image: &postgis-image postgis/postgis:18-3.7
     restart: unless-stopped
     # pg_stat_statements only collects statistics when the server preloads it.
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
@@ -151,6 +198,29 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+    logging: *logging
+
+  database-setup:
+    # Creates the application's login on the managed cluster, or resets its password, with the
+    # same script the database container runs on its first start. Run it by hand:
+    #   docker compose -f compose.yaml run --rm database-setup
+    profiles: [database-setup]
+    image: *postgis-image
+    entrypoint: ["sh", "/scripts/create-runtime-login.sh"]
+    environment:
+      PGHOST: ${DATABASE_HOST:-}
+      PGPORT: ${DATABASE_PORT:-25060}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/dishpatch/database-ca/ca-certificate.crt
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-}
+      POSTGRES_USER: ${POSTGRES_USER:-}
+      APP_DB_USERNAME: ${DATABASE_USERNAME:-}
+      APP_DB_PASSWORD: ${DATABASE_PASSWORD:-}
+    volumes:
+      - ./postgres/create-runtime-login.sh:/scripts/create-runtime-login.sh:ro
+      - ${DATABASE_CA_DIR:-./postgres/ca}:/etc/dishpatch/database-ca:ro
+    security_opt: [no-new-privileges:true]
     logging: *logging
 
   mosquitto:
@@ -193,6 +263,21 @@ services:
       start_period: 10s
       timeout: 3s
       retries: 3
+    logging: *logging
+
+  mailpit:
+    # Catches every email the application sends, so test orders on staging never reach a real
+    # inbox (owner's decision, Dec 22). It runs only where COMPOSE_PROFILES includes "mailpit" in
+    # deploy/.env, set on staging and never in production. The application sends to mailpit:1025
+    # inside this project's network; the web page is published on the host's loopback only.
+    profiles: [mailpit]
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
+    mem_limit: 64m
+    memswap_limit: 64m
+    security_opt: [no-new-privileges:true]
     logging: *logging
 
 # A fixed subnet keeps the gateway address, which TRUSTED_PROXIES names, the same across restarts.

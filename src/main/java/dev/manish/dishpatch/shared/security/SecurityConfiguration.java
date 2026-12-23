@@ -2,15 +2,18 @@ package dev.manish.dishpatch.shared.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.authorization.AllRequiredFactorsAuthorizationManager;
 import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.authorization.AuthorizationManagers;
@@ -134,14 +137,82 @@ public class SecurityConfiguration {
    */
   private static final String PLATFORM_SECOND_STEP_PATHS = "/api/v1/platform/auth/totp/**";
 
+  /**
+   * How recently an operator must have entered an authenticator code for a sensitive platform
+   * action (KAN-242). After that they enter a fresh one at the step-up endpoint.
+   */
+  static final Duration STEP_UP_WINDOW = Duration.ofMinutes(5);
+
+  private static final String PLATFORM_TENANT = "/api/v1/platform/tenants/*";
+  private static final String PLATFORM_MEMBER = PLATFORM_TENANT + "/members/*";
+
+  /**
+   * Platform actions that need an administrator who entered a code within {@link #STEP_UP_WINDOW}:
+   * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
+   * removing a custom domain, deleting a location and resetting an operator's authenticator
+   * (KAN-242).
+   */
+  private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
+      anyOf(
+          HttpMethod.POST,
+          PLATFORM_TENANT + "/members/invitations",
+          PLATFORM_MEMBER + "/invitation",
+          PLATFORM_TENANT + "/suspend",
+          PLATFORM_TENANT + "/archive",
+          PLATFORM_TENANT + "/domains",
+          HttpMethod.PUT,
+          PLATFORM_MEMBER + "/role",
+          HttpMethod.DELETE,
+          "/api/v1/platform/operators/*/totp",
+          PLATFORM_TENANT + "/locations/*",
+          PLATFORM_TENANT + "/domains/*");
+
+  /**
+   * Other changes to tenants, their members, locations and categories, for administrators only
+   * (KAN-242).
+   */
+  private static final RequestMatcher PLATFORM_ADMIN_REQUESTS =
+      anyOf(
+          HttpMethod.POST,
+          "/api/v1/platform/tenants",
+          PLATFORM_TENANT + "/reactivate",
+          PLATFORM_TENANT + "/locations",
+          PLATFORM_TENANT + "/locations/*/restore",
+          "/api/v1/platform/location-categories",
+          "/api/v1/platform/location-categories/*/archive",
+          HttpMethod.PUT,
+          PLATFORM_TENANT,
+          PLATFORM_TENANT + "/branding",
+          PLATFORM_TENANT + "/locations/*",
+          PLATFORM_TENANT + "/locations/*/categories",
+          "/api/v1/platform/location-categories/*",
+          HttpMethod.DELETE,
+          PLATFORM_MEMBER + "/invitation");
+
+  /** Changes to plans, fees and processing rates, for billing operators and above (KAN-242). */
+  private static final RequestMatcher PLATFORM_BILLING_REQUESTS =
+      anyOf(
+          HttpMethod.POST,
+          "/api/v1/platform/plans",
+          "/api/v1/platform/fees/**",
+          PLATFORM_TENANT + "/locations/*/processing-rates/**",
+          HttpMethod.PUT,
+          "/api/v1/platform/plans/*",
+          "/api/v1/platform/fees/**",
+          PLATFORM_TENANT + "/locations/*/billing",
+          PLATFORM_TENANT + "/locations/*/processing-rates/**",
+          PLATFORM_TENANT + "/locations/*/fee-tiers",
+          PLATFORM_TENANT + "/locations/*/fees");
+
   /** The API, whose handlers each carry their own authorization rule. */
   private static final String API_PATHS = "/api/**";
 
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
-   * storefront's delivery and cart checks, placing an order, and the refresh and logout endpoints,
-   * which a browser calls with the refresh cookie instead of an access token. Every other API path
-   * needs a valid access token before its handler's own rule is even checked.
+   * storefront's delivery and cart checks, placing an order, a guest's order lookup, and the
+   * refresh and logout endpoints, which a browser calls with the refresh cookie instead of an
+   * access token. Every other API path needs a valid access token before its handler's own rule is
+   * even checked.
    */
   private static final String[] PUBLIC_API_PATHS = {
     "/api/v1/auth/csrf",
@@ -158,7 +229,10 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/cart-check",
     // Placing an order (KAN-193): guests order without an account; the handler lets in only
     // guests and signed-in customers, and every request is rate limited and idempotent.
-    "/api/v1/locations/*/orders"
+    "/api/v1/locations/*/orders",
+    // A guest's order lookup (KAN-208), behind Turnstile and rate limited.
+    "/api/v1/orders/lookup",
+    "/api/v1/orders/lookup/*"
   };
 
   /**
@@ -175,7 +249,8 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/reviews",
     "/api/v1/locations/*/menu",
     "/api/v1/locations/*/menu/items",
-    "/api/v1/loyalty/program"
+    "/api/v1/loyalty/program",
+    "/api/v1/location-categories"
   };
 
   /** Staff administration of the restaurant; managers and owners (owners hold every role below). */
@@ -270,6 +345,31 @@ public class SecurityConfiguration {
                         platformNetwork,
                         AuthenticatedAuthorizationManager.authenticated(),
                         requiredFactors(FactorGrantedAuthority.PASSWORD_AUTHORITY)))
+                .requestMatchers(PLATFORM_STEP_UP_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        operatorRole("OPERATOR_ADMIN"),
+                        recentCode()))
+                .requestMatchers(PLATFORM_ADMIN_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        operatorRole("OPERATOR_ADMIN"),
+                        requiredFactors(
+                            FactorGrantedAuthority.PASSWORD_AUTHORITY,
+                            AccessTokenConfiguration.TOTP_AUTHORITY)))
+                .requestMatchers(PLATFORM_BILLING_REQUESTS)
+                .access(
+                    AuthorizationManagers.allOf(
+                        platformNetwork,
+                        AuthenticatedAuthorizationManager.authenticated(),
+                        operatorRole("OPERATOR_BILLING"),
+                        requiredFactors(
+                            FactorGrantedAuthority.PASSWORD_AUTHORITY,
+                            AccessTokenConfiguration.TOTP_AUTHORITY)))
                 .requestMatchers(AccessTokenConfiguration.PLATFORM_PATHS)
                 .access(
                     AuthorizationManagers.allOf(
@@ -310,6 +410,18 @@ public class SecurityConfiguration {
         .addFilterAfter(
             new RateLimitFilter(rateLimits, problems), BearerTokenAuthenticationFilter.class)
         .build();
+  }
+
+  /**
+   * Warns at production start when the operator routes are open to any address (KAN-242).
+   *
+   * @param platformAccess the operator routes' allowed networks
+   * @return the warning, checked once the application is ready
+   */
+  @Bean
+  @Profile("prod")
+  PlatformNetworkWarning platformNetworkWarning(PlatformAccessProperties platformAccess) {
+    return new PlatformNetworkWarning(platformAccess);
   }
 
   /**
@@ -380,6 +492,44 @@ public class SecurityConfiguration {
   @SuppressWarnings("java:S4502")
   private static void csrfExceptStripeWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
     csrf.spa().ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
+  }
+
+  /**
+   * An operator role, with the role ladder, so an administrator passes a billing rule. Checked
+   * here, before the request body is read, so a caller without the role gets 403 and not a 400 for
+   * the body; the handlers keep the same rule with {@code @PreAuthorize}.
+   */
+  private static AuthorizationManager<RequestAuthorizationContext> operatorRole(String role) {
+    AuthorityAuthorizationManager<RequestAuthorizationContext> manager =
+        AuthorityAuthorizationManager.hasRole(role);
+    manager.setRoleHierarchy(AuthorizationConfiguration.roleHierarchy());
+    return manager;
+  }
+
+  /** Both factors, with the authenticator code entered within {@link #STEP_UP_WINDOW}. */
+  private static AuthorizationManager<RequestAuthorizationContext> recentCode() {
+    return AllRequiredFactorsAuthorizationManager.<RequestAuthorizationContext>builder()
+        .requireFactor(factor -> factor.authority(FactorGrantedAuthority.PASSWORD_AUTHORITY))
+        .requireFactor(factor ->
+            factor.authority(AccessTokenConfiguration.TOTP_AUTHORITY).validDuration(STEP_UP_WINDOW))
+        .build();
+  }
+
+  /**
+   * Matches requests by method and path. The arguments are a method followed by its paths, then the
+   * next method and its paths.
+   */
+  private static RequestMatcher anyOf(Object... methodsAndPaths) {
+    List<RequestMatcher> matchers = new ArrayList<>();
+    HttpMethod method = null;
+    for (Object item : methodsAndPaths) {
+      if (item instanceof HttpMethod next) {
+        method = next;
+      } else {
+        matchers.add(PathPatternRequestMatcher.withDefaults().matcher(method, (String) item));
+      }
+    }
+    return new OrRequestMatcher(matchers);
   }
 
   /**
