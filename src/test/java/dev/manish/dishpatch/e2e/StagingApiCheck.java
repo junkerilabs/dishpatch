@@ -80,7 +80,7 @@ class StagingApiCheck {
   @Test
   void operator_onboardsRestaurant_andItsOwnerJoins() {
     ApiSession operator = new ApiSession(client, settings.tenantSlug());
-    operator.useAuthenticator(new AuthenticatorApp(settings.operatorTotpSecret()));
+    operator.useAuthenticator(new AuthenticatorApp(settings.operatorTotpKey()));
     operator.signInAsOperator(settings.operatorEmail(), settings.operatorPassword());
 
     String slug = "staging-check-%s".formatted(stamp);
@@ -334,7 +334,7 @@ class StagingApiCheck {
             HttpMethod.POST,
             "/api/v1/auth/register",
             Map.of("email", email, "password", password, "name", "Staging Customer"),
-            headers -> headers.set(TURNSTILE_HEADER, settings.turnstileToken()))
+            headers -> headers.set(TURNSTILE_HEADER, settings.turnstileResponse()))
         .expectStatus()
         .isAccepted();
     String token = MailpitInbox.find(TOKEN_PARAM, inbox.await(email, "Confirm your email address"));
@@ -370,7 +370,7 @@ class StagingApiCheck {
     String payment = "/api/v1/orders/%s/payment".formatted(orderId);
     JsonNode started = json(customer.post(payment, Map.of()).expectStatus().isOk());
     String confirmationToken =
-        new StripeClient(settings.stripeSecretKey())
+        new StripeClient(settings.stripeApiKey())
             .v1()
             .testHelpers()
             .confirmationTokens()

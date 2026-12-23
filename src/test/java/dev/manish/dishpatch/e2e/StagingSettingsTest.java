@@ -25,7 +25,7 @@ class StagingSettingsTest {
     assertThat(settings.mailpitUrl()).hasToString("http://127.0.0.1:8025");
     assertThat(settings.locationId()).isEqualTo(location);
     assertThat(settings.ownerPassword()).isEqualTo(ownerPassword);
-    assertThat(settings.turnstileToken()).isEqualTo(StagingSettings.DUMMY_TURNSTILE_TOKEN);
+    assertThat(settings.turnstileResponse()).isEqualTo("turnstile-test-response");
     assertThat(settings.printer().port()).isEqualTo(8883);
     assertThat(settings.printer().cpuId()).isEqualTo("STAGINGPRN1");
   }
@@ -33,14 +33,14 @@ class StagingSettingsTest {
   @Test
   void everyProblem_isNamed_withoutShowingAnyValue() {
     Map<String, String> env = complete(UUID.randomUUID());
-    env.remove(StagingSettings.OPERATOR_TOTP_SECRET_KEY);
+    env.remove(StagingSettings.OPERATOR_TOTP_KEY);
     env.put(StagingSettings.LOCATION_ID_KEY, "not-a-uuid");
     env.put(StagingSettings.MQTT_PORT_KEY, "99999");
     env.put(StagingSettings.URL_KEY, "nowhere");
 
     assertThatThrownBy(() -> StagingSettings.from(env))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("STAGING_OPERATOR_TOTP_SECRET is not set")
+        .hasMessageContaining("STAGING_OPERATOR_TOTP_KEY is not set")
         .hasMessageContaining("STAGING_LOCATION_ID is not a UUID")
         .hasMessageContaining("STAGING_MQTT_PORT is not a port")
         .hasMessageContaining("STAGING_URL is not an http(s) address")
@@ -51,10 +51,10 @@ class StagingSettingsTest {
   void liveStripeKeys_areRefused_soTheCheckNeverPaysForReal() {
     Map<String, String> env = complete(UUID.randomUUID());
     String liveKey = "sk_live_%s".formatted(TestData.password());
-    env.put(StagingSettings.STRIPE_SECRET_KEY, liveKey);
+    env.put(StagingSettings.STRIPE_API_KEY, liveKey);
 
     assertThatThrownBy(() -> StagingSettings.from(env))
-        .hasMessageContaining("STAGING_STRIPE_SECRET_KEY is not a Stripe test-mode key")
+        .hasMessageContaining("STAGING_STRIPE_API_KEY is not a Stripe test-mode key")
         .hasMessageNotContaining(liveKey);
   }
 
@@ -67,8 +67,9 @@ class StagingSettingsTest {
     env.put(StagingSettings.OWNER_PASSWORD_KEY, ownerPassword);
     env.put(StagingSettings.OPERATOR_EMAIL_KEY, TestData.email());
     env.put(StagingSettings.OPERATOR_PASSWORD_KEY, TestData.password());
-    env.put(StagingSettings.OPERATOR_TOTP_SECRET_KEY, "JBSWY3DPEHPK3PXP");
-    env.put(StagingSettings.STRIPE_SECRET_KEY, stripeKey);
+    env.put(StagingSettings.OPERATOR_TOTP_KEY, "JBSWY3DPEHPK3PXP");
+    env.put(StagingSettings.STRIPE_API_KEY, stripeKey);
+    env.put(StagingSettings.TURNSTILE_RESPONSE_KEY, "turnstile-test-response");
     env.put(StagingSettings.MQTT_HOST_KEY, "mqtt.staging.example.com");
     env.put(StagingSettings.PRINTER_CPU_ID_KEY, "STAGINGPRN1");
     env.put(StagingSettings.PRINTER_PASSWORD_KEY, TestData.password());

@@ -19,9 +19,9 @@ import java.util.UUID;
  * @param ownerPassword the owner's password
  * @param operatorEmail a platform operator
  * @param operatorPassword the operator's password
- * @param operatorTotpSecret the base32 secret of the operator's authenticator
- * @param turnstileToken a token Cloudflare's always-pass test secret accepts
- * @param stripeSecretKey the platform's Stripe test-mode secret key, to make test card tokens
+ * @param operatorTotpKey the base32 key of the operator's authenticator
+ * @param turnstileResponse a Turnstile response that staging's Cloudflare test keys accept
+ * @param stripeApiKey the platform's Stripe test-mode API key, to make test card tokens
  * @param printer the test printer on staging's broker
  */
 record StagingSettings(
@@ -33,9 +33,9 @@ record StagingSettings(
     String ownerPassword,
     String operatorEmail,
     String operatorPassword,
-    String operatorTotpSecret,
-    String turnstileToken,
-    String stripeSecretKey,
+    String operatorTotpKey,
+    String turnstileResponse,
+    String stripeApiKey,
     Printer printer) {
 
   static final String URL_KEY = "STAGING_URL";
@@ -46,16 +46,13 @@ record StagingSettings(
   static final String OWNER_PASSWORD_KEY = "STAGING_OWNER_PASSWORD";
   static final String OPERATOR_EMAIL_KEY = "STAGING_OPERATOR_EMAIL";
   static final String OPERATOR_PASSWORD_KEY = "STAGING_OPERATOR_PASSWORD";
-  static final String OPERATOR_TOTP_SECRET_KEY = "STAGING_OPERATOR_TOTP_SECRET";
-  static final String TURNSTILE_TOKEN_KEY = "STAGING_TURNSTILE_TOKEN";
-  static final String STRIPE_SECRET_KEY = "STAGING_STRIPE_SECRET_KEY";
+  static final String OPERATOR_TOTP_KEY = "STAGING_OPERATOR_TOTP_KEY";
+  static final String TURNSTILE_RESPONSE_KEY = "STAGING_TURNSTILE_RESPONSE";
+  static final String STRIPE_API_KEY = "STAGING_STRIPE_API_KEY";
   static final String MQTT_HOST_KEY = "STAGING_MQTT_HOST";
   static final String MQTT_PORT_KEY = "STAGING_MQTT_PORT";
   static final String PRINTER_CPU_ID_KEY = "STAGING_PRINTER_CPU_ID";
   static final String PRINTER_PASSWORD_KEY = "STAGING_PRINTER_PASSWORD";
-
-  /** Cloudflare's documented dummy token, which its always-pass test secret accepts. */
-  static final String DUMMY_TURNSTILE_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 
   private static final String DEFAULT_MAILPIT_URL = "http://127.0.0.1:8025";
   private static final String DEFAULT_MQTT_PORT = "8883";
@@ -81,10 +78,10 @@ record StagingSettings(
   static StagingSettings from(Map<String, String> env) {
     List<String> problems = new ArrayList<>();
     Reader read = new Reader(env, problems);
-    String stripeKey = read.required(STRIPE_SECRET_KEY);
+    String stripeKey = read.required(STRIPE_API_KEY);
     if (stripeKey != null && !stripeKey.startsWith(STRIPE_TEST_PREFIX)) {
       // The check pays real card tokens; it must never run against live mode.
-      problems.add("%s is not a Stripe test-mode key".formatted(STRIPE_SECRET_KEY));
+      problems.add("%s is not a Stripe test-mode key".formatted(STRIPE_API_KEY));
     }
     StagingSettings settings =
         new StagingSettings(
@@ -96,8 +93,8 @@ record StagingSettings(
             read.required(OWNER_PASSWORD_KEY),
             read.required(OPERATOR_EMAIL_KEY),
             read.required(OPERATOR_PASSWORD_KEY),
-            read.required(OPERATOR_TOTP_SECRET_KEY),
-            read.optional(TURNSTILE_TOKEN_KEY).orElse(DUMMY_TURNSTILE_TOKEN),
+            read.required(OPERATOR_TOTP_KEY),
+            read.required(TURNSTILE_RESPONSE_KEY),
             stripeKey,
             new Printer(
                 read.required(MQTT_HOST_KEY),

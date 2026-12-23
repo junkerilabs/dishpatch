@@ -20,7 +20,7 @@ It is API-only: the browser suite that drives the UI comes after launch (KAN-295
    - A fake printer connects to the broker over TLS on 8883 as the test printer. If the printer is
      new it is added; if it is not claimed, it is claimed with the code it prints.
    - The owner adds a menu item for this run; it is archived at the end.
-   - A customer signs up (with a Turnstile test token), confirms the email from Mailpit, signs in,
+   - A customer signs up (with Cloudflare's test response), confirms the email from Mailpit, signs in,
      sees the item on the public menu and places a pickup order paid online.
    - The customer pays with Stripe's test Visa (`pm_card_visa`), made into a confirmation token on
      the restaurant's connected account, as Stripe.js would. The check refuses any key that is not
@@ -36,8 +36,9 @@ It is API-only: the browser suite that drives the UI comes after launch (KAN-295
   Staging is behind a home router, so it needs forwarding, such as a Stripe CLI service running
   `stripe listen --forward-connect-to` to the app, whose signing secret is
   `STRIPE_CONNECT_WEBHOOK_SECRET`.
-- **Turnstile:** staging's `.env` uses Cloudflare's always-pass test keys, so the sign-up step's
-  test token passes. Production keeps real keys.
+- **Turnstile:** staging's `.env` uses Cloudflare's always-pass test keys, and the repository
+  variable `STAGING_TURNSTILE_RESPONSE` holds Cloudflare's documented dummy response for them, so
+  the sign-up step passes. Production keeps real keys, which refuse that response.
 - **Printing:** `PRINTING_ENABLED=true`, the `printing` profile, a broker certificate the JVM trusts
   for `MQTT_HOST` (the app connects the same way), and the test printer's account in
   `MQTT_PRINTER_ACCOUNTS`.
@@ -53,12 +54,14 @@ and `.rehearsal-state`. The rest are secrets in the `staging` environment on Git
 |---|---|
 | `STAGING_OPERATOR_EMAIL` | A platform operator's email |
 | `STAGING_OPERATOR_PASSWORD` | Their password |
-| `STAGING_OPERATOR_TOTP_SECRET` | The base32 secret of their authenticator, shown when it was set up |
+| `STAGING_OPERATOR_TOTP_KEY` | The base32 key of their authenticator, shown when it was set up |
 | `STAGING_PRINTER_CPU_ID` | The test printer's CPU id, also its broker account |
 | `STAGING_PRINTER_PASSWORD` | That account's password in `MQTT_PRINTER_ACCOUNTS` |
 | `STRIPE_SECRET_KEY` | The platform's Stripe test-mode secret key (already a repository secret) |
 
-Set the repository variable `STAGING_CHECK` to `true` once these are in place. Until then the job is
+The repository variable `STAGING_TURNSTILE_RESPONSE` holds Cloudflare's dummy Turnstile response
+from its testing documentation. Set the repository variable `STAGING_CHECK` to `true` once these
+are in place. Until then the job is
 skipped and doesn't hold production back.
 
 ## Running it by hand
