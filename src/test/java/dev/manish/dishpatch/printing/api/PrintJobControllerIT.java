@@ -133,7 +133,8 @@ class PrintJobControllerIT {
         .update();
     String token =
         tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), otherTenant, List.of("OWNER"))
+            .issueForTenant(
+                TokenAudience.STAFF, UUID.randomUUID(), otherTenant, List.of("OWNER"), true)
             .value();
 
     mvc.perform(
@@ -247,7 +248,7 @@ class PrintJobControllerIT {
   private MockHttpServletRequestBuilder as(String role, MockHttpServletRequestBuilder request) {
     String token =
         tokens
-            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(role))
+            .issueForTenant(TokenAudience.STAFF, UUID.randomUUID(), tenantId, List.of(role), true)
             .value();
     return request
         .header("X-Tenant", slug)

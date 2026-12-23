@@ -54,6 +54,12 @@ public final class AccessTokenIssuer {
    */
   public static final String AUTH_TIME_CLAIM = "auth_time";
 
+  /**
+   * The claim (OpenID Connect's name) that says whether a customer or staff member proved they own
+   * their sign-in email. Ordering, saved addresses and loyalty need it (KAN-241).
+   */
+  public static final String EMAIL_VERIFIED_CLAIM = "email_verified";
+
   private static final List<String> OPERATOR_FACTORS = List.of(AMR_PWD, AMR_OTP);
 
   private final AccessTokenProperties properties;
@@ -82,16 +88,21 @@ public final class AccessTokenIssuer {
    * @param userId the signed-in user
    * @param tenantId the tenant the user signed in to
    * @param roles the user's roles in that tenant
+   * @param emailVerified whether the user proved they own their sign-in email
    * @return the signed token
    * @throws IllegalArgumentException if the audience is {@link TokenAudience#OPERATOR}
    */
   public IssuedAccessToken issueForTenant(
-      TokenAudience audience, UUID userId, UUID tenantId, Collection<String> roles) {
+      TokenAudience audience,
+      UUID userId,
+      UUID tenantId,
+      Collection<String> roles,
+      boolean emailVerified) {
     if (!audience.isTenantScoped()) {
       throw new IllegalArgumentException("Operator tokens have no tenant; use issueForOperator");
     }
     Objects.requireNonNull(tenantId, "tenantId");
-    return issue(audience, userId, tenantId, roles, List.of(), null);
+    return issue(audience, userId, tenantId, roles, List.of(), null, emailVerified);
   }
 
   /**
@@ -123,7 +134,8 @@ public final class AccessTokenIssuer {
         null,
         roles,
         OPERATOR_FACTORS,
-        Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"));
+        Objects.requireNonNull(codeEnteredAt, "codeEnteredAt"),
+        null);
   }
 
   /**
@@ -135,7 +147,7 @@ public final class AccessTokenIssuer {
    * @return the signed token
    */
   public IssuedAccessToken issueForOperatorPasswordStep(UUID operatorId) {
-    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD), null);
+    return issue(TokenAudience.OPERATOR, operatorId, null, List.of(), List.of(AMR_PWD), null, null);
   }
 
   /**
@@ -147,6 +159,8 @@ public final class AccessTokenIssuer {
    * @param roles the roles
    * @param factors how the caller proved who they are, or none for a tenant token
    * @param codeEnteredAt when an operator last entered an authenticator code, or {@code null}
+   * @param emailVerified whether a tenant user proved they own their email, or {@code null} for an
+   *     operator
    * @return the signed token
    */
   private IssuedAccessToken issue(
@@ -155,7 +169,8 @@ public final class AccessTokenIssuer {
       UUID tenantId,
       Collection<String> roles,
       List<String> factors,
-      Instant codeEnteredAt) {
+      Instant codeEnteredAt,
+      Boolean emailVerified) {
     Objects.requireNonNull(subject, "subject");
     Instant issuedAt = clock.instant();
     Instant expiresAt = issuedAt.plus(properties.timeToLive(audience));
@@ -175,6 +190,9 @@ public final class AccessTokenIssuer {
     }
     if (codeEnteredAt != null) {
       claims.claim(AUTH_TIME_CLAIM, codeEnteredAt.getEpochSecond());
+    }
+    if (emailVerified != null) {
+      claims.claim(EMAIL_VERIFIED_CLAIM, emailVerified);
     }
     JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type(JWT_TYPE).build();
     String value =

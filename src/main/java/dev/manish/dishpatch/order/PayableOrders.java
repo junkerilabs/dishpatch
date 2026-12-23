@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order;
 
+import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
@@ -55,11 +56,12 @@ public interface PayableOrders {
    * @param orderId the order
    * @param amount what went back
    * @param units the units per order line for an item refund; empty otherwise
-   * @param paidBackInFull whether the customer now has everything back
+   * @return whether the customer now has everything back, as the order itself decides from its
+   *     settled total
    * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
-  void recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units, boolean paidBackInFull);
+  boolean recordRefund(UUID orderId, Money amount, Map<UUID, Integer> units);
 
   /**
    * Online orders of the current tenant still waiting for their payment, placed before a time,
@@ -97,4 +99,19 @@ public interface PayableOrders {
    *     OrderErrorCode#ORDER_NOT_FOUND}
    */
   boolean startPreparingPaid(UUID orderId, String reason);
+
+  /**
+   * Charges the credit card surcharge the order's checkout disclosed for the card about to pay
+   * (KAN-238), in a transaction of its own: a credit card adds the disclosed rate, any other card
+   * none, and a card tried after a failed one replaces its surcharge. An order that offers no
+   * surcharge keeps its total.
+   *
+   * @param orderId the order
+   * @param funding how the paying card is funded, as Stripe reports it
+   * @return the total to collect
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@link
+   *     OrderErrorCode#ORDER_NOT_FOUND}
+   * @throws IllegalStateException if the order's payment already arrived
+   */
+  Money chargeCreditCardSurcharge(UUID orderId, CardFunding funding);
 }

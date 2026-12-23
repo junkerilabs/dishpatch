@@ -77,6 +77,30 @@ class DeliveryE2eIT extends ApiE2eTest {
         .isEqualTo("OUTSIDE_DELIVERY_ZONES");
   }
 
+  @Test
+  void visitor_unknownLocationAddressCheck_isNotFoundBeforeAnyLookup() {
+    Tenant tenant = newTenant();
+
+    // No Google key is configured in tests, so a lookup would answer 503; 404 proves the
+    // location is validated before geocoding spends quota or stores the address (KAN-266).
+    browser(tenant)
+        .post(
+            "/api/v1/locations/%s/delivery-check".formatted(UUID.randomUUID()),
+            Map.of(
+                "address",
+                Map.of(
+                    "line1", "1 Congress Ave",
+                    "city", "Austin",
+                    "region", "TX",
+                    "postalCode", "78701",
+                    "countryCode", "US")))
+        .expectStatus()
+        .isNotFound()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("NOT_FOUND");
+  }
+
   private UUID saveDeliveringLocation(Tenant tenant) {
     return TwoTenants.as(
         tenant,

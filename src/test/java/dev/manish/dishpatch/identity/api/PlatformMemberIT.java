@@ -23,6 +23,7 @@ import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -146,8 +147,12 @@ class PlatformMemberIT {
 
   private UUID saveUser(String email, Role role) {
     try (TenantContext.Scope scope = TenantContext.open(tenant.getId())) {
-      return transactions.execute(
-          status -> users.save(new User(email, "{noop}x", TestData.fullName(), role)).getId());
+      return transactions.execute(status -> {
+        // A member in use, who confirmed the email; only such an account may be given a role.
+        User user = new User(email, "{noop}x", TestData.fullName(), role);
+        user.markEmailVerified(Instant.now());
+        return users.save(user).getId();
+      });
     }
   }
 

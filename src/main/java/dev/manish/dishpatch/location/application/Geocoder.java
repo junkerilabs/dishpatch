@@ -7,11 +7,13 @@ import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.GoogleGeocoding;
 import dev.manish.dishpatch.location.infrastructure.MapsProperties;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -30,6 +32,7 @@ public class Geocoder {
 
   private final GeocodedAddressRepository stored;
   private final GoogleGeocoding google;
+  private final GeocodeBudget budget;
   private final MapsProperties properties;
   private final Clock clock;
 
@@ -38,22 +41,25 @@ public class Geocoder {
    *
    * @param stored the stored answers
    * @param google looks addresses up
+   * @param budget the public delivery check's daily lookup budgets
    * @param properties whether lookups are set up, and how long answers are kept
    * @param clock the source of the current time
    */
   public Geocoder(
       GeocodedAddressRepository stored,
       GoogleGeocoding google,
+      GeocodeBudget budget,
       MapsProperties properties,
       Clock clock) {
     this.stored = stored;
     this.google = google;
+    this.budget = budget;
     this.properties = properties;
     this.clock = clock;
   }
 
   /**
-   * Where an address is.
+   * Where an address is, for checkout and staff: no budget refuses it.
    *
    * @param address the address on one line
    * @return the coordinates, or empty when Google found no place for it
@@ -61,6 +67,24 @@ public class Geocoder {
    *     MAPS_UNAVAILABLE} when Google could not answer
    */
   public Optional<Coordinates> locate(String address) {
+    return find(address, false);
+  }
+
+  /**
+   * Where an address is, for the public delivery check: a Google call spends from the current
+   * restaurant's and the platform's daily budgets (KAN-266).
+   *
+   * @param address the address on one line
+   * @return the coordinates, or empty when Google found no place for it
+   * @throws DomainException with {@code MAPS_NOT_CONFIGURED} when no server key is set, {@code
+   *     MAPS_BUDGET_EXHAUSTED} when today's budget is spent, or {@code MAPS_UNAVAILABLE} when
+   *     Google could not answer
+   */
+  public Optional<Coordinates> locateWithinBudget(String address) {
+    return find(address, true);
+  }
+
+  private Optional<Coordinates> find(String address, boolean budgeted) {
     if (!properties.canGeocode()) {
       throw new DomainException(
           LocationErrorCode.MAPS_NOT_CONFIGURED, "No Google Maps server key is configured");
@@ -71,10 +95,19 @@ public class Geocoder {
     if (row.isPresent() && row.get().isFresh(now, properties.storedAnswerLifetime())) {
       return row.get().getCoordinates();
     }
+    // Only a real Google call spends budget; a fresh stored answer above is free (KAN-266).
+    UUID tenant = budgeted ? TenantContext.require() : null;
+    if (budgeted) {
+      budget.spend(tenant);
+    }
     Optional<Coordinates> found;
     try {
       found = google.lookUp(key);
     } catch (GoogleGeocoding.MapsUnavailableException e) {
+      // Google did not answer, so the lookup is given back and an outage cannot use up the day.
+      if (budgeted) {
+        budget.giveBack(tenant);
+      }
       throw new DomainException(LocationErrorCode.MAPS_UNAVAILABLE, e.getMessage());
     }
     store(row, key, found, now);

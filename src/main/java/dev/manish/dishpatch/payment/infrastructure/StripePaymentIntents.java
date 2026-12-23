@@ -1,16 +1,22 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
+import com.stripe.exception.CardException;
 import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.StripeException;
+import com.stripe.model.ConfirmationToken;
 import com.stripe.model.PaymentIntent;
+import com.stripe.param.ConfirmationTokenRetrieveParams;
 import com.stripe.param.PaymentIntentCancelParams;
+import com.stripe.param.PaymentIntentConfirmParams;
 import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.PaymentIntentRetrieveParams;
+import com.stripe.param.PaymentIntentUpdateParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.payment.infrastructure.StripeClients.StripeAccount;
+import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Currency;
@@ -36,6 +42,9 @@ public class StripePaymentIntents {
   /** Stripe's error code for an object its account does not have. */
   private static final String RESOURCE_MISSING = "resource_missing";
 
+  /** The request parameter Stripe names when it refuses a confirmation token. */
+  private static final String TOKEN_PARAM = "confirmation_token";
+
   private final StripeClients clients;
 
   /**
@@ -57,7 +66,7 @@ public class StripePaymentIntents {
    *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
    */
   public Intent create(NewIntent intent, String idempotencyKey) {
-    PaymentIntentCreateParams params =
+    PaymentIntentCreateParams.Builder params =
         PaymentIntentCreateParams.builder()
             .setAmount(ReportedPayment.minorUnits(intent.amount()))
             .setCurrency(intent.amount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
@@ -68,12 +77,18 @@ public class StripePaymentIntents {
             .setDescription("Order %s".formatted(intent.orderNumber()))
             .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
             .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
-            .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString())
-            .build();
+            .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString());
+    if (intent.applicationFee().amount().signum() > 0) {
+      params.setApplicationFeeAmount(ReportedPayment.minorUnits(intent.applicationFee()));
+    }
     StripeAccount account = clients.chargingAccount(intent.locationId());
     try {
       return view(
-          account.client().v1().paymentIntents().create(params, account.options(idempotencyKey)));
+          account
+              .client()
+              .v1()
+              .paymentIntents()
+              .create(params.build(), account.options(idempotencyKey)));
     } catch (StripeException e) {
       throw failed("create a payment for order %s".formatted(intent.orderId()), e);
     }
@@ -100,6 +115,102 @@ public class StripePaymentIntents {
       throw failed("read payment %s".formatted(intentId), e);
     } catch (StripeException e) {
       throw failed("read payment %s".formatted(intentId), e);
+    }
+  }
+
+  /**
+   * How the card behind a confirmation token is funded (KAN-238). The checkout page makes the token
+   * with Stripe.js from what the customer entered, a wallet included, and Stripe reports the card's
+   * funding on it before anything is charged.
+   *
+   * @param locationId the location whose account the token was made for
+   * @param confirmationToken the token, such as {@code ctoken_123}
+   * @return the funding, {@link CardFunding#UNKNOWN} for a token that is not a card or whose
+   *     funding Stripe does not know
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENT_CARD_REFUSED} for a token Stripe
+   *     does not have or that expired, {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
+   *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public CardFunding funding(UUID locationId, String confirmationToken) {
+    StripeAccount account = clients.account(locationId);
+    try {
+      ConfirmationToken token =
+          account
+              .client()
+              .v1()
+              .confirmationTokens()
+              .retrieve(
+                  confirmationToken,
+                  ConfirmationTokenRetrieveParams.builder().build(),
+                  account.options());
+      ConfirmationToken.PaymentMethodPreview preview = token.getPaymentMethodPreview();
+      if (preview == null || preview.getCard() == null) {
+        return CardFunding.UNKNOWN;
+      }
+      return CardFunding.fromStripe(preview.getCard().getFunding());
+    } catch (InvalidRequestException e) {
+      throw refusedOr("read the card for a payment", e);
+    } catch (StripeException e) {
+      throw failed("read the card for a payment", e);
+    }
+  }
+
+  /**
+   * Sets a PaymentIntent's amount and confirms it with the customer's confirmation token (KAN-238),
+   * as Stripe's server-side confirmation does. Retrying with the same key repeats nothing.
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent
+   * @param amount the order's total, its card's surcharge included
+   * @param confirmationToken what the customer entered, from Stripe.js
+   * @param idempotencyKey the same for every retry of this confirmation
+   * @return the intent after the confirmation, which may still need the customer's bank
+   * @throws DomainException with {@link PaymentErrorCode#PAYMENT_CARD_REFUSED} for a declined card
+   *     or an expired token, {@link PaymentErrorCode#PAYMENTS_NOT_CONFIGURED} or {@link
+   *     PaymentErrorCode#PAYMENT_PROVIDER_FAILED}
+   */
+  public Intent confirm(
+      UUID locationId,
+      String intentId,
+      Money amount,
+      String confirmationToken,
+      String idempotencyKey) {
+    StripeAccount account = clients.chargingAccount(locationId);
+    long minorUnits = ReportedPayment.minorUnits(amount);
+    try {
+      // The amount is part of the key, so a retry that collects a different total never reuses
+      // a key Stripe saw with other parameters.
+      account
+          .client()
+          .v1()
+          .paymentIntents()
+          .update(
+              intentId,
+              PaymentIntentUpdateParams.builder().setAmount(minorUnits).build(),
+              account.options("%s-amount-%d".formatted(idempotencyKey, minorUnits)));
+      return view(
+          account
+              .client()
+              .v1()
+              .paymentIntents()
+              .confirm(
+                  intentId,
+                  PaymentIntentConfirmParams.builder()
+                      .setConfirmationToken(confirmationToken)
+                      .build(),
+                  account.options(idempotencyKey)));
+    } catch (CardException e) {
+      LOG.info("Stripe declined the card for payment {} (code {})", intentId, e.getCode());
+      throw refused();
+    } catch (InvalidRequestException e) {
+      // Here a missing resource is the intent, not the card, so only a refused token is the
+      // customer's to enter again.
+      if (TOKEN_PARAM.equals(e.getParam())) {
+        throw refused();
+      }
+      throw failed("confirm payment %s".formatted(intentId), e);
+    } catch (StripeException e) {
+      throw failed("confirm payment %s".formatted(intentId), e);
     }
   }
 
@@ -175,6 +286,21 @@ public class StripePaymentIntents {
         intent.getMetadata() == null ? Map.of() : intent.getMetadata());
   }
 
+  /** A token Stripe does not have, or refuses as expired or used, is the customer's to redo. */
+  private static DomainException refusedOr(String what, InvalidRequestException e) {
+    if (RESOURCE_MISSING.equals(e.getCode()) || TOKEN_PARAM.equals(e.getParam())) {
+      LOG.info("Stripe refused the card details to {} (code {})", what, e.getCode());
+      return refused();
+    }
+    return failed(what, e);
+  }
+
+  private static DomainException refused() {
+    return new DomainException(
+        PaymentErrorCode.PAYMENT_CARD_REFUSED,
+        "The card was not accepted. Enter the card again or try another one.");
+  }
+
   private static DomainException failed(String what, StripeException e) {
     LOG.warn("Stripe could not {} (request {}, code {})", what, e.getRequestId(), e.getCode(), e);
     return new DomainException(
@@ -190,9 +316,16 @@ public class StripePaymentIntents {
    * @param locationId the order's location, whose account collects it
    * @param orderNumber the number the customer sees on their statement description
    * @param amount the order's stored total
+   * @param applicationFee the order's snapshot Dishpatch fee, sent as {@code
+   *     application_fee_amount} (KAN-222); zero sends none
    */
   public record NewIntent(
-      UUID tenantId, UUID orderId, UUID locationId, String orderNumber, Money amount) {}
+      UUID tenantId,
+      UUID orderId,
+      UUID locationId,
+      String orderNumber,
+      Money amount,
+      Money applicationFee) {}
 
   /**
    * A PaymentIntent as this application needs it.

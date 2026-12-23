@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -19,6 +20,7 @@ import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.Intent;
 import dev.manish.dishpatch.payment.infrastructure.StripePaymentIntents.NewIntent;
+import dev.manish.dishpatch.pricing.CardFunding;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
@@ -39,6 +41,11 @@ class StripePaymentIntentsTest {
       """
       {"id":"pi_1","object":"payment_intent","amount":1250,"currency":"usd",\
       "status":"requires_payment_method","client_secret":"pi_1_secret_x"}\
+      """;
+  private static final String MISSING =
+      """
+      {"error":{"type":"invalid_request_error","code":"resource_missing",\
+      "message":"No such object"}}\
       """;
 
   private static final Duration SHORT = Duration.ofSeconds(1);
@@ -82,7 +89,14 @@ class StripePaymentIntentsTest {
 
     Intent intent =
         intents.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("12.50", "USD")), "key-1");
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("12.50", "USD"),
+                Money.of("1.00", "USD")),
+            "key-1");
 
     assertThat(intent.id()).isEqualTo("pi_1");
     assertThat(intent.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
@@ -98,11 +112,27 @@ class StripePaymentIntentsTest {
                 "Authorization", equalTo("Bearer %s".formatted(ConnectedAccounts.SECRET_KEY)))
             .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID))
             .withRequestBody(containing("amount=1250"))
+            .withRequestBody(containing("application_fee_amount=100"))
             .withRequestBody(containing("currency=usd"))
             .withRequestBody(containing("automatic_payment_methods[enabled]=true"))
             .withRequestBody(containing("metadata[orderId]=%s".formatted(order)))
             .withRequestBody(containing("metadata[tenantId]=%s".formatted(tenantId)))
             .withRequestBody(containing("metadata[locationId]=%s".formatted(location))));
+  }
+
+  @Test
+  void create_withNoDishpatchFee_sendsNoApplicationFee() {
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents")).willReturn(json(INTENT)));
+
+    intents.create(
+        new NewIntent(
+            tenantId, order, location, "MS-7", Money.of("12.50", "USD"), Money.of("0.00", "USD")),
+        "key-2");
+
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withHeader("Idempotency-Key", equalTo("key-2"))
+            .withRequestBody(notContaining("application_fee_amount")));
   }
 
   @Test
@@ -168,9 +198,118 @@ class StripePaymentIntentsTest {
 
     assertProviderFailure(() ->
         intents.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("1.00", "USD"),
+                Money.of("0.00", "USD")),
+            "k"));
     assertProviderFailure(() -> intents.retrieve(location, "pi_1"));
     assertProviderFailure(() -> intents.cancel(location, "pi_1"));
+  }
+
+  @Test
+  void funding_readsTheCardOfTheConfirmationToken_andUnknownWhenItIsNoCard() {
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_credit"))
+            .willReturn(
+                json(
+                    token(
+                        "ctoken_credit",
+                        "{\"type\":\"card\",\"card\":{\"funding\":\"credit\"}}"))));
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_bank"))
+            .willReturn(json(token("ctoken_bank", "{\"type\":\"us_bank_account\"}"))));
+
+    assertThat(intents.funding(location, "ctoken_credit")).isEqualTo(CardFunding.CREDIT);
+    assertThat(intents.funding(location, "ctoken_bank")).isEqualTo(CardFunding.UNKNOWN);
+    STRIPE.verify(
+        getRequestedFor(urlPathEqualTo("/v1/confirmation_tokens/ctoken_credit"))
+            .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID)));
+  }
+
+  @Test
+  void confirm_setsTheAmount_thenConfirmsWithTheToken_underKeysThatFollowTheAmount() {
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents/pi_1")).willReturn(json(INTENT)));
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/pi_1/confirm"))
+            .willReturn(json(INTENT.replace("requires_payment_method", "requires_action"))));
+
+    Intent intent =
+        intents.confirm(location, "pi_1", Money.of("12.86", "USD"), "ctoken_1", "key-1");
+
+    assertThat(intent.status()).isEqualTo(PaymentStatus.REQUIRES_ACTION);
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents/pi_1"))
+            .withHeader("Idempotency-Key", equalTo("key-1-amount-1286"))
+            .withHeader("Stripe-Account", equalTo(ConnectedAccounts.ACCOUNT_ID))
+            .withRequestBody(containing("amount=1286")));
+    STRIPE.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents/pi_1/confirm"))
+            .withHeader("Idempotency-Key", equalTo("key-1"))
+            .withRequestBody(containing("confirmation_token=ctoken_1")));
+  }
+
+  @Test
+  void declinedCards_andRefusedTokens_areTheCustomersToEnterAgain() {
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents/pi_1")).willReturn(json(INTENT)));
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/pi_1/confirm"))
+            .willReturn(
+                error(
+                    402,
+                    "{\"error\":{\"type\":\"card_error\",\"code\":\"card_declined\","
+                        + "\"message\":\"Your card was declined.\"}}")));
+    STRIPE.stubFor(post(urlPathEqualTo("/v1/payment_intents/pi_2")).willReturn(json(INTENT)));
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/pi_2/confirm"))
+            .willReturn(
+                error(
+                    400,
+                    "{\"error\":{\"type\":\"invalid_request_error\","
+                        + "\"param\":\"confirmation_token\",\"message\":\"expired\"}}")));
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_gone")).willReturn(error(404, MISSING)));
+
+    assertCardRefused(
+        () -> intents.confirm(location, "pi_1", Money.of("1.00", "USD"), "ctoken_1", "k1"));
+    assertCardRefused(
+        () -> intents.confirm(location, "pi_2", Money.of("1.00", "USD"), "ctoken_2", "k2"));
+    assertCardRefused(() -> intents.funding(location, "ctoken_gone"));
+  }
+
+  @Test
+  void confirmingIntentsTheAccountNoLongerHas_isProviderFailure_notRefusedCard() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/pi_gone")).willReturn(error(404, MISSING)));
+    STRIPE.stubFor(
+        get(urlPathEqualTo("/v1/confirmation_tokens/ctoken_1"))
+            .willReturn(error(500, "{\"error\":{\"type\":\"api_error\",\"message\":\"down\"}}")));
+
+    assertProviderFailure(
+        () -> intents.confirm(location, "pi_gone", Money.of("1.00", "USD"), "ctoken_1", "k"));
+    assertProviderFailure(() -> intents.funding(location, "ctoken_1"));
+  }
+
+  private static String token(String id, String preview) {
+    return "{\"id\":\"%s\",\"object\":\"confirmation_token\",\"payment_method_preview\":%s}"
+        .formatted(id, preview);
+  }
+
+  private static ResponseDefinitionBuilder error(int status, String body) {
+    return aResponse()
+        .withStatus(status)
+        .withHeader("Content-Type", "application/json")
+        .withBody(body);
+  }
+
+  private static void assertCardRefused(Runnable call) {
+    assertThatThrownBy(call::run)
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_CARD_REFUSED));
   }
 
   @Test
@@ -183,7 +322,14 @@ class StripePaymentIntentsTest {
 
     assertProviderFailure(() ->
         impatient.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("1.00", "USD")), "k"));
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("1.00", "USD"),
+                Money.of("0.00", "USD")),
+            "k"));
     // Not before the 300 ms read timeout, so a failure for another reason can't pass, and well
     // before the 3 s answer.
     assertThat(Duration.ofNanos(System.nanoTime() - started))
@@ -213,7 +359,14 @@ class StripePaymentIntentsTest {
 
     Intent intent =
         retrying.create(
-            new NewIntent(tenantId, order, location, "MS-7", Money.of("12.50", "USD")), "key-9");
+            new NewIntent(
+                tenantId,
+                order,
+                location,
+                "MS-7",
+                Money.of("12.50", "USD"),
+                Money.of("0.00", "USD")),
+            "key-9");
 
     assertThat(intent.id()).isEqualTo("pi_1");
     STRIPE.verify(
