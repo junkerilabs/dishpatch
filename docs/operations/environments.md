@@ -279,13 +279,18 @@ can't connect on 8883, the broker can also listen for printers on plain MQTT, po
 - **Off by default.** It runs only when the broker is started with
   `deploy/compose.plain-printers.yaml`, which sets `MQTT_PLAIN_PRINTER_LISTENER=true`, publishes
   port 1883 (`MQTT_PLAIN_PRINTER_PORT`) and mounts `deploy/mosquitto/printer-plain.conf`.
-- **Printers only.** The plain listener has its own password file, built from
-  `MQTT_PRINTER_ACCOUNTS` alone, so the worker can't sign in there and keeps using TLS. The topic
-  rules are the same as on 8883, so a printer still reads only its own command topic.
+- **Printers only, with their own passwords.** The plain listener has its own password file, built
+  from `MQTT_PLAIN_PRINTER_ACCOUNTS` alone (KAN-270), so the worker can't sign in there and keeps
+  using TLS. A password read off the plain port doesn't open the TLS port either: a printer on
+  the plain port gets a password no other account uses, and the broker refuses to start if a plain
+  password repeats a TLS, worker or other plain password, or a plain account takes the worker's
+  name. The topic rules are the same as on 8883, so a
+  printer still reads only its own command topic.
 - **The risk.** On this port the printer's password and every kitchen ticket, including customer
   names, phone numbers and delivery addresses, cross the internet unencrypted. Someone who can
-  watch that traffic could read the tickets and use the printer's login to read its jobs or send
-  false replies and heartbeats for it. Other printers and the worker stay out of reach.
+  watch that traffic could read the tickets and use the printer's login, on the plain port only,
+  to read its jobs or send false replies and heartbeats for it. Other printers, the TLS port and
+  the worker stay out of reach.
 - **Before turning it on**, the owner signs off this risk, recorded in KAN-205. A firewall
   outside the host then admits port 1883 only from the restaurants' public addresses: on
   DigitalOcean, a Cloud Firewall inbound rule for TCP 1883 listing those addresses (it costs
