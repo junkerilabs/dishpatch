@@ -13,6 +13,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -95,13 +96,18 @@ public class Geocoder {
       return row.get().getCoordinates();
     }
     // Only a real Google call spends budget; a fresh stored answer above is free (KAN-266).
+    UUID tenant = budgeted ? TenantContext.require() : null;
     if (budgeted) {
-      budget.spend(TenantContext.require());
+      budget.spend(tenant);
     }
     Optional<Coordinates> found;
     try {
       found = google.lookUp(key);
     } catch (GoogleGeocoding.MapsUnavailableException e) {
+      // Google did not answer, so the lookup is given back and an outage cannot use up the day.
+      if (budgeted) {
+        budget.giveBack(tenant);
+      }
       throw new DomainException(LocationErrorCode.MAPS_UNAVAILABLE, e.getMessage());
     }
     store(row, key, found, now);

@@ -63,6 +63,19 @@ public class GeocodeBudget {
     }
   }
 
+  /**
+   * Gives back a lookup that Google never answered, so an outage does not use up the day.
+   *
+   * @param tenantId the restaurant
+   */
+  public void giveBack(UUID tenantId) {
+    Bucket tenant = tenants.getIfPresent(tenantId);
+    if (tenant != null) {
+      tenant.addTokens(1);
+    }
+    platform.addTokens(1);
+  }
+
   private static Bucket daily(int lookups) {
     return Bucket.builder()
         .addLimit(Bandwidth.builder().capacity(lookups).refillIntervally(lookups, DAY).build())

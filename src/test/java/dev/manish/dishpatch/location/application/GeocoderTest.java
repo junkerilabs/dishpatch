@@ -68,8 +68,11 @@ class GeocoderTest {
     given(stored.findByNormalizedAddress(KEY))
         .willReturn(Optional.of(new GeocodedAddress(KEY, Optional.of(AT), NOW.minusSeconds(60))));
 
-    assertThat(geocoder.locate("1 Main St, New York")).contains(AT);
+    try (TenantContext.Scope ignored = TenantContext.open(UUID.randomUUID())) {
+      assertThat(geocoder.locateWithinBudget("1 Main St, New York")).contains(AT);
+    }
     verify(google, never()).lookUp(any());
+    // A stored answer is free even on the budgeted public path.
     verify(budget, never()).spend(any());
   }
 
@@ -157,6 +160,23 @@ class GeocoderTest {
     }
     verify(google, never()).lookUp(any());
     verify(stored, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void locateWithinBudget_googleFailing_givesTheLookupBack() {
+    UUID tenant = UUID.randomUUID();
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
+    given(google.lookUp(KEY))
+        .willThrow(new GoogleGeocoding.MapsUnavailableException("Google Maps refused the request"));
+
+    try (TenantContext.Scope ignored = TenantContext.open(tenant)) {
+      assertThatThrownBy(() -> geocoder.locateWithinBudget(KEY))
+          .isInstanceOfSatisfying(
+              DomainException.class,
+              e -> assertThat(e.code()).isEqualTo(LocationErrorCode.MAPS_UNAVAILABLE));
+    }
+    verify(budget).spend(tenant);
+    verify(budget).giveBack(tenant);
   }
 
   @Test

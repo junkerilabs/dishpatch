@@ -39,6 +39,17 @@ class GeocodeBudgetTest {
     assertExhausted(budget, UUID.randomUUID());
   }
 
+  @Test
+  void giveBack_returnsTheLookupToTheRestaurantAndThePlatform() {
+    GeocodeBudget budget = budget(1, 1);
+    UUID tenant = UUID.randomUUID();
+    budget.spend(tenant);
+
+    budget.giveBack(tenant);
+
+    assertThatCode(() -> budget.spend(tenant)).doesNotThrowAnyException();
+  }
+
   private static void assertExhausted(GeocodeBudget budget, UUID tenant) {
     assertThatThrownBy(() -> budget.spend(tenant))
         .isInstanceOfSatisfying(
