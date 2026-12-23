@@ -2,6 +2,7 @@ package dev.manish.dishpatch.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -35,8 +36,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.PlatformTransactionManager;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AbandonedOrderSweepTest {
 
   private static final Instant NOW = Instant.parse("2027-03-15T16:00:00Z");
@@ -219,6 +224,28 @@ class AbandonedOrderSweepTest {
           .deferAbandonedCheck(
               skipped.id(), NOW, Duration.ofMinutes(5), AbandonedOrderSweep.MAX_DEFERRAL, false);
     }
+  }
+
+  @Test
+  void onlyAnOrderLeftAgain_warnsStaff_notOneSkippedDuringAnOutage(CapturedOutput output) {
+    PayableOrder skipped = due(location);
+    stored(skipped, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    when(stripe.retrieve(location, intentId(skipped)))
+        .thenThrow(new DomainException(PaymentErrorCode.PAYMENT_PROVIDER_FAILED, "down"));
+    when(orders.deferAbandonedCheck(any(), any(), any(), any(), eq(false)))
+        .thenReturn(AbandonedOrderSweep.WARN_AFTER_ATTEMPTS + 2);
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.SKIPPED, 1));
+    assertThat(output).doesNotContain("repeatedly left");
+
+    queue.clear();
+    PayableOrder left = due(location);
+    stored(left, PaymentStatus.SUCCEEDED);
+    when(orders.deferAbandonedCheck(any(), any(), any(), any(), eq(true)))
+        .thenReturn(AbandonedOrderSweep.WARN_AFTER_ATTEMPTS);
+
+    assertThat(sweep.sweep()).containsExactly(Map.entry(Outcome.LEFT, 1));
+    assertThat(output).contains("repeatedly left").contains(left.id().toString());
   }
 
   @Test

@@ -196,7 +196,9 @@ public class AbandonedOrderSweep {
           .log();
       return;
     }
-    if (attempts != null && attempts >= WARN_AFTER_ATTEMPTS) {
+    // A skip keeps the count it had, so only an order the sweep left again warns staff; an outage
+    // at the provider must not warn for every skipped order on every run.
+    if (backoff && attempts != null && attempts >= WARN_AFTER_ATTEMPTS) {
       LOG.atWarn()
           .setMessage("Abandoned order repeatedly left by the sweep; staff should look")
           .addKeyValue("orderId", order.id())

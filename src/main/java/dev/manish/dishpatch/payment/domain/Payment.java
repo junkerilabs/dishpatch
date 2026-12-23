@@ -27,6 +27,9 @@ public class Payment extends TenantOwnedEntity {
 
   static final int MAX_FLAG_REASON = 500;
 
+  /** Joins a dispute to the earlier reason it keeps after it. */
+  private static final String EARLIER = " Earlier: ";
+
   /** Why a cancelled attempt that Stripe later reports as succeeded is flagged. */
   public static final String SUCCEEDED_AFTER_CANCEL =
       """
@@ -347,8 +350,8 @@ public class Payment extends TenantOwnedEntity {
    */
   public boolean flag(String reason, Instant at) {
     requireReason(reason);
-    if (hasOpenFlag() || reason.equals(flagReason)) {
-      // Already open, or the same report staff already resolved: neither reopens (KAN-257).
+    if (hasOpenFlag() || reportedBefore(reason)) {
+      // Already open, or a report staff already resolved: neither reopens (KAN-257).
       return false;
     }
     this.flagReason = reason;
@@ -357,6 +360,18 @@ public class Payment extends TenantOwnedEntity {
     this.flagResolvedBy = null;
     this.flagResolution = null;
     return true;
+  }
+
+  /**
+   * Whether the reason is one of the reports the flag holds: the lead one, or one a dispute kept
+   * after it as "Earlier:". A report cut short to fit is not matched, so it can reopen the flag.
+   */
+  private boolean reportedBefore(String reason) {
+    if (flagReason == null) {
+      return false;
+    }
+    String reports = "%s%s%s".formatted(EARLIER, flagReason, EARLIER);
+    return reports.contains("%s%s%s".formatted(EARLIER, reason, EARLIER));
   }
 
   /**
@@ -392,7 +407,7 @@ public class Payment extends TenantOwnedEntity {
       return false;
     }
     requireReason(reason);
-    String combined = "%s Earlier: %s".formatted(reason, flagReason);
+    String combined = "%s%s%s".formatted(reason, EARLIER, flagReason);
     this.flagReason = combined.substring(0, Math.min(combined.length(), MAX_FLAG_REASON));
     this.flaggedAt = Objects.requireNonNull(at, "at");
     return true;
