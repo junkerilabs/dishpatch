@@ -1,2 +1,2 @@
-scenario,description,verdict,subtotal,tax_rate,service_fee,fulfillment,location_delivery_fee,tip,store_coupon_discount,expected_tax,expected_delivery_fee,expected_total,legacy_value,reason,decision,source
+scenario,description,verdict,subtotal,tax_rate,restaurant_fee,fulfillment,location_delivery_fee,tip,store_coupon_discount,expected_tax,expected_delivery_fee,expected_total,legacy_value,reason,decision,source
 quote-09,tax on what is left after the store's coupon (BR-017),fix,100.00,0.08,2.50,pickup,0.00,0.00,20.00,6.40,0.00,88.90,tax 8.00; total 90.50,a store coupon lowers the taxable amount,BR-017,test orderCalculation.service.test.ts 'applies points after the coupon' and services/OrderCalculationService.ts

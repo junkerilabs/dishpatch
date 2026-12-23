@@ -141,7 +141,7 @@ class CheckoutIT {
     assertThat(
             jdbc.sql(
                     """
-                    select subtotal, discount, tax, service_fee, tip, total, order_number,
+                    select subtotal, discount, tax, restaurant_fee, tip, total, order_number,
                            coupon_code, online_ordering_fee, dishpatch_fee, fee_payer
                     from orders where id = ?
                     """)
@@ -151,7 +151,7 @@ class CheckoutIT {
                         rs.getBigDecimal("subtotal").toPlainString(),
                         rs.getBigDecimal("discount").toPlainString(),
                         rs.getBigDecimal("tax").toPlainString(),
-                        rs.getBigDecimal("service_fee").toPlainString(),
+                        rs.getBigDecimal("restaurant_fee").toPlainString(),
                         rs.getBigDecimal("tip").toPlainString(),
                         rs.getBigDecimal("total").toPlainString(),
                         rs.getString("order_number"),

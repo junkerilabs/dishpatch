@@ -17049,7 +17049,7 @@
           "privacyPolicy" : {
             "type" : "string"
           },
-          "serviceFee" : {
+          "restaurantFee" : {
             "type" : "string"
           },
           "settings" : {
@@ -19263,7 +19263,7 @@
             "type" : "integer",
             "format" : "int32"
           },
-          "serviceFee" : {
+          "restaurantFee" : {
             "$ref" : "#/components/schemas/Money"
           },
           "slug" : {
@@ -20403,6 +20403,9 @@
       "OrderTotals" : {
         "type" : "object",
         "properties" : {
+          "creditCardSurcharge" : {
+            "type" : "string"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -20413,6 +20416,9 @@
             "type" : "string"
           },
           "refunded" : {
+            "type" : "string"
+          },
+          "restaurantFee" : {
             "type" : "string"
           },
           "serviceFee" : {
@@ -23036,11 +23042,11 @@
             "maxLength" : 100000,
             "minLength" : 0
           },
+          "restaurantFee" : {
+            "type" : "string"
+          },
           "sendOrderEmails" : {
             "type" : "boolean"
-          },
-          "serviceFee" : {
-            "type" : "string"
           },
           "socialLinks" : {
             "$ref" : "#/components/schemas/SocialLinksRequest"
@@ -23063,7 +23069,7 @@
             "$ref" : "#/components/schemas/TipsRequest"
           }
         },
-        "required" : [ "address", "deliveryFee", "minOrderAmount", "name", "paymentMethods", "phone", "serviceFee", "socialLinks", "taxRate", "timeZone", "tips" ]
+        "required" : [ "address", "deliveryFee", "minOrderAmount", "name", "paymentMethods", "phone", "restaurantFee", "socialLinks", "taxRate", "timeZone", "tips" ]
       },
       "UploadTicket" : {
         "type" : "object",

@@ -271,10 +271,22 @@ class CustomerReceiptTest {
   }
 
   @Test
+  void lines_feesThatAreZero_printNoLine() {
+    assertThat(text(pickup()))
+        .doesNotContain(" Delivery fee")
+        .doesNotContain(" Restaurant fee")
+        .doesNotContain(" Service fee")
+        .doesNotContain(" Credit card surcharge")
+        .contains(" Tax" + " ".repeat(35) + "$1.68");
+  }
+
+  @Test
   void lines_breakdownWithEveryFee_printsEachLineAndTheRefund() {
     assertThat(text(PrintableOrders.refunded()))
         .contains(" Delivery fee" + " ".repeat(26) + "$3.99")
-        .contains(" Service fee" + " ".repeat(27) + "$1.50")
+        .contains(" Restaurant fee" + " ".repeat(24) + "$1.50")
+        .contains(" Service fee" + " ".repeat(27) + "$1.00")
+        .contains(" Credit card surcharge" + " ".repeat(17) + "$0.35")
         .contains(" Discount" + " ".repeat(29) + "-$5.00")
         .contains(" Tip" + " ".repeat(35) + "$4.00")
         .contains(" REFUNDED" + " ".repeat(28) + "-$12.95");
