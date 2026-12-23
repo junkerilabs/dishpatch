@@ -34,7 +34,10 @@ public enum OrderErrorCode implements ErrorCode {
   DELIVERY_ADDRESS_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Delivery address is missing"),
 
   /** A guest's order without the guest's name, email and phone, or a customer's with them. */
-  GUEST_DETAILS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Guest details are not valid");
+  GUEST_DETAILS_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Guest details are not valid"),
+
+  /** A report range that ends before it starts or covers more than 366 days (KAN-212). */
+  REPORT_RANGE_INVALID(HttpStatus.BAD_REQUEST, "Invalid report range");
 
   private final HttpStatus status;
   private final String title;

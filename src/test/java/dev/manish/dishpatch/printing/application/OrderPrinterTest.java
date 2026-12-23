@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -22,6 +23,7 @@ import dev.manish.dishpatch.printing.domain.PrintOutcome;
 import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
+import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.shared.Money;
@@ -29,6 +31,7 @@ import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -36,12 +39,19 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class OrderPrinterTest {
+
+  private static final PasswordEncoder CODES = new BCryptPasswordEncoder(4);
 
   private static final Instant NOW = Instant.parse("2026-12-20T01:00:00Z");
   private static final UUID LOCATION = UUID.randomUUID();
@@ -57,11 +67,19 @@ class OrderPrinterTest {
   private final PrintJobs broker = mock(PrintJobs.class);
   private final OrderPrinter printer =
       new OrderPrinter(
-          orders, locations, settings, printers, jobs, brokers, Clock.fixed(NOW, ZoneOffset.UTC));
+          orders,
+          locations,
+          settings,
+          printers,
+          jobs,
+          brokers,
+          Clock.fixed(NOW, ZoneOffset.UTC),
+          mock(PlatformTransactionManager.class),
+          CODES);
   private final Printer kitchen =
-      new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN);
+      TestPrinters.claimed(new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN));
   private final Printer counter =
-      new Printer(LOCATION, "counter-1", "Counter", PrinterRole.RECEIPT);
+      TestPrinters.claimed(new Printer(LOCATION, "counter-1", "Counter", PrinterRole.RECEIPT));
   private TenantContext.Scope tenant;
 
   @BeforeEach
@@ -198,11 +216,58 @@ class OrderPrinterTest {
     verify(broker, never()).print(anyString(), any());
   }
 
+  @Test
+  void run_testPage_onUnclaimedPrinter_printsNothing() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+    UUID printerId = UUID.randomUUID();
+    Printer unclaimed = new Printer(LOCATION, "new-1", "New", PrinterRole.RECEIPT);
+    given(printers.findByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(unclaimed));
+
+    printer.run(PrintTask.test(LOCATION, printerId, STAFF));
+
+    verify(broker, never()).print(anyString(), any());
+  }
+
+  @Test
+  void run_claimCode_printsTheCodeThatClaimsThePrinter_andRecordsNoJob() {
+    ready(options(1, 1), List.of(), PrintOutcome.PRINTED);
+    UUID printerId = UUID.randomUUID();
+    Printer unclaimed = new Printer(LOCATION, "new-1", "New", PrinterRole.RECEIPT);
+    given(printers.lockByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(unclaimed));
+
+    printer.run(PrintTask.claimCode(LOCATION, printerId, STAFF));
+
+    verify(broker).print(eq("Prnnew-1"), any());
+    verify(printers).saveAndFlush(unclaimed);
+    verify(jobs, never()).save(any());
+    String printed = printedText();
+    assertThat(printed).doesNotContainIgnoringCase("Thai Garden");
+    Matcher code = Pattern.compile("\\b[0-9]{8}\\b").matcher(printed);
+    assertThat(code.find()).isTrue();
+    String printedCode = code.group();
+    assertThat(
+            unclaimed.claim(
+                hash -> CODES.matches(printedCode, hash), NOW.plus(Duration.ofMinutes(14))))
+        .isTrue();
+  }
+
+  @Test
+  void run_claimCode_onClaimedPrinter_printsNothing() {
+    ready(options(1, 1), List.of(counter), PrintOutcome.PRINTED);
+    UUID printerId = UUID.randomUUID();
+    given(printers.lockByIdAndLocationId(printerId, LOCATION)).willReturn(Optional.of(counter));
+
+    printer.run(PrintTask.claimCode(LOCATION, printerId, STAFF));
+
+    verify(broker, never()).print(anyString(), any());
+    verify(printers, never()).saveAndFlush(any());
+  }
+
   private void ready(PrintOptions options, List<Printer> available, PrintOutcome outcome) {
     given(brokers.forLocation(LOCATION)).willReturn(Optional.of(broker));
     given(locations.find(LOCATION)).willReturn(Optional.of(location("Suite 2")));
     given(settings.current(LOCATION)).willReturn(options);
-    given(printers.findAllByLocationId(LOCATION)).willReturn(available);
+    given(printers.findAllByLocationIdAndClaimedAtIsNotNull(LOCATION)).willReturn(available);
     given(orders.find(ORDER)).willReturn(Optional.of(order()));
     given(broker.print(anyString(), any())).willReturn(outcome);
   }

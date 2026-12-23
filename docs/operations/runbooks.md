@@ -108,13 +108,13 @@ then retire the old value.
 | MQTT accounts (`MQTT_WORKER_PASSWORD`, `MQTT_PRINTER_ACCOUNTS`) | Change the password in `.env`, restart the broker and the app; for a printer, set the same password on the printer | Printing pauses for the restart; jobs are retried |
 | SonarCloud token | [SonarCloud token renewal](sonarcloud-token.md) | None |
 
-Restaurants' own SMTP passwords and each location's Stripe secret key and webhook signing secret
-are stored encrypted with `SECRETS_KEYSET`, per location; there is no platform-wide Stripe key.
-To rotate a location's Stripe secret key, create a new secret key in that location's Stripe
-account, save it in the location's Stripe settings, then delete the old key in Stripe. For the
-webhook signing secret, roll it in Stripe with the old one kept active (Stripe allows up to seven
-days), save the new one in the location's Stripe settings, then let the old one expire. The app
-drops its cached Stripe client when a location's settings change.
+Restaurants' own SMTP passwords are stored encrypted with `SECRETS_KEYSET`, per tenant.
+Restaurants never give Dishpatch Stripe keys: every Stripe call uses the platform's key with the
+location's connected account (ADR 0019). To rotate `STRIPE_SECRET_KEY`, create a new secret key
+in Dishpatch's Stripe account, update `.env`, restart the app, then delete the old key in Stripe.
+For a webhook signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET`), roll it in
+Stripe with the old one kept active (Stripe allows up to seven days), update `.env`, restart the
+app, then let the old one expire.
 
 ## Printer or broker outage
 
@@ -151,25 +151,32 @@ shows ([environments](environments.md#printer-broker)).
 3. **Signed in.** `dc logs --tail 50 mosquitto` shows the CPU id as a new client, and a heartbeat
    arrives about every 30 seconds.
 4. **The app.** Add the printer to the location by its CPU id (`POST
-   /api/v1/locations/{locationId}/printers`), check that its status shows `"online":true`, and send
-   a test page (`POST .../printers/{printerId}/test-print`). The print job's outcome should be
-   `PRINTED`.
+   /api/v1/locations/{locationId}/printers`). The printer prints an eight-digit code; type it in
+   within 15 minutes (`POST .../printers/{printerId}/claim` with `{"code": "..."}`). Until then the
+   printer shows as unclaimed and gets no orders (KAN-269). If the page is lost, the code expired
+   or it was typed wrong five times, print a new one (`POST .../printers/{printerId}/claim-code`).
+   Once claimed, check that its status shows `"online":true`, and send a test page (`POST
+   .../printers/{printerId}/test-print`). The print job's outcome should be `PRINTED`.
+   A code that is refused looks the same whatever the reason, so if a correct code is refused,
+   check whether another restaurant has claimed the same CPU id (the audit log shows
+   `PRINTER_CLAIM_FAILED`).
 
 ## Stripe webhook failures and replays
 
-Each location's Stripe account sends its events to `https://<api-domain>/webhooks/stripe/<location id>`.
-The app checks the signature with that location's webhook signing secret, stores the event once,
-answers 200 straight away, and processes it in a background task (`payment-stripe-event`). A
-redelivered event is answered 200 again and never processed twice.
+Stripe sends events about each restaurant's connected account to
+`https://<api-domain>/webhooks/stripe/connect`, and events about Dishpatch's own account, such as
+application fees, to `https://<api-domain>/webhooks/stripe/platform`
+([Stripe Connect setup](stripe-connect.md#webhook-endpoints)). The app checks the signature with
+that endpoint's signing secret, finds the location whose connected account the event names, stores
+the event once, answers 200 straight away, and processes it in a background task
+(`payment-stripe-event`). A redelivered event is answered 200 again and never processed twice.
 
-1. **What Stripe sees.** In the location's Stripe Dashboard, open the webhook endpoint and its
-   Event deliveries tab: each failed delivery shows the status the app answered.
+1. **What Stripe sees.** In Dishpatch's Stripe Dashboard, open Developers > Webhooks, the endpoint
+   and its Event deliveries tab: each failed delivery shows the status the app answered.
 
    | Answer | Meaning | What to do |
    |---|---|---|
-   | 400 `WEBHOOK_SIGNATURE_INVALID` | Wrong signing secret, a body changed on the way, or a signature older than Stripe's five-minute tolerance | Compare the endpoint's secret with the location's saved one; check the reverse proxy passes the body unchanged; check the host's clock is synchronized (NTP) |
-   | 422 `PAYMENTS_NOT_CONFIGURED` | The location has no webhook signing secret saved | Save the endpoint's signing secret in the location's Stripe settings |
-   | 404 | No such location | Check the location id in the endpoint's URL |
+   | 400 `WEBHOOK_SIGNATURE_INVALID` | Wrong signing secret, a body changed on the way, or a signature older than Stripe's five-minute tolerance | Compare the endpoint's secret with `STRIPE_CONNECT_WEBHOOK_SECRET` or `STRIPE_WEBHOOK_SECRET`; check the reverse proxy passes the body unchanged; check the host's clock is synchronized (NTP) |
    | 413, timeout, connection error | The reverse proxy or the host refused or dropped it | Check the proxy's body limit (8 MB) and that the API domain is reachable |
    | 5xx | The app failed to store it | Incident triage; Stripe retries on its own |
 
@@ -191,6 +198,18 @@ redelivered event is answered 200 again and never processed twice.
    `payment-stripe-event` in [background task backlog](#background-task-backlog) and run the kept
    task again once the cause is fixed. Event types the app doesn't handle are marked `IGNORED`;
    that is expected.
+4. **Events for an unknown account.** A signed event that names no connected account a location
+   has is answered 200, kept aside and never processed:
+
+   ```sql
+   SELECT created_at, endpoint, account_id, event_type, external_event_id
+   FROM stripe_unrouted_events
+   ORDER BY created_at DESC;
+   ```
+
+   Usually the account was connected outside Dishpatch, or the location's account row is missing.
+   Once the account belongs to a location, resend the event from the Dashboard: it is then stored
+   under that location and processed.
 
 ## Background task backlog
 
@@ -224,6 +243,9 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_EMAIL_CONFIRM` | 10 per 15 minutes | `POST /api/v1/auth/email/confirm` |
 | `RATE_LIMIT_REPRINT` | 20 a minute | reprinting an order |
 | `RATE_LIMIT_TEST_PRINT` | 5 a minute | a printer's test page |
+| `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
+| `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
+| `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
 
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access

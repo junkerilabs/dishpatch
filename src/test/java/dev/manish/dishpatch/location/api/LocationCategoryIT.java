@@ -2,6 +2,7 @@ package dev.manish.dishpatch.location.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -9,13 +10,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.manish.dishpatch.identity.domain.OperatorRole;
+import dev.manish.dishpatch.location.application.LocationCategoryAssignments;
+import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TwoTenants;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,13 +63,15 @@ class LocationCategoryIT {
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private LocationCategoryAssignments assignments;
 
   private String operatorToken;
   private String marker;
 
   @BeforeEach
   void setUp() {
-    operatorToken = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR")).value();
+    operatorToken =
+        tokens.issueForOperator(UUID.randomUUID(), OperatorRole.ADMIN.tokenRoles()).value();
     marker = UUID.randomUUID().toString().substring(0, 8);
   }
 
@@ -125,6 +135,11 @@ class LocationCategoryIT {
     Collections.reverse(inUse);
 
     asOperator(put("%s/order".formatted(CATEGORIES)).content(order(inUse.subList(1, inUse.size()))))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("LOCATION_CATEGORY_ORDER_INVALID"));
+    List<String> duplicated = new ArrayList<>(inUse);
+    duplicated.set(1, duplicated.get(0));
+    asOperator(put("%s/order".formatted(CATEGORIES)).content(order(duplicated)))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("LOCATION_CATEGORY_ORDER_INVALID"));
     asOperator(put("%s/order".formatted(CATEGORIES)).content(order(inUse)))
@@ -203,6 +218,21 @@ class LocationCategoryIT {
                     .formatted(tenant.getId(), location))
                 .content(ids(many)))
         .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void assign_moreThanTenThroughTheService_isRefused() throws Exception {
+    Tenant tenant = tenant();
+    UUID location = UUID.fromString(location(tenant));
+    Set<UUID> many = new HashSet<>();
+    while (many.size() < 11) {
+      many.add(UUID.randomUUID());
+    }
+
+    assertThatThrownBy(() -> TwoTenants.as(tenant, () -> assignments.assign(location, many)))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            e -> assertThat(e.code()).isEqualTo(LocationErrorCode.LOCATION_CATEGORIES_INVALID));
   }
 
   @Test
