@@ -110,8 +110,20 @@ class EmailVerificationIT {
   void setUp() throws Exception {
     given(compromisedPasswords.check(anyString()))
         .willReturn(new CompromisedPasswordDecision(false));
-    SMTP.purgeEmailFromAllMailboxes();
     jdbc = JdbcClient.create(dataSource);
+    // An earlier test's email can still be on its way, such as the notice after a password reset;
+    // let it go out before the mailbox is emptied, so it can't land in this test.
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(20))
+        .until(
+            () ->
+                jdbc.sql(
+                        "select count(*) from scheduled_tasks where task_name like"
+                            + " 'identity-%-email'")
+                    .query(Long.class)
+                    .single(),
+            pending -> pending == 0);
+    SMTP.purgeEmailFromAllMailboxes();
     slug = "t-%s".formatted(UUID.randomUUID());
     tenantId = UUID.randomUUID();
     jdbc.sql("insert into tenants (id, slug, name) values (?, ?, ?)")
