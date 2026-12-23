@@ -68,13 +68,6 @@ jobs:
             echo "Pull request #${number} has moved on from this build's commit; skipping."
             exit 0
           fi
-          # The build ran the pull request's code, so its merge commit is checked against the one
-          # GitHub made: otherwise a pull request could have another, clean commit analysed in its
-          # place. After main moves, GitHub's merge commit changes and the next build matches again.
-          if [ "$(jq -r .merge_commit_sha <<< "$pr")" != "$merge_sha" ]; then
-            echo "Pull request #${number}'s merge commit is not the one this build compiled; skipping."
-            exit 0
-          fi
           # Branch names come from the pull request's author: only plain names are passed on.
           head_ref="$(jq -r .head.ref <<< "$pr")"
           base_ref="$(jq -r .base.ref <<< "$pr")"
@@ -94,6 +87,22 @@ jobs:
           ref: ${{ steps.pr.outputs.merge-sha }}
           fetch-depth: 0 # full history for SonarCloud new-code detection and blame
           persist-credentials: false
+
+      # The build ran the pull request's code, so the commit it compiled must merge exactly that
+      # code into the base branch: otherwise a pull request could have another, clean commit
+      # analysed in its place. Main may have moved since the build, so the commit is checked by
+      # its parents rather than against GitHub's newest merge commit, which would skip most
+      # analyses while main is busy and leave the required check missing.
+      - name: Check the build compiled this pull request merged into its base
+        if: steps.pr.outputs.number != ''
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BASE_REF: ${{ steps.pr.outputs.base-ref }}
+        run: |
+          [ "$(git rev-parse --verify --quiet 'HEAD^2')" = "$HEAD_SHA" ] || {
+            echo "::error::The build's commit does not merge this pull request's head"; exit 1; }
+          git merge-base --is-ancestor 'HEAD^1' "origin/${BASE_REF}" || {
+            echo "::error::The build's commit was not merged into ${BASE_REF}"; exit 1; }
 
       - name: Put main's scanner settings and the build's output in place
         if: steps.pr.outputs.number != ''
