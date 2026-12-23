@@ -4250,6 +4250,16 @@
             },
             "description" : "OK"
           },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location; checked before any address lookup"
+          },
           "422" : {
             "content" : {
               "application/problem+json" : {
@@ -4259,6 +4269,16 @@
               }
             },
             "description" : "Google found no place for the address"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Today's address-lookup budget is spent; send a point instead"
           },
           "500" : {
             "content" : {
