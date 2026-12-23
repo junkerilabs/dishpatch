@@ -2,7 +2,6 @@ package dev.manish.dishpatch.e2e;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
-import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -11,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.platform.domain.Tenant;
@@ -94,11 +94,17 @@ class DashboardRefundE2eIT extends ApiE2eTest {
         .untilAsserted(() -> assertThat(processed(paid)).isEqualTo(2));
     assertThat(refundCount(paid)).isEqualTo(1);
     assertThat(paymentStatus(paid)).isEqualTo("PARTIALLY_REFUNDED");
-    stripeApi.verify(
-        1,
-        postRequestedFor(urlPathEqualTo(FEE_REFUNDS))
-            .withHeader("Idempotency-Key", equalTo("refund-fee-" + refundId))
-            .withRequestBody(containing("amount=40")));
+    // The created and updated events can be processed at the same time, and both may ask Stripe
+    // before one of them saves the refund; the shared idempotency key makes Stripe return the fee
+    // once, and the refund's unique Stripe id keeps one row.
+    List<LoggedRequest> feeReturns =
+        stripeApi.findAll(postRequestedFor(urlPathEqualTo(FEE_REFUNDS)));
+    assertThat(feeReturns).isNotEmpty();
+    assertThat(feeReturns)
+        .allSatisfy(request -> {
+          assertThat(request.getHeader("Idempotency-Key")).isEqualTo("refund-fee-" + refundId);
+          assertThat(request.getBodyAsString()).contains("amount=40");
+        });
     assertThat(feeReturned(paid)).containsExactly(new BigDecimal("0.40"));
   }
 
