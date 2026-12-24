@@ -6,6 +6,7 @@ import dev.manish.dishpatch.location.api.LocationRequests.UpdateLocationRequest;
 import dev.manish.dishpatch.location.application.AdminLocation;
 import dev.manish.dishpatch.location.application.LocationCategoryAssignments;
 import dev.manish.dishpatch.location.application.LocationManagement;
+import dev.manish.dishpatch.location.application.LocationOverview;
 import dev.manish.dishpatch.location.domain.ArchivedLocation;
 import dev.manish.dishpatch.shared.tenancy.TenantDirectory;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -54,20 +55,23 @@ public class PlatformLocationController {
   private static final SortAllowlist SORTABLE = SortAllowlist.of("name");
 
   private final LocationManagement locations;
+  private final LocationOverview overview;
   private final LocationCategoryAssignments assignments;
   private final TenantDirectory tenants;
 
   PlatformLocationController(
       LocationManagement locations,
+      LocationOverview overview,
       LocationCategoryAssignments assignments,
       TenantDirectory tenants) {
     this.locations = locations;
+    this.overview = overview;
     this.assignments = assignments;
     this.tenants = tenants;
   }
 
   /**
-   * Lists a tenant's locations, archived ones left out.
+   * Lists a tenant's locations, archived ones left out, with their payouts and recent orders.
    *
    * @param tenantId the tenant
    * @param pageable the page; only {@code name} may be sorted on
@@ -75,14 +79,14 @@ public class PlatformLocationController {
    */
   @GetMapping
   @Operation(operationId = "listTenantLocations", summary = "List a tenant's locations")
-  public PagedModel<AdminLocationResponse> listTenantLocations(
+  public PagedModel<TenantLocationResponse> listTenantLocations(
       @PathVariable UUID tenantId,
       @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
     return tenants.within(
         tenantId,
         () ->
             new PagedModel<>(
-                locations.listAll(SORTABLE.apply(pageable)).map(AdminLocationResponse::of)));
+                overview.list(SORTABLE.apply(pageable)).map(TenantLocationResponse::of)));
   }
 
   /**

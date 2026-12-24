@@ -5,12 +5,9 @@ import dev.manish.dishpatch.platform.domain.TenantStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.ScrollPosition;
 import org.springframework.data.domain.Window;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves tenants. */
@@ -66,22 +63,4 @@ public interface TenantRepository extends Repository<Tenant, UUID> {
    * @return the page and the position to continue from
    */
   Window<Tenant> findFirst100ByStatusOrderById(TenantStatus status, ScrollPosition position);
-
-  /**
-   * Pages tenants for operators, optionally in one status or matching text in the name or slug.
-   *
-   * @param status only this status, or {@code null} for all
-   * @param pattern a {@code LIKE} pattern in lower case, or {@code null} for all
-   * @param pageable the page, with its order
-   * @return one page of tenants
-   */
-  @Query(
-      """
-      select t from Tenant t
-      where (:status is null or t.status = :status)
-        and (:pattern is null
-          or lower(t.name) like :pattern escape '\\'
-          or t.slug like :pattern escape '\\')
-      """)
-  Page<Tenant> search(TenantStatus status, String pattern, Pageable pageable);
 }

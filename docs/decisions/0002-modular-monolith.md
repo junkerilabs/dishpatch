@@ -66,6 +66,9 @@ on it is scoped by tenant like any other.
 | `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty`, `order`, `platform` |
 | `identity_operator_directory` (V567) | `identity` | `operator_id`, `name` | `platform` |
 | `identity_audit_log` (V567) | `identity` | every audit event of every tenant and of the platform, without the user agent | `platform` |
+| `location_directory` (V571) | `location` | `location_id`, `tenant_id`, `name`, `opened_at`, `plan_id`; open locations only | `platform` |
+| `payment_payout_directory` (V571) | `payment` | `location_id`, `tenant_id`, `payouts_on`, `since` | `platform`, `location` |
+| `order_counted_orders` (V571) | `order` | `tenant_id`, `location_id`, `placed_at` of the orders that reports count | `platform`, `location` |
 | `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
 
 The console's lists for platform operators span every restaurant, so `platform` reads these views
