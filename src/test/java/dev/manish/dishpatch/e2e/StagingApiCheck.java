@@ -142,8 +142,9 @@ class StagingApiCheck {
   }
 
   /**
-   * A customer signs up, orders and pays by test card at the rehearsal restaurant; staff accept and
-   * start the order, and the kitchen ticket prints on a printer connected over TLS.
+   * A customer signs up, orders and pays by test card at the rehearsal restaurant; the order is
+   * accepted automatically, staff start it, and the kitchen ticket prints on a printer connected
+   * over TLS.
    */
   @Test
   void customer_ordersAndPays_andTheKitchenTicketPrints() throws StripeException {
@@ -180,7 +181,7 @@ class StagingApiCheck {
         awaitPaid(customer, orderId);
 
         printer.heartbeat(HEALTHY_PRINTER_STATE);
-        move(owner, orderId, "CONFIRMED");
+        // The payment accepted the order (KAN-306), so staff only start it.
         move(owner, orderId, "PREPARING");
         awaitKitchenTicketPrinted(owner, location, orderId);
       } finally {

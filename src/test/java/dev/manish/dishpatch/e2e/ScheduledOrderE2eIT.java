@@ -219,8 +219,9 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
     assertThat(next.get("orders")).hasSize(1);
     assertThat(next.get("orders").get(0).get("id")).isEqualTo(noon.get("id"));
 
+    // The location accepted the order by itself when it was placed, so its version is already 1.
     String path = "/api/v1/orders/%s/requested-time".formatted(orderId);
-    patch(owner, path, Map.of("requestedTime", at(openDay, "15:00").toString()), 0)
+    patch(owner, path, Map.of("requestedTime", at(openDay, "15:00").toString()), 1)
         .expectStatus()
         .isEqualTo(422)
         .expectBody()
@@ -228,7 +229,7 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
         .isEqualTo("REQUESTED_TIME_NOT_AVAILABLE");
     JsonNode moved =
         json(
-            patch(owner, path, Map.of("requestedTime", at(openDay, "13:00").toString()), 0)
+            patch(owner, path, Map.of("requestedTime", at(openDay, "13:00").toString()), 1)
                 .expectStatus()
                 .isOk());
     assertThat(Instant.parse(moved.get("requestedTime").asString()))
@@ -244,13 +245,13 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
         .contains("moved your order", "Scheduled for %s".formatted(shown(at(openDay, "13:00"))));
 
     // Starting it sends it to the kitchen now: its ticket runs instead of waiting.
-    patch(owner, "/api/v1/orders/%s/status".formatted(orderId), Map.of("status", "PREPARING"), 1)
+    patch(owner, "/api/v1/orders/%s/status".formatted(orderId), Map.of("status", "PREPARING"), 2)
         .expectStatus()
         .isOk();
     await()
         .atMost(Duration.ofSeconds(30))
         .until(() -> plannedAt("auto:%s".formatted(orderId)).isEmpty());
-    patch(owner, path, Map.of("requestedTime", at(openDay, "13:30").toString()), 2)
+    patch(owner, path, Map.of("requestedTime", at(openDay, "13:30").toString()), 3)
         .expectStatus()
         .isEqualTo(422)
         .expectBody()

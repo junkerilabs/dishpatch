@@ -180,7 +180,7 @@ public interface LocationOrdering {
 
   /**
    * What the location adds to every order (its tax rate and restaurant fee), the prefix of its
-   * order numbers, and the ways it takes payment.
+   * order numbers, the ways it takes payment, and whether it accepts orders by itself.
    *
    * @param locationId the location
    * @return the charges
@@ -198,6 +198,7 @@ public interface LocationOrdering {
    * @param acceptsOnline whether customers may pay online
    * @param acceptsCashOnPickup whether customers may pay cash at the counter
    * @param acceptsCashOnDelivery whether customers may pay cash to the driver
+   * @param autoAcceptsOrders whether new orders are accepted without staff (KAN-306)
    */
   record Charges(
       BigDecimal taxRate,
@@ -205,5 +206,6 @@ public interface LocationOrdering {
       String orderPrefix,
       boolean acceptsOnline,
       boolean acceptsCashOnPickup,
-      boolean acceptsCashOnDelivery) {}
+      boolean acceptsCashOnDelivery,
+      boolean autoAcceptsOrders) {}
 }

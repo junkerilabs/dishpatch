@@ -18,6 +18,8 @@ import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
+import dev.manish.dishpatch.order.PayableOrders;
+import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
@@ -84,6 +86,7 @@ class OrderStatusesIT {
           .toList();
 
   @Autowired private OrderStatuses statuses;
+  @Autowired private PayableOrders payable;
   @Autowired private MenuCategoryRepository categories;
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
@@ -386,6 +389,104 @@ class OrderStatusesIT {
     assertThat(paid.getStatus()).isEqualTo(OrderStatus.CANCELLED);
     assertThat(paid.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
     assertThat(events.stream(OrderPaid.class)).isEmpty();
+  }
+
+  @Test
+  void autoAccept_paidOrder_isAcceptedOnceByTheSystem_whateverTheRepeats() {
+    UUID id = cardPickup("MS-5", true);
+
+    inOwner(() -> statuses.recordPaymentReceived(id));
+    inOwner(() -> statuses.recordPaymentReceived(id));
+
+    assertThat(status(id)).isEqualTo(OrderStatus.CONFIRMED);
+    assertThat(inOwner(() -> history.findByOrderIdOrderByChangedAtAscIdAsc(id, Limit.of(10))))
+        .singleElement()
+        .satisfies(change -> {
+          assertThat(change.getFromStatus()).contains(OrderStatus.PENDING);
+          assertThat(change.getToStatus()).isEqualTo(OrderStatus.CONFIRMED);
+          assertThat(change.getChangedBy()).isEmpty();
+          assertThat(change.getReason()).contains(OrderStatuses.ACCEPTED_AUTOMATICALLY);
+        });
+    assertThat(events.stream(OrderStatusChanged.class)).hasSize(1);
+  }
+
+  @Test
+  void autoAccept_leavesUnpaidOrders_andOrdersPlacedWithoutIt() {
+    UUID unpaid = cardPickup("MS-6", true);
+    UUID leftToStaff = cardPickup("MS-7", false);
+
+    inOwner(() -> {
+      statuses.acceptAutomatically(unpaid);
+      return statuses.recordPaymentReceived(leftToStaff);
+    });
+
+    assertThat(status(unpaid)).isEqualTo(OrderStatus.PENDING);
+    assertThat(status(leftToStaff)).isEqualTo(OrderStatus.PENDING);
+    assertThat(events.stream(OrderStatusChanged.class)).isEmpty();
+  }
+
+  @Test
+  void autoAccept_leavesAnOrderTheAbandonedOrderJobRecovered_goingStraightToPreparing() {
+    UUID id = cardPickup("MS-8", true);
+
+    // The job records the payment and starts the order in one transaction (KAN-108).
+    boolean started =
+        inOwner(() -> {
+          statuses.recordPaymentReceived(id);
+          return payable.startPreparingPaid(id, "recovered");
+        });
+
+    assertThat(started).isTrue();
+    assertThat(inOwner(() -> history.findByOrderIdOrderByChangedAtAscIdAsc(id, Limit.of(10))))
+        .singleElement()
+        .satisfies(change -> {
+          assertThat(change.getFromStatus()).contains(OrderStatus.PENDING);
+          assertThat(change.getToStatus()).isEqualTo(OrderStatus.PREPARING);
+        });
+  }
+
+  @Test
+  void autoAccept_neverOverwritesCancelMadeAtTheSameMoment() throws Exception {
+    UUID id = cardPickup("MS-9", true);
+    CountDownLatch cancelWritten = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+
+    final CompletableFuture<Order> cancel =
+        CompletableFuture.supplyAsync(() ->
+            inOwner(() -> {
+              Order order =
+                  statuses.changeByStaff(id, OrderStatus.CANCELLED, version(0), "", staff);
+              cancelWritten.countDown();
+              await(release);
+              return order;
+            }));
+    assertThat(cancelWritten.await(10, TimeUnit.SECONDS)).isTrue();
+    final CompletableFuture<Order> payment =
+        CompletableFuture.supplyAsync(() -> inOwner(() -> statuses.recordPaymentReceived(id)));
+    waitUntilBlocked();
+    release.countDown();
+
+    assertThat(cancel.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    assertThatThrownBy(() -> payment.get(10, TimeUnit.SECONDS))
+        .isInstanceOf(ExecutionException.class)
+        .hasCauseInstanceOf(OptimisticLockingFailureException.class);
+    // The provider's report is retried and finds the order cancelled.
+    inOwner(() -> statuses.recordPaymentReceived(id));
+    assertThat(status(id)).isEqualTo(OrderStatus.CANCELLED);
+  }
+
+  private OrderStatus status(UUID id) {
+    return inOwner(() -> orders.findById(id).orElseThrow().getStatus());
+  }
+
+  private UUID cardPickup(String number, boolean autoAccept) {
+    return inOwner(() -> {
+      NewOrder order =
+          OrderFixtures.customerPickupPaidOnline(locationId, customerId, menu.colaId(), number);
+      return orders
+          .save(Order.place(autoAccept ? OrderFixtures.autoAccepted(order) : order))
+          .getId();
+    });
   }
 
   private UUID cashDelivery(String number) {
