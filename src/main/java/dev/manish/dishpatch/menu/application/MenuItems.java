@@ -5,6 +5,7 @@ import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.MenuItemLocationOverride;
+import dev.manish.dishpatch.menu.domain.OfferedFor;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemLocationOverrideRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
@@ -214,6 +215,32 @@ public class MenuItems {
     } else {
       item.soldOutUntil(soldOutUntil);
     }
+    return save(item);
+  }
+
+  /**
+   * Chooses whether an item is for everyday orders, catering or both, and how many of it a catering
+   * order may ask for (KAN-302).
+   *
+   * @param staff the signed-in owner or manager
+   * @param itemId the item
+   * @param precondition the version the caller last read
+   * @param offeredFor the menus, or null to follow the item's category
+   * @param minQuantity the fewest in a catering order, or null for one
+   * @param maxQuantity the most in a catering order, or null for the overall limit
+   * @return the changed item
+   */
+  @Transactional
+  public MenuItem cater(
+      StaffMember staff,
+      UUID itemId,
+      IfMatch precondition,
+      OfferedFor offeredFor,
+      Integer minQuantity,
+      Integer maxQuantity) {
+    MenuItem item = editable(staff, itemId, precondition);
+    item.cater(offeredFor, minQuantity, maxQuantity);
+    access.auditCatering(staff, "menu_item", itemId);
     return save(item);
   }
 

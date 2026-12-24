@@ -1424,6 +1424,155 @@
         "tags" : [ "announcement-controller" ]
       }
     },
+    "/api/v1/admin/locations/{locationId}/catering-settings" : {
+      "get" : {
+        "operationId" : "getCateringSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CateringSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read what a location accepts as a catering order",
+        "tags" : [ "catering-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeCateringSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CateringSettingsRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CateringSettingsResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Turn catering on or off and choose its hours and limits",
+        "tags" : [ "catering-controller" ]
+      }
+    },
     "/api/v1/admin/locations/{locationId}/closure" : {
       "delete" : {
         "operationId" : "reopenLocation",
@@ -5222,6 +5371,64 @@
         "tags" : [ "cart-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/catering" : {
+      "get" : {
+        "operationId" : "getCatering",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CateringTerms"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location, or it is archived"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read whether a location caters, when, and its limits",
+        "tags" : [ "catering-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/catering-inquiries" : {
       "get" : {
         "operationId" : "listCateringInquiries",
@@ -5587,6 +5794,76 @@
         },
         "summary" : "Mark a catering inquiry new, contacted, won or lost",
         "tags" : [ "catering-inquiry-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/catering-menu" : {
+      "get" : {
+        "operationId" : "getCateringMenu",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PublicMenu"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "304" : {
+            "description" : "Not modified since the If-None-Match tag"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location, or it takes no catering orders"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's catering menu",
+        "tags" : [ "public-menu-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/contact-messages" : {
@@ -6282,6 +6559,15 @@
             "type" : "string",
             "format" : "date"
           }
+        }, {
+          "description" : "True for the times of a catering order",
+          "in" : "query",
+          "name" : "catering",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
         } ],
         "responses" : {
           "200" : {
@@ -6292,7 +6578,7 @@
                 }
               }
             },
-            "description" : "OK; no times when the location takes no scheduled orders that day"
+            "description" : "OK; no times when the location takes no scheduled orders that day, or no catering orders when those are asked for"
           },
           "400" : {
             "content" : {
@@ -6335,7 +6621,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "List the times a scheduled order can be placed for on one date",
+        "summary" : "List the times a scheduled or catering order can be placed for on one date",
         "tags" : [ "order-times-controller" ]
       }
     },
@@ -13126,6 +13412,81 @@
         "tags" : [ "menu-category-controller" ]
       }
     },
+    "/api/v1/menu/categories/{categoryId}/catering" : {
+      "put" : {
+        "description" : "An item that chose for itself keeps its own choice.",
+        "operationId" : "setMenuCategoryCatering",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "categoryId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CategoryCateringRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose whether a category's items are for everyday orders, catering or both",
+        "tags" : [ "menu-category-controller" ]
+      }
+    },
     "/api/v1/menu/categories/{categoryId}/restore" : {
       "post" : {
         "operationId" : "restoreMenuCategory",
@@ -13578,6 +13939,80 @@
           }
         },
         "summary" : "Mark an item available, hidden or sold out",
+        "tags" : [ "menu-item-controller" ]
+      }
+    },
+    "/api/v1/menu/items/{itemId}/catering" : {
+      "put" : {
+        "operationId" : "setMenuItemCatering",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "itemId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ItemCateringRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ItemResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose whether an item is for everyday orders, catering or both",
         "tags" : [ "menu-item-controller" ]
       }
     },
@@ -15353,6 +15788,78 @@
         "tags" : [ "guest-payment-controller" ]
       }
     },
+    "/api/v1/orders/upcoming" : {
+      "get" : {
+        "description" : "Orders for a later time that are pending or accepted. An order's ticket prints at its kitchenAt; move the order to PREPARING to send it to the kitchen now. An online order is listed once its payment arrives.",
+        "operationId" : "listUpcomingOrders",
+        "parameters" : [ {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most orders on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the scheduled orders the kitchen has not started, soonest first",
+        "tags" : [ "order-controller" ]
+      }
+    },
     "/api/v1/orders/{orderId}" : {
       "get" : {
         "operationId" : "getOrder",
@@ -15734,6 +16241,131 @@
         },
         "summary" : "Work out a refund without asking for it",
         "tags" : [ "refund-controller" ]
+      }
+    },
+    "/api/v1/orders/{orderId}/requested-time" : {
+      "patch" : {
+        "description" : "Possible until the kitchen starts the order. A ticket that already printed does not print again by itself; reprint it to show the new time.",
+        "operationId" : "changeOrderTime",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "orderId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OrderTimeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such order at a location the caller works at"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location paused online ordering, or takes no more catering orders that day"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The order is not scheduled, has started or is not paid yet, or the location does not offer that time"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Move a scheduled order to another time and email the customer",
+        "tags" : [ "order-controller" ]
       }
     },
     "/api/v1/orders/{orderId}/status" : {
@@ -22125,6 +22757,9 @@
       "CartCheckRequest" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "delivery" : {
             "$ref" : "#/components/schemas/CartDeliveryRequest"
           },
@@ -22223,7 +22858,7 @@
           "quantity" : {
             "type" : "integer",
             "format" : "int32",
-            "maximum" : 50,
+            "maximum" : 500,
             "minimum" : 1
           },
           "specialInstructions" : {
@@ -22300,6 +22935,16 @@
         },
         "required" : [ "categoryIds" ]
       },
+      "CategoryCateringRequest" : {
+        "type" : "object",
+        "properties" : {
+          "offeredFor" : {
+            "type" : "string",
+            "enum" : [ "EVERYDAY", "CATERING", "BOTH" ]
+          }
+        },
+        "required" : [ "offeredFor" ]
+      },
       "CategoryChanges" : {
         "type" : "object",
         "properties" : {
@@ -22363,6 +23008,10 @@
           "name" : {
             "type" : "string"
           },
+          "offeredFor" : {
+            "type" : "string",
+            "enum" : [ "EVERYDAY", "CATERING", "BOTH" ]
+          },
           "position" : {
             "type" : "integer",
             "format" : "int32"
@@ -22424,6 +23073,129 @@
           "time" : {
             "type" : "string",
             "example" : "2027-06-12T12:00:00"
+          },
+          "timeZone" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CateringSettingsRequest" : {
+        "type" : "object",
+        "properties" : {
+          "daysAhead" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 365,
+            "minimum" : 0
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "hours" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OpeningWindowRequest"
+            },
+            "maxItems" : 21,
+            "minItems" : 0
+          },
+          "maxOrderAmount" : {
+            "type" : "string"
+          },
+          "maxOrdersPerDay" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1
+          },
+          "minNoticeDays" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 60,
+            "minimum" : 0
+          },
+          "minOrderAmount" : {
+            "type" : "string"
+          },
+          "preparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1
+          }
+        },
+        "required" : [ "daysAhead", "enabled", "hours", "minNoticeDays", "minOrderAmount", "preparationMinutes" ]
+      },
+      "CateringSettingsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "daysAhead" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "hours" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OpeningWindow"
+            }
+          },
+          "maxOrderAmount" : {
+            "type" : "string"
+          },
+          "maxOrdersPerDay" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minNoticeDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minOrderAmount" : {
+            "type" : "string"
+          },
+          "preparationMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "timeZone" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CateringTerms" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "daysAhead" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "hours" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OpeningWindow"
+            }
+          },
+          "maxOrderAmount" : {
+            "type" : "string"
+          },
+          "minNoticeDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minOrderAmount" : {
+            "type" : "string"
           },
           "timeZone" : {
             "type" : "string"
@@ -23818,6 +24590,27 @@
         },
         "required" : [ "lineId" ]
       },
+      "ItemCateringRequest" : {
+        "type" : "object",
+        "properties" : {
+          "maxQuantity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 1
+          },
+          "minQuantity" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 1
+          },
+          "offeredFor" : {
+            "type" : "string",
+            "enum" : [ "EVERYDAY", "CATERING", "BOTH" ]
+          }
+        }
+      },
       "ItemPatch" : {
         "type" : "object",
         "properties" : {
@@ -23867,6 +24660,14 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "cateringMaxQuantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cateringMinQuantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "description" : {
             "type" : "string"
           },
@@ -23883,6 +24684,10 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "offeredFor" : {
+            "type" : "string",
+            "enum" : [ "EVERYDAY", "CATERING", "BOTH" ]
           },
           "position" : {
             "type" : "integer",
@@ -24995,6 +25800,13 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "cateringOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cateringSales" : {
+            "type" : "string"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -25147,7 +25959,7 @@
           "quantity" : {
             "type" : "integer",
             "format" : "int32",
-            "maximum" : 50,
+            "maximum" : 500,
             "minimum" : 1
           },
           "specialInstructions" : {
@@ -25176,6 +25988,9 @@
       "OrderResponse" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "customerId" : {
             "type" : "string",
             "format" : "uuid"
@@ -25261,6 +26076,9 @@
       "OrderSummaryResponse" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -25274,6 +26092,10 @@
           "id" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "kitchenAt" : {
+            "type" : "string",
+            "format" : "date-time"
           },
           "locationId" : {
             "type" : "string",
@@ -25302,6 +26124,17 @@
             "type" : "string"
           }
         }
+      },
+      "OrderTimeRequest" : {
+        "type" : "object",
+        "properties" : {
+          "requestedTime" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "One of the location's order times"
+          }
+        },
+        "required" : [ "requestedTime" ]
       },
       "OrderTimes" : {
         "type" : "object",
@@ -25917,6 +26750,9 @@
       "PlaceOrderRequest" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "couponCode" : {
             "type" : "string",
             "maxLength" : 50,
@@ -26576,6 +27412,14 @@
           },
           "imageUrl" : {
             "type" : "string"
+          },
+          "maxQuantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minQuantity" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "modifierGroupIds" : {
             "type" : "array",

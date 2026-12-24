@@ -11,6 +11,7 @@ import dev.manish.dishpatch.menu.domain.MenuItemLocationOverride;
 import dev.manish.dishpatch.menu.domain.ModifierChoice;
 import dev.manish.dishpatch.menu.domain.ModifierChoiceLocation;
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
+import dev.manish.dishpatch.menu.domain.OfferedFor;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemLocationOverrideRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
@@ -20,7 +21,6 @@ import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,23 +73,26 @@ class PublicMenuLoader {
             .collect(Collectors.toMap(MenuItemLocationOverride::getItemId, Function.identity()));
     Map<UUID, PublicModifierGroup> offered = modifierGroups(locationId);
 
-    Map<UUID, List<PublicItem>> byCategory = new HashMap<>();
-    for (MenuItem item : candidates) {
-      shown(item, own.get(item.getId()), offered, now)
-          .ifPresent(shown ->
-              byCategory.computeIfAbsent(item.getCategoryId(), id -> new ArrayList<>()).add(shown));
-    }
-    List<PublicCategory> shownCategories = new ArrayList<>();
+    Map<UUID, List<MenuItem>> byCategory =
+        candidates.stream().collect(Collectors.groupingBy(MenuItem::getCategoryId));
+    List<PublicCategory> everyday = new ArrayList<>();
+    List<PublicCategory> catering = new ArrayList<>();
     for (MenuCategory category : categories.findShownAt(locationId)) {
-      List<PublicItem> inCategory = byCategory.getOrDefault(category.getId(), List.of());
-      if (!inCategory.isEmpty()) {
-        shownCategories.add(
-            new PublicCategory(
-                category.getId(),
-                category.getName(),
-                category.getDescription().orElse(null),
-                inCategory));
+      List<PublicItem> forEveryday = new ArrayList<>();
+      List<PublicItem> forCatering = new ArrayList<>();
+      for (MenuItem item : byCategory.getOrDefault(category.getId(), List.of())) {
+        // An item follows its category unless it chose for itself (KAN-302).
+        OfferedFor menus = item.getOfferedFor().orElse(category.getOfferedFor());
+        MenuItemLocationOverride here = own.get(item.getId());
+        if (menus.everyday()) {
+          shown(item, here, offered, now, false).ifPresent(forEveryday::add);
+        }
+        if (menus.catering()) {
+          shown(item, here, offered, now, true).ifPresent(forCatering::add);
+        }
       }
+      show(everyday, category, forEveryday);
+      show(catering, category, forCatering);
     }
 
     // The menu reads the same until the next sold-out time passes; the last one that passed tells
@@ -114,7 +117,18 @@ class PublicMenuLoader {
         revisions,
         lastPassed,
         validUntil,
-        new PublicMenu(locationId, shownCategories, List.copyOf(offered.values())));
+        new PublicMenu(locationId, everyday, List.copyOf(offered.values())),
+        new PublicMenu(locationId, catering, List.copyOf(offered.values())));
+  }
+
+  /** Adds a category to a menu, unless none of its items are on that menu. */
+  private static void show(
+      List<PublicCategory> menu, MenuCategory category, List<PublicItem> items) {
+    if (!items.isEmpty()) {
+      menu.add(
+          new PublicCategory(
+              category.getId(), category.getName(), category.getDescription().orElse(null), items));
+    }
   }
 
   /** The active groups the location's items may offer, by name, with each choice's availability. */
@@ -161,7 +175,8 @@ class PublicMenuLoader {
       MenuItem item,
       MenuItemLocationOverride own,
       Map<UUID, PublicModifierGroup> offered,
-      Instant now) {
+      Instant now,
+      boolean catering) {
     boolean ownAvailability = own != null && own.getAvailability().isPresent();
     Availability availability =
         ownAvailability ? own.availabilityAt(now).orElseThrow() : item.availabilityAt(now);
@@ -181,7 +196,9 @@ class PublicMenuLoader {
             item.getImageUrl().orElse(null),
             availability == Availability.AVAILABLE,
             availability == Availability.SOLD_OUT ? soldOutUntil.orElse(null) : null,
-            item.getModifierGroupIds().stream().filter(offered::containsKey).toList()));
+            item.getModifierGroupIds().stream().filter(offered::containsKey).toList(),
+            catering ? item.getCateringMinQuantity().orElse(null) : null,
+            catering ? item.getCateringMaxQuantity().orElse(null) : null));
   }
 
   /**
@@ -190,9 +207,15 @@ class PublicMenuLoader {
    * @param revisions the menu revisions it was built at
    * @param lastPassed the latest sold-out time that had passed when it was built, or the epoch
    * @param validUntil the next sold-out time, when the menu stops reading as built
-   * @param menu the menu
+   * @param menu the everyday menu
+   * @param cateringMenu the catering menu, whether or not the location takes catering orders
    */
-  record Snapshot(Revisions revisions, Instant lastPassed, Instant validUntil, PublicMenu menu) {
+  record Snapshot(
+      Revisions revisions,
+      Instant lastPassed,
+      Instant validUntil,
+      PublicMenu menu,
+      PublicMenu cateringMenu) {
 
     /**
      * Whether the menu still reads as built.

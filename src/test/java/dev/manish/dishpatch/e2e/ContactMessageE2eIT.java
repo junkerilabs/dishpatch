@@ -63,8 +63,8 @@ class ContactMessageE2eIT extends ApiE2eTest {
     final String newest = sent(guest, location, second);
 
     assertThat(Mailbox.text(mailbox().await("Downtown received your message", email)))
-        .contains("Hi Ana,")
         .contains("+12175550100")
+        .doesNotContain("Ana")
         .doesNotContain("parking");
     MimeMessage notice = mailbox().await("New message at Downtown: Question", ownerEmail);
     assertThat(((InternetAddress) notice.getReplyTo()[0]).getAddress())

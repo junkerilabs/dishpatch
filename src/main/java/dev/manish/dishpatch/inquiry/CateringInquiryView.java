@@ -29,7 +29,14 @@ public record CateringInquiryView(
    * @param handover whether the food is collected or delivered
    * @param message what the guest wants, in their own words
    */
-  public record Event(Instant at, int guests, Handover handover, String message) {}
+  public record Event(Instant at, int guests, Handover handover, String message) {
+
+    /** Leaves the message out, which can hold personal data. */
+    @Override
+    public String toString() {
+      return "Event[at=%s, guests=%d, handover=%s]".formatted(at, guests, handover);
+    }
+  }
 
   /**
    * Who to get back to.

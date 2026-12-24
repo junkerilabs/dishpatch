@@ -61,13 +61,13 @@ class ContactMessageMailerTest {
   }
 
   @Test
-  void guest_isToldItArrived_withoutTheirMessage() {
+  void guest_isToldItArrived_withoutTheirNameOrMessage() {
     MailMessage sent = send(InquiryEmail.GUEST);
 
     assertThat(sent.to()).isEqualTo(GUEST);
     assertThat(sent.subject()).isEqualTo("Main Street received your message");
     assertThat(sent.template()).isEqualTo("contact-message");
-    assertThat(sent.variables()).containsOnlyKeys("name", "locationName", "locationPhone");
+    assertThat(sent.variables()).containsOnlyKeys("locationName", "locationPhone");
   }
 
   @Test

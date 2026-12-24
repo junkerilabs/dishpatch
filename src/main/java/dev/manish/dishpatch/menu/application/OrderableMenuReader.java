@@ -23,7 +23,15 @@ class OrderableMenuReader implements OrderableMenu {
 
   @Override
   public Map<UUID, Item> items(UUID locationId) {
-    PublicMenu menu = menus.read(locationId).menu();
+    return byId(menus.read(locationId).menu());
+  }
+
+  @Override
+  public Map<UUID, Item> cateringItems(UUID locationId) {
+    return byId(menus.readCatering(locationId).menu());
+  }
+
+  private static Map<UUID, Item> byId(PublicMenu menu) {
     Map<UUID, Group> groups = new LinkedHashMap<>();
     for (PublicMenu.PublicModifierGroup group : menu.modifierGroups()) {
       groups.put(
@@ -50,7 +58,9 @@ class OrderableMenuReader implements OrderableMenu {
                 item.name(),
                 item.price(),
                 item.available(),
-                item.modifierGroupIds().stream().map(groups::get).toList()));
+                item.modifierGroupIds().stream().map(groups::get).toList(),
+                item.minQuantity(),
+                item.maxQuantity()));
       }
     }
     return Map.copyOf(items);

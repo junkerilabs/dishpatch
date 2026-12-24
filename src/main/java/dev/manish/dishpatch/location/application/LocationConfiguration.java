@@ -101,11 +101,12 @@ class LocationConfiguration {
    * Public location reads with their open-now status.
    *
    * @param cache the cached copies
+   * @param catering when the locations cater
    * @return the use cases
    */
   @Bean
-  PublicLocations publicLocations(PublicLocationCache cache) {
-    return new PublicLocations(cache, CLOCK);
+  PublicLocations publicLocations(PublicLocationCache cache, CateringSchedule catering) {
+    return new PublicLocations(cache, catering, CLOCK);
   }
 
   /**

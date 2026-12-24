@@ -17,6 +17,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | --- | --- |
 | `GET /api/v1/locations`, `GET /api/v1/locations/{id}` | anyone |
 | `GET /api/v1/locations/{id}/announcements` | anyone |
+| `GET /api/v1/locations/{id}/order-times`, `/catering`, `/catering-menu` | anyone |
 | `POST /api/v1/locations/{id}/delivery-check` | anyone, rate limited |
 | Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
@@ -44,6 +45,9 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
 | Location hours, special hours, closure, geocode, maps config | no | yes | yes |
 | Location delivery zones and announcements | no | yes | yes |
+| `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
+| `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
+| `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |

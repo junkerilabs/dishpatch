@@ -82,6 +82,7 @@ class CateringInquiryE2eIT extends ApiE2eTest {
         .contains("120 guests")
         .contains("12:00 PM")
         .contains("Nothing is booked yet")
+        .doesNotContain("Ana")
         .doesNotContain("taco bar");
     assertThat(Mailbox.text(mailbox().await("New catering request at Downtown", inbox)))
         .contains("A taco bar, please.")

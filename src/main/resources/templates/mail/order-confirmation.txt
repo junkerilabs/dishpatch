@@ -4,7 +4,7 @@ Thanks for your order. [(${locationName})] has it, and we will let you know when
 
 Order [(${orderNumber})]
 Placed [(${placedAt})]
-[(${delivery} ? 'Delivery' : 'Pickup')][# th:if="${!#strings.isEmpty(requestedTime)}"] on [(${requestedTime})][/]
+[(${catering} ? (${delivery} ? 'Catering delivery' : 'Catering pickup') : (${delivery} ? 'Delivery' : 'Pickup'))][# th:if="${!#strings.isEmpty(requestedTime)}"] on [(${requestedTime})][/]
 
 [# th:each="line : ${lines}"][(${line['quantity']})] x [(${line['name']})]  [(${line['total']})]
 [# th:each="choice : ${line['choices']}"]  [(${choice})]

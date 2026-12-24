@@ -23,7 +23,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,12 +33,14 @@ import org.springframework.web.bind.annotation.RestController;
  * reusing it, so a sold-out item shows at once.
  */
 @RestController
-@RequestMapping(PublicMenuController.PATH)
 @PermitAll
 public class PublicMenuController {
 
   /** Where a location's menu lives. */
   static final String PATH = "/api/v1/locations/{locationId}/menu";
+
+  /** Where its catering menu lives. */
+  private static final String CATERING_PATH = "/api/v1/locations/{locationId}/catering-menu";
 
   /** The header that names the tenant (ADR 0012); responses differ by it. */
   private static final String TENANT_HEADER = "X-Tenant";
@@ -64,7 +65,7 @@ public class PublicMenuController {
    * @param locationId the location
    * @return the menu, or 304 when it matches {@code If-None-Match}
    */
-  @GetMapping
+  @GetMapping(PATH)
   @Operation(operationId = "getLocationMenu", summary = "Read a location's menu")
   @ApiResponse(
       responseCode = "200",
@@ -82,8 +83,39 @@ public class PublicMenuController {
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<PublicMenu> getMenu(@PathVariable UUID locationId) {
-    TaggedMenu menu = menus.read(locationId);
-    // Spring answers 304 itself when the tag matches If-None-Match.
+    return tagged(menus.read(locationId));
+  }
+
+  /**
+   * Reads the menu a location's catering orders are placed from (KAN-302): the items it caters,
+   * with the fewest and most of each. Everyday-only items are left out.
+   *
+   * @param locationId the location
+   * @return the menu, or 304 when it matches {@code If-None-Match}
+   */
+  @GetMapping(CATERING_PATH)
+  @Operation(operationId = "getCateringMenu", summary = "Read a location's catering menu")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "Send it back in If-None-Match"))
+  @ApiResponse(
+      responseCode = "304",
+      description = "Not modified since the If-None-Match tag",
+      content = @Content)
+  @ApiResponse(
+      responseCode = "404",
+      description = "No such location, or it takes no catering orders",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<PublicMenu> getCateringMenu(@PathVariable UUID locationId) {
+    return tagged(menus.readCatering(locationId));
+  }
+
+  /** Spring answers 304 itself when the tag matches If-None-Match. */
+  private static ResponseEntity<PublicMenu> tagged(TaggedMenu menu) {
     return ResponseEntity.ok()
         .eTag(new ETag(menu.tag(), false).formattedTag())
         .cacheControl(REVALIDATE)
@@ -98,7 +130,7 @@ public class PublicMenuController {
    * @param q the words typed; each matches the start of a word
    * @return the matching items, best first
    */
-  @GetMapping("/items")
+  @GetMapping(PATH + "/items")
   @Operation(
       operationId = "searchLocationMenu",
       summary = "Search a location's menu items by name and tag")

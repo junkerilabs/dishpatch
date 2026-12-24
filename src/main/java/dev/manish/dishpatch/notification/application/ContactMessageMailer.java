@@ -64,15 +64,13 @@ public class ContactMessageMailer {
         .ifPresent(mailer::send);
   }
 
+  /** Leaves the sender's name and message out: anyone can type any address into the form. */
   private MailMessage confirmation(ContactMessageView message, LocationProfile at) {
     return new MailMessage(
         message.sender().email(),
         "%s received your message".formatted(at.name()),
         "contact-message",
-        Map.of(
-            "name", message.sender().name(),
-            "locationName", at.name(),
-            "locationPhone", at.phone()),
+        Map.of("locationName", at.name(), "locationPhone", at.phone()),
         settings.forLocation(at.id()).replyTo().orElse(null));
   }
 

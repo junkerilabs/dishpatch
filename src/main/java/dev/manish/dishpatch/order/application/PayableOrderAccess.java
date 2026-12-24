@@ -17,6 +17,7 @@ import dev.manish.dishpatch.pricing.PriceBreakdown;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Currency;
@@ -36,6 +37,7 @@ class PayableOrderAccess implements PayableOrders {
   private final OrderRepository orders;
   private final OrderStatuses statuses;
   private final OrderStatusChangeRepository history;
+  private final Clock clock;
 
   /**
    * Creates the adapter.
@@ -43,12 +45,17 @@ class PayableOrderAccess implements PayableOrders {
    * @param orders reads orders
    * @param statuses records payments
    * @param history reads who cancelled an order
+   * @param clock tells whether a later order's kitchen time has come
    */
   PayableOrderAccess(
-      OrderRepository orders, OrderStatuses statuses, OrderStatusChangeRepository history) {
+      OrderRepository orders,
+      OrderStatuses statuses,
+      OrderStatusChangeRepository history,
+      Clock clock) {
     this.orders = orders;
     this.statuses = statuses;
     this.history = history;
+    this.clock = clock;
   }
 
   @Override
@@ -129,7 +136,8 @@ class PayableOrderAccess implements PayableOrders {
         || order.getPaymentStatus() != PaymentStatus.PAID) {
       return false;
     }
-    statuses.changeBySystem(orderId, OrderStatus.PREPARING, reason);
+    boolean waits = order.getKitchenAt().filter(clock.instant()::isBefore).isPresent();
+    statuses.changeBySystem(orderId, waits ? OrderStatus.CONFIRMED : OrderStatus.PREPARING, reason);
     return true;
   }
 
