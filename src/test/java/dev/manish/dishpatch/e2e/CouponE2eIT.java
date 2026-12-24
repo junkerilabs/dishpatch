@@ -134,6 +134,23 @@ class CouponE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void list_staysInCodeOrder_whateverSortIsAskedFor() {
+    ApiSession owner = signedIn(newTenant(), Role.OWNER);
+    create(owner, coupon("ZEST", Map.of()));
+    create(owner, coupon("APPLE", Map.of()));
+
+    for (String sort : List.of("code,desc", "nonsense", "scopes.targetId", "id nulls first")) {
+      owner
+          .get("%s?sort=%s".formatted(COUPONS, sort))
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.content[0].code")
+          .isEqualTo("APPLE");
+    }
+  }
+
+  @Test
   void manager_cannotManageCoupons() {
     Tenant tenant = newTenant();
     ApiSession manager = signedIn(tenant, Role.MANAGER);
