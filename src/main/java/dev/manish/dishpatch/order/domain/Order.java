@@ -155,6 +155,9 @@ public class Order extends TenantOwnedEntity {
 
   @Embedded private DeliveryAddress deliveryAddress;
 
+  @Column(nullable = false, updatable = false)
+  private boolean autoAccept;
+
   @Column(nullable = false)
   private Instant placedAt;
 
@@ -222,6 +225,7 @@ public class Order extends TenantOwnedEntity {
         });
     this.specialInstructions =
         order.specialInstructions().isBlank() ? null : order.specialInstructions();
+    this.autoAccept = order.autoAccept();
     this.placedAt = order.placedAt();
   }
 
@@ -587,6 +591,19 @@ public class Order extends TenantOwnedEntity {
     OrderStatus from = status;
     status = to;
     return from;
+  }
+
+  /**
+   * Whether the order is to be accepted now without staff (KAN-306): its location accepted orders
+   * automatically when it was placed, nothing moved it since, and a card order's payment arrived
+   * (BR-023).
+   *
+   * @return true when the system accepts it
+   */
+  public boolean isDueForAutoAccept() {
+    return autoAccept
+        && status == OrderStatus.PENDING
+        && (paymentMethod != PaymentMethod.ONLINE || paymentStatus == PaymentStatus.PAID);
   }
 
   /**

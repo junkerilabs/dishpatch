@@ -144,6 +144,32 @@ class LocationManagementIT {
   }
 
   @Test
+  void update_autoAcceptOrders_startsOn_changesWithTheRest_andStaysWhenLeftOut() throws Exception {
+    String id = create("main");
+    String path = "%s/%s".formatted(ADMIN, id);
+    asManagerOf(id, get(path)).andExpect(jsonPath("$.autoAcceptOrders").value(true));
+
+    asManagerOf(
+            id,
+            put(path)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(
+                    details()
+                        .replace(
+                            "\"sendOrderEmails\": true",
+                            "\"sendOrderEmails\": true, \"autoAcceptOrders\": false")))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
+        .andExpect(jsonPath("$.autoAcceptOrders").value(false));
+    asManagerOf(id, put(path).header(HttpHeaders.IF_MATCH, "\"1\"").content(details()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.autoAcceptOrders").value(false));
+    assertThat(auditActions(id))
+        .containsExactly("LOCATION_CREATED", "LOCATION_UPDATED", "LOCATION_UPDATED");
+  }
+
+  @Test
   void update_staleOrMissingIfMatch_isRefused() throws Exception {
     String id = create("main");
 

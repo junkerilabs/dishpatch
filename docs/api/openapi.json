@@ -17939,6 +17939,9 @@
           "address" : {
             "$ref" : "#/components/schemas/Address"
           },
+          "autoAcceptOrders" : {
+            "type" : "boolean"
+          },
           "closedUntil" : {
             "type" : "string",
             "format" : "date-time"
@@ -24102,6 +24105,10 @@
           },
           "address" : {
             "$ref" : "#/components/schemas/AddressRequest"
+          },
+          "autoAcceptOrders" : {
+            "type" : "boolean",
+            "description" : "Accept new orders without staff, card orders once paid. Left out, the current choice stays."
           },
           "deliveryFee" : {
             "type" : "string"
