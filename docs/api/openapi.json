@@ -917,6 +917,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -986,6 +989,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4531,6 +4537,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11200,6 +11209,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11726,6 +11738,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
