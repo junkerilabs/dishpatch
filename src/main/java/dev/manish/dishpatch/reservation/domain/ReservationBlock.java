@@ -51,6 +51,16 @@ public class ReservationBlock extends TenantOwnedEntity {
   }
 
   /**
+   * Whether the block covers any part of a party's stay.
+   *
+   * @param stay the stay
+   * @return true when the party would be there during the block
+   */
+  public boolean touches(Stay stay) {
+    return startsAt.isBefore(stay.to()) && endsAt.isAfter(stay.from());
+  }
+
+  /**
    * The first moment blocked.
    *
    * @return the moment

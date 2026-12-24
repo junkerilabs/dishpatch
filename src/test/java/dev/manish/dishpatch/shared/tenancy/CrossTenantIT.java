@@ -122,6 +122,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/reservation-settings"),
         new CrossTenantCase(
+            "reservation options of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/reservation-options"),
+        new CrossTenantCase(
             "blocked reservation times of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/reservation-blocks"),

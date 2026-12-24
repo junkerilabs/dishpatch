@@ -275,6 +275,14 @@ class AuthorizationMatrixIT {
        "maxPartySize": 8, "guestLimit": 40, "minNoticeMinutes": 60, "maxDaysAhead": 14}
       """;
 
+  /** A guest's booking that passes validation. */
+  private static final String RESERVATION =
+      """
+      {"startsAt": "2099-12-25T18:00:00Z", "partySize": 4, "name": "Ana",
+       "email": "%s", "phone": "+12175550123"}
+      """
+          .formatted(TestData.email());
+
   /** Time to block for reservations that passes validation. */
   private static final String RESERVATION_BLOCK =
       json("from", "2099-01-01T00:00:00", "to", "2099-01-02T00:00:00");
@@ -694,6 +702,20 @@ class AuthorizationMatrixIT {
               RESERVATION_SETTINGS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/reservation-blocks", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/reservation-options", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservation-times",
+              PUBLIC,
+              "?date=2099-12-25&partySize=4"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/reservations",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
+              RESERVATION),
+          new Endpoint(HttpMethod.GET, "/api/v1/reservations/links/{token}", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/reservations/links/{token}/cancellation", PUBLIC),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/reservation-blocks",

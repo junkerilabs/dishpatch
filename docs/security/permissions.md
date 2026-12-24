@@ -31,7 +31,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 
 A new customer gets a link to confirm their email at sign-up (KAN-241). Until they confirm it and
 sign in again (or refresh), the access token's `email_verified` claim is false and placing an order,
-saved addresses and loyalty answer 403 with `EMAIL_NOT_VERIFIED`. Signing up with a taken address
+booking a table, saved addresses and loyalty answer 403 with `EMAIL_NOT_VERIFIED`. Signing up with a taken address
 answers the same as a new one and emails only the address's owner. An unconfirmed customer account
 is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyalty record names it.
 
