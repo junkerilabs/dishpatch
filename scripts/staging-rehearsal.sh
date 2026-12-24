@@ -352,6 +352,8 @@ operator_sign_in() {
   next="$(field nextStep)"
   if [ "$next" = SET_UP_AUTHENTICATOR ]; then
     expect 200 "Authenticator set-up" POST /api/v1/platform/auth/totp/enrolment
+    # Starting the set-up spends the password step's token and answers with the one to confirm it.
+    use_token "$(field accessToken)"
     {
       echo "Add this account to the authenticator app (scan the link or type the secret):"
       echo "  $(field otpauthUri)"
