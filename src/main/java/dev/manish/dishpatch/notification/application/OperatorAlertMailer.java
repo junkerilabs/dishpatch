@@ -3,8 +3,8 @@ package dev.manish.dishpatch.notification.application;
 import dev.manish.dishpatch.identity.OperatorAlertMail;
 import dev.manish.dishpatch.identity.OperatorInvitationMail;
 import dev.manish.dishpatch.identity.OperatorSecurityAlertMail;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -25,14 +25,17 @@ public class OperatorAlertMailer implements OperatorAlertMail {
           .withZone(ZoneOffset.UTC);
 
   private final Mailer mailer;
+  private final Clock clock;
 
   /**
    * Creates the alert mailer.
    *
    * @param mailer renders and sends the messages
+   * @param clock the time a link's remaining hours are counted from
    */
-  public OperatorAlertMailer(Mailer mailer) {
+  public OperatorAlertMailer(Mailer mailer, Clock clock) {
     this.mailer = mailer;
+    this.clock = clock;
   }
 
   @Override
@@ -53,7 +56,10 @@ public class OperatorAlertMailer implements OperatorAlertMail {
 
   @Override
   public void sendInvitation(OperatorInvitationMail mail) {
-    long hours = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toHours());
+    // Rounded, because the email goes out moments after the link was made for a whole number of
+    // hours.
+    long minutes = Duration.between(clock.instant(), mail.expiresAt()).toMinutes();
+    long hours = Math.max(1, Math.round(minutes / 60.0));
     mailer.send(
         new MailMessage(
             mail.to(),

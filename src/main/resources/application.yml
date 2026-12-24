@@ -243,7 +243,8 @@ dishpatch:
     operator-invitations:
       # The console page where a new platform operator chooses a password (KAN-321); the email links
       # to it with ?token=... and the page sends the token to POST /api/v1/platform/auth/invitation.
-      url: ${OPERATOR_INVITATION_URL:http://localhost:3000/accept-invite}
+      # Unset or empty, nobody can be invited.
+      url: ${OPERATOR_INVITATION_URL:}
       # How long the link works (1h to 7d).
       token-time-to-live: ${OPERATOR_INVITATION_TTL:24h}
     email-verification:

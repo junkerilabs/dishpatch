@@ -119,7 +119,9 @@ class OperatorInvitationIT {
         .andExpect(jsonPath("$.authenticatorSetUp").value(false))
         .andExpect(jsonPath("$.password").doesNotExist())
         .andExpect(header().string("Location", "%s/%s".formatted(OPERATORS, invited().getId())));
-    String token = emailedToken();
+    String mail = Mailbox.text(mailbox.await(SUBJECT, email));
+    assertThat(mail).contains("expires in 24 hours");
+    String token = Mailbox.find(LINK_TOKEN, mail);
     assertThat(storedTokenHash()).hasSize(64).isNotEqualTo(token);
 
     accept(token, password).andExpect(status().isNoContent());
@@ -187,6 +189,9 @@ class OperatorInvitationIT {
         .andExpect(status().isNoContent());
 
     acceptIsRefused(token);
+    resend(invited().getId(), Duration.ZERO)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INVITATION_NOT_PENDING"));
   }
 
   @Test

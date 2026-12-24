@@ -24,4 +24,14 @@ import org.springframework.validation.annotation.Validated;
 public record OperatorInvitationProperties(
     @Nullable URI url,
     @NotNull @DurationMin(hours = 1) @DurationMax(days = 7) @DefaultValue("24h")
-        Duration tokenTimeToLive) {}
+        Duration tokenTimeToLive) {
+
+  /**
+   * Whether there is a page to link to. An empty setting binds as an empty address, not as none.
+   *
+   * @return true once a full address is set
+   */
+  boolean hasPage() {
+    return url != null && url.isAbsolute();
+  }
+}

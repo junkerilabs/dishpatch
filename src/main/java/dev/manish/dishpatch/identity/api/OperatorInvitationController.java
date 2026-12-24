@@ -77,7 +77,9 @@ public class OperatorInvitationController {
         invitations.invite(operatorId(token), request.email(), request.name(), request.role());
     return ResponseEntity.created(
             URI.create("%s/%s".formatted(OperatorController.PATH, operator.getId())))
-        .body(OperatorResponse.of(new OperatorProfile(operator, null, false, false)));
+        .body(
+            OperatorResponse.of(
+                new OperatorProfile(operator, operator.getCreatedAt(), false, false)));
   }
 
   /**

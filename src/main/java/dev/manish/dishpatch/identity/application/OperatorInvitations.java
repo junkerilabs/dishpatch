@@ -122,7 +122,7 @@ public class OperatorInvitations {
    * @param actorId the administrator resending it
    * @param operatorId the invited operator
    * @throws DomainException with {@code NOT_FOUND} for an unknown operator, or {@code
-   *     INVITATION_NOT_PENDING} once they chose a password
+   *     INVITATION_NOT_PENDING} once they chose a password or while they are disabled
    */
   public void resend(UUID actorId, UUID operatorId) {
     requireAllowed(actorId);
@@ -132,6 +132,11 @@ public class OperatorInvitations {
               .findById(operatorId)
               .orElseThrow(
                   () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such operator."));
+      if (invited.getStatus() != UserStatus.ACTIVE) {
+        throw new DomainException(
+            IdentityErrorCode.INVITATION_NOT_PENDING,
+            "The operator is disabled. Enable them before sending another link.");
+      }
       if (invited.getInvitedAt().isEmpty()) {
         throw new DomainException(
             IdentityErrorCode.INVITATION_NOT_PENDING, "The operator already chose a password");
@@ -170,7 +175,7 @@ public class OperatorInvitations {
 
   private void requireAllowed(UUID actorId) {
     lifecycle.requireActiveActor(actorId);
-    if (properties.url() == null) {
+    if (!properties.hasPage()) {
       throw new DomainException(
           IdentityErrorCode.OPERATOR_INVITATIONS_NOT_CONFIGURED,
           "Set OPERATOR_INVITATION_URL on the server to the console's page first.");

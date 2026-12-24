@@ -9,7 +9,8 @@ import java.util.UUID;
  * an operator is signed in, so they name the operator themselves.
  *
  * @param event what happened
- * @param operatorId the operator, or {@code null} when the email matched none
+ * @param operatorId the operator who did it, or {@code null} when the email matched none; an
+ *     account they did it to is the event's target
  */
 public record OperatorAuditEvent(AuditEvent event, UUID operatorId) {
 
@@ -27,7 +28,7 @@ public record OperatorAuditEvent(AuditEvent event, UUID operatorId) {
    * Something one operator did to an operator account.
    *
    * @param action what happened, in upper snake case
-   * @param actorId who did it
+   * @param actorId who did it, and so the operator the entry is kept under
    * @param operatorId whose account
    * @return the event
    */
