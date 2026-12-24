@@ -317,12 +317,13 @@ class CateringOrderE2eIT extends ApiE2eTest {
         .single();
   }
 
+  /** Moves a paid order, which the location accepted by itself, so its version is 1. */
   private ResponseSpec move(String orderId, Instant requested) {
     return owner.send(
         HttpMethod.PATCH,
         "/api/v1/orders/%s/requested-time".formatted(orderId),
         Map.of("requestedTime", requested.toString()),
-        headers -> headers.setIfMatch("\"0\""));
+        headers -> headers.setIfMatch("\"1\""));
   }
 
   private void refused(Map<String, Object> order, int status, String code) {
