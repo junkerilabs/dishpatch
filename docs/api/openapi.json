@@ -4789,6 +4789,113 @@
         "tags" : [ "public-menu-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/order-quotes" : {
+      "post" : {
+        "description" : "Takes the body that placing the order takes, and answers with every part of the price. Guest details may be left out. Nothing is saved, and no coupon use, reward or points are spent.",
+        "operationId" : "quoteOrder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PlaceOrderRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderQuoteResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The restaurant has no such location"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location is not taking orders, or an item or choice is sold out"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The cart, coupon, reward, points or payment method would be refused; the problem's code says why"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Show an order's full price before it is placed",
+        "tags" : [ "order-quote-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/orders" : {
       "post" : {
         "operationId" : "placeOrder",
@@ -21656,6 +21763,42 @@
           }
         }
       },
+      "OrderQuoteResponse" : {
+        "type" : "object",
+        "properties" : {
+          "creditCardSurcharge" : {
+            "$ref" : "#/components/schemas/QuotedSurcharge"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "deliveryFee" : {
+            "type" : "string"
+          },
+          "discount" : {
+            "type" : "string"
+          },
+          "restaurantFee" : {
+            "type" : "string"
+          },
+          "serviceFee" : {
+            "type" : "string"
+          },
+          "subtotal" : {
+            "type" : "string"
+          },
+          "tax" : {
+            "type" : "string"
+          },
+          "tip" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "string",
+            "description" : "What the customer pays, before any credit card surcharge"
+          }
+        }
+      },
       "OrderResponse" : {
         "type" : "object",
         "properties" : {
@@ -23007,6 +23150,22 @@
           },
           "taxShare" : {
             "type" : "string"
+          }
+        }
+      },
+      "QuotedSurcharge" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "type" : "string",
+            "description" : "What a credit card pays on top of the total"
+          },
+          "disclosure" : {
+            "type" : "string"
+          },
+          "rate" : {
+            "type" : "string",
+            "description" : "The rate a credit card pays, such as 0.029 for 2.9%"
           }
         }
       },
