@@ -465,6 +465,8 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/auth/totp/recovery",
               OPERATOR_SECOND_STEP,
               json("code", TestData.hex(10))),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/audit-events", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/audit-events/export", STEPPED_UP_ADMINS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators", ADMIN_OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators/me", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators/{operatorId}", ADMIN_OPERATORS),
@@ -531,11 +533,17 @@ class AuthorizationMatrixIT {
               ADMIN_OPERATORS,
               json("name", "Matrix Bistro")),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/suspend", STEPPED_UP_ADMINS),
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/suspend",
+              STEPPED_UP_ADMINS,
+              json("reason", "Matrix test")),
           new Endpoint(
               HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/reactivate", ADMIN_OPERATORS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/platform/tenants/{tenantId}/archive", STEPPED_UP_ADMINS),
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/archive",
+              STEPPED_UP_ADMINS,
+              json("reason", "Matrix test")),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
           new Endpoint(

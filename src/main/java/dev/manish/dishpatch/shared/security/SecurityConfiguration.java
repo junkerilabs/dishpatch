@@ -157,7 +157,8 @@ public class SecurityConfiguration {
    * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
    * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
-   * (KAN-248), and adding an operator or resending their invitation (KAN-321).
+   * (KAN-248), adding an operator or resending their invitation (KAN-321), and exporting the
+   * activity log (KAN-163).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -179,7 +180,9 @@ public class SecurityConfiguration {
           HttpMethod.DELETE,
           PLATFORM_OPERATOR + "/totp",
           PLATFORM_TENANT + "/locations/*",
-          PLATFORM_TENANT + "/domains/*");
+          PLATFORM_TENANT + "/domains/*",
+          HttpMethod.GET,
+          "/api/v1/platform/audit-events/export");
 
   /**
    * Other changes to tenants, their members, locations and categories, for administrators only

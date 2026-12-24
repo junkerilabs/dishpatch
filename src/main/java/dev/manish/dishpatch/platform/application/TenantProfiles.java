@@ -6,6 +6,7 @@ import dev.manish.dishpatch.platform.domain.TenantStatus;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.persistence.LikePatterns;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.UUID;
@@ -81,6 +82,7 @@ public class TenantProfiles {
   public Tenant rename(UUID id, IfMatch precondition, String name) {
     Tenant tenant = lifecycle.load(id);
     precondition.check(tenant.getVersion());
+    String before = tenant.getName();
     tenant.rename(name);
     Tenant saved = tenants.saveAndFlush(tenant);
     events.publishEvent(
@@ -89,7 +91,9 @@ public class TenantProfiles {
             AuditEvent.Outcome.SUCCESS,
             null,
             "tenant",
-            saved.getId().toString()));
+            saved.getId().toString(),
+            saved.getId(),
+            new ChangeSummary().add("Name", before, saved.getName()).text()));
     return saved;
   }
 

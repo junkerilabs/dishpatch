@@ -1,4 +1,4 @@
-package dev.manish.dishpatch.loyalty.infrastructure;
+package dev.manish.dishpatch.shared.persistence;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -6,12 +6,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The conditions a staff list's filters add to its SQL and the values they bind. Only the filters
- * in use reach the SQL, so the planner sees plain conditions it can match to an index rather than
- * {@code (:value IS NULL OR ...)}. Conditions are fixed text from the calling class, never request
- * input.
+ * The conditions a list's filters add to its SQL and the values they bind. Only the filters in use
+ * reach the SQL, so the planner sees plain conditions it can match to an index rather than {@code
+ * (:value IS NULL OR ...)}. Conditions are fixed text from the calling class, never request input.
  */
-final class Filters {
+public final class SqlFilters {
 
   private final List<String> conditions = new ArrayList<>();
   private final Map<String, Object> values = new HashMap<>();
@@ -23,7 +22,7 @@ final class Filters {
    * @param condition the condition, naming the value as {@code :name}
    * @param name the value's name
    */
-  void add(Object value, String condition, String name) {
+  public void add(Object value, String condition, String name) {
     if (value != null) {
       add(condition, Map.of(name, value));
     }
@@ -35,7 +34,7 @@ final class Filters {
    * @param condition the condition
    * @param named the values, by name; none for a condition without values
    */
-  void add(String condition, Map<String, Object> named) {
+  public void add(String condition, Map<String, Object> named) {
     conditions.add(condition);
     values.putAll(named);
   }
@@ -45,7 +44,7 @@ final class Filters {
    *
    * @return the text, empty when no filter is in use
    */
-  String where() {
+  public String where() {
     return conditions.stream().map(" AND %s"::formatted).reduce("", String::concat);
   }
 
@@ -54,7 +53,7 @@ final class Filters {
    *
    * @return the values, by name
    */
-  Map<String, Object> values() {
+  public Map<String, Object> values() {
     return values;
   }
 }

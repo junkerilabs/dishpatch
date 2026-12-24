@@ -45,8 +45,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * refused requests and method calls by a signed-in caller, and reused refresh tokens. Anonymous
  * refusals are left out: every request without a token to a protected path is one, and anyone could
  * fill the log with them. An operator's action on a tenant goes to that tenant's log, marked as an
- * operator's; an operator's action outside any tenant goes to the platform log (KAN-154). Nothing
- * else is written outside a tenant.
+ * operator's; an operator's action outside any tenant goes to the platform log (KAN-154). What a
+ * scheduled job does is marked as the system's (KAN-163). Nothing else is written outside a tenant.
  */
 public class AuditRecorder {
 
@@ -90,7 +90,8 @@ public class AuditRecorder {
   @Transactional
   public void onOperatorAuditEvent(OperatorAuditEvent event) {
     platformEntries.save(
-        new PlatformAuditEntry(event.event(), event.operatorId(), requestDetails()));
+        new PlatformAuditEntry(
+            event.event(), event.operatorId(), ActorType.OPERATOR, requestDetails()));
   }
 
   /**
@@ -181,8 +182,8 @@ public class AuditRecorder {
     ActorType actorType = currentActorType();
     if (TenantContext.current().isPresent()) {
       entries.save(new AuditEntry(event, actorId, actorType, requestDetails()));
-    } else if (actorType == ActorType.OPERATOR) {
-      platformEntries.save(new PlatformAuditEntry(event, actorId, requestDetails()));
+    } else if (actorType != ActorType.USER) {
+      platformEntries.save(new PlatformAuditEntry(event, actorId, actorType, requestDetails()));
     } else {
       LOG.debug("Audit event {} outside a tenant is not recorded", event.action());
     }
@@ -195,7 +196,13 @@ public class AuditRecorder {
         caller != null
             && caller.getAuthorities().stream()
                 .anyMatch(authority -> OPERATOR_AUTHORITY.equals(authority.getAuthority()));
-    return operator ? ActorType.OPERATOR : ActorType.USER;
+    if (operator) {
+      return ActorType.OPERATOR;
+    }
+    // A job has neither a caller nor a request; an anonymous request has the request.
+    return caller == null && RequestContextHolder.getRequestAttributes() == null
+        ? ActorType.SYSTEM
+        : ActorType.USER;
   }
 
   /**
