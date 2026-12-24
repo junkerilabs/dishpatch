@@ -111,6 +111,7 @@ public class OrderStatusMailer {
                 "orderNumber", order.orderNumber(),
                 "locationName", location.map(LocationProfile::name).orElse(""),
                 "placedAt", OrderConfirmationMailer.placedAt(order, location),
+                "requestedTime", OrderConfirmationMailer.requestedTime(order, location),
                 "update", email.get().name(),
                 "link", recipient.get().link().orElse("")),
             choice.replyTo().orElse(null)));

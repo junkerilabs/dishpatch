@@ -9,6 +9,7 @@ import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
 import dev.manish.dishpatch.location.LocationOrdering.PickupCheck;
+import dev.manish.dishpatch.location.LocationOrdering.ScheduleCheck;
 import dev.manish.dishpatch.menu.ModifierRules;
 import dev.manish.dishpatch.menu.OrderableMenu;
 import dev.manish.dishpatch.menu.OrderableMenu.Choice;
@@ -19,6 +20,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.HashMap;
@@ -32,10 +34,10 @@ import org.springframework.stereotype.Service;
 
 /**
  * Checks a cart rule by rule and refuses it at the first rule it breaks, cheapest first: the
- * location takes orders now, it offers the fulfillment (and delivers to the place), every item and
- * choice is on its menu and available, each group's limits are met, and the subtotal reaches the
- * minimum. The menu comes from the storefront's cached copy, so the number of statements does not
- * grow with the cart.
+ * location takes orders now, or for the time asked for, it offers the fulfillment (and delivers to
+ * the place), every item and choice is on its menu and available, each group's limits are met, and
+ * the subtotal reaches the minimum. The menu comes from the storefront's cached copy, so the number
+ * of statements does not grow with the cart.
  */
 @Service
 class CartValidator implements CartChecks {
@@ -65,18 +67,10 @@ class CartValidator implements CartChecks {
       throw new DomainException(CartErrorCode.CART_EMPTY, "Add an item to the cart");
     }
     UUID locationId = cart.locationId();
-    OrderingStatus status =
-        locations
-            .status(locationId, clock.instant())
-            .orElseThrow(
-                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location"));
-    if (!status.takesOrders()) {
-      DomainException closed =
-          new DomainException(CartErrorCode.LOCATION_CLOSED, "The location is not taking orders");
-      if (status.nextOpening() != null) {
-        closed.getBody().setProperty("nextOpening", status.nextOpening().toString());
-      }
-      throw closed;
+    if (cart.requestedTime() == null) {
+      requireTakingOrders(locationId);
+    } else {
+      requireTimeOffered(cart);
     }
     Terms terms = terms(cart);
     Map<UUID, Item> items = menu.items(locationId);
@@ -98,6 +92,60 @@ class CartValidator implements CartChecks {
     }
     return new CheckedCart(
         locationId, cart.fulfillment(), lines, subtotal, terms.deliveryFee(), terms.zoneId());
+  }
+
+  /** Refuses an order for as soon as possible while the location takes none. */
+  private void requireTakingOrders(UUID locationId) {
+    OrderingStatus status =
+        locations
+            .status(locationId, clock.instant())
+            .orElseThrow(
+                () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location"));
+    if (!status.takesOrders()) {
+      DomainException closed = closed();
+      if (status.nextOpening() != null) {
+        closed.getBody().setProperty("nextOpening", status.nextOpening().toString());
+      }
+      throw closed;
+    }
+  }
+
+  /** Refuses a later time the location does not offer (KAN-298); it may be closed now. */
+  private void requireTimeOffered(Cart cart) {
+    Instant requested = cart.requestedTime();
+    ScheduleCheck check =
+        locations.checkSchedule(cart.locationId(), cart.fulfillment(), requested, clock.instant());
+    if (check.refusal() == null) {
+      return;
+    }
+    DomainException refusal =
+        switch (check.refusal()) {
+          case SCHEDULING_OFF ->
+              new DomainException(
+                  CartErrorCode.SCHEDULED_ORDERS_NOT_OFFERED,
+                  "The location takes orders for as soon as possible only");
+          case ORDERING_PAUSED -> closed();
+          case TOO_SOON ->
+              new DomainException(
+                  CartErrorCode.REQUESTED_TIME_TOO_SOON,
+                  "That time has passed or is too soon to have the order ready");
+          case TOO_FAR_AHEAD ->
+              new DomainException(
+                  CartErrorCode.REQUESTED_TIME_TOO_FAR_AHEAD,
+                  "Orders can be scheduled up to %s".formatted(check.lastDate()));
+          case NOT_AVAILABLE ->
+              new DomainException(
+                  CartErrorCode.REQUESTED_TIME_NOT_AVAILABLE,
+                  "The location cannot have an order ready at that time");
+        };
+    if (check.earliest() != null) {
+      refusal.getBody().setProperty("earliestTime", check.earliest().toString());
+    }
+    throw refusal;
+  }
+
+  private static DomainException closed() {
+    return new DomainException(CartErrorCode.LOCATION_CLOSED, "The location is not taking orders");
   }
 
   /** The fulfillment's terms at the location, or the refusal when it is not offered there. */

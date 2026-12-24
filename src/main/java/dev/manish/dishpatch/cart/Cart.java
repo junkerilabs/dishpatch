@@ -2,6 +2,7 @@ package dev.manish.dishpatch.cart;
 
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.pricing.Fulfillment;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -13,8 +14,14 @@ import java.util.UUID;
  * @param fulfillment pickup or delivery
  * @param delivery where to deliver, for delivery; {@code null} for pickup
  * @param lines what to order, at least one line
+ * @param requestedTime when the customer wants it, or {@code null} for as soon as possible
  */
-public record Cart(UUID locationId, Fulfillment fulfillment, Delivery delivery, List<Line> lines) {
+public record Cart(
+    UUID locationId,
+    Fulfillment fulfillment,
+    Delivery delivery,
+    List<Line> lines,
+    Instant requestedTime) {
 
   /** The most lines a cart may hold. */
   public static final int MAX_LINES = 50;
