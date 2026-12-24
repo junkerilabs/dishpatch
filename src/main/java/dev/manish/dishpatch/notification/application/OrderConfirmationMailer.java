@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -115,6 +116,7 @@ public class OrderConfirmationMailer {
     variables.put("locationName", location.map(LocationProfile::name).orElse(""));
     variables.put("delivery", order.deliveryAddress().isPresent());
     variables.put("placedAt", placedAt(order, location));
+    variables.put("requestedTime", requestedTime(order, location));
     variables.put("lines", lines(order));
     variables.put("totals", totals(order.totals()));
     variables.put("link", recipient.get().link().orElse(""));
@@ -135,8 +137,22 @@ public class OrderConfirmationMailer {
    * @return the time, such as "Saturday, December 19 at 12:00 PM EST"
    */
   static String placedAt(OrderView order, Optional<LocationProfile> location) {
-    ZoneId zone = location.map(LocationProfile::timeZone).orElse(UTC);
-    return EmailTimes.format(order.placedAt(), zone);
+    return localTime(order.placedAt(), location);
+  }
+
+  /**
+   * The later time the customer asked for (KAN-298), in the location's time zone.
+   *
+   * @param order the order
+   * @param location its location, if it still exists
+   * @return the time, or empty text for an order for as soon as possible
+   */
+  static String requestedTime(OrderView order, Optional<LocationProfile> location) {
+    return order.requestedTime().map(time -> localTime(time, location)).orElse("");
+  }
+
+  private static String localTime(Instant time, Optional<LocationProfile> location) {
+    return EmailTimes.format(time, location.map(LocationProfile::timeZone).orElse(UTC));
   }
 
   private static List<Map<String, Object>> lines(OrderView order) {

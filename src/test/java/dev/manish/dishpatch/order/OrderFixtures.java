@@ -90,7 +90,8 @@ public final class OrderFixtures {
         order.coupon(),
         order.specialInstructions(),
         order.autoAccept(),
-        order.placedAt());
+        order.placedAt(),
+        order.requestedTime());
   }
 
   /**
@@ -116,7 +117,8 @@ public final class OrderFixtures {
         order.coupon(),
         order.specialInstructions(),
         true,
-        order.placedAt());
+        order.placedAt(),
+        order.requestedTime());
   }
 
   /**
@@ -190,7 +192,8 @@ public final class OrderFixtures {
         Optional.of(new NewOrder.AppliedCoupon(couponId, "SAVE2")),
         "Ring the bell",
         false,
-        PLACED_AT);
+        PLACED_AT,
+        Optional.empty());
   }
 
   /**
@@ -230,7 +233,8 @@ public final class OrderFixtures {
         Optional.empty(),
         "",
         false,
-        PLACED_AT);
+        PLACED_AT,
+        Optional.empty());
   }
 
   /**
@@ -292,7 +296,8 @@ public final class OrderFixtures {
         Optional.empty(),
         "",
         false,
-        PLACED_AT);
+        PLACED_AT,
+        Optional.empty());
   }
 
   private static Money usd(String amount) {

@@ -202,7 +202,8 @@ class LocationOrderingIT {
                       new LocationSettings.PaymentMethods(false, true, true),
                       settings.tips(),
                       settings.socialLinks(),
-                      settings.sendOrderEmails()));
+                      settings.sendOrderEmails(),
+                      settings.scheduledOrders()));
               return locations.save(location);
             }));
     Charges cash = TwoTenants.as(tenants.owner(), () -> ordering.charges(id));

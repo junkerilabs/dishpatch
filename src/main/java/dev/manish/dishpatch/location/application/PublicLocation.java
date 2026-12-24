@@ -6,7 +6,9 @@ import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.domain.ScheduledTimes;
 import dev.manish.dishpatch.location.domain.SpecialHours;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -122,6 +124,18 @@ public record PublicLocation(
         Duration.ofMinutes(rules.lastOrderBufferMinutes()),
         Objects.requireNonNullElse(closedUntil, BusinessHours.NOT_CLOSED),
         acceptingOrders);
+  }
+
+  /**
+   * The later times a guest can order for (KAN-298).
+   *
+   * @param fulfillment pickup or delivery
+   * @param now the moment the guest is choosing at
+   * @return the times
+   */
+  public ScheduledTimes scheduledTimes(Fulfillment fulfillment, Instant now) {
+    return new ScheduledTimes(
+        hours(), timeZone, settings.scheduledOrders(), rules.preparation(fulfillment), now);
   }
 
   /**

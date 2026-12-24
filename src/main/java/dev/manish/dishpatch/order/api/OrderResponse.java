@@ -22,6 +22,7 @@ import java.util.function.Function;
  * @param status where it stands
  * @param fulfillment pickup or delivery
  * @param placedAt when it was placed
+ * @param requestedTime the later time the customer asked for; absent for as soon as possible
  * @param customerId the signed-in customer; absent for a guest
  * @param guest the guest's contact details; absent for a signed-in customer
  * @param deliveryAddress where it goes; absent for pickup
@@ -40,6 +41,7 @@ public record OrderResponse(
     OrderStatus status,
     Fulfillment fulfillment,
     Instant placedAt,
+    Instant requestedTime,
     UUID customerId,
     OrderGuest guest,
     OrderAddress deliveryAddress,
@@ -79,6 +81,7 @@ public record OrderResponse(
         order.status(),
         detail.fulfillment(),
         order.placedAt(),
+        order.requestedTime().orElse(null),
         order.customerId().orElse(null),
         order.guest().map(OrderGuest::of).orElse(null),
         order.deliveryAddress().map(OrderAddress::of).orElse(null),
@@ -104,6 +107,7 @@ public record OrderResponse(
         status,
         fulfillment,
         placedAt,
+        requestedTime,
         customerId,
         guest,
         deliveryAddress,
