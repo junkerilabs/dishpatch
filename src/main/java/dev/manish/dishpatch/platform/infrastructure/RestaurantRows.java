@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collector;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -249,6 +250,7 @@ public class RestaurantRows {
   }
 
   private static Row row(ResultSet row, int index) throws SQLException {
+    boolean verified = row.getObject("verified_at") != null;
     return new Row(
         row.getObject("id", UUID.class),
         row.getString("slug"),
@@ -256,7 +258,9 @@ public class RestaurantRows {
         TenantStatus.valueOf(row.getString("status")),
         time(row, "created_at"),
         time(row, "updated_at"),
-        new MainDomain(row.getString("domain"), row.getObject("verified_at") != null),
+        Stream.ofNullable(row.getString("domain"))
+            .map(name -> new MainDomain(name, verified))
+            .toList(),
         row.getInt("locations"),
         row.getInt("without_plan"),
         row.getInt("without_payouts"),
@@ -275,7 +279,7 @@ public class RestaurantRows {
       TenantStatus status,
       Instant createdAt,
       Instant updatedAt,
-      MainDomain domain,
+      List<MainDomain> mainDomain,
       int locations,
       int withoutPlan,
       int withoutPayouts,
@@ -292,7 +296,7 @@ public class RestaurantRows {
           locations,
           plans,
           withoutPlan,
-          domain,
+          mainDomain,
           withoutPayouts,
           orders);
     }

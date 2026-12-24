@@ -2,6 +2,7 @@ package dev.manish.dishpatch.platform.domain;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -16,7 +17,7 @@ import java.util.UUID;
  * @param locations how many open locations it has
  * @param plans the plans its open locations are on, by name; empty when none has one
  * @param locationsWithoutPlan how many open locations have no plan
- * @param domain its main domain
+ * @param mainDomain its main domain, or nothing while it has none; read it with {@link #domain()}
  * @param locationsWithoutPayouts how many open locations cannot be paid out
  * @param ordersLast30Days the orders its locations took in the last 30 days, archived locations'
  *     included, without cancelled ones and online ones that were never paid
@@ -31,13 +32,23 @@ public record RestaurantSummary(
     int locations,
     List<PlanName> plans,
     int locationsWithoutPlan,
-    MainDomain domain,
+    List<MainDomain> mainDomain,
     int locationsWithoutPayouts,
     long ordersLast30Days) {
 
-  /** Copies the plans. */
+  /** Copies the lists. */
   public RestaurantSummary {
     plans = List.copyOf(plans);
+    mainDomain = List.copyOf(mainDomain);
+  }
+
+  /**
+   * Its main domain.
+   *
+   * @return the domain, or empty when it has none
+   */
+  public Optional<MainDomain> domain() {
+    return mainDomain.stream().findFirst();
   }
 
   /**
@@ -69,7 +80,7 @@ public record RestaurantSummary(
   /**
    * The domain that speaks for a restaurant: its oldest verified one, or else its oldest one.
    *
-   * @param name the host name, or {@code null} when it has none
+   * @param name the host name
    * @param verified whether it routes requests
    */
   public record MainDomain(String name, boolean verified) {}

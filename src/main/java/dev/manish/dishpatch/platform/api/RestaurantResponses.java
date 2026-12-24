@@ -45,7 +45,6 @@ final class RestaurantResponses {
       long ordersLast30Days) {
 
     static TenantSummaryResponse of(RestaurantSummary restaurant) {
-      RestaurantSummary.MainDomain domain = restaurant.domain();
       return new TenantSummaryResponse(
           restaurant.id(),
           restaurant.slug(),
@@ -58,7 +57,10 @@ final class RestaurantResponses {
               .map(plan -> new TenantPlanResponse(plan.id(), plan.name()))
               .toList(),
           restaurant.mixedPlans(),
-          domain.name() == null ? null : new MainDomainResponse(domain.name(), domain.verified()),
+          restaurant
+              .domain()
+              .map(domain -> new MainDomainResponse(domain.name(), domain.verified()))
+              .orElse(null),
           restaurant.payoutsEnabled(),
           restaurant.ordersLast30Days());
     }
