@@ -19,6 +19,7 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestLocations;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -60,6 +61,7 @@ class RestaurantListIT {
   @Autowired private DataSource dataSource;
   @Autowired private SchemaOwner schemaOwner;
   @Autowired private RestaurantOverview overview;
+  @Autowired private Clock clock;
 
   private JdbcClient jdbc;
   private String marker;
@@ -164,7 +166,11 @@ class RestaurantListIT {
     String host = "wait-%s.example.com".formatted(marker);
     domain(host, false);
     Instant longAgo =
-        Instant.now().minus(Duration.ofDays(9000)).truncatedTo(ChronoUnit.SECONDS).plusMillis(125);
+        clock
+            .instant()
+            .minus(Duration.ofDays(9000))
+            .truncatedTo(ChronoUnit.SECONDS)
+            .plusMillis(125);
     schemaOwner
         .jdbc()
         .sql("update tenant_domains set created_at = :at where domain = :host")
@@ -204,14 +210,14 @@ class RestaurantListIT {
     account(uptown, true, false);
     account(downtown, true, true);
     jdbc.sql("update payment_accounts set created_at = :at where location_id = :location")
-        .param("at", Instant.now().minus(Duration.ofDays(400)).atOffset(ZoneOffset.UTC))
+        .param("at", clock.instant().minus(Duration.ofDays(400)).atOffset(ZoneOffset.UTC))
         .param("location", downtown)
         .update();
 
     assertThat(reasons())
         .singleElement()
-        .satisfies(
-            reason -> assertThat(reason.since()).isAfter(Instant.now().minus(Duration.ofDays(1))));
+        .satisfies(reason ->
+            assertThat(reason.since()).isAfter(clock.instant().minus(Duration.ofDays(1))));
   }
 
   /** A page costs the same number of statements for one restaurant and for many. */
@@ -280,7 +286,7 @@ class RestaurantListIT {
   private MockHttpServletRequestBuilder asOperator(MockHttpServletRequestBuilder request) {
     String token =
         tokens
-            .issueForOperator(UUID.randomUUID(), OperatorRole.SUPPORT.tokenRoles(), Instant.now())
+            .issueForOperator(UUID.randomUUID(), OperatorRole.SUPPORT.tokenRoles(), clock.instant())
             .value();
     return request.header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token));
   }
@@ -368,7 +374,7 @@ class RestaurantListIT {
         .param("payment", payment)
         .param("status", status)
         .param("amount", BigDecimal.TEN)
-        .param("placedAt", Instant.now().minus(ago).atOffset(ZoneOffset.UTC))
+        .param("placedAt", clock.instant().minus(ago).atOffset(ZoneOffset.UTC))
         .update();
   }
 
