@@ -15,6 +15,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
+import dev.manish.dishpatch.order.domain.DeliveryAddress;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.CardFunding;
@@ -134,6 +135,7 @@ public class CheckoutPricing {
     CheckedCart checked = carts.check(cart);
     Charges charges = locations.charges(locationId);
     requireAccepted(request.paymentMethod(), cart.fulfillment(), charges);
+    Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
     var currency = checked.subtotal().currency();
     Money tip = pricing.tip(request.tip(), currency);
     boolean firstOrder = customerId.map(id -> !orders.existsByCustomerId(id)).orElse(false);
@@ -194,6 +196,7 @@ public class CheckoutPricing {
             locationId, breakdown.subtotal().minus(breakdown.discount()), breakdown.total(), card);
     return new PricedCheckout(
         checked,
+        address,
         charges,
         timeZone,
         coupon,
@@ -236,6 +239,28 @@ public class CheckoutPricing {
     }
   }
 
+  private static Optional<DeliveryAddress> deliveryAddress(
+      PlaceOrder request, Fulfillment fulfillment) {
+    if (fulfillment == Fulfillment.PICKUP) {
+      return Optional.empty();
+    }
+    Cart.Delivery place = request.cart().delivery();
+    if (place == null || place.address() == null) {
+      throw new DomainException(
+          OrderErrorCode.DELIVERY_ADDRESS_MISSING, "Give the street address to deliver to");
+    }
+    var given = place.address();
+    return Optional.of(
+        new DeliveryAddress(
+            given.line1(),
+            given.line2().isEmpty() ? null : given.line2(),
+            given.city(),
+            given.region(),
+            given.postalCode(),
+            given.countryCode(),
+            request.deliveryInstructions()));
+  }
+
   private static LoyaltyQuotes.PricedLine loyaltyLine(CheckedCart.Line line) {
     return new LoyaltyQuotes.PricedLine(
         line.itemId(), line.quantity(), line.itemPrice(), line.priceLine().lineTotal());
@@ -265,6 +290,7 @@ public class CheckoutPricing {
    * A checked cart with its price and what the price was worked out from.
    *
    * @param cart the cart with today's names and prices
+   * @param deliveryAddress where to deliver, or empty for pickup
    * @param charges the location's charges
    * @param timeZone the location's time zone
    * @param coupon the coupon and its discount, when one was given
@@ -278,6 +304,7 @@ public class CheckoutPricing {
    */
   record PricedCheckout(
       CheckedCart cart,
+      Optional<DeliveryAddress> deliveryAddress,
       Charges charges,
       ZoneId timeZone,
       Optional<CouponQuote> coupon,

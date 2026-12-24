@@ -64,14 +64,14 @@ public class SiteDesignController {
     return ResponseEntity.ok()
         .cacheControl(CACHE)
         .varyBy(TenantFilter.HEADER)
-        .body(SiteDesignResponse.of(designs.view()));
+        .body(SiteDesignResponse.of(designs.published()));
   }
 
   /**
    * The design behind a private preview link.
    *
    * @param token the token from the link
-   * @return the design with the owner's draft, never cached
+   * @return the design, never cached
    */
   @GetMapping(PATH + "/previews/{token}")
   @Operation(

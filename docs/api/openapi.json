@@ -25317,7 +25317,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+              "pattern" : "https://[^\\s/?#\\x00-\\x1F\\x7F-\\x9F][^\\s\\x00-\\x1F\\x7F-\\x9F]{0,2039}"
             },
             "maxItems" : 10,
             "minItems" : 0
@@ -25330,7 +25330,7 @@
           },
           "videoUrl" : {
             "type" : "string",
-            "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+            "pattern" : "https://[^\\s/?#\\x00-\\x1F\\x7F-\\x9F][^\\s\\x00-\\x1F\\x7F-\\x9F]{0,2039}"
           }
         }
       },
@@ -25423,7 +25423,7 @@
           },
           "imageUrl" : {
             "type" : "string",
-            "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+            "pattern" : "https://[^\\s/?#\\x00-\\x1F\\x7F-\\x9F][^\\s\\x00-\\x1F\\x7F-\\x9F]{0,2039}"
           },
           "items" : {
             "type" : "array",
@@ -25450,11 +25450,11 @@
         "properties" : {
           "imageUrl" : {
             "type" : "string",
-            "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+            "pattern" : "https://[^\\s/?#\\x00-\\x1F\\x7F-\\x9F][^\\s\\x00-\\x1F\\x7F-\\x9F]{0,2039}"
           },
           "linkUrl" : {
             "type" : "string",
-            "pattern" : "https://[^\\s/?#]\\S{0,2039}|/([^\\s/\\\\]\\S{0,2046})?"
+            "pattern" : "https://[^\\s/?#\\x00-\\x1F\\x7F-\\x9F][^\\s\\x00-\\x1F\\x7F-\\x9F]{0,2039}|/([^\\s/\\\\\\x00-\\x1F\\x7F-\\x9F][^\\s\\x00-\\x1F\\x7F-\\x9F]{0,2046})?"
           },
           "menuItemId" : {
             "type" : "string",

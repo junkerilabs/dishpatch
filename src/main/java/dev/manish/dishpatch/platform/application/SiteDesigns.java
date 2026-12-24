@@ -70,6 +70,18 @@ public class SiteDesigns {
   }
 
   /**
+   * What visitors see, without looking up who changed it.
+   *
+   * @return the look, the published content and when it was published
+   */
+  @Transactional(readOnly = true)
+  public PublishedDesign published() {
+    SiteDesign design = designs.findCurrent().orElseGet(SiteDesign::defaults);
+    return new PublishedDesign(
+        design.getLook(), design.getPublished().shown(), design.getPublishedAt());
+  }
+
+  /**
    * Replaces the owner's draft. Visitors keep seeing the published content.
    *
    * @param precondition the version the caller read
@@ -171,6 +183,16 @@ public class SiteDesigns {
                 change.operator() ? names.ofOperator(change.by()) : names.ofUser(change.by())),
         versionOf(saved));
   }
+
+  /**
+   * A design as visitors see it.
+   *
+   * @param look the look
+   * @param content the published sections that are switched on
+   * @param publishedAt when content was last published, if it ever was
+   */
+  public record PublishedDesign(
+      SiteLook look, SiteContent content, Optional<Instant> publishedAt) {}
 
   /**
    * A design as staff and operators see it.

@@ -10,7 +10,6 @@ import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.CheckoutPricing.PricedCheckout;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
-import dev.manish.dishpatch.order.domain.DeliveryAddress;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.NewOrderLine;
 import dev.manish.dishpatch.order.domain.Order;
@@ -18,7 +17,6 @@ import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderNumberFormat;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
-import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PricedLine;
 import dev.manish.dishpatch.pricing.PricedOrder;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -129,7 +127,6 @@ public class Checkout {
     Charges charges = priced.charges();
     OrderFees orderFees = priced.fees();
     Optional<CouponQuote> coupon = priced.coupon();
-    Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
     Instant now = clock.instant();
     String orderNumber =
         numbers.next(
@@ -145,7 +142,7 @@ public class Checkout {
                 orderNumber,
                 customer,
                 cart.fulfillment(),
-                address,
+                priced.deliveryAddress(),
                 request.paymentMethod(),
                 charges.taxRate(),
                 priced.order().breakdown(),
@@ -183,28 +180,6 @@ public class Checkout {
     // for its payment (AutoAcceptance).
     statuses.acceptAutomatically(order.getId());
     return new PlacedOrder(order.getId());
-  }
-
-  private static Optional<DeliveryAddress> deliveryAddress(
-      PlaceOrder request, Fulfillment fulfillment) {
-    if (fulfillment == Fulfillment.PICKUP) {
-      return Optional.empty();
-    }
-    Cart.Delivery place = request.cart().delivery();
-    if (place == null || place.address() == null) {
-      throw new DomainException(
-          OrderErrorCode.DELIVERY_ADDRESS_MISSING, "Give the street address to deliver to");
-    }
-    var given = place.address();
-    return Optional.of(
-        new DeliveryAddress(
-            given.line1(),
-            given.line2().isEmpty() ? null : given.line2(),
-            given.city(),
-            given.region(),
-            given.postalCode(),
-            given.countryCode(),
-            request.deliveryInstructions()));
   }
 
   private static List<NewOrderLine> lines(CheckedCart checked, PricedOrder priced) {

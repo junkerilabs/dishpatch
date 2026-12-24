@@ -48,7 +48,7 @@ public class SitePreviews {
   }
 
   /**
-   * Makes a link to the bound tenant's draft.
+   * Makes a link to the bound tenant's draft, or to its published content with another look.
    *
    * @param look a look to try out without saving it, or empty for the restaurant's own
    * @return the link's token and when it stops working
@@ -63,7 +63,7 @@ public class SitePreviews {
   }
 
   /**
-   * Opens a link: the look it names, or the restaurant's own, with the draft as it is now.
+   * Opens a link.
    *
    * @param token the token from the link
    * @return what to show
@@ -76,8 +76,9 @@ public class SitePreviews {
       throw expired();
     }
     DesignView design = designs.view();
-    return new Preview(
-        Optional.ofNullable(terms.look()).orElse(design.look()), design.draft().shown());
+    return terms.look() == null
+        ? new Preview(design.look(), design.draft().shown())
+        : new Preview(terms.look(), design.published().shown());
   }
 
   private Terms termsOf(String token) {
@@ -125,7 +126,7 @@ public class SitePreviews {
    * What a link shows.
    *
    * @param look the look
-   * @param content the draft's sections that are switched on
+   * @param content the content, with only the sections that are switched on
    */
   public record Preview(SiteLook look, SiteContent content) {}
 }

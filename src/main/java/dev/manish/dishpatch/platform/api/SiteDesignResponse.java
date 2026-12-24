@@ -1,6 +1,6 @@
 package dev.manish.dishpatch.platform.api;
 
-import dev.manish.dishpatch.platform.application.SiteDesigns.DesignView;
+import dev.manish.dishpatch.platform.application.SiteDesigns.PublishedDesign;
 import dev.manish.dishpatch.platform.application.SitePreviews.Preview;
 import dev.manish.dishpatch.platform.domain.SiteContent;
 import dev.manish.dishpatch.platform.domain.SiteLook;
@@ -16,9 +16,9 @@ import java.time.Instant;
  */
 public record SiteDesignResponse(SiteLook look, SiteContent content, Instant publishedAt) {
 
-  static SiteDesignResponse of(DesignView design) {
+  static SiteDesignResponse of(PublishedDesign design) {
     return new SiteDesignResponse(
-        design.look(), design.published().shown(), design.publishedAt().orElse(null));
+        design.look(), design.content(), design.publishedAt().orElse(null));
   }
 
   static SiteDesignResponse of(Preview preview) {

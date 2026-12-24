@@ -505,7 +505,7 @@ class CheckoutTest {
                 null),
             PaymentMethod.ONLINE,
             BigDecimal.ZERO,
-            Optional.empty(),
+            Optional.of("SAVE2"),
             "",
             null,
             null,
@@ -513,6 +513,9 @@ class CheckoutTest {
 
     assertCode(
         () -> checkout.place(pointOnly, GUEST, "k7"), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+    assertCode(
+        () -> pricing.quote(pointOnly, Optional.empty()), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+    verify(coupons, never()).check(any());
   }
 
   @Test

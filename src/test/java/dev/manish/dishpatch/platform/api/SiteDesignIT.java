@@ -17,8 +17,13 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -159,6 +164,26 @@ class SiteDesignIT {
         .andExpect(status().isPreconditionRequired());
   }
 
+  @Test
+  void twoFirstChangesAtOnce_oneWins_andTheOtherIsToldToReadAgain() throws Exception {
+    Callable<Integer> save =
+        () ->
+            staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+    List<Integer> answers = new ArrayList<>();
+    try (ExecutorService callers = Executors.newFixedThreadPool(2)) {
+      for (Future<Integer> answer : callers.invokeAll(List.of(save, save))) {
+        answers.add(answer.get());
+      }
+    }
+
+    assertThat(answers).containsOnlyOnce(200);
+    // 409 when both read before either wrote, 412 when the first had already saved.
+    assertThat(answers).containsAnyOf(409, 412);
+  }
+
   @ParameterizedTest
   @CsvSource(
       quoteCharacter = '`',
@@ -166,6 +191,7 @@ class SiteDesignIT {
           """
           `{"top": {"videoUrl": "http://cdn.example.com/a.mp4"}}`, top.videoUrl
           `{"top": {"imageUrls": ["javascript:alert(1)"]}}`, top.imageUrls[0]
+          `{"top": {"videoUrl": "https://cdn.example.com/a\\u0000.mp4"}}`, top.videoUrl
           `{"sections": [{"type": "STORY"}]}`, sections[0].enabled
           `{"sections": [{"type": "OFFER", "enabled": true, "items": [{"linkUrl": "//evil.example"}]}]}`, sections[0].items[0].linkUrl
           `{"sections": [{"type": "POPUP", "enabled": true}]}`, sections[0].type
@@ -212,7 +238,9 @@ class SiteDesignIT {
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
         .andExpect(jsonPath("$.content.top.heading").value("Fresh momos"))
         .andExpect(jsonPath("$.look.theme").value("HIMAL"));
-    preview(tenant, trialLink).andExpect(jsonPath("$.look.theme").value("SMOKE"));
+    preview(tenant, trialLink)
+        .andExpect(jsonPath("$.look.theme").value("SMOKE"))
+        .andExpect(jsonPath("$.content.top.heading").doesNotExist());
     preview(tenant, liveLookLink).andExpect(jsonPath("$.look.theme").value("HIMAL"));
     visitorsSee()
         .andExpect(jsonPath("$.look.theme").value("HIMAL"))
