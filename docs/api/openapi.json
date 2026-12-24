@@ -23553,7 +23553,6 @@
           "daysAhead" : {
             "type" : "integer",
             "format" : "int32",
-            "example" : 14,
             "maximum" : 30,
             "minimum" : 1
           },

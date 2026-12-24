@@ -25,6 +25,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Objects;
 
 /** The request bodies of the staff location endpoints. */
 final class LocationRequests {
@@ -181,8 +182,7 @@ final class LocationRequests {
               sendOrderEmails,
               scheduledOrders == null
                   ? LocationSettings.ScheduledOrders.OFF
-                  : new LocationSettings.ScheduledOrders(
-                      scheduledOrders.enabled(), scheduledOrders.daysAhead())),
+                  : scheduledOrders.settings()),
           acceptingOrders,
           termsOfService,
           privacyPolicy);
@@ -193,13 +193,20 @@ final class LocationRequests {
    * Orders for a later time.
    *
    * @param enabled whether guests may ask for a later time
-   * @param daysAhead how many days after today the last date they may ask for is, 1 to 30
+   * @param daysAhead how many days after today the last date they may ask for is, 1 to 30; 14 when
+   *     left out
    */
   @Schema(name = "ScheduledOrdersRequest")
   record ScheduledOrdersRequest(
       boolean enabled,
-      @Min(1) @Max(LocationSettings.ScheduledOrders.MAX_DAYS_AHEAD) @Schema(example = "14")
-          int daysAhead) {}
+      @Min(1) @Max(LocationSettings.ScheduledOrders.MAX_DAYS_AHEAD) Integer daysAhead) {
+
+    LocationSettings.ScheduledOrders settings() {
+      return new LocationSettings.ScheduledOrders(
+          enabled,
+          Objects.requireNonNullElse(daysAhead, LocationSettings.ScheduledOrders.OFF.daysAhead()));
+    }
+  }
 
   /**
    * Tip options.

@@ -80,7 +80,9 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
 
     assertThat(offered.get("timeZone").asString()).isEqualTo(NEW_YORK.getId());
     assertThat(offered.get("date").asString()).isEqualTo(openDay.toString());
-    assertThat(offered.get("lastDate").asString()).isEqualTo(openDay.plusDays(5).toString());
+    // Seven days from today, which is a day later when New York passes midnight mid-test.
+    assertThat(offered.get("lastDate").asString())
+        .isIn(openDay.plusDays(5).toString(), openDay.plusDays(6).toString());
     // 30 minutes of preparation after opening at 10:00, then every quarter hour to 14:00.
     assertThat(offered.get("times")).hasSize(15);
     Instant first = Instant.parse(offered.get("times").get(0).asString());
@@ -167,6 +169,15 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
     JsonNode shown =
         json(browser(tenant).get("/api/v1/locations/%s".formatted(location)).expectStatus().isOk());
     assertThat(shown.get("scheduledOrders").get("enabled").asBoolean()).isTrue();
+
+    // Only the switch: the days ahead go back to the default.
+    JsonNode defaults =
+        json(
+            update(owner, Map.of("scheduledOrders", Map.of("enabled", true)))
+                .expectStatus()
+                .isOk());
+    assertThat(defaults.get("settings").get("scheduledOrders").get("daysAhead").asInt())
+        .isEqualTo(14);
 
     // Left out, scheduling is off.
     update(owner, Map.of()).expectStatus().isOk();
