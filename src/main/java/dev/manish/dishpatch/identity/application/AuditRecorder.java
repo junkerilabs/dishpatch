@@ -179,7 +179,7 @@ public class AuditRecorder {
    * @param actorId who did it, or {@code null}
    */
   private void record(AuditEvent event, UUID actorId) {
-    ActorType actorType = currentActorType();
+    ActorType actorType = actorType(actorId);
     if (TenantContext.current().isPresent()) {
       entries.save(new AuditEntry(event, actorId, actorType, requestDetails()));
     } else if (actorType != ActorType.USER) {
@@ -190,7 +190,7 @@ public class AuditRecorder {
   }
 
   // Operator tokens are only accepted on platform routes, so only an operator carries this role.
-  private static ActorType currentActorType() {
+  private static ActorType actorType(UUID actorId) {
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
     boolean operator =
         caller != null
@@ -199,8 +199,9 @@ public class AuditRecorder {
     if (operator) {
       return ActorType.OPERATOR;
     }
-    // A job has neither a caller nor a request; an anonymous request has the request.
-    return caller == null && RequestContextHolder.getRequestAttributes() == null
+    // A job has neither a caller nor a request, and names nobody; an anonymous request has the
+    // request.
+    return actorId == null && caller == null && RequestContextHolder.getRequestAttributes() == null
         ? ActorType.SYSTEM
         : ActorType.USER;
   }
