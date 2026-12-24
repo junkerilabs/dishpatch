@@ -22,7 +22,7 @@ of these modules, and nothing else:
 
 | Module | Owns |
 | --- | --- |
-| `platform` | operator accounts, tenants, plans and billing state, Dishpatch fee tiers and processing rates |
+| `platform` | operator accounts, tenants, plans and billing state, Dishpatch fee tiers and processing rates, restaurants' design requests |
 | `identity` | users, roles, sign-in, tokens, password reset |
 | `location` | locations, business hours, holidays, delivery radius, settings, fee payer |
 | `menu` | categories, items, modifiers, availability, images |
@@ -36,7 +36,7 @@ of these modules, and nothing else:
 | `delivery` | DoorDash Drive quotes, dispatch and status |
 | `review` | review sync and replies |
 | `reservation` | bookings by party size, reservation hours, guest limit and blocked times |
-| `inquiry` | requests to cater an event, which staff follow up |
+| `inquiry` | requests to cater an event, which staff follow up, and messages from the contact page |
 | `notification` | email and live events (SSE) |
 | `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
 
@@ -103,7 +103,7 @@ the graph must stay free of cycles:
 | `review` | `location` |
 | `reservation` | `location` |
 | `inquiry` | `location` |
-| `notification` | `identity`, `location`, `order`, `payment`, `delivery`, `reservation`, `inquiry` |
+| `notification` | `identity`, `platform`, `location`, `order`, `payment`, `delivery`, `reservation`, `inquiry` |
 
 Two consequences follow from the direction of these arrows:
 

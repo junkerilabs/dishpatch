@@ -13,10 +13,13 @@ import dev.manish.dishpatch.support.TwoTenants;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -202,6 +205,65 @@ class LocationE2eIT extends ApiE2eTest {
         .isEqualTo("Holiday hours")
         .jsonPath("$[0].body")
         .isEqualTo("Closed Monday\nOpen late Friday");
+  }
+
+  @Test
+  void owner_postsWeekdayOffer_andVisitorSeesItOnlyOnItsDays() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    String id = saveLocation(tenant).toString();
+    String announcements = "/api/v1/admin/locations/%s/announcements".formatted(id);
+    // Three days away, so the test never meets that day at midnight in any time zone.
+    DayOfWeek notToday = ZonedDateTime.now(ZoneOffset.UTC).getDayOfWeek().plus(3);
+    owner
+        .post(
+            announcements,
+            Map.of("title", "Later this week", "daysOfWeek", List.of(notToday), "priority", 9))
+        .expectStatus()
+        .isCreated();
+
+    owner
+        .post(
+            announcements,
+            Map.of(
+                "title", "Momo deal",
+                "type", "OFFER",
+                "daysOfWeek", Stream.of(DayOfWeek.values()).filter(d -> d != notToday).toList(),
+                "promoCode", "MOMO10",
+                "button", Map.of("label", "See the menu", "path", "/menu")))
+        .expectStatus()
+        .isCreated();
+    owner
+        .post(
+            announcements,
+            Map.of(
+                "title",
+                "Elsewhere",
+                "button",
+                Map.of("label", "Go", "path", "https://elsewhere.example")))
+        .expectStatus()
+        .isBadRequest();
+
+    browser(tenant)
+        .get("/api/v1/locations/%s/announcements".formatted(id))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.length()")
+        .isEqualTo(1)
+        .jsonPath("$[0].type")
+        .isEqualTo("OFFER")
+        .jsonPath("$[0].placement")
+        .isEqualTo("HOME_PAGE")
+        .jsonPath("$[0].frequency")
+        .isEqualTo("ONCE_PER_VISIT")
+        .jsonPath("$[0].promoCode")
+        .isEqualTo("MOMO10")
+        .jsonPath("$[0].button.path")
+        .isEqualTo("/menu");
   }
 
   @Test

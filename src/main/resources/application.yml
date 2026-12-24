@@ -22,8 +22,8 @@ spring:
   http:
     clients:
       imperative:
-        # Keep the JDK client for our HTTP service clients; Cloudinary's SDK brings Apache
-        # HttpClient, which Spring would otherwise pick.
+        # Keep the JDK client for our HTTP service clients, whichever other client a library
+        # brings, which Spring would otherwise pick.
         factory: jdk
     serviceclient:
       # Cloudflare Turnstile's siteverify call (TurnstileClient). Cloudflare suggests about 10s in
@@ -128,12 +128,21 @@ spring:
 
 dishpatch:
   media:
-    # Direct image uploads to Cloudinary (KAN-82). The URL holds the API secret; without it image
-    # uploads answer 503.
-    cloudinary-url: ${CLOUDINARY_URL:}
-    max-size: ${MEDIA_MAX_SIZE:5MB}
-    max-dimension: ${MEDIA_MAX_DIMENSION:6000}
-    cloudinary-timeout: ${MEDIA_CLOUDINARY_TIMEOUT:10s}
+    # Pictures live in a bucket at any S3-compatible provider (KAN-317). Set all of its settings, or
+    # none: without them picture uploads answer 503.
+    bucket:
+      endpoint: ${MEDIA_BUCKET_ENDPOINT:}
+      region: ${MEDIA_BUCKET_REGION:}
+      name: ${MEDIA_BUCKET_NAME:}
+      access-key-id: ${MEDIA_BUCKET_ACCESS_KEY_ID:}
+      secret-access-key: ${MEDIA_BUCKET_SECRET_ACCESS_KEY:}
+      path-style: ${MEDIA_BUCKET_PATH_STYLE:false}
+      # Where visitors load the pictures from: the bucket's public address or a CDN in front of it.
+      public-url: ${MEDIA_PUBLIC_URL:}
+    # Large enough for photos straight from current phones.
+    max-size: ${MEDIA_MAX_SIZE:10MB}
+    max-dimension: ${MEDIA_MAX_DIMENSION:10000}
+    timeout: ${MEDIA_TIMEOUT:10s}
   location:
     maps:
       # Google Maps keys. The server key geocodes addresses and never leaves the server; without
@@ -359,6 +368,12 @@ dishpatch:
         path: /api/v1/locations/*/catering-inquiries
         capacity: ${RATE_LIMIT_CATERING_INQUIRY:5}
         period: 1m
+      # Writing to a location (KAN-314). Each message sends two emails.
+      - name: contact-message
+        method: POST
+        path: /api/v1/locations/*/contact-messages
+        capacity: ${RATE_LIMIT_CONTACT_MESSAGE:5}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
@@ -458,6 +473,10 @@ dishpatch:
     batch-size: 100
     interval: 1h
     enabled: true
+
+  contact-messages:
+    # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
+    retention: ${CONTACT_MESSAGE_RETENTION:90d}
 
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.

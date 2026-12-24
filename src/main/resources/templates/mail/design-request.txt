@@ -1,0 +1,9 @@
+Hi [(${name})],
+
+[(${sentBy})] at [(${restaurant})] asked for a design change:
+
+[(${note})]
+
+Mark it done in the operator console once it is on their site.
+
+[(${brandName})]

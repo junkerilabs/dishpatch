@@ -252,7 +252,8 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/reservations",
     "/api/v1/reservations/links/*",
     "/api/v1/reservations/links/*/cancellation",
-    "/api/v1/locations/*/catering-inquiries"
+    "/api/v1/locations/*/catering-inquiries",
+    "/api/v1/locations/*/contact-messages"
   };
 
   /**

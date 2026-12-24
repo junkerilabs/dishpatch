@@ -40,7 +40,9 @@ public interface AnnouncementRepository extends Repository<Announcement, UUID> {
   List<Announcement> findByLocationIdOrderByPriorityDescCreatedAtDesc(UUID locationId);
 
   /**
-   * The announcements a location shows at a time, highest priority first, then newest.
+   * The announcements inside their start and end times at a time, highest priority first, then
+   * newest. The days of the week are left to the caller, because they follow the location's time
+   * zone.
    *
    * @param locationId the location
    * @param now the time

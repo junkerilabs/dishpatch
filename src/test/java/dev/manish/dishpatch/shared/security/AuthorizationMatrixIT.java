@@ -267,6 +267,15 @@ class AuthorizationMatrixIT {
   private static final String ANNOUNCEMENT =
       json("title", "Closed Monday", "body", "We are closed for the holiday.");
 
+  /** A picture to upload that passes validation. */
+  private static final String PICTURE_FILE =
+      """
+      {"contentType": "image/jpeg", "bytes": 1000}
+      """;
+
+  /** An uploaded picture's id that passes validation. */
+  private static final String UPLOADED_PICTURE = json("publicId", "dishpatch/matrix/missing.jpg");
+
   /** Reservation settings that pass validation. */
   private static final String RESERVATION_SETTINGS =
       """
@@ -282,6 +291,14 @@ class AuthorizationMatrixIT {
        "email": "%s", "phone": "+12175550123"}
       """
           .formatted(TestData.email());
+
+  /** A message to a location that passes validation. */
+  private static final String CONTACT_MESSAGE =
+      json(
+          "name", "Ana",
+          "email", TestData.email(),
+          "subject", "QUESTION",
+          "message", "Do you have parking?");
 
   /** A catering inquiry that passes validation. */
   private static final String CATERING_INQUIRY =
@@ -469,6 +486,22 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/branding",
               OWNERS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/branding/logo-uploads", OWNERS, PICTURE_FILE),
+          new Endpoint(HttpMethod.PUT, "/api/v1/admin/branding/logo", OWNERS, UPLOADED_PICTURE),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/design-requests", OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/design-requests",
+              OWNERS,
+              json("note", "A bigger logo, please.")),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/design-requests", OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/design-requests", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/design-requests/{requestId}/done",
+              OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
           new Endpoint(
@@ -579,6 +612,16 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/branding",
               ADMIN_OPERATORS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/branding/logo-uploads",
+              ADMIN_OPERATORS,
+              PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/branding/logo",
+              ADMIN_OPERATORS,
+              UPLOADED_PICTURE),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/locations", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
@@ -707,6 +750,16 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
               MANAGERS),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}/image-uploads",
+              MANAGERS,
+              PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}/image",
+              MANAGERS,
+              UPLOADED_PICTURE),
+          new Endpoint(
               HttpMethod.GET,
               "/api/v1/admin/locations/{locationId}/reservation-settings",
               MANAGERS),
@@ -753,6 +806,13 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/reservations/{reservationId}/status",
               STAFF_AND_ABOVE,
               json("status", "SEATED")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/contact-messages",
+              PUBLIC,
+              CONTACT_MESSAGE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/contact-messages", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/catering-inquiries",
@@ -847,12 +907,15 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/maps-config", MANAGERS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/image-uploads", MANAGERS),
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/image-uploads",
+              MANAGERS,
+              PICTURE_FILE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/image",
               MANAGERS,
-              json("publicId", "dishpatch/matrix/locations/missing")),
+              UPLOADED_PICTURE),
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/image", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
           new Endpoint(
@@ -923,6 +986,13 @@ class AuthorizationMatrixIT {
               "/api/v1/menu/items/{itemId}/availability",
               MENU_EDITORS,
               json("availability", "AVAILABLE")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/items/{itemId}/image-uploads",
+              MENU_EDITORS,
+              PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/menu/items/{itemId}/image", MENU_EDITORS, UPLOADED_PICTURE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/menu/items/{itemId}/catering",

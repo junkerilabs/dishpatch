@@ -1,20 +1,16 @@
 package dev.manish.dishpatch.shared.media;
 
+import java.time.Instant;
+
 /**
- * Signed parameters for one direct upload to Cloudinary. The browser posts the file with exactly
- * these fields to {@link #uploadUrl}; Cloudinary refuses any change to them.
+ * One signed upload. The browser sends the file itself to {@code uploadUrl} with {@code PUT} and
+ * {@code contentType} as its {@code Content-Type}; the store refuses another type or size. The
+ * caller then attaches the picture by its {@code publicId}.
  *
- * @param uploadUrl where the browser posts the file
- * @param apiKey the account's public API key
- * @param timestamp the signing time in epoch seconds; Cloudinary accepts it for an hour
- * @param signature the signature over the folder, formats and timestamp
- * @param folder the folder the upload must land in
- * @param allowedFormats the formats Cloudinary accepts, comma separated
+ * @param publicId the id the picture gets
+ * @param uploadUrl where the browser puts the file
+ * @param contentType the {@code Content-Type} header to send
+ * @param expiresAt when the upload address stops working
  */
 public record UploadTicket(
-    String uploadUrl,
-    String apiKey,
-    long timestamp,
-    String signature,
-    String folder,
-    String allowedFormats) {}
+    String publicId, String uploadUrl, String contentType, Instant expiresAt) {}

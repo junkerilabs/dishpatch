@@ -159,6 +159,29 @@ class TurnstileE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void contactMessage_needsToken_beforeAnythingIsLookedUp() {
+    String path = "/api/v1/locations/%s/contact-messages".formatted(UUID.randomUUID());
+    Map<String, Object> message =
+        Map.of(
+            "name", "Ana",
+            "email", newEmail(),
+            "subject", "QUESTION",
+            "message", "Do you have parking?");
+    ApiSession guest = browser(newTenant());
+
+    assertThat(problemCode(guest.post(path, message).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    guest
+        .send(
+            HttpMethod.POST,
+            path,
+            message,
+            headers -> headers.set(RequiresTurnstile.HEADER, "good"))
+        .expectStatus()
+        .isNotFound();
+  }
+
+  @Test
   void cateringInquiry_needsToken_beforeAnythingIsLookedUp() {
     String path = "/api/v1/locations/%s/catering-inquiries".formatted(UUID.randomUUID());
     Map<String, Object> inquiry =
