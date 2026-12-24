@@ -2111,16 +2111,7 @@
                 }
               }
             },
-            "description" : "Created",
-            "headers" : {
-              "Location" : {
-                "description" : "The new block",
-                "schema" : {
-                  "type" : "string"
-                },
-                "style" : "simple"
-              }
-            }
+            "description" : "Created"
           },
           "422" : {
             "content" : {

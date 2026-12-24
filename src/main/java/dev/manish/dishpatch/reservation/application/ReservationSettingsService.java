@@ -143,14 +143,18 @@ public class ReservationSettingsService {
    * @param locationId the location
    * @param from the first local time blocked
    * @param to the first local time bookable again
-   * @param reason why, for staff, or null
+   * @param reason why, for staff, or empty
    * @return the block
    * @throws DomainException as {@link #read} does, or with {@link
    *     ReservationErrorCode#INVALID_RESERVATION_BLOCK} when it ends before it starts or is over
    */
   @Transactional
   public BlockedTime block(
-      StaffMember staff, UUID locationId, LocalDateTime from, LocalDateTime to, String reason) {
+      StaffMember staff,
+      UUID locationId,
+      LocalDateTime from,
+      LocalDateTime to,
+      Optional<String> reason) {
     ZoneId zone = requireLocation(staff, locationId);
     Instant startsAt = from.atZone(zone).toInstant();
     Instant endsAt = to.atZone(zone).toInstant();

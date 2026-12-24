@@ -38,16 +38,17 @@ public class ReservationBlock extends TenantOwnedEntity {
    * @param locationId the location
    * @param startsAt the first moment blocked
    * @param endsAt the first moment bookable again, after the start
-   * @param reason why, for staff, or null
+   * @param reason why, for staff, or empty
    */
-  public ReservationBlock(UUID locationId, Instant startsAt, Instant endsAt, String reason) {
+  public ReservationBlock(
+      UUID locationId, Instant startsAt, Instant endsAt, Optional<String> reason) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
     this.startsAt = Objects.requireNonNull(startsAt, "startsAt");
     this.endsAt = Objects.requireNonNull(endsAt, "endsAt");
     if (!endsAt.isAfter(startsAt)) {
       throw new IllegalArgumentException("a block must end after it starts");
     }
-    this.reason = reason;
+    this.reason = reason.orElse(null);
   }
 
   /**

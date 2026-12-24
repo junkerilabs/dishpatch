@@ -1,7 +1,6 @@
 package dev.manish.dishpatch.reservation.api;
 
 import dev.manish.dishpatch.reservation.application.ReservationSettingsService;
-import dev.manish.dishpatch.reservation.application.ReservationSettingsService.BlockedTime;
 import dev.manish.dishpatch.reservation.application.ReservationSettingsService.Versioned;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
@@ -15,7 +14,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
-import java.net.URI;
+import java.util.Optional;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -149,6 +148,7 @@ public class ReservationSettingsController {
    */
   @PostMapping(BLOCKS_PATH)
   @PreAuthorize("hasRole('MANAGER')")
+  @ResponseStatus(HttpStatus.CREATED)
   @Operation(
       summary = "Take no reservations for a date or a time range",
       description =
@@ -157,11 +157,6 @@ public class ReservationSettingsController {
   @ApiResponse(
       responseCode = "201",
       description = "Created",
-      headers =
-          @Header(
-              name = HttpHeaders.LOCATION,
-              description = "The new block",
-              schema = @Schema(type = "string")),
       content = @Content(schema = @Schema(implementation = ReservationBlockResponse.class)))
   @ApiResponse(
       responseCode = "422",
@@ -170,18 +165,17 @@ public class ReservationSettingsController {
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
               schema = @Schema(implementation = ProblemSchema.class)))
-  public ResponseEntity<ReservationBlockResponse> addReservationBlock(
+  public ReservationBlockResponse addReservationBlock(
       @PathVariable UUID locationId,
       @Valid @RequestBody ReservationBlockRequest request,
       @AuthenticationPrincipal Jwt accessToken) {
-    BlockedTime block =
+    return ReservationBlockResponse.of(
         reservations.block(
-            staff(accessToken), locationId, request.from(), request.to(), request.reason());
-    return ResponseEntity.created(
-            URI.create(
-                "/api/v1/admin/locations/%s/reservation-blocks/%s"
-                    .formatted(locationId, block.id())))
-        .body(ReservationBlockResponse.of(block));
+            staff(accessToken),
+            locationId,
+            request.from(),
+            request.to(),
+            Optional.ofNullable(request.reason())));
   }
 
   /**

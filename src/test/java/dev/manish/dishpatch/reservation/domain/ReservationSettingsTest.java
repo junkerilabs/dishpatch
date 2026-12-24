@@ -7,6 +7,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -42,9 +43,11 @@ class ReservationSettingsTest {
     Instant start = Instant.parse("2027-01-01T17:00:00Z");
     UUID location = UUID.randomUUID();
 
-    assertThatThrownBy(() -> new ReservationBlock(location, start, start, null))
+    assertThatThrownBy(() -> new ReservationBlock(location, start, start, Optional.empty()))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThat(new ReservationBlock(location, start, start.plusSeconds(60), null).getReason())
+    assertThat(
+            new ReservationBlock(location, start, start.plusSeconds(60), Optional.empty())
+                .getReason())
         .isEmpty();
   }
 
