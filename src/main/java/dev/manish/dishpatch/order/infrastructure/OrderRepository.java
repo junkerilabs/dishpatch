@@ -2,8 +2,10 @@ package dev.manish.dishpatch.order.infrastructure;
 
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -57,6 +59,16 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
    * @return the order, or empty when there is none
    */
   Optional<Order> findByLocationIdAndOrderNumber(UUID locationId, String orderNumber);
+
+  /**
+   * The numbers of some orders, for lists that name many of them (KAN-319).
+   *
+   * @param ids the orders
+   * @return the id and number of each order the tenant has
+   */
+  @BoundedResult("a lookup by ids, which callers cap")
+  @Query("select o.id as id, o.orderNumber as orderNumber from CustomerOrder o where o.id in :ids")
+  List<OrderNumber> findNumbersByIdIn(Collection<UUID> ids);
 
   /**
    * Online orders still waiting for their payment that were placed before a time, oldest first
@@ -144,4 +156,12 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
    * @return true for a guest's order
    */
   boolean existsByIdAndCustomerIdIsNull(UUID id);
+
+  /**
+   * An order's id and number.
+   *
+   * @param id the order
+   * @param orderNumber the number staff and the customer see
+   */
+  record OrderNumber(UUID id, String orderNumber) {}
 }

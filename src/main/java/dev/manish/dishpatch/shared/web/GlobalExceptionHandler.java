@@ -9,8 +9,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.lang.annotation.Annotation;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -43,7 +45,11 @@ import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.exc.StreamConstraintsException;
+import tools.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.MismatchedInputException;
+import tools.jackson.databind.exc.PropertyBindingException;
 
 /**
  * Turns every exception that leaves a controller into an RFC 9457 problem document.
@@ -150,7 +156,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   /**
    * Answers a JSON body over Jackson's document length limit ({@code
    * spring.jackson.factory.constraints.read.max-document-length}) with a 413; any other body that
-   * cannot be read keeps Spring's 400.
+   * cannot be read keeps Spring's 400, with the field named when one value was the cause, such as a
+   * name that is not on an enum's list.
    *
    * @param exception the read failure
    * @param headers headers for the response
@@ -172,6 +179,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
           headers,
           code.status(),
           request);
+    }
+    if (exception.getCause() instanceof MismatchedInputException misfit
+        && !misfit.getPath().isEmpty()) {
+      ProblemDetail problem =
+          PlatformErrorCode.MALFORMED_REQUEST.toProblem("The request body could not be read.");
+      problem.setProperty(ERRORS, List.of(InvalidValue.unreadable(misfit)));
+      return handleExceptionInternal(exception, problem, headers, status, request);
     }
     return super.handleHttpMessageNotReadable(exception, headers, status, request);
   }
@@ -308,6 +322,39 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       String[] codes = error.getCodes();
       String code = codes == null || codes.length == 0 ? "Invalid" : codes[codes.length - 1];
       return new InvalidValue(field, code, error.getDefaultMessage()); // skipcq: JAVA-W1035
+    }
+
+    /**
+     * The entry for a value in a JSON body that does not fit its field.
+     *
+     * @param misfit the read failure, whose path is not empty
+     * @return the entry; for an enum, the message lists the names it takes
+     */
+    static InvalidValue unreadable(MismatchedInputException misfit) {
+      StringBuilder field = new StringBuilder();
+      for (JacksonException.Reference step : misfit.getPath()) {
+        if (step.getPropertyName() == null) {
+          field.append('[').append(step.getIndex()).append(']');
+        } else {
+          field.append(field.isEmpty() ? "" : ".").append(step.getPropertyName());
+        }
+      }
+      return new InvalidValue(field.toString(), "Unreadable", expected(misfit));
+    }
+
+    private static String expected(MismatchedInputException misfit) {
+      if (misfit instanceof PropertyBindingException) {
+        return "is not a field of this request";
+      }
+      Class<?> type = misfit.getTargetType();
+      if (misfit instanceof InvalidFormatException && type != null && type.isEnum()) {
+        return "must be one of %s"
+            .formatted(
+                Arrays.stream(type.getEnumConstants())
+                    .map(name -> ((Enum<?>) name).name())
+                    .collect(Collectors.joining(", ")));
+      }
+      return "is not a value this field takes";
     }
   }
 

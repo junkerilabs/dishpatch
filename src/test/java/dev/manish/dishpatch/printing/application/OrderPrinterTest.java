@@ -633,12 +633,23 @@ class OrderPrinterTest {
     List<OrderView.Line> lines = new ArrayList<>();
     lines.add(
         new OrderView.Line(
-            "Pad Thai", 1, new BigDecimal("13.50"), new BigDecimal("13.50"), List.of(), ""));
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "Pad Thai",
+            1,
+            0,
+            new BigDecimal("13.50"),
+            new BigDecimal("13.50"),
+            List.of(),
+            ""));
     for (int item = 1; item <= extraItems; item++) {
       lines.add(
           new OrderView.Line(
+              UUID.randomUUID(),
+              UUID.randomUUID(),
               "Item %d with a long name for the ticket".formatted(item),
               1,
+              0,
               new BigDecimal("1.00"),
               new BigDecimal("1.00"),
               List.of(),
