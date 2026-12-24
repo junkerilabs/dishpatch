@@ -24,7 +24,10 @@ import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 
 /** The request bodies of the staff location endpoints. */
 final class LocationRequests {
@@ -255,7 +258,20 @@ final class LocationRequests {
    * @param windows up to 21 windows
    */
   @Schema(name = "WeeklyHoursRequest")
-  record WeeklyHoursRequest(@NotNull @Size(max = 21) List<@NotNull @Valid WindowRequest> windows) {}
+  record WeeklyHoursRequest(@NotNull @Size(max = 21) List<@NotNull @Valid WindowRequest> windows) {
+
+    /** Two windows that open at the same moment are one window, or a slip. */
+    @JsonIgnore
+    @jakarta.validation.constraints.AssertTrue(
+        message = "must not open twice at the same time on one day")
+    public boolean isEachOpeningOnce() {
+      return windows == null
+          || windows.stream()
+              .filter(Objects::nonNull)
+              .map(window -> Arrays.asList(window.day(), window.opensAt()))
+              .allMatch(new HashSet<>()::add);
+    }
+  }
 
   /**
    * Hours for one date. Leave both times out to close all day.

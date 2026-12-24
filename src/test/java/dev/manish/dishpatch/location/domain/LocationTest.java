@@ -87,6 +87,12 @@ class LocationTest {
     location.replaceWeeklyHours(List.of(sunday, evening, lunch));
 
     assertThat(location.getWeeklyHours()).containsExactly(lunch, evening, sunday);
+    OpeningWindow longerLunch =
+        new OpeningWindow(DayOfWeek.MONDAY, LocalTime.of(11, 0), LocalTime.of(15, 0));
+    location.replaceWeeklyHours(List.of(sunday, longerLunch));
+    assertThat(location.getWeeklyHours()).containsExactly(longerLunch, sunday);
+    location.replaceWeeklyHours(List.of());
+    assertThat(location.getWeeklyHours()).isEmpty();
   }
 
   @Test

@@ -284,9 +284,21 @@ public class MenuItem extends TenantOwnedEntity {
     if (groupIds.stream().distinct().count() != groupIds.size()) {
       throw new IllegalArgumentException("A modifier group can be offered once per item");
     }
-    modifierGroups.clear();
+    // A group that stays keeps its row: Hibernate adds rows before it deletes any, so replacing
+    // one with an equal one would break the unique key on item and group.
+    modifierGroups.removeIf(link -> !groupIds.contains(link.getGroupId()));
+    for (UUID groupId : groupIds) {
+      ItemModifierGroup link =
+          modifierGroups.stream()
+              .filter(kept -> kept.getGroupId().equals(groupId))
+              .findFirst()
+              .orElseGet(() -> new ItemModifierGroup(this, groupId));
+      // Moving each to the end in turn leaves the list in the order given.
+      modifierGroups.remove(link);
+      modifierGroups.add(link);
+    }
     for (int i = 0; i < groupIds.size(); i++) {
-      modifierGroups.add(new ItemModifierGroup(this, groupIds.get(i), i));
+      modifierGroups.get(i).moveTo(i);
     }
   }
 

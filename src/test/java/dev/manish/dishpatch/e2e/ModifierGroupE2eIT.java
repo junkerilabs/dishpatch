@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.PostalAddress;
@@ -108,6 +110,61 @@ class ModifierGroupE2eIT extends ApiE2eTest {
         .expectStatus()
         .isOk();
     owner.get(GROUPS).expectStatus().isOk().expectBody().jsonPath("$[0].maxChoices").isEqualTo(1);
+  }
+
+  @Test
+  void owner_offersGroupsAgain_keepingSomeAndMovingThem() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant);
+    ApiSession owner = signIn(tenant, Role.OWNER);
+    String category =
+        post(owner, "/api/v1/menu/categories", Map.of("name", "Mains")).get("id").asString();
+    String item =
+        post(
+                owner,
+                "/api/v1/menu/items",
+                Map.of("categoryId", category, "name", "Dal", "price", "9.00"))
+            .get("id")
+            .asString();
+    String spice = group(owner, "Spice");
+    String sauce = group(owner, "Sauce");
+    String side = group(owner, "Side");
+
+    String first = offer(owner, item, "*", List.of(spice, sauce));
+    String moved = offer(owner, item, first, List.of(sauce, spice));
+    assertThat(moved).isNotEqualTo(first);
+    offer(owner, item, moved, List.of(side, sauce));
+    browser(tenant)
+        .get("/api/v1/locations/%s/menu".formatted(location))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.categories[0].items[0].modifierGroupIds")
+        .isEqualTo(List.of(side, sauce));
+  }
+
+  private static String group(ApiSession owner, String name) {
+    return post(
+            owner,
+            GROUPS,
+            Map.of("name", name, "minChoices", 0, "choices", List.of(Map.of("name", "One"))))
+        .get("id")
+        .asString();
+  }
+
+  private static String offer(
+      ApiSession owner, String item, String version, List<String> groupIds) {
+    return owner
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/menu/items/%s/modifier-groups".formatted(item),
+            Map.of("groupIds", groupIds),
+            headers -> headers.set(HttpHeaders.IF_MATCH, version))
+        .expectStatus()
+        .isOk()
+        .returnResult(Void.class)
+        .getResponseHeaders()
+        .getETag();
   }
 
   @Test
