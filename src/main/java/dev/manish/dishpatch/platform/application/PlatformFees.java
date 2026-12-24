@@ -133,6 +133,8 @@ public class PlatformFees implements FeeSchedules {
   @Transactional
   public PlatformFeeTier addTier(TierChange change, UUID operatorId) {
     Instant now = clock.instant();
+    // Read first: a tier that starts now would otherwise count as the fee it replaces.
+    Money before = feeNow(change.foodSubtotalFrom(), now);
     PlatformFeeTier tier =
         tiers.saveAndFlush(
             new PlatformFeeTier(
@@ -152,7 +154,7 @@ public class PlatformFees implements FeeSchedules {
         new ChangeSummary()
             .add(
                 feeOnOrdersFrom(change.foodSubtotalFrom()),
-                feeNow(change.foodSubtotalFrom(), now),
+                before,
                 change.dishpatchFee().orElse(null))
             .note(starts(tier)));
     return tier;

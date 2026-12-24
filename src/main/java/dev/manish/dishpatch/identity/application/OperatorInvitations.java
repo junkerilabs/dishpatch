@@ -118,7 +118,7 @@ public class OperatorInvitations {
 
   /**
    * Emails a new link to an operator who has not chosen a password yet; the one before stops
-   * working when the email goes out.
+   * working at once.
    *
    * @param actorId the administrator resending it
    * @param operatorId the invited operator
@@ -130,7 +130,7 @@ public class OperatorInvitations {
     transactions.executeWithoutResult(status -> {
       Operator invited =
           operators
-              .findById(operatorId)
+              .findLockedById(operatorId)
               .orElseThrow(
                   () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such operator."));
       if (invited.getStatus() != UserStatus.ACTIVE) {
@@ -142,6 +142,8 @@ public class OperatorInvitations {
         throw new DomainException(
             IdentityErrorCode.INVITATION_NOT_PENDING, "The operator already chose a password");
       }
+      invited.withdrawInvitationLink();
+      operators.saveAndFlush(invited);
       scheduleEmail(operatorId);
       events.publishEvent(
           OperatorAuditEvent.onOperator("OPERATOR_INVITATION_RESENT", actorId, operatorId));

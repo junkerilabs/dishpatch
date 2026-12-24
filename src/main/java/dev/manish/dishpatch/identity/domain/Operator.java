@@ -237,6 +237,12 @@ public class Operator extends AuditedEntity {
     invitationExpiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
   }
 
+  /** Ends the invitation link at once, while the operator stays invited and waits for a new one. */
+  public void withdrawInvitationLink() {
+    invitationTokenHash = null;
+    invitationExpiresAt = null;
+  }
+
   /**
    * Whether the newest invitation link still works.
    *

@@ -84,6 +84,21 @@ class AuditRecorderTest {
     verifyNoInteractions(entries);
   }
 
+  /** A change a person asked for and a job finished stays that person's. */
+  @Test
+  void onAuditEvent_byJobForNamedPerson_isMarkedAsTheUsers() {
+    UUID userId = UUID.randomUUID();
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(
+          new AuditEvent("EXPORT_SENT", AuditEvent.Outcome.SUCCESS, userId, "export", "e-1"));
+    }
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.USER);
+    assertThat(saved().getActorId()).contains(userId);
+    verifyNoInteractions(platformEntries);
+  }
+
   @Test
   void onAuditEvent_operatorOnTenant_goesToThatTenantsLogMarkedOperator() {
     UUID operatorId = UUID.randomUUID();
