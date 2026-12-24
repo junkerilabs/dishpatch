@@ -609,6 +609,7 @@ class AuthorizationMatrixIT {
               HttpMethod.POST, "/api/v1/platform/operators/{operatorId}/unlock", STEPPED_UP_ADMINS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/plans", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants", OPERATORS),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/waiting", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/platform/tenants",
