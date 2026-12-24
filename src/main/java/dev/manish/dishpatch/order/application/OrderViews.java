@@ -52,6 +52,7 @@ class OrderViews implements OrderLookup {
         order.getOrderNumber(),
         order.getStatus(),
         order.getPlacedAt(),
+        order.getRequestedTime(),
         customerId,
         guest,
         order.getDeliveryAddress().map(OrderViews::address),

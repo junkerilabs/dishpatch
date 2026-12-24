@@ -169,6 +169,7 @@ class AutoPrintIT {
         OrderStatus.CONFIRMED,
         Instant.parse("2026-12-20T01:00:00Z"),
         Optional.empty(),
+        Optional.empty(),
         Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),
         Optional.empty(),
         List.of(

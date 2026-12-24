@@ -20,6 +20,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -39,6 +40,8 @@ import java.util.UUID;
  * @param rewardId the loyalty reward to use, for a signed-in member only; none when left out
  * @param redeemPoints the loyalty points to pay with, for a signed-in member only; none when left
  *     out. Use a reward or points, not both.
+ * @param requestedTime when the customer wants it, one of the location's order times; left out for
+ *     as soon as possible
  */
 @Schema(name = "PlaceOrderRequest")
 record PlaceOrderRequest(
@@ -51,7 +54,8 @@ record PlaceOrderRequest(
     @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
     @Valid GuestDetails guest,
     UUID rewardId,
-    @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints) {
+    @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints,
+    Instant requestedTime) {
 
   /** More points than any balance holds, so a larger number is a mistake. */
   static final int MAX_REDEEM_POINTS = 10_000_000;
@@ -62,7 +66,8 @@ record PlaceOrderRequest(
             locationId,
             fulfillment,
             delivery == null ? null : delivery.toDelivery(),
-            lines.stream().map(OrderLineRequest::toLine).toList()),
+            lines.stream().map(OrderLineRequest::toLine).toList(),
+            requestedTime),
         paymentMethod,
         tip == null ? BigDecimal.ZERO : tip,
         Optional.ofNullable(couponCode).filter(code -> !code.isBlank()),

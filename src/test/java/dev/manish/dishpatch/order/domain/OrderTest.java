@@ -155,7 +155,8 @@ class OrderTest {
                 Optional.empty(),
                 "",
                 false,
-                Instant.now()));
+                Instant.now(),
+                Optional.empty()));
   }
 
   @Test
@@ -247,7 +248,8 @@ class OrderTest {
         order.coupon(),
         order.specialInstructions(),
         order.autoAccept(),
-        order.placedAt());
+        order.placedAt(),
+        order.requestedTime());
   }
 
   @Test
@@ -411,7 +413,8 @@ class OrderTest {
         order.coupon(),
         order.specialInstructions(),
         order.autoAccept(),
-        order.placedAt());
+        order.placedAt(),
+        order.requestedTime());
   }
 
   @Test

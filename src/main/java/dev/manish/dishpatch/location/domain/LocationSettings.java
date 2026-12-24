@@ -11,25 +11,32 @@ import java.util.Objects;
  * @param tips whether tips are offered and which percentages are suggested
  * @param socialLinks the location's pages elsewhere
  * @param sendOrderEmails whether customers get order confirmation and status emails
+ * @param scheduledOrders whether guests may order for a later time, and how far ahead
  */
 public record LocationSettings(
-    PaymentMethods paymentMethods, Tips tips, SocialLinks socialLinks, boolean sendOrderEmails) {
+    PaymentMethods paymentMethods,
+    Tips tips,
+    SocialLinks socialLinks,
+    boolean sendOrderEmails,
+    ScheduledOrders scheduledOrders) {
 
   /** Fills in a default for every part left out. */
   public LocationSettings {
     paymentMethods = Objects.requireNonNullElse(paymentMethods, PaymentMethods.ONLINE_ONLY);
     tips = Objects.requireNonNullElse(tips, Tips.DEFAULT);
     socialLinks = Objects.requireNonNullElse(socialLinks, SocialLinks.NONE);
+    scheduledOrders = Objects.requireNonNullElse(scheduledOrders, ScheduledOrders.OFF);
   }
 
   /**
-   * The settings of a new location: online payment only, the usual tip suggestions, no links, and
-   * order emails on.
+   * The settings of a new location: online payment only, the usual tip suggestions, no links, order
+   * emails on, and orders for as soon as possible only.
    *
    * @return the starting settings
    */
   public static LocationSettings defaults() {
-    return new LocationSettings(PaymentMethods.ONLINE_ONLY, Tips.DEFAULT, SocialLinks.NONE, true);
+    return new LocationSettings(
+        PaymentMethods.ONLINE_ONLY, Tips.DEFAULT, SocialLinks.NONE, true, ScheduledOrders.OFF);
   }
 
   /**
@@ -76,5 +83,21 @@ public record LocationSettings(
     /** No links. */
     // skipcq: JAVA-W1035 a shared value of a record, not a class of constants
     public static final SocialLinks NONE = new SocialLinks(null, null, null, null);
+  }
+
+  /**
+   * Orders for a later time (KAN-298).
+   *
+   * @param enabled whether guests may ask for a later time
+   * @param daysAhead how many days after today the last date they may ask for is
+   */
+  public record ScheduledOrders(boolean enabled, int daysAhead) {
+
+    /** The furthest a location may let guests order, which the hours lookahead covers. */
+    public static final int MAX_DAYS_AHEAD = BusinessHours.LOOKAHEAD_DAYS - 1;
+
+    /** Off, and two weeks ahead once turned on. */
+    // skipcq: JAVA-W1035 a shared value of a record, not a class of constants
+    public static final ScheduledOrders OFF = new ScheduledOrders(false, 14);
   }
 }

@@ -328,7 +328,7 @@ class RestaurantListIT {
         .param("id", UUID.randomUUID())
         .param("tenant", tenant)
         .param("host", host)
-        .param("token", TestData.hex(43))
+        .param("token", TestData.hex(32))
         .param("verified", verified)
         .update();
   }

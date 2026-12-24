@@ -23,11 +23,13 @@ class LocationValuesTest {
 
   @Test
   void locationSettings_missingParts_takeTheirDefaults() {
-    LocationSettings settings = new LocationSettings(null, null, null, true);
+    LocationSettings settings = new LocationSettings(null, null, null, true, null);
 
     assertThat(settings.paymentMethods()).isEqualTo(LocationSettings.PaymentMethods.ONLINE_ONLY);
     assertThat(settings.tips()).isEqualTo(LocationSettings.Tips.DEFAULT);
     assertThat(settings.socialLinks()).isEqualTo(LocationSettings.SocialLinks.NONE);
+    assertThat(settings.scheduledOrders())
+        .isEqualTo(new LocationSettings.ScheduledOrders(false, 14));
   }
 
   @Test

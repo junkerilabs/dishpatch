@@ -35,6 +35,7 @@ of these modules, and nothing else:
 | `printing` | ESC/POS rendering, printers, MQTT delivery |
 | `delivery` | DoorDash Drive quotes, dispatch and status |
 | `review` | review sync and replies |
+| `reservation` | booking by party size: reservation hours, guest limit and blocked times |
 | `notification` | email and live events (SSE) |
 | `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
 
@@ -62,11 +63,11 @@ on it is scoped by tenant like any other.
 | View | Owner | Columns | Read by |
 | --- | --- | --- | --- |
 | `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty`, `platform` |
-| `identity_operator_directory` (V564) | `identity` | `operator_id`, `name` | `platform` |
-| `identity_audit_log` (V564) | `identity` | every audit event of every tenant and of the platform, without the user agent | `platform` |
-| `location_directory` (V566) | `location` | `location_id`, `tenant_id`, `name`, `opened_at`, `plan_id`; open locations only | `platform` |
-| `payment_payout_directory` (V566) | `payment` | `location_id`, `tenant_id`, `payouts_on`, `connected_at` | `platform`, `location` |
-| `order_counted_orders` (V566) | `order` | `tenant_id`, `location_id`, `placed_at` of the orders that reports count | `platform`, `location` |
+| `identity_operator_directory` (V567) | `identity` | `operator_id`, `name` | `platform` |
+| `identity_audit_log` (V567) | `identity` | every audit event of every tenant and of the platform, without the user agent | `platform` |
+| `location_directory` (V569) | `location` | `location_id`, `tenant_id`, `name`, `opened_at`, `plan_id`; open locations only | `platform` |
+| `payment_payout_directory` (V569) | `payment` | `location_id`, `tenant_id`, `payouts_on`, `connected_at` | `platform`, `location` |
+| `order_counted_orders` (V569) | `order` | `tenant_id`, `location_id`, `placed_at` of the orders that reports count | `platform`, `location` |
 
 The console's lists for platform operators span every restaurant, so `platform` reads these views
 without a tenant, through `TenantJdbc.acrossTenants`.
@@ -107,6 +108,7 @@ the graph must stay free of cycles:
 | `delivery` | `order`, `location` |
 | `printing` | `order`, `location` |
 | `review` | `location` |
+| `reservation` | `location` |
 | `notification` | `identity`, `location`, `order`, `payment`, `delivery` |
 
 Two consequences follow from the direction of these arrows:

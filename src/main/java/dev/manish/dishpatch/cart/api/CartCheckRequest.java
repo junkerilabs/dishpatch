@@ -16,6 +16,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,12 +27,15 @@ import java.util.UUID;
  * @param fulfillment {@code PICKUP} or {@code DELIVERY}
  * @param delivery where to deliver, for delivery only
  * @param lines what to order
+ * @param requestedTime when the customer wants it, one of the location's order times; left out for
+ *     as soon as possible
  */
 @Schema(name = "CartCheckRequest")
 record CartCheckRequest(
     @NotNull Fulfillment fulfillment,
     @Valid CartDelivery delivery,
-    @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid CartLine> lines) {
+    @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid CartLine> lines,
+    Instant requestedTime) {
 
   /**
    * The cart the checks take.
@@ -44,7 +48,8 @@ record CartCheckRequest(
         locationId,
         fulfillment,
         delivery == null ? null : delivery.toDelivery(),
-        lines.stream().map(CartLine::toLine).toList());
+        lines.stream().map(CartLine::toLine).toList(),
+        requestedTime);
   }
 
   /**

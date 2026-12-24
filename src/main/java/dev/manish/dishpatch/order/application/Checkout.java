@@ -244,7 +244,8 @@ public class Checkout {
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 charges.autoAcceptsOrders(),
-                now));
+                now,
+                Optional.ofNullable(cart.requestedTime())));
     if (request.paymentMethod() == PaymentMethod.ONLINE) {
       // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
       fees.creditCardSurchargeRate(locationId).ifPresent(order::offerCreditCardSurcharge);

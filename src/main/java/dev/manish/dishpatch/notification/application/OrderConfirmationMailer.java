@@ -8,6 +8,7 @@ import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -36,7 +37,7 @@ public class OrderConfirmationMailer {
   private static final Logger LOG = LoggerFactory.getLogger(OrderConfirmationMailer.class);
   private static final Locale LOCALE = Locale.US;
   private static final ZoneId UTC = ZoneId.of("UTC");
-  private static final DateTimeFormatter PLACED_AT =
+  private static final DateTimeFormatter DATE_AND_TIME =
       DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a z", LOCALE);
 
   private final OrderLookup orders;
@@ -118,6 +119,7 @@ public class OrderConfirmationMailer {
     variables.put("locationName", location.map(LocationProfile::name).orElse(""));
     variables.put("delivery", order.deliveryAddress().isPresent());
     variables.put("placedAt", placedAt(order, location));
+    variables.put("requestedTime", requestedTime(order, location));
     variables.put("lines", lines(order));
     variables.put("totals", totals(order.totals()));
     variables.put("link", recipient.get().link().orElse(""));
@@ -138,8 +140,22 @@ public class OrderConfirmationMailer {
    * @return the time, such as "Saturday, December 19 at 12:00 PM EST"
    */
   static String placedAt(OrderView order, Optional<LocationProfile> location) {
-    ZoneId zone = location.map(LocationProfile::timeZone).orElse(UTC);
-    return PLACED_AT.format(order.placedAt().atZone(zone));
+    return localTime(order.placedAt(), location);
+  }
+
+  /**
+   * The later time the customer asked for (KAN-298), in the location's time zone.
+   *
+   * @param order the order
+   * @param location its location, if it still exists
+   * @return the time, or empty text for an order for as soon as possible
+   */
+  static String requestedTime(OrderView order, Optional<LocationProfile> location) {
+    return order.requestedTime().map(time -> localTime(time, location)).orElse("");
+  }
+
+  private static String localTime(Instant time, Optional<LocationProfile> location) {
+    return DATE_AND_TIME.format(time.atZone(location.map(LocationProfile::timeZone).orElse(UTC)));
   }
 
   private static List<Map<String, Object>> lines(OrderView order) {

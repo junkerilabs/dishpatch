@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.location.domain;
 
+import dev.manish.dishpatch.pricing.Fulfillment;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.Objects;
 
 /**
@@ -71,5 +73,28 @@ public record OrderingRules(
         DEFAULT_LAST_ORDER_BUFFER_MINUTES,
         true,
         false);
+  }
+
+  /**
+   * How long an order takes to prepare: the fulfillment's own time when set, otherwise the general
+   * one.
+   *
+   * @param fulfillment pickup or delivery
+   * @return the preparation time
+   */
+  public Duration preparation(Fulfillment fulfillment) {
+    Integer own =
+        fulfillment == Fulfillment.PICKUP ? pickupPreparationMinutes : deliveryPreparationMinutes;
+    return Duration.ofMinutes(Objects.requireNonNullElse(own, preparationMinutes));
+  }
+
+  /**
+   * Whether the location takes orders of a kind.
+   *
+   * @param fulfillment pickup or delivery
+   * @return true when it does
+   */
+  public boolean offers(Fulfillment fulfillment) {
+    return fulfillment == Fulfillment.PICKUP ? acceptsPickup : acceptsDelivery;
   }
 }
