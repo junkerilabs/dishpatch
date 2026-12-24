@@ -136,7 +136,7 @@ class ReservationSettingsServiceTest {
     LocalDateTime to = LocalDateTime.parse("2027-03-15T00:00:00");
 
     // The clocks go forward on March 14, 2027, so this day is 23 hours long.
-    assertThat(service.block(owner, location, from, to, "Private event"))
+    assertThat(service.block(owner, location, from, to, Optional.of("Private event")))
         .isEqualTo(new BlockedTime(id, from, to, CHICAGO, Optional.of("Private event")));
 
     assertThat(saved.getValue().getStartsAt()).isEqualTo("2027-03-14T06:00:00Z");
@@ -153,7 +153,7 @@ class ReservationSettingsServiceTest {
   void block_emptyOrPastTime_isRefused(LocalDateTime from, LocalDateTime to) {
     refusedWith(
         ReservationErrorCode.INVALID_RESERVATION_BLOCK,
-        () -> service.block(owner, location, from, to, null));
+        () -> service.block(owner, location, from, to, Optional.empty()));
     verifyNoInteractions(blocks, events);
   }
 
