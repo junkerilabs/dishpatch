@@ -170,6 +170,17 @@ class OperatorInvitationIT {
     assertThat(actorOf("OPERATOR_INVITATION_RESENT", invited().getId())).isEqualTo(admin.getId());
   }
 
+  /** A leaked link ends with the resend itself, not with the email that follows it. */
+  @Test
+  void resend_endsTheOldLinkAtOnce() throws Exception {
+    inviteSupport();
+    String leaked = emailedToken();
+
+    resend(invited().getId(), Duration.ZERO).andExpect(status().isNoContent());
+
+    acceptIsRefused(leaked);
+  }
+
   @Test
   void weakPassword_isRefusedAndLeavesTheLinkUsable() throws Exception {
     inviteSupport();

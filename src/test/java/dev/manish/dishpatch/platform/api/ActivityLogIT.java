@@ -2,6 +2,7 @@ package dev.manish.dishpatch.platform.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -18,6 +19,7 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -58,6 +60,7 @@ class ActivityLogIT {
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private DataSource dataSource;
   @Autowired private ApplicationEventPublisher events;
+  @Autowired private Clock clock;
 
   private Operator admin;
   private String restaurant;
@@ -154,7 +157,7 @@ class ActivityLogIT {
     expectCount(3, "tenantId", tenantId.toString(), "actorType", "OPERATOR");
     expectCount(0, "tenantId", tenantId.toString(), "actorType", "USER");
     expectCount(1, "tenantId", tenantId.toString(), "action", "TENANT_CREATED");
-    Instant now = Instant.now();
+    Instant now = clock.instant();
     expectCount(
         3, "tenantId", tenantId.toString(), "from", now.minus(Duration.ofHours(1)).toString());
     expectCount(0, "tenantId", tenantId.toString(), "from", now.plusSeconds(60).toString());
@@ -174,6 +177,28 @@ class ActivityLogIT {
         .andExpect(jsonPath("$.content[0].detail").value("Reason: %s".formatted(reason)));
     // A percent sign is text, not a wildcard.
     expectCount(0, "q", "%%%s".formatted(TestData.hex(12)));
+  }
+
+  /** A fee that starts at once shows the fee it replaced, not itself. */
+  @Test
+  void newFee_showsTheOneItReplaces() throws Exception {
+    // No other test sets fees in this currency.
+    String tier =
+        "{\"currency\": \"PLN\", \"foodSubtotalFrom\": \"0.00\", \"dishpatchFee\": \"%s\"}";
+    String path = "/api/v1/platform/fees/tiers";
+    act(post(path).content(tier.formatted("1.00"))).andExpect(status().isCreated());
+    act(post(path).content(tier.formatted("0.50"))).andExpect(status().isCreated());
+
+    act(get(LOG)
+            .param("actorId", admin.getId().toString())
+            .param("action", "PLATFORM_FEE_TIER_ADDED"))
+        .andExpect(status().isOk())
+        .andExpect(
+            jsonPath("$.content[0].detail")
+                .value(startsWith("Fee on orders from 0.00 PLN: 1.00 PLN to 0.50 PLN; Starts ")))
+        .andExpect(
+            jsonPath("$.content[1].detail")
+                .value(startsWith("Fee on orders from 0.00 PLN: none to 1.00 PLN; Starts ")));
   }
 
   @Test
