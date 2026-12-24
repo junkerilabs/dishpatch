@@ -87,6 +87,9 @@ public class Location extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean autoAcceptOrders;
 
+  @Column(nullable = false)
+  private boolean cateringInquiries;
+
   private Instant closedUntil;
 
   @JdbcTypeCode(SqlTypes.JSON)
@@ -223,6 +226,15 @@ public class Location extends TenantOwnedEntity {
    */
   public void acceptOrdersAutomatically(boolean automatic) {
     this.autoAcceptOrders = automatic;
+  }
+
+  /**
+   * Turns catering inquiries on or off (KAN-300).
+   *
+   * @param taken whether customers may send them
+   */
+  public void takeCateringInquiries(boolean taken) {
+    this.cateringInquiries = taken;
   }
 
   /**
@@ -410,6 +422,15 @@ public class Location extends TenantOwnedEntity {
    */
   public boolean isAutoAcceptOrders() {
     return autoAcceptOrders;
+  }
+
+  /**
+   * Whether customers may send catering inquiries.
+   *
+   * @return false until the location turns them on
+   */
+  public boolean isCateringInquiries() {
+    return cateringInquiries;
   }
 
   /**

@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.reservation.infrastructure;
 
 import dev.manish.dishpatch.reservation.domain.ReservationBlock;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -29,6 +31,18 @@ public interface ReservationBlockRepository extends Repository<ReservationBlock,
    */
   Page<ReservationBlock> findByLocationIdAndEndsAtAfter(
       UUID locationId, Instant now, Pageable pageable);
+
+  /**
+   * A location's blocks that cover any part of a stretch of time.
+   *
+   * @param locationId the location
+   * @param to the end of the stretch
+   * @param from its start
+   * @return the blocks
+   */
+  @BoundedResult("the blocks staff added by hand that touch one service day")
+  List<ReservationBlock> findByLocationIdAndStartsAtBeforeAndEndsAtAfter(
+      UUID locationId, Instant to, Instant from);
 
   /**
    * Finds one of a location's blocks.
