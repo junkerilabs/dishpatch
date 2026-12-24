@@ -155,13 +155,13 @@ final class ArchitectureRules {
 
   /**
    * Spring MVC validates controller parameters itself and answers a bad one with a 400. {@code
-   * Validated} on a controller adds a validation proxy instead, whose exception the error handler
-   * answers with a 500.
+   * Validated} on a controller, {@code RestController} or plain {@code Controller}, adds a
+   * validation proxy instead, whose exception the error handler answers with a 500.
    */
   static ArchRule controllersAreNotValidatedProxies() {
     return noClasses()
         .that()
-        .areAnnotatedWith(RestController.class)
+        .areMetaAnnotatedWith(Controller.class)
         .should()
         .beAnnotatedWith(Validated.class)
         .because("a bad parameter must answer 400, which Spring MVC's own validation does")
