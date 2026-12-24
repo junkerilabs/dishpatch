@@ -7,6 +7,7 @@ import dev.manish.dishpatch.shared.cache.TenantKeyGenerator;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.PublicClientKeys;
@@ -84,15 +85,23 @@ public class Storefronts {
   public Tenant changeBranding(IfMatch precondition, Branding branding) {
     Tenant tenant = current();
     precondition.check(tenant.getVersion());
+    Branding before = tenant.getBranding();
     tenant.changeBranding(branding);
     Tenant saved = tenants.saveAndFlush(tenant);
     events.publishEvent(
         new AuditEvent(
-            "TENANT_BRANDING_CHANGED",
-            AuditEvent.Outcome.SUCCESS,
-            null,
-            "tenant",
-            saved.getId().toString()));
+                "TENANT_BRANDING_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                null,
+                "tenant",
+                saved.getId().toString())
+            .withDetail(
+                new ChangeSummary()
+                    .add("Color", before.brandColor(), branding.brandColor())
+                    .add("Logo", before.logoUrl(), branding.logoUrl())
+                    .add("Terms", before.termsUrl(), branding.termsUrl())
+                    .add("Privacy", before.privacyUrl(), branding.privacyUrl())
+                    .text()));
     return saved;
   }
 

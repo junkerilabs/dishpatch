@@ -61,6 +61,7 @@ public class ActivityLogController {
           "Detail",
           "Target type",
           "Target",
+          "Target name",
           "Address",
           "Request",
           "Person ID",
@@ -173,6 +174,7 @@ public class ActivityLogController {
             entry.detail(),
             entry.targetType(),
             entry.targetId(),
+            entry.targetName(),
             entry.clientIp(),
             entry.requestId(),
             entry.actor().id(),
@@ -244,6 +246,7 @@ public class ActivityLogController {
    * @param outcome whether it went through
    * @param targetType the kind of thing it was done to
    * @param targetId which one
+   * @param targetName the name of the operator or user it was done to
    * @param detail what changed, in a few words; absent for events that keep none, all those from
    *     before Dec 24, 2026 among them
    * @param clientIp the caller's address
@@ -261,6 +264,7 @@ public class ActivityLogController {
       AuditEvent.Outcome outcome,
       String targetType,
       String targetId,
+      String targetName,
       String detail,
       String clientIp,
       String requestId) {
@@ -279,6 +283,7 @@ public class ActivityLogController {
           entry.outcome(),
           entry.targetType(),
           entry.targetId(),
+          entry.targetName(),
           entry.detail(),
           entry.clientIp(),
           entry.requestId());

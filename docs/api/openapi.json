@@ -18744,6 +18744,9 @@
           "targetId" : {
             "type" : "string"
           },
+          "targetName" : {
+            "type" : "string"
+          },
           "targetType" : {
             "type" : "string"
           },

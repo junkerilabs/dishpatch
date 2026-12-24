@@ -110,12 +110,21 @@ public class ActivityLogRows {
         """
         SELECT e.id, e.created_at, e.actor_type, e.actor_id,
                COALESCE(o.name, u.name) AS actor_name, e.tenant_id, t.name AS tenant_name,
-               e.action, e.outcome, e.target_type, e.target_id, e.detail, e.client_ip, e.request_id
+               e.action, e.outcome, e.target_type, e.target_id,
+               COALESCE(po.name, pu.name) AS target_name, e.detail, e.client_ip, e.request_id
           FROM identity_audit_log e
           LEFT JOIN identity_operator_directory o
                  ON e.actor_type = 'OPERATOR' AND o.operator_id = e.actor_id
           LEFT JOIN identity_user_directory u
                  ON e.actor_type = 'USER' AND u.user_id = e.actor_id
+          LEFT JOIN identity_operator_directory po
+                 ON e.target_type = 'operator'
+                AND po.operator_id = CASE WHEN e.target_type = 'operator'
+                                          THEN CAST(e.target_id AS uuid) END
+          LEFT JOIN identity_user_directory pu
+                 ON e.target_type IN ('user', 'user_role')
+                AND pu.user_id = CASE WHEN e.target_type IN ('user', 'user_role')
+                                      THEN CAST(SUBSTRING(e.target_id FROM 1 FOR 36) AS uuid) END
           LEFT JOIN tenants t ON t.id = e.tenant_id
          WHERE 1 = 1%s
          ORDER BY e.created_at DESC, e.id DESC
@@ -141,6 +150,7 @@ public class ActivityLogRows {
         AuditEvent.Outcome.valueOf(row.getString("outcome")),
         row.getString("target_type"),
         row.getString("target_id"),
+        row.getString("target_name"),
         row.getString("detail"),
         row.getString("client_ip"),
         row.getString("request_id"));

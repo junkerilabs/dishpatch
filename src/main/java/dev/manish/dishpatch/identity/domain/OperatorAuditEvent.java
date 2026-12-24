@@ -38,4 +38,14 @@ public record OperatorAuditEvent(AuditEvent event, UUID operatorId) {
             action, AuditEvent.Outcome.SUCCESS, actorId, "operator", operatorId.toString()),
         actorId);
   }
+
+  /**
+   * The same event with what changed.
+   *
+   * @param detail a few words; never a password, code or key
+   * @return the event
+   */
+  public OperatorAuditEvent withDetail(String detail) {
+    return new OperatorAuditEvent(event.withDetail(detail), operatorId);
+  }
 }

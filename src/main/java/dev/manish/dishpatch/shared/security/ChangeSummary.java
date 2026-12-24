@@ -1,8 +1,9 @@
 package dev.manish.dishpatch.shared.security;
 
+import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Writes an {@link AuditEvent}'s detail for a change: each value that differs, with what it was and
@@ -24,9 +25,22 @@ public final class ChangeSummary {
    * @return this summary
    */
   public ChangeSummary add(String label, Object before, Object after) {
-    if (!Objects.equals(before, after)) {
-      changes.add("%s: %s to %s".formatted(label, shown(before), shown(after)));
+    String was = shown(before);
+    String is = shown(after);
+    if (!was.equals(is)) {
+      changes.add("%s: %s to %s".formatted(label, was, is));
     }
+    return this;
+  }
+
+  /**
+   * Adds a few words as they are.
+   *
+   * @param words what else a reader should know, such as when the change starts
+   * @return this summary
+   */
+  public ChangeSummary note(String words) {
+    changes.add(words);
     return this;
   }
 
@@ -39,7 +53,12 @@ public final class ChangeSummary {
     return changes.isEmpty() ? "Nothing changed" : String.join("; ", changes);
   }
 
-  private static Object shown(Object value) {
-    return value == null ? NOTHING : value;
+  private static String shown(Object value) {
+    return switch (value) {
+      case null -> NOTHING;
+      case Money money -> "%s %s".formatted(money.amount().toPlainString(), money.currency());
+      case BigDecimal number -> number.stripTrailingZeros().toPlainString();
+      default -> value.toString();
+    };
   }
 }

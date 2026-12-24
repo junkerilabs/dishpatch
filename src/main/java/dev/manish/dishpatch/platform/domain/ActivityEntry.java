@@ -16,6 +16,8 @@ import java.util.UUID;
  * @param outcome whether it went through
  * @param targetType the kind of thing it was done to, or {@code null}
  * @param targetId which one, or {@code null}
+ * @param targetName the name now of the operator or user it was done to, or {@code null} for
+ *     anything else; the log itself keeps no names, so a person who is erased leaves none in it
  * @param detail what changed, in a few words, or {@code null}
  * @param clientIp the caller's address, or {@code null}
  * @param requestId the request, for finding it in the logs, or {@code null}
@@ -29,6 +31,7 @@ public record ActivityEntry(
     AuditEvent.Outcome outcome,
     String targetType,
     String targetId,
+    String targetName,
     String detail,
     String clientIp,
     String requestId) {

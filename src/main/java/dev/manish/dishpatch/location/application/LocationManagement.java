@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
+import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.domain.SpecialHours;
 import dev.manish.dishpatch.location.infrastructure.ArchivedLocations;
@@ -14,6 +15,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
@@ -134,7 +136,7 @@ public class LocationManagement {
             currency(request.currency()),
             request.orderPrefix());
     Location saved = save(location);
-    audit("LOCATION_CREATED", saved.getId());
+    audit("LOCATION_CREATED", saved);
     return AdminLocation.of(saved);
   }
 
@@ -153,6 +155,8 @@ public class LocationManagement {
   public AdminLocation update(UUID id, IfMatch precondition, LocationDetails details) {
     Location location = load(id);
     precondition.check(location.getVersion());
+    String name = location.getName();
+    OrderingRules rules = location.getOrderingRules();
     location.relocate(details.name(), details.address(), details.phone(), zone(details.timeZone()));
     location.describe(details.description(), details.email());
     location.changeOrderingRules(details.rules());
@@ -163,7 +167,22 @@ public class LocationManagement {
     }
     location.changeLegalText(details.termsOfService(), details.privacyPolicy());
     Location saved = save(location);
-    audit("LOCATION_UPDATED", id);
+    OrderingRules now = saved.getOrderingRules();
+    audit(
+        "LOCATION_UPDATED",
+        id,
+        "%s. %s"
+            .formatted(
+                saved.getName(),
+                new ChangeSummary()
+                    .add("Name", name, saved.getName())
+                    .add("Tax rate", rules.taxRate(), now.taxRate())
+                    .add("Restaurant fee", rules.restaurantFee(), now.restaurantFee())
+                    .add("Delivery fee", rules.deliveryFee(), now.deliveryFee())
+                    .add("Minimum order", rules.minOrderAmount(), now.minOrderAmount())
+                    .add("Pickup", rules.acceptsPickup(), now.acceptsPickup())
+                    .add("Delivery", rules.acceptsDelivery(), now.acceptsDelivery())
+                    .text()));
     return AdminLocation.of(saved);
   }
 
@@ -185,7 +204,7 @@ public class LocationManagement {
     precondition.check(location.getVersion());
     location.replaceWeeklyHours(windows);
     Location saved = save(location);
-    audit("LOCATION_HOURS_CHANGED", id);
+    audit("LOCATION_HOURS_CHANGED", saved);
     return AdminLocation.of(saved);
   }
 
@@ -202,13 +221,13 @@ public class LocationManagement {
       cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
       allEntries = true)
   public void setSpecialHours(UUID id, LocalDate date, OpeningWindow window, String note) {
-    load(id);
+    Location location = load(id);
     removeSpecialHoursRow(id, date);
     specialHours.save(
         window == null
             ? SpecialHours.closed(id, date, note)
             : SpecialHours.open(id, date, window.opensAt(), window.closesAt(), note));
-    audit("LOCATION_HOURS_CHANGED", id);
+    audit("LOCATION_HOURS_CHANGED", location);
   }
 
   /**
@@ -222,9 +241,9 @@ public class LocationManagement {
       cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
       allEntries = true)
   public void removeSpecialHours(UUID id, LocalDate date) {
-    load(id);
+    Location location = load(id);
     removeSpecialHoursRow(id, date);
-    audit("LOCATION_HOURS_CHANGED", id);
+    audit("LOCATION_HOURS_CHANGED", location);
   }
 
   /**
@@ -252,7 +271,7 @@ public class LocationManagement {
       location.closeUntil(until);
     }
     Location saved = save(location);
-    audit("LOCATION_CLOSED_EARLY", id);
+    audit("LOCATION_CLOSED_EARLY", saved);
     return AdminLocation.of(saved);
   }
 
@@ -270,7 +289,7 @@ public class LocationManagement {
     Location location = load(id);
     location.reopen();
     Location saved = save(location);
-    audit("LOCATION_REOPENED", id);
+    audit("LOCATION_REOPENED", saved);
     return AdminLocation.of(saved);
   }
 
@@ -295,7 +314,7 @@ public class LocationManagement {
     }
     location.locateAt(at.latitude(), at.longitude());
     Location saved = save(location);
-    audit("LOCATION_GEOCODED", id);
+    audit("LOCATION_GEOCODED", location);
     return AdminLocation.of(saved);
   }
 
@@ -313,7 +332,7 @@ public class LocationManagement {
     Location location = load(id);
     precondition.check(location.getVersion());
     locations.delete(location);
-    audit("LOCATION_ARCHIVED", id);
+    audit("LOCATION_ARCHIVED", location);
   }
 
   /**
@@ -344,8 +363,9 @@ public class LocationManagement {
       throw new DomainException(
           PlatformErrorCode.NOT_FOUND, "No archived location %s".formatted(id));
     }
-    audit("LOCATION_RESTORED", id);
-    return AdminLocation.of(load(id));
+    Location restored = load(id);
+    audit("LOCATION_RESTORED", restored);
+    return AdminLocation.of(restored);
   }
 
   private void removeSpecialHoursRow(UUID id, LocalDate date) {
@@ -373,9 +393,14 @@ public class LocationManagement {
                 "Slug %s is already used".formatted(location.getSlug())));
   }
 
-  private void audit(String action, UUID id) {
+  private void audit(String action, Location location) {
+    audit(action, location.getId(), location.getName());
+  }
+
+  private void audit(String action, UUID id, String detail) {
     events.publishEvent(
-        new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, TARGET, id.toString()));
+        new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, TARGET, id.toString())
+            .withDetail(detail));
   }
 
   private static ZoneId zone(String id) {

@@ -110,7 +110,8 @@ public class OperatorInvitations {
                       IdentityErrorCode.USER_ALREADY_EXISTS, "An operator with this email exists"));
       scheduleEmail(saved.getId());
       events.publishEvent(
-          OperatorAuditEvent.onOperator("OPERATOR_CREATED", actorId, saved.getId()));
+          OperatorAuditEvent.onOperator("OPERATOR_CREATED", actorId, saved.getId())
+              .withDetail("Role: %s".formatted(role)));
       return saved;
     });
   }

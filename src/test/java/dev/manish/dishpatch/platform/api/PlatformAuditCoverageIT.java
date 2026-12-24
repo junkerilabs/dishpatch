@@ -56,6 +56,15 @@ class PlatformAuditCoverageIT {
   private static final String LOCATION = TENANT + "/locations/{locationId}";
   private static final String OPERATOR = PLATFORM + "/operators/{operatorId}";
   private static final String SIGN_IN = PLATFORM + "/auth/";
+
+  /** Actions whose name and target say everything, so they keep no detail. */
+  private static final Set<String> SELF_EXPLANATORY =
+      Set.of(
+          "TENANT_REACTIVATED",
+          "LOCATION_CATEGORIES_REORDERED",
+          "USER_INVITATION_RESENT",
+          "USER_INVITATION_REVOKED");
+
   private static final String FUTURE = "2090-01-01T00:00:00Z";
 
   @Autowired private MockMvc mvc;
@@ -93,6 +102,8 @@ class PlatformAuditCoverageIT {
     changeRestaurant();
 
     assertThat(called).isEqualTo(changingEndpoints());
+    assertThat(actionsWithoutDetail()).isSubsetOf(SELF_EXPLANATORY);
+    assertThat(allDetails()).noneMatch(detail -> detail.contains(password));
   }
 
   private void changeOperators() throws Exception {
@@ -442,6 +453,30 @@ class PlatformAuditCoverageIT {
         .as("%s %s records %s: %s", method, endpoint, action, response.getContentAsString())
         .isEqualTo(before + 1);
     return response;
+  }
+
+  /** What this administrator did without a detail, apart from actions on operators' accounts. */
+  private Set<String> actionsWithoutDetail() {
+    return Set.copyOf(
+        schemaOwner
+            .jdbc()
+            .sql(
+                """
+                select distinct action from identity_audit_log
+                 where actor_id = :actor and detail is null and action not like 'OPERATOR\\_%'
+                """)
+            .param("actor", admin.getId())
+            .query(String.class)
+            .list());
+  }
+
+  private List<String> allDetails() {
+    return schemaOwner
+        .jdbc()
+        .sql("select detail from identity_audit_log where actor_id = :actor and detail is not null")
+        .param("actor", admin.getId())
+        .query(String.class)
+        .list();
   }
 
   private long recorded(String action) {

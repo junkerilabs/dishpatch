@@ -209,6 +209,24 @@ class ActivityLogIT {
   }
 
   @Test
+  void changeToPerson_namesThemWithoutKeepingTheNameInTheLog() throws Exception {
+    String name = TestData.fullName();
+    act(post("/api/v1/platform/operators")
+            .content(
+                """
+                {"email": "%s", "name": "%s", "role": "BILLING"}
+                """
+                    .formatted(TestData.email(), name)))
+        .andExpect(status().isCreated());
+
+    act(get(LOG).param("actorId", admin.getId().toString()).param("action", "OPERATOR_CREATED"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.content[0].targetName").value(name))
+        .andExpect(jsonPath("$.content[0].detail").value("Role: BILLING"));
+  }
+
+  @Test
   void export_holdsTheFilteredEventsAndIsItselfRecorded() throws Exception {
     MvcResult started =
         act(get("%s/export".formatted(LOG)).param("tenantId", tenantId.toString())).andReturn();
