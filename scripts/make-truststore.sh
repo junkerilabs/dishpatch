@@ -26,11 +26,13 @@ ca_dir="$(cd "$(dirname "$ca")" && pwd)"
 out_dir="$(cd "$out" && pwd)"
 rm -f "$out_dir/truststore.p12"
 
-docker run --rm -v "$ca_dir:/in:ro" -v "$out_dir:/out" "$JDK_IMAGE" sh -ec '
+# The file name goes in as an environment variable and is expanded quoted inside the container, so
+# spaces or quotes in it can't change the command.
+docker run --rm -e CA_NAME="$(basename "$ca")" -v "$ca_dir:/in:ro" -v "$out_dir:/out" "$JDK_IMAGE" sh -ec '
   keytool -importkeystore -noprompt -srckeystore "$JAVA_HOME/lib/security/cacerts" \
     -srcstorepass changeit -destkeystore /out/truststore.p12 -deststoretype PKCS12 \
     -deststorepass changeit >/dev/null 2>&1
-  keytool -importcert -noprompt -alias private-mqtt-ca -file /in/'"$(basename "$ca")"' \
+  keytool -importcert -noprompt -alias private-mqtt-ca -file "/in/$CA_NAME" \
     -keystore /out/truststore.p12 -storetype PKCS12 -storepass changeit >/dev/null
   chmod 644 /out/truststore.p12
 '
