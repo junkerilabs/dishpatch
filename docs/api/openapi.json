@@ -97,6 +97,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -158,6 +161,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -303,10 +309,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new location",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -437,6 +449,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -516,6 +531,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -649,10 +667,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new announcement",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -816,6 +840,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -890,6 +917,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -952,6 +982,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -1075,10 +1108,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new zone",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -1215,6 +1254,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -1299,6 +1341,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -1410,6 +1455,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -2294,6 +2342,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -2579,6 +2630,9 @@
             "headers" : {
               "Location" : {
                 "description" : "The new user",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -3626,6 +3680,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -3762,6 +3819,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -3836,6 +3896,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -3905,6 +3968,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -3966,6 +4032,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4027,6 +4096,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4312,6 +4384,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4379,6 +4454,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4449,6 +4527,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4702,6 +4783,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The settings' version, for a change",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4771,6 +4855,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The settings' version, for a change",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -4921,6 +5008,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -5086,6 +5176,9 @@
             "headers" : {
               "Idempotent-Replayed" : {
                 "description" : "true on a retry",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -5343,6 +5436,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -5422,6 +5518,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -5613,6 +5712,9 @@
             "headers" : {
               "Location" : {
                 "description" : "The new printer",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -6161,10 +6263,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new review",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -6304,6 +6412,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -6391,6 +6502,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -6777,10 +6891,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new campaign",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -6911,6 +7031,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -6990,6 +7113,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -7081,6 +7207,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -7699,6 +7828,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -7954,6 +8086,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -8816,10 +8951,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new reward",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -8950,6 +9091,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -9029,6 +9173,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -9120,6 +9267,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -9175,6 +9325,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -9236,6 +9389,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -9469,10 +9625,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new tier",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -9613,6 +9775,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -9692,6 +9857,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10047,6 +10215,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10108,6 +10279,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10253,10 +10427,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new address",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10350,6 +10530,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10429,6 +10612,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10742,6 +10928,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10865,6 +11054,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10926,6 +11118,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -10987,6 +11182,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11091,6 +11289,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11224,6 +11425,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11285,6 +11489,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11356,6 +11563,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11611,6 +11821,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11682,6 +11895,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11786,6 +12002,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11867,6 +12086,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11928,6 +12150,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -11999,6 +12224,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -12078,6 +12306,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -12147,6 +12378,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -12418,6 +12652,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -12963,6 +13200,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The order's version, for a conditional status change",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -13360,6 +13600,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -14166,10 +14409,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new rate",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -14340,10 +14589,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new tier",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -14504,6 +14759,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -14637,6 +14895,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -14728,6 +14989,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -15226,6 +15490,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -15307,6 +15574,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -15468,6 +15738,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -15595,6 +15868,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -15676,6 +15952,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -15823,6 +16102,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -16217,6 +16499,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -16493,6 +16778,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -16976,6 +17264,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -17053,6 +17344,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -17184,10 +17478,16 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               },
               "Location" : {
                 "description" : "The new rate",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -17331,6 +17631,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -17801,6 +18104,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
@@ -17892,6 +18198,9 @@
             "headers" : {
               "ETag" : {
                 "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
                 "style" : "simple"
               }
             }
