@@ -44,6 +44,36 @@ class PlatformTenantE2eIT extends ApiE2eTest {
             .toString();
     ApiSession visitor = new ApiSession(client, slug);
     visitor.get("/api/v1/client-config").expectStatus().isOk();
+    String domain = "%s.example.com".formatted(slug);
+    operator
+        .post("/api/v1/platform/tenants/%s/domains".formatted(id), Map.of("domain", domain))
+        .expectStatus()
+        .isCreated();
+    operator
+        .get("/api/v1/platform/tenants?q=%s".formatted(domain))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].id")
+        .isEqualTo(id)
+        .jsonPath("$.content[0].domain.name")
+        .isEqualTo(domain)
+        .jsonPath("$.content[0].domain.verified")
+        .isEqualTo(false)
+        .jsonPath("$.content[0].payoutsEnabled")
+        .isEqualTo(false)
+        .jsonPath("$.content[0].ordersLast30Days")
+        .isEqualTo(0);
+    operator
+        .get("/api/v1/platform/tenants/waiting?size=100")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content[?(@.id == '%s')].reasons[0].reason".formatted(id))
+        .isEqualTo("DOMAIN_NOT_VERIFIED");
+    operator.get("/api/v1/platform/tenants/%s/locations".formatted(id)).expectStatus().isOk();
 
     operator
         .send(

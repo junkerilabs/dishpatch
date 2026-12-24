@@ -2,17 +2,13 @@ package dev.manish.dishpatch.platform.application;
 
 import dev.manish.dishpatch.platform.domain.Branding;
 import dev.manish.dishpatch.platform.domain.Tenant;
-import dev.manish.dishpatch.platform.domain.TenantStatus;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
-import dev.manish.dishpatch.shared.persistence.LikePatterns;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -44,19 +40,6 @@ public class TenantProfiles {
     this.lifecycle = lifecycle;
     this.storefronts = storefronts;
     this.events = events;
-  }
-
-  /**
-   * Pages tenants.
-   *
-   * @param status only this status, or {@code null} for all
-   * @param text text in the name or slug, or {@code null}
-   * @param pageable the page, with an allowed order
-   * @return one page of tenants
-   */
-  @Transactional(readOnly = true)
-  public Page<Tenant> list(TenantStatus status, String text, Pageable pageable) {
-    return tenants.search(status, LikePatterns.containing(text), pageable);
   }
 
   /**

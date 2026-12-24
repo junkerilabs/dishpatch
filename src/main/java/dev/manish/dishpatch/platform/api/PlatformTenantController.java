@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.platform.api;
 
+import dev.manish.dishpatch.platform.application.RestaurantOverview;
 import dev.manish.dishpatch.platform.application.TenantLifecycle;
 import dev.manish.dishpatch.platform.application.TenantProfiles;
+import dev.manish.dishpatch.platform.domain.RestaurantFilter;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantStatus;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -48,28 +50,55 @@ public class PlatformTenantController {
 
   private final TenantLifecycle lifecycle;
   private final TenantProfiles profiles;
+  private final RestaurantOverview overview;
 
-  PlatformTenantController(TenantLifecycle lifecycle, TenantProfiles profiles) {
+  PlatformTenantController(
+      TenantLifecycle lifecycle, TenantProfiles profiles, RestaurantOverview overview) {
     this.lifecycle = lifecycle;
     this.profiles = profiles;
+    this.overview = overview;
   }
 
   /**
-   * Pages tenants.
+   * Pages tenants with their plan, main domain, payouts and recent orders (KAN-320).
    *
    * @param status only tenants in this status
-   * @param q text in the name or slug
+   * @param q text in the name, slug or a domain
+   * @param planId only tenants with an open location on this plan
    * @param pageable the page and order
    * @return one page of tenants
    */
   @GetMapping
   @Operation(operationId = "listTenants", summary = "List tenants")
-  public PagedModel<TenantResponse> listTenants(
+  public PagedModel<RestaurantResponses.TenantSummaryResponse> listTenants(
       @RequestParam(required = false) TenantStatus status,
-      @Parameter(description = "Text in the name or slug") @RequestParam(required = false) String q,
+      @Parameter(description = "Text in the name, slug or a domain") @RequestParam(required = false)
+          String q,
+      @Parameter(description = "Only tenants with an open location on this plan")
+          @RequestParam(required = false)
+          UUID planId,
       @ParameterObject @PageableDefault(size = 50, sort = "name") Pageable pageable) {
     return new PagedModel<>(
-        profiles.list(status, q, SORTABLE.apply(pageable)).map(TenantResponse::of));
+        overview
+            .list(new RestaurantFilter(status, q, planId), SORTABLE.apply(pageable))
+            .map(RestaurantResponses.TenantSummaryResponse::of));
+  }
+
+  /**
+   * Pages the active tenants that need an operator, the one that has waited longest first
+   * (KAN-320).
+   *
+   * @param pageable the page number and size; any sort is ignored
+   * @return one page
+   */
+  @GetMapping("/waiting")
+  @Operation(
+      operationId = "listWaitingTenants",
+      summary = "List the tenants that need an operator, the longest wait first")
+  public PagedModel<RestaurantResponses.WaitingTenantResponse> listWaitingTenants(
+      @ParameterObject @PageableDefault(size = 50) Pageable pageable) {
+    return new PagedModel<>(
+        overview.waiting(pageable).map(RestaurantResponses.WaitingTenantResponse::of));
   }
 
   /**
