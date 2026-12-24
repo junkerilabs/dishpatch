@@ -51,7 +51,7 @@ import org.hibernate.annotations.BatchSize;
 @Table(name = "orders")
 public class Order extends TenantOwnedEntity {
 
-  /** Reads the lines, and their modifiers, of a page of orders in one query each (KAN-315). */
+  /** How many orders' lines, or lines' modifiers, one query reads for a page (KAN-315). */
   static final int LINES_BATCH = 100;
 
   @Column(nullable = false)
