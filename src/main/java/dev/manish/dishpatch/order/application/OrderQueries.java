@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
@@ -177,17 +178,21 @@ public class OrderQueries {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }
 
+  /** Reads only the order's own columns: its lines would cost a query for every order on a page. */
   private static Summary summary(Order order) {
-    OrderView view = OrderViews.view(order);
+    Optional<String> guestName =
+        order.getCustomer() instanceof OrderCustomer.Guest guest
+            ? Optional.of(guest.name())
+            : Optional.empty();
     return new Summary(
         order.getId(),
         order.getLocationId(),
         order.getOrderNumber(),
         order.getStatus(),
         order.getFulfillment(),
-        view.payment(),
+        OrderViews.payment(order),
         order.getTotal(),
-        view.guest().map(OrderView.Guest::name),
+        guestName,
         order.getPlacedAt(),
         order.getRequestedTime(),
         order.getKitchenAt());
