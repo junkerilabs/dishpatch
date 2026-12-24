@@ -9,7 +9,6 @@ import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.LinkedHashMap;
@@ -36,8 +35,6 @@ public class OrderConfirmationMailer {
   private static final Logger LOG = LoggerFactory.getLogger(OrderConfirmationMailer.class);
   private static final Locale LOCALE = Locale.US;
   private static final ZoneId UTC = ZoneId.of("UTC");
-  private static final DateTimeFormatter PLACED_AT =
-      DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a z", LOCALE);
 
   private final OrderLookup orders;
   private final LocationProfiles locations;
@@ -139,7 +136,7 @@ public class OrderConfirmationMailer {
    */
   static String placedAt(OrderView order, Optional<LocationProfile> location) {
     ZoneId zone = location.map(LocationProfile::timeZone).orElse(UTC);
-    return PLACED_AT.format(order.placedAt().atZone(zone));
+    return EmailTimes.format(order.placedAt(), zone);
   }
 
   private static List<Map<String, Object>> lines(OrderView order) {

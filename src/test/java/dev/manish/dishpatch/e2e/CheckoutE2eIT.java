@@ -61,7 +61,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CheckoutE2eIT extends ApiE2eTest {
 
   /** A location's editable details, as its settings page sends them, taking cash for pickup. */
-  private static final Map<String, Object> LOCATION_DETAILS =
+  static final Map<String, Object> LOCATION_DETAILS =
       Map.ofEntries(
           Map.entry("name", "Side Street"),
           Map.entry(

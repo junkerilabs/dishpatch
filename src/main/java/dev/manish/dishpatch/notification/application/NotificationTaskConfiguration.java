@@ -23,4 +23,43 @@ class NotificationTaskConfiguration {
         .onFailure(SideEffectRetries.<PaymentAccountAlertTask>retryThenKeep())
         .execute((instance, context) -> mailer.send(instance.getData()));
   }
+
+  /**
+   * Sends one email about a reservation, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<ReservationEmailTask> reservationEmailTask(ReservationMailer mailer) {
+    return Tasks.oneTime(ReservationEmailTask.TASK)
+        .onFailure(SideEffectRetries.<ReservationEmailTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
+
+  /**
+   * Sends one email about a catering inquiry, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<CateringInquiryEmailTask> cateringInquiryEmailTask(CateringInquiryMailer mailer) {
+    return Tasks.oneTime(CateringInquiryEmailTask.TASK)
+        .onFailure(SideEffectRetries.<CateringInquiryEmailTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
+
+  /**
+   * Sends one email about a guest's message, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<ContactMessageEmailTask> contactMessageEmailTask(ContactMessageMailer mailer) {
+    return Tasks.oneTime(ContactMessageEmailTask.TASK)
+        .onFailure(SideEffectRetries.<ContactMessageEmailTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
 }

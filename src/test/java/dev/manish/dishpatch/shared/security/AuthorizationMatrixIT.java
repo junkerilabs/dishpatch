@@ -284,6 +284,36 @@ class AuthorizationMatrixIT {
        "maxPartySize": 8, "guestLimit": 40, "minNoticeMinutes": 60, "maxDaysAhead": 14}
       """;
 
+  /** A guest's booking that passes validation. */
+  private static final String RESERVATION =
+      """
+      {"startsAt": "2099-12-25T18:00:00Z", "partySize": 4, "name": "Ana",
+       "email": "%s", "phone": "+12175550123"}
+      """
+          .formatted(TestData.email());
+
+  /** A message to a location that passes validation. */
+  private static final String CONTACT_MESSAGE =
+      json(
+          "name", "Ana",
+          "email", TestData.email(),
+          "subject", "QUESTION",
+          "message", "Do you have parking?");
+
+  /** A catering inquiry that passes validation. */
+  private static final String CATERING_INQUIRY =
+      """
+      {"name": "Ana", "email": "%s", "phone": "+12175550123", "time": "2099-12-25T18:00:00",
+       "guests": 80, "handover": "PICKUP", "message": "Lunch for a team."}
+      """
+          .formatted(TestData.email());
+
+  /** A phone booking that passes validation. */
+  private static final String PHONE_RESERVATION =
+      """
+      {"time": "2099-12-25T18:00:00", "partySize": 4, "name": "Ana", "phone": "+12175550123"}
+      """;
+
   /** Time to block for reservations that passes validation. */
   private static final String RESERVATION_BLOCK =
       json("from", "2099-01-01T00:00:00", "to", "2099-01-02T00:00:00");
@@ -726,6 +756,70 @@ class AuthorizationMatrixIT {
               RESERVATION_SETTINGS),
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/reservation-blocks", MANAGERS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/reservation-options", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservation-times",
+              PUBLIC,
+              "?date=2099-12-25&partySize=4"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/reservations",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
+              RESERVATION),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservations",
+              STAFF_AND_ABOVE,
+              "?date=2099-12-25"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/phone-reservations",
+              STAFF_AND_ABOVE,
+              PHONE_RESERVATION),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}",
+              STAFF_AND_ABOVE,
+              "{\"time\":\"2099-12-25T18:00:00\",\"partySize\":4}"),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}/status",
+              STAFF_AND_ABOVE,
+              json("status", "SEATED")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/contact-messages",
+              PUBLIC,
+              CONTACT_MESSAGE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/contact-messages", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/catering-inquiries",
+              PUBLIC,
+              CATERING_INQUIRY),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/catering-inquiries",
+              STAFF_AND_ABOVE,
+              "?status=NEW"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/catering-inquiries/{inquiryId}",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/locations/{locationId}/catering-inquiries/{inquiryId}/status",
+              STAFF_AND_ABOVE,
+              json("status", "CONTACTED")),
+          new Endpoint(HttpMethod.GET, "/api/v1/reservations/links/{token}", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/reservations/links/{token}/cancellation", PUBLIC),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/reservation-blocks",
