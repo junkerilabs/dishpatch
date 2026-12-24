@@ -25,9 +25,9 @@ It is API-only: the browser suite that drives the UI comes after launch (KAN-295
    - The customer pays with Stripe's test Visa (`pm_card_visa`), made into a confirmation token on
      the restaurant's connected account, as Stripe.js would. The check refuses any key that is not
      a test-mode key.
-   - Once Stripe's `payment_intent.succeeded` event reaches staging, the order is paid. The owner
-     accepts it and starts it (`PATCH /api/v1/orders/{id}/status`, KAN-296), and the kitchen ticket
-     prints on the fake printer.
+   - Once Stripe's `payment_intent.succeeded` event reaches staging, the order is paid and accepted
+     automatically (KAN-306, on by default), which prints the kitchen ticket on the fake printer.
+     The owner starts the order (`PATCH /api/v1/orders/{id}/status`, KAN-296).
 
 ## Staging setup it needs
 
