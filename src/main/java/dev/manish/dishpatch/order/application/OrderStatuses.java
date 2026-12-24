@@ -33,6 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderStatuses {
 
+  /** Why the system accepted an order, in its history. */
+  static final String ACCEPTED_AUTOMATICALLY = "The location accepts orders automatically.";
+
   private static final Clock CLOCK = Clock.systemUTC();
 
   private final OrderRepository orders;
@@ -130,6 +133,23 @@ public class OrderStatuses {
     Order order = find(orderId);
     OrderStatus from = order.moveTo(to);
     return record(order, OrderStatusChange.bySystem(orderId, from, to, reason, CLOCK.instant()));
+  }
+
+  /**
+   * Accepts an order without staff when it is due for it (KAN-306), as {@link #changeBySystem}
+   * does, so its history, events, email and printing match an accept by staff. Any other order is
+   * left alone: one that waits for its card payment, one a person or a job already moved, and one
+   * whose location leaves orders to staff. Runs in the caller's transaction, so a change someone
+   * else commits first fails the version check instead of being overwritten.
+   *
+   * @param orderId the order
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void acceptAutomatically(UUID orderId) {
+    if (find(orderId).isDueForAutoAccept()) {
+      changeBySystem(orderId, OrderStatus.CONFIRMED, ACCEPTED_AUTOMATICALLY);
+    }
   }
 
   /**
