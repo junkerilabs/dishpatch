@@ -35,7 +35,7 @@ What that means for the API in the busiest hour:
 | Customers browsing | 3.3 new sessions a second | Opens the location list, views one location after 2 to 5 seconds and its public menu, and reads its reviews half the time after another 3 to 10 seconds |
 | Guests ordering | 75% of orders (0.17 a second) | Opens the location list and a menu, builds a cart for 20 to 60 seconds, then checks the cart and places a pickup order paid in cash at the counter |
 | Loyalty members ordering | 25% of orders (0.06 a second) | Signs in, reads their points and rewards, orders the same way, and reads their points history half the time |
-| Staff screens | 60 open | Sign in once at the start of service, then every 30 seconds reload the profile, menu categories, printers and the location's order list, and accept a new order when one is waiting. Half the seeded locations accept orders by themselves (the default since KAN-306) and half wait for staff, so both paths are loaded |
+| Staff screens | 60 open | Sign in once at the start of service and take the next location in turn, then every 30 seconds reload the profile, menu categories, printers and the location's order list. The first screen at each location accepts a new order when one is waiting, and any answer but success counts as an error. Half the seeded locations accept orders by themselves (the default since KAN-306) and half wait for staff, so both paths are loaded |
 
 Orders are paid in cash so no card payment leaves the test; card payments are Stripe's calls and
 are not load-tested here. Live order updates over server-sent events are deferred (KAN-107), so

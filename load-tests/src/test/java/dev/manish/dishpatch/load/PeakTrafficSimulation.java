@@ -21,6 +21,8 @@ import io.gatling.javaapi.core.ScenarioBuilder;
 import io.gatling.javaapi.core.Simulation;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The workload model's busiest hour (KAN-166), or a multiple of it with {@code -DloadFactor}, run
@@ -38,6 +40,9 @@ import java.time.Instant;
  * docs/operations/performance.md explains the mix.
  */
 public final class PeakTrafficSimulation extends Simulation {
+
+  /** Session flag for the one screen per location that accepts waiting orders. */
+  private static final String COUNTER_SCREEN_KEY = "counterScreen";
 
   /** Requests in one browsing session: list, view, menu, and reviews half the time. */
   private static final double REQUESTS_PER_BROWSING_SESSION = 3.5;
@@ -59,6 +64,9 @@ public final class PeakTrafficSimulation extends Simulation {
 
   private final Workload workload = Workload.fromSystemProperties();
   private volatile Instant endOfRun = Instant.MAX;
+
+  /** Screens started so far, to hand out locations in turn. */
+  private final AtomicInteger screensStarted = new AtomicInteger();
 
   /** Sets up the four user groups and the budgets. */
   public PeakTrafficSimulation() {
@@ -168,16 +176,17 @@ public final class PeakTrafficSimulation extends Simulation {
   }
 
   /**
-   * A staff screen signs in once at the start of service, picks its location, then reloads its data
-   * and the location's order list at the workload's refresh interval until the run ends. When an
-   * order is waiting it accepts it. Another screen at the same location may have got there first:
-   * the If-Match check answers 412 when the order changed since this screen read it, and the status
-   * change answers 422 when it was already accepted before the read. The screen shrugs off both.
+   * A staff screen signs in once at the start of service, takes the next location in turn, then
+   * reloads its data and the location's order list at the workload's refresh interval until the run
+   * ends. The first screen at each location is the counter screen: when an order is waiting it
+   * accepts it, so every location that does not accept orders by itself has exactly one screen
+   * accepting, and anything but 200 is a failure rather than a race between screens.
    */
   private ScenarioBuilder staffScreens() {
     String bearer = Requests.BEARER;
     ChainBuilder acceptWaitingOrder =
-        doIf(session -> session.contains("pendingOrderId"))
+        doIf(session ->
+                session.getBoolean(COUNTER_SCREEN_KEY) && session.contains("pendingOrderId"))
             .then(
                 exec(
                     http("read order")
@@ -189,7 +198,7 @@ public final class PeakTrafficSimulation extends Simulation {
                         .header("Authorization", bearer)
                         .header("If-Match", "#{orderEtag}")
                         .body(StringBody("{\"status\": \"CONFIRMED\"}"))
-                        .check(status().in(200, 409, 412, 422))));
+                        .check(status().is(200))));
     ChainBuilder reload =
         exec(session -> session.remove("pendingOrderId"))
             .exec(
@@ -221,9 +230,14 @@ public final class PeakTrafficSimulation extends Simulation {
         .exec(
             http("pick location")
                 .get("/api/v1/locations?size=%d".formatted(workload.locations()))
-                .check(
-                    status().is(200),
-                    jsonPath("$.content[*].id").findRandom().saveAs("locationId")))
+                .check(status().is(200), jsonPath("$.content[*].id").findAll().saveAs("locations")))
+        .exec(session -> {
+          List<String> locations = session.getList("locations");
+          int screen = screensStarted.getAndIncrement();
+          return session
+              .set("locationId", locations.get(screen % locations.size()))
+              .set(COUNTER_SCREEN_KEY, screen < locations.size());
+        })
         .exec(
             asLongAs(session -> Instant.now().isBefore(endOfRun))
                 .on(exec(reload).pace(workload.screenRefresh())));

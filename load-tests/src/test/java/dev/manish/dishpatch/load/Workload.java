@@ -43,6 +43,19 @@ record Workload(
 
   private static final double SECONDS_PER_HOUR = 3600.0;
 
+  Workload {
+    if (customers < 1) {
+      throw new IllegalArgumentException("customers must be at least 1, was " + customers);
+    }
+    if (locations < 1) {
+      throw new IllegalArgumentException("locations must be at least 1, was " + locations);
+    }
+    if (memberOrderShare < 0 || memberOrderShare > 1) {
+      throw new IllegalArgumentException(
+          "memberOrderShare must be between 0 and 1, was " + memberOrderShare);
+    }
+  }
+
   static Workload fromSystemProperties() {
     return new Workload(
         System.getProperty("baseUrl", "http://localhost:8080"),
