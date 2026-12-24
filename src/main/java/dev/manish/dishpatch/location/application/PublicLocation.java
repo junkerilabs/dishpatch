@@ -42,7 +42,6 @@ import java.util.stream.Collectors;
  * @param rules the numbers checkout reads
  * @param settings the storefront options
  * @param acceptingOrders false while online ordering is paused
- * @param cateringInquiries whether customers may send catering inquiries
  * @param closedUntil the end of an early closure, or null
  * @param weeklyHours the weekly windows
  * @param specialHours the special dates around the time the copy was made
@@ -63,7 +62,6 @@ public record PublicLocation(
     OrderingRules rules,
     LocationSettings settings,
     boolean acceptingOrders,
-    boolean cateringInquiries,
     Instant closedUntil,
     List<OpeningWindow> weeklyHours,
     List<SpecialDay> specialHours) {
@@ -98,7 +96,6 @@ public record PublicLocation(
         location.getOrderingRules(),
         location.getSettings(),
         location.isAcceptingOrders(),
-        location.isCateringInquiries(),
         location.getClosedUntil().orElse(null),
         location.getWeeklyHours(),
         special.stream()

@@ -38,7 +38,6 @@ import java.util.UUID;
  * @param nextClosing when the doors next close, left out when it does not open within a month
  * @param acceptsPickup whether customers may collect orders
  * @param acceptsDelivery whether it delivers
- * @param cateringInquiries whether customers may send catering inquiries
  * @param taxRate the tax rate as a decimal fraction
  * @param restaurantFee the fee added to every order
  * @param deliveryFee the delivery fee where no delivery zone sets its own
@@ -76,7 +75,6 @@ public record LocationResponse(
     Instant nextClosing,
     boolean acceptsPickup,
     boolean acceptsDelivery,
-    boolean cateringInquiries,
     @Schema(type = "string", example = "0.08875") BigDecimal taxRate,
     Money restaurantFee,
     Money deliveryFee,
@@ -114,7 +112,6 @@ public record LocationResponse(
         view.nextClosing(),
         rules.acceptsPickup(),
         rules.acceptsDelivery(),
-        location.cateringInquiries(),
         rules.taxRate(),
         money(rules.restaurantFee(), currency),
         money(rules.deliveryFee(), currency),

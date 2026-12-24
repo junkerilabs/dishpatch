@@ -161,9 +161,6 @@ public class LocationManagement {
     if (details.autoAcceptOrders() != null) {
       location.acceptOrdersAutomatically(details.autoAcceptOrders());
     }
-    if (details.cateringInquiries() != null) {
-      location.takeCateringInquiries(details.cateringInquiries());
-    }
     location.changeLegalText(details.termsOfService(), details.privacyPolicy());
     Location saved = save(location);
     audit("LOCATION_UPDATED", id);
