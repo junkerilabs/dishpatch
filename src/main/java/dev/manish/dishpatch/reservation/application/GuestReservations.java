@@ -181,7 +181,7 @@ public class GuestReservations implements Reservations {
         reservations.save(
             new Reservation(
                 locationId,
-                customerId.orElse(null),
+                customerId,
                 new Stay(from, to, request.partySize()),
                 new Guest(request.name(), request.email(), request.phone(), request.note())));
     events.publishEvent(new ReservationBooked(saved.getId()));

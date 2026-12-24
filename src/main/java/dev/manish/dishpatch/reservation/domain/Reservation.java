@@ -12,6 +12,7 @@ import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -63,13 +64,13 @@ public class Reservation extends TenantOwnedEntity {
    * A new booking.
    *
    * @param locationId the location
-   * @param customerId the signed-in customer who booked, or null for a guest
+   * @param customerId the signed-in customer who booked, or empty for a guest
    * @param stay when the party comes and how many
    * @param guest who booked
    */
-  public Reservation(UUID locationId, UUID customerId, Stay stay, Guest guest) {
+  public Reservation(UUID locationId, Optional<UUID> customerId, Stay stay, Guest guest) {
     this.locationId = Objects.requireNonNull(locationId, "locationId");
-    this.customerId = customerId;
+    this.customerId = customerId.orElse(null);
     this.partySize = stay.guests();
     this.startsAt = stay.from();
     this.endsAt = stay.to();

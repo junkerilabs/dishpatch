@@ -132,7 +132,7 @@ class GuestReservationsTest {
                     location,
                     Instant.parse("2027-03-13T05:00:00Z"),
                     Instant.parse("2027-03-13T12:00:00Z"),
-                    null)));
+                    Optional.empty())));
 
     assertThat(service.times(location, FRIDAY, 2).startsAt())
         .startsWith(SIX, HALF_PAST_SIX)
@@ -251,7 +251,10 @@ class GuestReservationsTest {
     Reservation reservation =
         reservations.save(
             new Reservation(
-                location, null, new Stay(startsAt, startsAt.plus(Duration.ofMinutes(90)), 2), ANA));
+                location,
+                Optional.empty(),
+                new Stay(startsAt, startsAt.plus(Duration.ofMinutes(90)), 2),
+                ANA));
     when(links.findByTokenHash(OpaqueTokens.hash(LINK_PARAM)))
         .thenReturn(
             Optional.of(new ReservationLink(reservation.getId(), OpaqueTokens.hash(LINK_PARAM))));

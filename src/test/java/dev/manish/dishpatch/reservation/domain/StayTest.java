@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -40,7 +41,7 @@ class StayTest {
   @Test
   void block_touchesStay_whenTheyShareAnyMoment() {
     ReservationBlock block =
-        new ReservationBlock(UUID.randomUUID(), SIX, SIX.plusSeconds(3600), null);
+        new ReservationBlock(UUID.randomUUID(), SIX, SIX.plusSeconds(3600), Optional.empty());
 
     assertThat(block.touches(stay(-90, 91, 2))).isTrue();
     assertThat(block.touches(stay(59, 90, 2))).isTrue();
