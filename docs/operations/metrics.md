@@ -78,6 +78,9 @@ These wait for the service to be chosen, and stay open on KAN-169:
 
 - dashboards for traffic, errors, latency, the database pool and background tasks, exported as
   JSON into `docs/operations/dashboards/`
-- email alerts for downtime, error rate, latency budget, queued task age, failed tasks and
-  printer failures, each linking to its runbook (KAN-203)
+- email alerts, each linking to its runbook in [runbooks](runbooks.md) (KAN-203):
+  - downtime, error rate and latency budget: [incident triage](runbooks.md#incident-triage)
+  - queued task age and failed tasks: [background task backlog](runbooks.md#background-task-backlog)
+  - printer failures: [printer or broker outage](runbooks.md#printer-or-broker-outage)
+  - flagged payments: [Stripe Connect](runbooks.md#stripe-connect)
 - an uptime check on `/readyz`

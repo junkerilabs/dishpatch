@@ -13,6 +13,23 @@ work at answers 404.
 Staff may skip steps forward but never move back, never use the other fulfillment type's statuses
 and never leave a final status. Every non-final status can be cancelled.
 
+## Accepting orders automatically
+
+Each location has an `autoAcceptOrders` setting (KAN-306), on by default and changed with the rest
+of the location's details (`PUT /api/v1/admin/locations/{locationId}`). When it is on, the system
+moves a new order from `PENDING` to `CONFIRMED` through `OrderStatuses`, as a staff accept does, so
+the history (with no user), `OrderStatusChanged`, the customer's email and printing all follow:
+
+- A cash order is accepted in the transaction that places it, after everything else in checkout
+  succeeded.
+- A card order is accepted at the end of the transaction that records its payment. A payment that
+  failed, does not match the order or arrives after a cancel accepts nothing (BR-023), and a
+  repeated report finds the order already moved.
+
+An order keeps the setting it was placed with, so a change affects new orders only. An order that
+moved first, such as one the abandoned-order job recovers straight to `PREPARING` (KAN-108), is left
+as it is. When the setting is off, orders wait for staff.
+
 ## Delivery
 
 ```mermaid
@@ -73,7 +90,7 @@ stateDiagram-v2
 | Staff and managers | Only at the locations they work at (BR-007); an order elsewhere reads as not found. |
 | Owners | Every location. |
 | Customers | Cancel their own order while it is pending or confirmed; after that the restaurant decides. |
-| System | Jobs such as the abandoned-order job (KAN-108), in their own transaction. |
+| System | Accepting orders automatically (KAN-306), and jobs such as the abandoned-order job (KAN-108), in the caller's transaction. |
 | Online orders | While the payment is pending or failed, the order can only wait or be cancelled (BR-023). |
 
 Recording a payment sets the payment status to paid; a repeat changes nothing, and a refunded
