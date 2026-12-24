@@ -2,10 +2,12 @@ package dev.manish.dishpatch.platform.infrastructure;
 
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantStatus;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.ScrollPosition;
 import org.springframework.data.domain.Window;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.Repository;
 
 /** Reads and saves tenants. */
@@ -34,6 +36,16 @@ public interface TenantRepository extends Repository<Tenant, UUID> {
    * @return the tenant, or empty when there is none
    */
   Optional<Tenant> findById(UUID id);
+
+  /**
+   * Finds a tenant and locks its row until the transaction ends, so changes that count something of
+   * the tenant's first run one at a time.
+   *
+   * @param id the tenant's id
+   * @return the tenant, or empty when there is none
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Tenant> findLockedById(UUID id);
 
   /**
    * Finds a tenant by the slug a request names in its {@code X-Tenant} header.

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import dev.manish.dishpatch.menu.application.MenuCategories;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
+import dev.manish.dishpatch.menu.domain.OfferedFor;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -150,6 +151,35 @@ public class MenuCategoryController {
             IfMatch.require(ifMatch),
             Optional.ofNullable(changes.getName()),
             changes.description()));
+  }
+
+  /**
+   * Chooses whether a category's items are for everyday orders, catering or both (KAN-302).
+   *
+   * @param accessToken the caller's access token
+   * @param categoryId the category
+   * @param ifMatch the {@code ETag} from the caller's last read
+   * @param request the menus
+   * @return the changed category, with its new {@code ETag}
+   */
+  @PutMapping("/{categoryId}/catering")
+  @Operation(
+      operationId = "setMenuCategoryCatering",
+      summary = "Choose whether a category's items are for everyday orders, catering or both",
+      description = "An item that chose for itself keeps its own choice.")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = VERSION_HEADER_DESCRIPTION),
+      content = @Content(schema = @Schema(implementation = CategoryResponse.class)))
+  public ResponseEntity<CategoryResponse> setCatering(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID categoryId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody CategoryCateringRequest request) {
+    return respond(
+        categories.offerFor(
+            staff(accessToken), categoryId, IfMatch.require(ifMatch), request.offeredFor()));
   }
 
   /**
@@ -331,12 +361,20 @@ public class MenuCategoryController {
   }
 
   /**
+   * How a category is catered.
+   *
+   * @param offeredFor the menus its items are on
+   */
+  public record CategoryCateringRequest(@NotNull OfferedFor offeredFor) {}
+
+  /**
    * A menu category.
    *
    * @param id the category id
    * @param locationId the location, or {@code null} on the menu every location shares
    * @param name the name customers read
    * @param description the text under it, or {@code null}
+   * @param offeredFor the menus its items are on, unless an item chose for itself (KAN-302)
    * @param position its place on the menu from 0, or {@code null} when archived
    * @param archived whether it is off the menu
    * @param version the version to send in {@code If-Match}
@@ -346,6 +384,7 @@ public class MenuCategoryController {
       UUID locationId,
       String name,
       String description,
+      OfferedFor offeredFor,
       Integer position,
       boolean archived,
       long version) {
@@ -357,12 +396,13 @@ public class MenuCategoryController {
      * @return the response body
      */
     static CategoryResponse from(MenuCategory category) {
-      // skipcq: JAVA-W1035 a record with seven fields, not a class of static members
+      // skipcq: JAVA-W1035 a record with eight fields, not a class of static members
       return new CategoryResponse(
           category.getId(),
           category.getLocationId().orElse(null),
           category.getName(),
           category.getDescription().orElse(null),
+          category.getOfferedFor(),
           category.getSortOrder().orElse(null),
           category.isArchived(),
           category.getVersion());

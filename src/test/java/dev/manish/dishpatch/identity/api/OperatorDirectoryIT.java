@@ -14,8 +14,8 @@ import dev.manish.dishpatch.support.OperatorSignInFlow;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +47,7 @@ class OperatorDirectoryIT {
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private SchemaOwner schemaOwner;
+  @Autowired private Clock clock;
 
   private final String password = TestData.password();
   private Operator admin;
@@ -174,7 +175,7 @@ class OperatorDirectoryIT {
     schemaOwner
         .jdbc()
         .sql("update platform_operators set created_at = :at where id = :id")
-        .param("at", OffsetDateTime.now(ZoneOffset.UTC).minusDays(1))
+        .param("at", clock.instant().atOffset(ZoneOffset.UTC).minusDays(1))
         .param("id", operator.getId())
         .update();
   }
@@ -183,7 +184,7 @@ class OperatorDirectoryIT {
     schemaOwner
         .jdbc()
         .sql("update platform_operators set locked_until = :until where id = :id")
-        .param("until", OffsetDateTime.now(ZoneOffset.UTC).plus(fromNow))
+        .param("until", clock.instant().plus(fromNow).atOffset(ZoneOffset.UTC))
         .param("id", operator.getId())
         .update();
   }

@@ -3,7 +3,9 @@ package dev.manish.dishpatch.platform.api;
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -204,6 +206,22 @@ class RestaurantListIT {
     assertThat(waitingIds()).doesNotContain(tenant);
   }
 
+  /** Each open design request is a reason of its own, until an operator marks it done. */
+  @Test
+  void openDesignRequest_waitsForAnOperator_untilItIsDone() throws Exception {
+    account(uptown, true, false);
+    account(downtown, true, false);
+    String owner = TestData.fullName();
+    Instant sent = clock.instant().minus(Duration.ofDays(3)).truncatedTo(ChronoUnit.SECONDS);
+    UUID request = designRequest(owner, sent);
+
+    assertThat(reasons()).containsExactly(new Reason(ReasonKind.DESIGN_REQUEST_OPEN, sent, owner));
+
+    String done = "%s/%s/design-requests/%s/done".formatted(TENANTS, tenant, request);
+    mvc.perform(asOperator(post(done)).with(csrf())).andExpect(status().isOk());
+    assertThat(waitingIds()).doesNotContain(tenant);
+  }
+
   /** One that disconnected its bank waits since then, not since it first connected. */
   @Test
   void restaurantThatDisconnectedItsBank_waitsSinceThatDay() {
@@ -340,6 +358,18 @@ class RestaurantListIT {
         .param("payouts", payouts)
         .param("disconnected", disconnected)
         .update();
+  }
+
+  private UUID designRequest(String owner, Instant sent) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into design_requests (id, tenant_id, note, sent_by, created_at)
+            values (?, ?, 'A warmer color', ?, ?)
+            """)
+        .params(id, tenant, owner, sent.atOffset(ZoneOffset.UTC))
+        .update();
+    return id;
   }
 
   private void domain(String host, boolean verified) {

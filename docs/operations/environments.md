@@ -241,8 +241,13 @@ fake those headers.
   is deployed: adding an operator then answers 503 `OPERATOR_INVITATIONS_NOT_CONFIGURED`, and the
   [setup command](../../README.md#first-platform-operator) still works.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
-  allows any address. `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_BROWSER_KEY` and `CLOUDINARY_URL` are
-  optional; without them address lookups and image uploads answer 503.
+  allows any address. `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without
+  them address lookups answer 503.
+- `MEDIA_BUCKET_ENDPOINT`, `MEDIA_BUCKET_REGION`, `MEDIA_BUCKET_NAME`, `MEDIA_BUCKET_ACCESS_KEY_ID`,
+  `MEDIA_BUCKET_SECRET_ACCESS_KEY` and `MEDIA_PUBLIC_URL` are the bucket pictures live in, at any
+  S3-compatible provider. They are optional together: with none, picture uploads answer 503; with
+  only some, the application stops at startup. What to set up at the provider, and
+  `MEDIA_BUCKET_PATH_STYLE`, are in [picture storage](picture-storage.md).
 - `PRINTING_ENABLED` turns printing on. `MQTT_HOST`, `MQTT_PORT` (8883 by default) and
   `MQTT_TLS` (on by default) point at the printers' broker, and `MQTT_WORKER_USERNAME` and
   `MQTT_WORKER_PASSWORD` are the application's account there. With printing on, a missing host or

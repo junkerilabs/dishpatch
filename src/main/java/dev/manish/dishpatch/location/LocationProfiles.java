@@ -21,6 +21,22 @@ public interface LocationProfiles {
   Optional<LocationProfile> find(UUID id);
 
   /**
+   * The email address customers write to a location at, which its notices go to as well.
+   *
+   * @param id the location
+   * @return the address, or empty when it has none or {@link #find} finds no such location
+   */
+  Optional<String> contactEmail(UUID id);
+
+  /**
+   * Whether customers may send a location catering inquiries (KAN-300).
+   *
+   * @param id the location
+   * @return true when it turned them on; false when {@link #find} finds no such location
+   */
+  boolean takesCateringInquiries(UUID id);
+
+  /**
    * What other modules may know of a location.
    *
    * @param id the location

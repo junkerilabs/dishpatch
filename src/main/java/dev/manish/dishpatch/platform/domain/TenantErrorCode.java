@@ -3,7 +3,7 @@ package dev.manish.dishpatch.platform.domain;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
-/** Errors from managing tenants (KAN-156) and their domains (KAN-158). */
+/** Errors from tenants (KAN-156), their domains (KAN-158) and design requests (KAN-312). */
 public enum TenantErrorCode implements ErrorCode {
 
   /** Another tenant already has the slug. */
@@ -23,7 +23,10 @@ public enum TenantErrorCode implements ErrorCode {
 
   /** No TXT record holding the domain's verification token was found. */
   TENANT_DOMAIN_NOT_VERIFIED(
-      HttpStatus.UNPROCESSABLE_CONTENT, "Domain verification record not found");
+      HttpStatus.UNPROCESSABLE_CONTENT, "Domain verification record not found"),
+
+  /** The restaurant has the most open design requests it may have. */
+  DESIGN_REQUEST_LIMIT_REACHED(HttpStatus.CONFLICT, "Design request limit reached");
 
   private final HttpStatus status;
   private final String title;

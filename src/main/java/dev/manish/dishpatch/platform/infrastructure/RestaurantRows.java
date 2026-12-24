@@ -72,7 +72,11 @@ public class RestaurantRows {
                 FROM location_directory l
                 LEFT JOIN payment_payout_directory p
                        ON p.tenant_id = l.tenant_id AND p.location_id = l.location_id
-               WHERE p.location_id IS NULL OR NOT p.payouts_on) w
+               WHERE p.location_id IS NULL OR NOT p.payouts_on
+              UNION ALL
+              SELECT q.tenant_id, 'DESIGN_REQUEST_OPEN', q.created_at, q.sent_by
+                FROM design_requests q
+               WHERE q.done_at IS NULL) w
         JOIN tenants a ON a.id = w.tenant_id AND a.status = 'ACTIVE'\
       """;
 

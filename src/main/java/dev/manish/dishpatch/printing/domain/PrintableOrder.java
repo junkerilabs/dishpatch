@@ -17,6 +17,7 @@ import java.util.Optional;
  *
  * @param orderNumber the order number customers and staff see
  * @param fulfillment pickup or delivery
+ * @param catering whether it is a catering order, which both printouts say on top
  * @param placedAt when the order was placed
  * @param due when the order should be ready
  * @param zone the location's time zone, for every printed time
@@ -32,6 +33,7 @@ import java.util.Optional;
 public record PrintableOrder(
     String orderNumber,
     Fulfillment fulfillment,
+    boolean catering,
     Instant placedAt,
     DueTime due,
     ZoneId zone,

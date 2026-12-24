@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.menu.api;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import dev.manish.dishpatch.menu.application.MenuItemImages;
 import dev.manish.dishpatch.menu.application.MenuItems;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemChanges;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemDraft;
@@ -9,9 +11,16 @@ import dev.manish.dishpatch.menu.application.MenuItems.LocationSettings;
 import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.MenuItemLocationOverride;
+import dev.manish.dishpatch.menu.domain.OfferedFor;
+import dev.manish.dishpatch.shared.media.AttachUploadResponses;
+import dev.manish.dishpatch.shared.media.ImageRequest;
+import dev.manish.dishpatch.shared.media.ImageUploadRequest;
+import dev.manish.dishpatch.shared.media.SignUploadResponses;
+import dev.manish.dishpatch.shared.media.UploadTicket;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -21,6 +30,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -65,6 +76,7 @@ public class MenuItemController {
   private static final String ETAG_DESCRIPTION = "Send it back in If-Match";
 
   private final MenuItems items;
+  private final MenuItemImages images;
   private final ManagedLocations managedLocations;
   private final Clock clock;
 
@@ -72,11 +84,14 @@ public class MenuItemController {
    * Creates the controller.
    *
    * @param items reads and changes items
+   * @param images signs and attaches uploaded pictures
    * @param managedLocations reads a manager's locations
    * @param clock the time a sold-out item is checked against
    */
-  public MenuItemController(MenuItems items, ManagedLocations managedLocations, Clock clock) {
+  public MenuItemController(
+      MenuItems items, MenuItemImages images, ManagedLocations managedLocations, Clock clock) {
     this.items = items;
+    this.images = images;
     this.managedLocations = managedLocations;
     this.clock = clock;
   }
@@ -199,6 +214,82 @@ public class MenuItemController {
             IfMatch.require(ifMatch),
             request.availability(),
             request.soldOutUntil()));
+  }
+
+  /**
+   * Signs one picture upload for an item.
+   *
+   * @param accessToken the caller's access token
+   * @param itemId the item
+   * @param file the file's type and size
+   * @return where to send the file
+   */
+  @PostMapping("/{itemId}/image-uploads")
+  @Operation(operationId = "signMenuItemImageUpload", summary = "Sign a picture upload for an item")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @SignUploadResponses
+  public UploadTicket signMenuItemImageUpload(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID itemId,
+      @Valid @RequestBody ImageUploadRequest file) {
+    return images.ticket(staff(accessToken), itemId, file);
+  }
+
+  /**
+   * Shows an uploaded picture on an item. Changing the item's {@code imageUrl} to {@code null}
+   * removes it again.
+   *
+   * @param accessToken the caller's access token
+   * @param itemId the item
+   * @param ifMatch the {@code ETag} from the caller's last read
+   * @param request the upload's id
+   * @return the changed item, with its new {@code ETag}
+   */
+  @PutMapping("/{itemId}/image")
+  @Operation(operationId = "setMenuItemImage", summary = "Show an uploaded picture on an item")
+  @IfMatchResponses
+  @AttachUploadResponses
+  public ResponseEntity<ItemResponse> setMenuItemImage(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID itemId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody ImageRequest request) {
+    return respond(
+        images.attach(staff(accessToken), itemId, IfMatch.require(ifMatch), request.publicId()));
+  }
+
+  /**
+   * Chooses whether an item is for everyday orders, catering or both, and how many of it a catering
+   * order may ask for (KAN-302).
+   *
+   * @param accessToken the caller's access token
+   * @param itemId the item
+   * @param ifMatch the {@code ETag} from the caller's last read
+   * @param request the choice; a missing part follows the category or has no limit of its own
+   * @return the changed item, with its new {@code ETag}
+   */
+  @PutMapping("/{itemId}/catering")
+  @Operation(
+      operationId = "setMenuItemCatering",
+      summary = "Choose whether an item is for everyday orders, catering or both")
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = ETAG_DESCRIPTION),
+      content = @Content(schema = @Schema(implementation = ItemResponse.class)))
+  public ResponseEntity<ItemResponse> setCatering(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID itemId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody ItemCateringRequest request) {
+    return respond(
+        items.cater(
+            staff(accessToken),
+            itemId,
+            IfMatch.require(ifMatch),
+            request.offeredFor(),
+            request.minQuantity(),
+            request.maxQuantity()));
   }
 
   /**
@@ -540,6 +631,27 @@ public class MenuItemController {
   }
 
   /**
+   * How an item is catered.
+   *
+   * @param offeredFor the menus it is on; left out, it follows its category
+   * @param minQuantity the fewest in a catering order; left out, one
+   * @param maxQuantity the most in a catering order; left out, 500
+   */
+  public record ItemCateringRequest(
+      OfferedFor offeredFor,
+      @Min(1) @Max(MenuItem.MAX_CATERING_QUANTITY) Integer minQuantity,
+      @Min(1) @Max(MenuItem.MAX_CATERING_QUANTITY) Integer maxQuantity) {
+
+    /** The fewest is no more than the most. */
+    @JsonIgnore
+    @jakarta.validation.constraints.AssertTrue(
+        message = "minQuantity must not be above maxQuantity")
+    public boolean isQuantityRangeInOrder() {
+      return minQuantity == null || maxQuantity == null || minQuantity <= maxQuantity;
+    }
+  }
+
+  /**
    * A menu item.
    *
    * @param id the item id
@@ -553,6 +665,9 @@ public class MenuItemController {
    * @param availability whether it can be ordered now; a sold-out time that has passed reads as
    *     available
    * @param soldOutUntil when a sold-out item comes back by itself, or {@code null}
+   * @param offeredFor the menus it is on, or {@code null} when it follows its category (KAN-302)
+   * @param cateringMinQuantity the fewest in a catering order, or {@code null} for one
+   * @param cateringMaxQuantity the most in a catering order, or {@code null} for no own limit
    * @param position its place in the category from 0, or {@code null} when archived
    * @param archived whether it is off the menu
    * @param version the version to send in {@code If-Match}
@@ -568,6 +683,9 @@ public class MenuItemController {
       String imageUrl,
       Availability availability,
       Instant soldOutUntil,
+      OfferedFor offeredFor,
+      Integer cateringMinQuantity,
+      Integer cateringMaxQuantity,
       Integer position,
       boolean archived,
       long version) {
@@ -586,6 +704,9 @@ public class MenuItemController {
           item.getImageUrl().orElse(null),
           current,
           current == Availability.SOLD_OUT ? item.getSoldOutUntil().orElse(null) : null,
+          item.getOfferedFor().orElse(null),
+          item.getCateringMinQuantity().orElse(null),
+          item.getCateringMaxQuantity().orElse(null),
           item.getSortOrder().orElse(null),
           item.isArchived(),
           item.getVersion());

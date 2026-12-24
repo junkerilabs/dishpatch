@@ -15,6 +15,7 @@ import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.MenuItemLocationOverride;
 import dev.manish.dishpatch.menu.domain.ModifierChoiceLocation;
 import dev.manish.dishpatch.menu.domain.ModifierGroup;
+import dev.manish.dishpatch.menu.domain.OfferedFor;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemLocationOverrideRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
@@ -196,5 +197,31 @@ class PublicMenuLoaderTest {
   private static <T> T saved(T row) {
     ReflectionTestUtils.setField(row, "id", UUID.randomUUID());
     return row;
+  }
+
+  @Test
+  void load_putsEachItemOnItsMenus_followingItsCategoryUnlessItChose() {
+    MenuCategory trays = saved(MenuCategory.brandWide("Trays", "", 1));
+    trays.offerFor(OfferedFor.CATERING);
+    given(categories.findShownAt(LOCATION)).willReturn(List.of(mains, trays));
+    MenuItem dal = item("Dal", "9.00", 0);
+    MenuItem momo = item("Momo", "8.00", 1);
+    momo.cater(OfferedFor.BOTH, 10, 200);
+    MenuItem tray =
+        saved(MenuItem.brandWide(trays.getId(), "Momo tray", "", new BigDecimal("80.00"), 0));
+    MenuItem cutlery =
+        saved(MenuItem.brandWide(trays.getId(), "Cutlery", "", new BigDecimal("0.50"), 1));
+    cutlery.cater(OfferedFor.EVERYDAY, null, null);
+    given(items.findShownAt(LOCATION)).willReturn(List.of(dal, momo, tray, cutlery));
+
+    PublicMenuLoader.Snapshot built = loader.load(LOCATION, REVISIONS, NOW);
+
+    assertThat(built.menu().categories().stream().flatMap(c -> c.items().stream()))
+        .extracting(PublicItem::name, PublicItem::minQuantity, PublicItem::maxQuantity)
+        .containsExactly(
+            tuple("Dal", null, null), tuple("Momo", null, null), tuple("Cutlery", null, null));
+    assertThat(built.cateringMenu().categories().stream().flatMap(c -> c.items().stream()))
+        .extracting(PublicItem::name, PublicItem::minQuantity, PublicItem::maxQuantity)
+        .containsExactly(tuple("Momo", 10, 200), tuple("Momo tray", null, null));
   }
 }

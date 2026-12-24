@@ -26,16 +26,18 @@ public record WaitingRestaurant(
     /** A domain was added and its DNS record was not found yet. */
     DOMAIN_NOT_VERIFIED,
     /** An open location cannot be paid out: bank details are missing or not accepted yet. */
-    BANK_DETAILS_MISSING
+    BANK_DETAILS_MISSING,
+    /** An owner asked Dishpatch for a design change, and no operator marked it done yet. */
+    DESIGN_REQUEST_OPEN
   }
 
   /**
    * One thing a restaurant waits for.
    *
    * @param kind why
-   * @param since when it began: the domain was added, or the location opened or connected its
-   *     payment account
-   * @param subject the domain or the location's name
+   * @param since when it began: the domain was added, the location opened, or connected or
+   *     disconnected its payment account, or the design request was sent
+   * @param subject the domain, the location's name, or the owner who sent the design request
    */
   public record Reason(ReasonKind kind, Instant since, String subject) {}
 }

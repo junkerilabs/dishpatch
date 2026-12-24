@@ -11,6 +11,7 @@ import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.OperatorSignInFlow;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
@@ -19,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(PostgresContainerConfiguration.class)
+@Import({PostgresContainerConfiguration.class, FakeImageStore.Config.class})
 class PlatformAuditCoverageIT {
 
   private static final String PLATFORM = "/api/v1/platform";
@@ -61,6 +63,7 @@ class PlatformAuditCoverageIT {
   private static final Set<String> SELF_EXPLANATORY =
       Set.of(
           "TENANT_REACTIVATED",
+          "DESIGN_REQUEST_DONE",
           "LOCATION_CATEGORIES_REORDERED",
           "USER_INVITATION_RESENT",
           "USER_INVITATION_REVOKED");
@@ -73,6 +76,7 @@ class PlatformAuditCoverageIT {
   @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private SchemaOwner schemaOwner;
+  @Autowired private FakeImageStore pictures;
 
   // The actuator has a mapping of its own.
   @Autowired
@@ -223,12 +227,55 @@ class PlatformAuditCoverageIT {
         "TENANT_BRANDING_CHANGED",
         "{\"brandColor\": \"#c0392b\"}",
         tenant);
+    changeLogo(tenant);
+    finishDesignRequest(tenant);
     changeDomain(tenant);
     changeMembers(tenant);
     changeLocation(tenant);
     act(HttpMethod.POST, TENANT + "/suspend", "TENANT_SUSPENDED", "{\"reason\": \"x\"}", tenant);
     act(HttpMethod.POST, TENANT + "/reactivate", "TENANT_REACTIVATED", "", tenant);
     act(HttpMethod.POST, TENANT + "/archive", "TENANT_ARCHIVED", "{\"reason\": \"x\"}", tenant);
+  }
+
+  private void changeLogo(String tenant) throws Exception {
+    String ticket =
+        mvc.perform(
+                request(HttpMethod.POST, TENANT + "/branding/logo-uploads", tenant)
+                    .with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token()))
+                    .content("{\"contentType\": \"image/png\", \"bytes\": 50000}"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String upload = json.readTree(ticket).get("publicId").asString();
+    pictures.upload(upload, "image/png", 50_000, 400, 400);
+    act(
+        HttpMethod.PUT,
+        TENANT + "/branding/logo",
+        "TENANT_LOGO_CHANGED",
+        "{\"publicId\": \"%s\"}".formatted(upload),
+        tenant);
+  }
+
+  private void finishDesignRequest(String tenant) throws Exception {
+    UUID request = UUID.randomUUID();
+    schemaOwner
+        .jdbc()
+        .sql(
+            """
+            insert into design_requests (id, tenant_id, note, sent_by)
+            values (?, ?, 'A warmer color', ?)
+            """)
+        .params(request, UUID.fromString(tenant), TestData.fullName())
+        .update();
+    act(
+        HttpMethod.POST,
+        TENANT + "/design-requests/{requestId}/done",
+        "DESIGN_REQUEST_DONE",
+        "",
+        tenant,
+        request);
   }
 
   private void changeDomain(String tenant) throws Exception {
@@ -434,17 +481,13 @@ class PlatformAuditCoverageIT {
       HttpMethod method, String endpoint, String action, String content, Object... variables)
       throws Exception {
     long before = recorded(action);
-    String token =
-        tokens
-            .issueForOperator(admin.getId(), OperatorRole.ADMIN.tokenRoles(), Instant.now())
-            .value();
     MockHttpServletResponse response =
         mvc.perform(
                 request(method, endpoint, variables)
                     .with(csrf())
                     .contentType(MediaType.APPLICATION_JSON)
                     .header(HttpHeaders.IF_MATCH, "*")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token()))
                     .content(content))
             .andReturn()
             .getResponse();
@@ -453,6 +496,12 @@ class PlatformAuditCoverageIT {
         .as("%s %s records %s: %s", method, endpoint, action, response.getContentAsString())
         .isEqualTo(before + 1);
     return response;
+  }
+
+  private String token() {
+    return tokens
+        .issueForOperator(admin.getId(), OperatorRole.ADMIN.tokenRoles(), Instant.now())
+        .value();
   }
 
   /** What this administrator did without a detail, apart from actions on operators' accounts. */
@@ -499,6 +548,8 @@ class PlatformAuditCoverageIT {
             mapping.getPatternValues().stream()
                 .filter(path -> path.startsWith("%s/".formatted(PLATFORM)))
                 .filter(path -> !path.startsWith(SIGN_IN))
+                // Signing an upload changes nothing; showing the picture does.
+                .filter(path -> !path.endsWith("-uploads"))
                 .forEach(path ->
                     mapping.getMethodsCondition().getMethods().stream()
                         .filter(method -> method != RequestMethod.GET)

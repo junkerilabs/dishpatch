@@ -1,8 +1,12 @@
 package dev.manish.dishpatch.menu.domain;
 
+import dev.manish.dishpatch.shared.media.ShownImage;
+import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -40,6 +44,9 @@ public class MenuItem extends TenantOwnedEntity {
   private static final int TAGS_MAX = 20;
   private static final int TAG_MAX = 50;
 
+  /** The largest quantity one catering order line may ask for. */
+  public static final int MAX_CATERING_QUANTITY = 500;
+
   @Column(nullable = false)
   private UUID categoryId;
 
@@ -57,13 +64,23 @@ public class MenuItem extends TenantOwnedEntity {
   @Column(nullable = false)
   private List<String> tags = new ArrayList<>();
 
-  private String imageUrl;
+  @Embedded
+  @AttributeOverride(name = "url", column = @Column(name = "image_url"))
+  @AttributeOverride(name = "publicId", column = @Column(name = "image_public_id"))
+  private ShownImage image = ShownImage.none();
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private Availability availability;
 
   private Instant soldOutUntil;
+
+  @Enumerated(EnumType.STRING)
+  private OfferedFor offeredFor;
+
+  private Integer cateringMinQuantity;
+
+  private Integer cateringMaxQuantity;
 
   private Integer sortOrder;
 
@@ -184,14 +201,37 @@ public class MenuItem extends TenantOwnedEntity {
   /**
    * Sets or clears the image.
    *
-   * @param imageUrl an https URL from the image upload flow; blank for none
+   * @param imageUrl an https URL; blank for none, and the address of the uploaded picture it shows
+   *     keeps that picture
+   * @return the uploaded picture it no longer shows, to delete
    */
-  public void showImage(String imageUrl) {
+  public Optional<String> showImage(String imageUrl) {
     String url = MenuRules.optionalText(imageUrl, 2048);
     if (url != null && !url.startsWith("https://")) {
       throw new IllegalArgumentException("An image URL must use https");
     }
-    this.imageUrl = url;
+    return show(image().at(url));
+  }
+
+  /**
+   * Shows an uploaded picture.
+   *
+   * @param uploaded the checked upload
+   * @return the uploaded picture it replaces, to delete
+   */
+  public Optional<String> showUpload(StoredImage uploaded) {
+    return show(ShownImage.of(uploaded));
+  }
+
+  private Optional<String> show(ShownImage next) {
+    Optional<String> replaced = image().uploadReplacedBy(next);
+    this.image = next;
+    return replaced;
+  }
+
+  /** The picture; Hibernate loads one with no column set as {@code null}. */
+  private ShownImage image() {
+    return image == null ? ShownImage.none() : image;
   }
 
   /**
@@ -222,6 +262,27 @@ public class MenuItem extends TenantOwnedEntity {
   public void soldOutUntil(Instant until) {
     this.availability = Availability.SOLD_OUT;
     this.soldOutUntil = Objects.requireNonNull(until, "until");
+  }
+
+  /**
+   * Chooses the menus the item is on and how many of it a catering order may ask for (KAN-302).
+   *
+   * @param offeredFor the menus, or null to follow the item's category
+   * @param minQuantity the fewest in a catering order, or null for one
+   * @param maxQuantity the most in a catering order, or null for {@link #MAX_CATERING_QUANTITY}
+   * @throws IllegalArgumentException if a quantity is out of range or the largest is below the
+   *     smallest
+   */
+  public void cater(OfferedFor offeredFor, Integer minQuantity, Integer maxQuantity) {
+    int fewest = Objects.requireNonNullElse(minQuantity, 1);
+    int most = Objects.requireNonNullElse(maxQuantity, MAX_CATERING_QUANTITY);
+    if (fewest < 1 || most < fewest || most > MAX_CATERING_QUANTITY) {
+      throw new IllegalArgumentException(
+          "A catering order takes 1 to %d of an item".formatted(MAX_CATERING_QUANTITY));
+    }
+    this.offeredFor = offeredFor;
+    this.cateringMinQuantity = minQuantity;
+    this.cateringMaxQuantity = maxQuantity;
   }
 
   /**
@@ -291,6 +352,33 @@ public class MenuItem extends TenantOwnedEntity {
   }
 
   /**
+   * The menus the item is on.
+   *
+   * @return the item's own choice, or empty when it follows its category
+   */
+  public Optional<OfferedFor> getOfferedFor() {
+    return Optional.ofNullable(offeredFor);
+  }
+
+  /**
+   * The fewest of the item in a catering order.
+   *
+   * @return the quantity, or empty for one
+   */
+  public Optional<Integer> getCateringMinQuantity() {
+    return Optional.ofNullable(cateringMinQuantity);
+  }
+
+  /**
+   * The most of the item in a catering order.
+   *
+   * @return the quantity, or empty for {@link #MAX_CATERING_QUANTITY}
+   */
+  public Optional<Integer> getCateringMaxQuantity() {
+    return Optional.ofNullable(cateringMaxQuantity);
+  }
+
+  /**
    * The category.
    *
    * @return the category id
@@ -350,7 +438,7 @@ public class MenuItem extends TenantOwnedEntity {
    * @return the image URL, or empty when there is none
    */
   public Optional<String> getImageUrl() {
-    return Optional.ofNullable(imageUrl);
+    return Optional.ofNullable(image().url());
   }
 
   /**

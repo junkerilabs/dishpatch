@@ -116,7 +116,7 @@ final class RestaurantResponses {
    *
    * @param reason why
    * @param since when it began
-   * @param subject the domain or the location's name
+   * @param subject the domain, the location's name, or the owner who sent the design request
    */
   record WaitingReasonResponse(ReasonKind reason, Instant since, String subject) {}
 }

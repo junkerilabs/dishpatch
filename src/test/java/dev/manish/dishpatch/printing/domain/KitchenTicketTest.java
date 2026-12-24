@@ -72,4 +72,11 @@ class KitchenTicketTest {
         .noneMatch(line ->
             line.startsWith("For:") || line.startsWith("ORDER NOTE") || line.contains("READY"));
   }
+
+  @Test
+  void lines_cateringOrder_saysSoOnTop() {
+    assertThat(print(with(delivery(), b -> b.catering())).getFirst().text())
+        .contains("*** CATERING ***");
+    assertThat(print(delivery()).getFirst().text()).contains("*** KITCHEN ***");
+  }
 }
