@@ -13,6 +13,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationSettings;
+import dev.manish.dishpatch.location.domain.LocationSettings.ScheduledOrders;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
@@ -360,7 +361,7 @@ class CheckoutE2eIT extends ApiE2eTest {
     changeLocation(location ->
         location.changeSettings(
             new LocationSettings(
-                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true, null)));
     Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
     cash.put("paymentMethod", "CASH_ON_PICKUP");
 
@@ -481,7 +482,11 @@ class CheckoutE2eIT extends ApiE2eTest {
   private static void takeCash(Location location) {
     location.changeSettings(
         new LocationSettings(
-            new LocationSettings.PaymentMethods(true, false, true), null, null, true));
+            new LocationSettings.PaymentMethods(true, false, true),
+            null,
+            null,
+            true,
+            ScheduledOrders.OFF));
   }
 
   private Map<String, Object> cashOrder() {
@@ -604,7 +609,7 @@ class CheckoutE2eIT extends ApiE2eTest {
     changeLocation(location ->
         location.changeSettings(
             new LocationSettings(
-                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true, null)));
     Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
     cash.put("paymentMethod", "CASH_ON_PICKUP");
     String token =

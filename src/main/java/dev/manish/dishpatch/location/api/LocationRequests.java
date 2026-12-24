@@ -25,6 +25,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Objects;
 
 /** The request bodies of the staff location endpoints. */
 final class LocationRequests {
@@ -114,6 +115,7 @@ final class LocationRequests {
    * @param sendOrderEmails whether customers get order emails
    * @param termsOfService the terms in plain text, or null
    * @param privacyPolicy the privacy policy in plain text, or null
+   * @param scheduledOrders whether guests may order for a later time; off when left out
    */
   @Schema(name = "UpdateLocationRequest")
   record UpdateLocationRequest(
@@ -152,7 +154,8 @@ final class LocationRequests {
       @NotNull @Valid SocialLinksRequest socialLinks,
       boolean sendOrderEmails,
       @Size(max = 100000) String termsOfService,
-      @Size(max = 100000) String privacyPolicy) {
+      @Size(max = 100000) String privacyPolicy,
+      @Valid ScheduledOrdersRequest scheduledOrders) {
 
     LocationDetails toDetails() {
       return new LocationDetails(
@@ -183,11 +186,33 @@ final class LocationRequests {
                   socialLinks.facebook(),
                   socialLinks.instagram(),
                   socialLinks.x()),
-              sendOrderEmails),
+              sendOrderEmails,
+              scheduledOrders == null
+                  ? LocationSettings.ScheduledOrders.OFF
+                  : scheduledOrders.settings()),
           acceptingOrders,
           autoAcceptOrders,
           termsOfService,
           privacyPolicy);
+    }
+  }
+
+  /**
+   * Orders for a later time.
+   *
+   * @param enabled whether guests may ask for a later time
+   * @param daysAhead how many days after today the last date they may ask for is, 1 to 30; 14 when
+   *     left out
+   */
+  @Schema(name = "ScheduledOrdersRequest")
+  record ScheduledOrdersRequest(
+      boolean enabled,
+      @Min(1) @Max(LocationSettings.ScheduledOrders.MAX_DAYS_AHEAD) Integer daysAhead) {
+
+    LocationSettings.ScheduledOrders settings() {
+      return new LocationSettings.ScheduledOrders(
+          enabled,
+          Objects.requireNonNullElse(daysAhead, LocationSettings.ScheduledOrders.OFF.daysAhead()));
     }
   }
 

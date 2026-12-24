@@ -1,0 +1,2 @@
+# Accepted ZAP alerts (KAN-198, docs/operations/security-scanning.md), one per line, tab-separated:
+# plugin id, IGNORE, alert name, then the reason, who accepted it and a review date.
