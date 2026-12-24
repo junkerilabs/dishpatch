@@ -19592,6 +19592,25 @@
           }
         }
       },
+      "AnnouncementButtonRequest" : {
+        "type" : "object",
+        "properties" : {
+          "label" : {
+            "type" : "string",
+            "example" : "See the menu",
+            "maxLength" : 40,
+            "minLength" : 0
+          },
+          "path" : {
+            "type" : "string",
+            "example" : "/menu",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "/(?![/\\\\])[^\\s\\\\]*"
+          }
+        },
+        "required" : [ "label", "path" ]
+      },
       "AnnouncementRequest" : {
         "type" : "object",
         "properties" : {
@@ -19601,7 +19620,7 @@
             "minLength" : 1
           },
           "button" : {
-            "$ref" : "#/components/schemas/AnnouncementButton"
+            "$ref" : "#/components/schemas/AnnouncementButtonRequest"
           },
           "daysOfWeek" : {
             "type" : "array",

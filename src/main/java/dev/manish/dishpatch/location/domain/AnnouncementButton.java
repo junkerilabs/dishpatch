@@ -26,7 +26,7 @@ public record AnnouncementButton(String label, String path) {
    */
   public AnnouncementButton {
     Objects.requireNonNull(label, "label");
-    if (!PATH.matcher(path).matches()) {
+    if (path == null || !PATH.matcher(path).matches()) {
       throw new IllegalArgumentException("A button opens a page of the same site, such as /menu");
     }
   }

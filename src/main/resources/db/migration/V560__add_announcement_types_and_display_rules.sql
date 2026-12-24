@@ -24,4 +24,5 @@ ALTER TABLE location_announcements
     ADD CONSTRAINT ck_location_announcements_button_label
         CHECK (length(button_label) BETWEEN 1 AND 40),
     ADD CONSTRAINT ck_location_announcements_button_path
-        CHECK (length(button_path) <= 500 AND button_path LIKE '/%' AND button_path NOT LIKE '//%');
+        CHECK (length(button_path) <= 500 AND button_path LIKE '/%' AND button_path NOT LIKE '//%'
+            AND position('\' IN button_path) = 0 AND position(' ' IN button_path) = 0);

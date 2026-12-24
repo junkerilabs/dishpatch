@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.util.List;
+import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -65,7 +65,13 @@ class AnnouncementTest {
         .isEqualTo("/menu?category=momo#top");
     assertThat(new AnnouncementButton("Home", "/").path()).isEqualTo("/");
     for (String path :
-        List.of("https://evil.example", "//evil.example", "/\\evil.example", "/\t/evil", "menu")) {
+        Arrays.asList(
+            null,
+            "https://evil.example",
+            "//evil.example",
+            "/\\evil.example",
+            "/\t/evil",
+            "menu")) {
       assertThatThrownBy(() -> new AnnouncementButton("Go", path))
           .isInstanceOf(IllegalArgumentException.class);
     }

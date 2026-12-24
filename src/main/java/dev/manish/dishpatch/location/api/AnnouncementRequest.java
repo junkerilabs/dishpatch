@@ -64,7 +64,7 @@ record AnnouncementRequest(
    * @param label the words on it, up to 40 characters
    * @param path the page's path, such as {@code /menu}; another site's address is refused
    */
-  @Schema(name = "AnnouncementButton")
+  @Schema(name = "AnnouncementButtonRequest")
   record Button(
       @Schema(example = "See the menu") @NotBlank @Size(max = 40) String label,
       @Schema(example = "/menu")
