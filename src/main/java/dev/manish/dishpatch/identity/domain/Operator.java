@@ -52,6 +52,13 @@ public class Operator extends AuditedEntity {
 
   private Instant lastSignInAt;
 
+  /** Set from the invitation until the operator chooses a password (KAN-321). */
+  private Instant invitedAt;
+
+  private String invitationTokenHash;
+
+  private Instant invitationExpiresAt;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   // Rises on every password or status change, so earlier access tokens are refused at once
@@ -202,12 +209,60 @@ public class Operator extends AuditedEntity {
   }
 
   /**
-   * Replaces the password.
+   * Records that the operator was invited and has not chosen a password yet (KAN-321).
+   *
+   * @param when the time of the invitation
+   */
+  public void markInvited(Instant when) {
+    invitedAt = Objects.requireNonNull(when, "when");
+  }
+
+  /**
+   * When the operator was invited, while they have not chosen a password yet.
+   *
+   * @return the time, or empty once they have a password
+   */
+  public Optional<Instant> getInvitedAt() {
+    return Optional.ofNullable(invitedAt);
+  }
+
+  /**
+   * Puts a new invitation link in place of the one before.
+   *
+   * @param tokenHash the SHA-256 hash of the link's token, in hex
+   * @param expiresAt when the link stops working
+   */
+  public void issueInvitation(String tokenHash, Instant expiresAt) {
+    invitationTokenHash = Objects.requireNonNull(tokenHash, "tokenHash");
+    invitationExpiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+  }
+
+  /** Ends the invitation link at once, while the operator stays invited and waits for a new one. */
+  public void withdrawInvitationLink() {
+    invitationTokenHash = null;
+    invitationExpiresAt = null;
+  }
+
+  /**
+   * Whether the newest invitation link still works.
+   *
+   * @param now the time of the check
+   * @return true while there is a link and it has not expired
+   */
+  public boolean isInvitationUsable(Instant now) {
+    return invitationTokenHash != null && now.isBefore(invitationExpiresAt);
+  }
+
+  /**
+   * Replaces the password. An invitation that was still open ends with it.
    *
    * @param newHash the encoded new password
    */
   public void changePassword(String newHash) {
     passwordHash = Objects.requireNonNull(newHash, "newHash");
+    invitedAt = null;
+    invitationTokenHash = null;
+    invitationExpiresAt = null;
     tokenVersion++;
   }
 

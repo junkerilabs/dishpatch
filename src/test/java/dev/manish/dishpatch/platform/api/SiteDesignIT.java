@@ -1,0 +1,336 @@
+package dev.manish.dishpatch.platform.api;
+
+import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
+import dev.manish.dishpatch.shared.security.TokenAudience;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.json.JsonMapper;
+
+/** A restaurant's website design through the whole filter chain, against Postgres (KAN-311). */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(PostgresContainerConfiguration.class)
+class SiteDesignIT {
+
+  private static final String DRAFT = AdminSiteDesignController.PATH + "/draft";
+  private static final String PUBLISH = AdminSiteDesignController.PATH + "/publish";
+  private static final String CONTENT =
+      """
+      {"top": {"heading": "Fresh momos", "imageUrls": ["https://cdn.example.com/momo.jpg"]},
+       "sections": [
+         {"type": "STORY", "enabled": true, "text": "Since 1998"},
+         {"type": "GALLERY", "enabled": false}]}
+      """;
+  private static final String LOOK =
+      """
+      {"theme": "SMOKE", "header": "MINIMAL", "top": "SILENT_VIDEO", "footer": "COLUMNS"}
+      """;
+
+  @Autowired private MockMvc mvc;
+  @Autowired private TenantRepository tenants;
+  @Autowired private AccessTokenIssuer tokens;
+  @Autowired private DataSource dataSource;
+  @Autowired private JsonMapper json;
+
+  private Tenant tenant;
+
+  @BeforeEach
+  void setUp() {
+    tenant = tenants.save(new Tenant("site-%s".formatted(UUID.randomUUID()), "Momo House"));
+  }
+
+  @Test
+  void aRestaurantNobodyDesigned_hasSafeDefault_andVisitsAreCacheable() throws Exception {
+    String etag =
+        visitorsSee()
+            .andExpect(matchesContract())
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=60, public"))
+            .andExpect(header().stringValues(HttpHeaders.VARY, hasItem("X-Tenant")))
+            .andExpect(jsonPath("$.look.theme").value("HIMAL"))
+            .andExpect(jsonPath("$.look.header").value("CLASSIC"))
+            .andExpect(jsonPath("$.content.sections").isEmpty())
+            .andExpect(jsonPath("$.publishedAt").doesNotExist())
+            .andReturn()
+            .getResponse()
+            .getHeader(HttpHeaders.ETAG);
+
+    mvc.perform(
+            get(SiteDesignController.PATH)
+                .header("X-Tenant", tenant.getSlug())
+                .header(HttpHeaders.IF_NONE_MATCH, etag))
+        .andExpect(status().isNotModified());
+    staff("MANAGER", get(AdminSiteDesignController.PATH))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
+        .andExpect(jsonPath("$.unpublishedChanges").value(false))
+        .andExpect(jsonPath("$.lastChange").doesNotExist());
+  }
+
+  @Test
+  void aDraft_staysPrivateUntilTheOwnerPublishesIt() throws Exception {
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
+        .andExpect(jsonPath("$.draft.top.heading").value("Fresh momos"))
+        .andExpect(jsonPath("$.draft.sections.length()").value(2))
+        .andExpect(jsonPath("$.published.top.heading").doesNotExist())
+        .andExpect(jsonPath("$.unpublishedChanges").value(true));
+    visitorsSee().andExpect(jsonPath("$.content.top.heading").doesNotExist());
+
+    staff("OWNER", post(PUBLISH).header(HttpHeaders.IF_MATCH, "\"1\""))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"2\""))
+        .andExpect(jsonPath("$.unpublishedChanges").value(false))
+        .andExpect(jsonPath("$.publishedAt").exists());
+
+    visitorsSee()
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.content.top.heading").value("Fresh momos"))
+        .andExpect(jsonPath("$.content.sections.length()").value(1))
+        .andExpect(jsonPath("$.content.sections[0].type").value("STORY"))
+        .andExpect(jsonPath("$.publishedAt").exists());
+    assertThat(auditActions()).containsExactly("SITE_DESIGN_PUBLISHED");
+  }
+
+  @Test
+  void anOperatorsLook_isLiveAtOnce_audited_andLeavesTheOwnersDraftAlone() throws Exception {
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
+        .andExpect(status().isOk());
+
+    operator(
+            "OPERATOR_ADMIN",
+            put(platform("/look")).header(HttpHeaders.IF_MATCH, "\"1\"").content(LOOK))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.ETAG, "\"2\""))
+        .andExpect(jsonPath("$.unpublishedChanges").value(true))
+        .andExpect(jsonPath("$.draft.top.heading").value("Fresh momos"));
+
+    visitorsSee()
+        .andExpect(jsonPath("$.look.theme").value("SMOKE"))
+        .andExpect(jsonPath("$.look.footer").value("COLUMNS"))
+        .andExpect(jsonPath("$.content.top.heading").doesNotExist());
+    staff("MANAGER", get(AdminSiteDesignController.PATH))
+        .andExpect(jsonPath("$.lastChange.byOperator").value(true))
+        .andExpect(jsonPath("$.lastChange.name").doesNotExist());
+    assertThat(auditActions()).containsExactly("SITE_LOOK_CHANGED");
+  }
+
+  @Test
+  void aChangeWithoutTheCurrentVersion_isRefused() throws Exception {
+    staff("OWNER", put(DRAFT).content(CONTENT)).andExpect(status().isPreconditionRequired());
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"1\"").content(CONTENT))
+        .andExpect(status().isPreconditionFailed());
+    staff("OWNER", post(PUBLISH)).andExpect(status().isPreconditionRequired());
+    operator("OPERATOR_ADMIN", put(platform("/look")).content(LOOK))
+        .andExpect(status().isPreconditionRequired());
+  }
+
+  @Test
+  void twoFirstChangesAtOnce_oneWins_andTheOtherIsToldToReadAgain() throws Exception {
+    Callable<Integer> save =
+        () ->
+            staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+    List<Integer> answers = new ArrayList<>();
+    try (ExecutorService callers = Executors.newFixedThreadPool(2)) {
+      for (Future<Integer> answer : callers.invokeAll(List.of(save, save))) {
+        answers.add(answer.get());
+      }
+    }
+
+    assertThat(answers).containsOnlyOnce(200);
+    // 409 when both read before either wrote, 412 when the first had already saved.
+    assertThat(answers).containsAnyOf(409, 412);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      quoteCharacter = '`',
+      textBlock =
+          """
+          `{"top": {"videoUrl": "http://cdn.example.com/a.mp4"}}`, top.videoUrl
+          `{"top": {"imageUrls": ["javascript:alert(1)"]}}`, top.imageUrls[0]
+          `{"top": {"videoUrl": "https://cdn.example.com/a\\u0000.mp4"}}`, top.videoUrl
+          `{"sections": [{"type": "STORY"}]}`, sections[0].enabled
+          `{"sections": [{"type": "OFFER", "enabled": true, "items": [{"linkUrl": "//evil.example"}]}]}`, sections[0].items[0].linkUrl
+          `{"sections": [{"type": "POPUP", "enabled": true}]}`, sections[0].type
+          `{"theme": "SMOKE"}`, theme
+          """)
+  void contentThatDoesNotFit_isRefusedWithTheFieldNamed(String body, String field)
+      throws Exception {
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors[0].field").value(field));
+  }
+
+  @Test
+  void aThemeThatIsNotOnTheList_isRefusedWithTheList_andHugeContentIsTooLarge() throws Exception {
+    operator(
+            "OPERATOR_ADMIN",
+            put(platform("/look"))
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content(LOOK.replace("SMOKE", "NEON")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors[0].field").value("theme"))
+        .andExpect(jsonPath("$.errors[0].message").value(startsWith("must be one of HIMAL, ")));
+    staff(
+            "OWNER",
+            put(DRAFT)
+                .header(HttpHeaders.IF_MATCH, "\"0\"")
+                .content("{\"top\": {\"text\": \"%s\"}}".formatted("a".repeat(200_000))))
+        .andExpect(status().isContentTooLarge());
+  }
+
+  @Test
+  void previewLinks_showTheDraft_orTheLookBeingTried_andNothingToAnotherRestaurant()
+      throws Exception {
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
+        .andExpect(status().isOk());
+    String draftLink =
+        token(staff("MANAGER", post("%s/preview-links".formatted(AdminSiteDesignController.PATH))));
+    String trialLink = token(operator("OPERATOR", post(platform("/preview-links")).content(LOOK)));
+    String liveLookLink = token(operator("OPERATOR", post(platform("/preview-links"))));
+
+    preview(tenant, draftLink)
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+        .andExpect(jsonPath("$.content.top.heading").value("Fresh momos"))
+        .andExpect(jsonPath("$.look.theme").value("HIMAL"));
+    preview(tenant, trialLink)
+        .andExpect(jsonPath("$.look.theme").value("SMOKE"))
+        .andExpect(jsonPath("$.content.top.heading").doesNotExist());
+    preview(tenant, liveLookLink).andExpect(jsonPath("$.look.theme").value("HIMAL"));
+    visitorsSee()
+        .andExpect(jsonPath("$.look.theme").value("HIMAL"))
+        .andExpect(jsonPath("$.content.top.heading").doesNotExist());
+    Tenant other = tenants.save(new Tenant("site-%s".formatted(UUID.randomUUID()), "Curry House"));
+    preview(other, draftLink)
+        .andExpect(status().isNotFound())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.code").value("SITE_PREVIEW_EXPIRED"));
+  }
+
+  @Test
+  void anotherRestaurant_neverSeesOrChangesThisOnesDraft() throws Exception {
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content(CONTENT))
+        .andExpect(status().isOk());
+    final Tenant first = tenant;
+    tenant = tenants.save(new Tenant("site-%s".formatted(UUID.randomUUID()), "Curry House"));
+
+    staff("OWNER", get(AdminSiteDesignController.PATH))
+        .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
+        .andExpect(jsonPath("$.draft.top.heading").doesNotExist());
+    staff("OWNER", put(DRAFT).header(HttpHeaders.IF_MATCH, "\"0\"").content("{}"))
+        .andExpect(status().isOk());
+
+    tenant = first;
+    staff("OWNER", get(AdminSiteDesignController.PATH))
+        .andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
+        .andExpect(jsonPath("$.draft.top.heading").value("Fresh momos"));
+  }
+
+  private ResultActions visitorsSee() throws Exception {
+    return mvc.perform(get(SiteDesignController.PATH).header("X-Tenant", tenant.getSlug()))
+        .andExpect(status().isOk());
+  }
+
+  private ResultActions preview(Tenant at, String token) throws Exception {
+    return mvc.perform(
+        get("%s/previews/%s".formatted(SiteDesignController.PATH, token))
+            .header("X-Tenant", at.getSlug()));
+  }
+
+  private String token(ResultActions created) throws Exception {
+    return json.readTree(
+            created
+                .andExpect(status().isCreated())
+                .andExpect(matchesContract())
+                .andReturn()
+                .getResponse()
+                .getContentAsString())
+        .get("token")
+        .asString();
+  }
+
+  private String platform(String path) {
+    return "/api/v1/platform/tenants/%s/site-design%s".formatted(tenant.getId(), path);
+  }
+
+  private ResultActions staff(String role, MockHttpServletRequestBuilder request) throws Exception {
+    String token =
+        tokens
+            .issueForTenant(
+                TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role), true)
+            .value();
+    return mvc.perform(
+        request
+            .header("X-Tenant", tenant.getSlug())
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
+            .contentType(MediaType.APPLICATION_JSON)
+            .with(csrf()));
+  }
+
+  private ResultActions operator(String role, MockHttpServletRequestBuilder request)
+      throws Exception {
+    String token = tokens.issueForOperator(UUID.randomUUID(), List.of("OPERATOR", role)).value();
+    return mvc.perform(
+        request
+            .header(HttpHeaders.AUTHORIZATION, "Bearer %s".formatted(token))
+            .contentType(MediaType.APPLICATION_JSON)
+            .with(csrf()));
+  }
+
+  private List<String> auditActions() {
+    return JdbcClient.create(dataSource)
+        .sql(
+            """
+            select action from audit_events where target_type = 'site_design'
+            and tenant_id = :tenant order by created_at, id
+            """)
+        .param("tenant", tenant.getId())
+        .query(String.class)
+        .list();
+  }
+}

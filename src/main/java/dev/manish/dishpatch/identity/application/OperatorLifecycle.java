@@ -270,7 +270,7 @@ public class OperatorLifecycle {
    * Refuses an actor who may no longer act: one who was disabled, locked or removed after their
    * access token was issued. The token alone would still pass the routes until it expires.
    */
-  private void requireActiveActor(UUID actorId) {
+  void requireActiveActor(UUID actorId) {
     boolean active =
         operators
             .findById(actorId)

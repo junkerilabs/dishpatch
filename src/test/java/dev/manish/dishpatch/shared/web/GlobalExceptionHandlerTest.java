@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.logging.LogFields;
+import java.util.List;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -61,7 +63,14 @@ class GlobalExceptionHandlerTest {
     }
   }
 
-  record Item(String name) {}
+  record Item(String name, List<Extra> extras) {}
+
+  record Extra(Size size) {}
+
+  enum Size {
+    SMALL,
+    LARGE
+  }
 
   @RestController
   static class FailingController {
@@ -178,6 +187,22 @@ class GlobalExceptionHandlerTest {
     mvc.perform(post("/items").contentType(MediaType.APPLICATION_JSON).content("{not json"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentType(PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+  }
+
+  @Test
+  void bodyValueThatDoesNotFit_isNamed() throws Exception {
+    create("{\"name\": \"Momo\", \"extras\": [{\"size\": \"SMALL\"}, {\"size\": \"HUGE\"}]}")
+        .andExpect(jsonPath("$.errors[0].field").value("extras[1].size"))
+        .andExpect(jsonPath("$.errors[0].message").value("must be one of SMALL, LARGE"));
+    create("{\"name\": \"Momo\", \"extras\": \"none\"}")
+        .andExpect(jsonPath("$.errors[0].field").value("extras"))
+        .andExpect(jsonPath("$.errors[0].message").value("is not a value this field takes"));
+  }
+
+  private ResultActions create(String body) throws Exception {
+    return mvc.perform(post("/items").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
   }
 

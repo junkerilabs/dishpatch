@@ -2,7 +2,9 @@ package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -124,4 +126,45 @@ public interface PaymentRepository extends Repository<Payment, UUID> {
       order by p.createdAt, p.id
       """)
   List<Payment> findMissingProcessingFees(PaymentStatus status, Instant before, Limit limit);
+
+  /**
+   * The orders behind some charges, for the entries of a payout (KAN-319).
+   *
+   * @param ids the provider's ids, which may include ids of other things
+   * @return the order of each charge the tenant has
+   */
+  @BoundedResult("a lookup by at most the entries read for one payout")
+  @Query(
+      """
+      select x.chargeId as sourceId, x.orderId as orderId from Payment x where x.chargeId in :ids
+      """)
+  List<SourceOrder> findOrdersByChargeIdIn(Collection<String> ids);
+
+  /**
+   * A location's card sales and what processing them cost since a time (KAN-319). A payment whose
+   * real fee Stripe has not reported yet counts with its estimate.
+   *
+   * @param locationId the location
+   * @param currency only payments in this currency
+   * @param status {@link PaymentStatus#SUCCEEDED}
+   * @param from payments started at or after this
+   * @return the sums, zero when there are none
+   */
+  @Query(
+      """
+      select coalesce(sum(p.amount), 0) as sales,
+             coalesce(sum(coalesce(p.actualProcessingFee, p.estimatedProcessingFee)), 0) as fees
+      from Payment p
+      where p.locationId = :locationId and p.currency = :currency and p.status = :status
+        and p.createdAt >= :from
+      """)
+  CardSales sumCardSales(UUID locationId, String currency, PaymentStatus status, Instant from);
+
+  /**
+   * Card sales and their cost.
+   *
+   * @param sales what customers paid by card
+   * @param fees the processor's fees
+   */
+  record CardSales(BigDecimal sales, BigDecimal fees) {}
 }

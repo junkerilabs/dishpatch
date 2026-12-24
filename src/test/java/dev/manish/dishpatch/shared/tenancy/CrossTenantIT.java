@@ -132,6 +132,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/reservations?date=2099-01-01"),
         new CrossTenantCase(
+            "contact messages of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/contact-messages"),
+        new CrossTenantCase(
             "catering inquiries of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/catering-inquiries"),
@@ -190,6 +194,14 @@ class CrossTenantIT {
              "minOrderAmount": "15.00"}
             """),
         new CrossTenantWrite(
+            "write to a location",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/contact-messages",
+            """
+            {"name": "Ana", "email": "%s", "subject": "QUESTION", "message": "Is there parking?"}
+            """
+                .formatted(TestData.email())),
+        new CrossTenantWrite(
             "send a catering inquiry",
             HttpMethod.POST,
             "/api/v1/locations/{id}/catering-inquiries",
@@ -224,7 +236,9 @@ class CrossTenantIT {
             "start an image upload",
             HttpMethod.POST,
             "/api/v1/admin/locations/{id}/image-uploads",
-            null),
+            """
+            {"contentType": "image/jpeg", "bytes": 1000}
+            """),
         new CrossTenantWrite(
             "attach an uploaded image",
             HttpMethod.PUT,

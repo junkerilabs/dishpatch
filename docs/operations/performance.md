@@ -57,8 +57,9 @@ latency per request, plus:
 
 The numbers in the file today are provisional. They are replaced by measurements from the first
 full run on the owner's Mac (below), with margin, and confirmed on the production host once it
-exists. The container is limited to the deployed size either way (512 MB and half a CPU,
-`deploy/compose.yaml`).
+exists. The container is limited to the deployed size either way (`APP_MEMORY_LIMIT` and
+`APP_CPUS` in `deploy/compose.yaml`; at least one CPU, so the app starts within the health check's
+window).
 
 ## Running a load test
 

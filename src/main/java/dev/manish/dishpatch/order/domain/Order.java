@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * A placed order: who ordered, how it is fulfilled and paid, its money parts and its lines as they
@@ -49,6 +50,9 @@ import java.util.UUID;
 @Entity(name = "CustomerOrder")
 @Table(name = "orders")
 public class Order extends TenantOwnedEntity {
+
+  /** How many orders' lines, or lines' modifiers, one query reads for a page (KAN-315). */
+  static final int LINES_BATCH = 100;
 
   @Column(nullable = false)
   private UUID locationId;
@@ -175,6 +179,7 @@ public class Order extends TenantOwnedEntity {
 
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
   @OrderBy("lineNumber")
+  @BatchSize(size = LINES_BATCH)
   private List<OrderLine> lines = new ArrayList<>();
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate

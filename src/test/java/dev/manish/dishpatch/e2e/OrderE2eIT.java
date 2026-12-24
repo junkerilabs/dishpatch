@@ -8,9 +8,11 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -25,6 +27,7 @@ class OrderE2eIT extends ApiE2eTest {
 
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private StripeStub.Orders stripeOrders;
+  @Autowired private DataSource dataSource;
 
   @Test
   void owners_pageEveryOrderByCursor_andManagersSeeOnlyTheirLocation() {
@@ -120,6 +123,64 @@ class OrderE2eIT extends ApiE2eTest {
             read(owner, "%s?from=2000-01-01T00:00:00Z&to=2001-01-01T00:00:00Z".formatted(PATH))
                 .get("orders"))
         .isEmpty();
+  }
+
+  @Test
+  void kitchen_readsEveryOpenOrderWithItsItems_inOneCall() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    final UUID pending = order(tenant, location, customer, "MS-1");
+    final UUID preparing = order(tenant, location, customer, "MS-2");
+    final UUID pickedUp = order(tenant, location, customer, "MS-3");
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    setStatus(jdbc, preparing, "PREPARING");
+    setStatus(jdbc, pickedUp, "PICKED_UP");
+    jdbc.sql(
+            """
+            update order_items set special_instructions = 'No ice' where order_id = :id
+            """)
+        .param("id", preparing)
+        .update();
+    jdbc.sql("update orders set special_instructions = 'Ring the bell' where id = :id")
+        .param("id", preparing)
+        .update();
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    JsonNode open =
+        read(
+                owner,
+                "%s?statuses=PENDING&statuses=CONFIRMED&statuses=PREPARING&statuses=READY"
+                    .formatted(PATH))
+            .get("orders");
+
+    assertThat(ids(open)).containsExactlyInAnyOrder(pending.toString(), preparing.toString());
+    JsonNode row =
+        open.get(0).get("id").asString().equals(preparing.toString()) ? open.get(0) : open.get(1);
+    assertThat(row.get("specialInstructions").asString()).isEqualTo("Ring the bell");
+    // The items look the same in the list as on the order itself.
+    assertThat(row.get("lines"))
+        .isEqualTo(read(owner, "%s/%s".formatted(PATH, preparing)).get("lines"));
+    assertThat(row.get("lines").get(0).get("itemName").asString()).isEqualTo("Cola");
+    assertThat(row.get("lines").get(0).get("specialInstructions").asString()).isEqualTo("No ice");
+    assertThat(ids(read(owner, "%s?status=PICKED_UP".formatted(PATH)).get("orders")))
+        .containsExactly(pickedUp.toString());
+    assertThat(
+            ids(read(owner, "%s?status=PICKED_UP&statuses=PENDING".formatted(PATH)).get("orders")))
+        .containsExactlyInAnyOrder(pickedUp.toString(), pending.toString());
+  }
+
+  private static void setStatus(JdbcClient jdbc, UUID order, String status) {
+    jdbc.sql("update orders set status = :status where id = :id")
+        .param("status", status)
+        .param("id", order)
+        .update();
+  }
+
+  private static List<String> ids(JsonNode orders) {
+    List<String> ids = new ArrayList<>();
+    orders.forEach(order -> ids.add(order.get("id").asString()));
+    return ids;
   }
 
   @Test

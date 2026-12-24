@@ -7,6 +7,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.util.HashSet;
@@ -91,7 +92,7 @@ public class LocationCategories {
           "The platform may have %d categories".formatted(LocationCategory.MAX_CATEGORIES));
     }
     LocationCategory saved = save(new LocationCategory(name, count));
-    audit("LOCATION_CATEGORY_CREATED", saved);
+    audit("LOCATION_CATEGORY_CREATED", saved, saved.getName());
     return saved;
   }
 
@@ -108,9 +109,13 @@ public class LocationCategories {
   public LocationCategory rename(UUID id, IfMatch precondition, String name) {
     LocationCategory category = load(id);
     precondition.check(category.getVersion());
+    String before = category.getName();
     category.rename(name);
     LocationCategory saved = save(category);
-    audit("LOCATION_CATEGORY_RENAMED", saved);
+    audit(
+        "LOCATION_CATEGORY_RENAMED",
+        saved,
+        new ChangeSummary().add("Name", before, saved.getName()).text());
     return saved;
   }
 
@@ -165,7 +170,7 @@ public class LocationCategories {
     precondition.check(category.getVersion());
     category.archive(clock.instant());
     LocationCategory saved = categories.saveAndFlush(category);
-    audit("LOCATION_CATEGORY_ARCHIVED", saved);
+    audit("LOCATION_CATEGORY_ARCHIVED", saved, saved.getName());
     return saved;
   }
 
@@ -186,10 +191,11 @@ public class LocationCategories {
                 "A category is already named %s".formatted(category.getName())));
   }
 
-  private void audit(String action, LocationCategory category) {
+  private void audit(String action, LocationCategory category, String detail) {
     events.publishEvent(
         new AuditEvent(
-            action, AuditEvent.Outcome.SUCCESS, null, TARGET, category.getId().toString()));
+                action, AuditEvent.Outcome.SUCCESS, null, TARGET, category.getId().toString())
+            .withDetail(detail));
   }
 
   /**

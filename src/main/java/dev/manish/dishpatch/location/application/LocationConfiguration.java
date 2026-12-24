@@ -85,12 +85,16 @@ class LocationConfiguration {
    * @param locations the location table
    * @param uploads signs, checks and deletes uploads
    * @param events publishes audit events
+   * @param transactions runs the change around the upload check
    * @return the use cases
    */
   @Bean
   LocationImages locationImages(
-      LocationRepository locations, ImageUploads uploads, ApplicationEventPublisher events) {
-    return new LocationImages(locations, uploads, events);
+      LocationRepository locations,
+      ImageUploads uploads,
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
+    return new LocationImages(locations, uploads, events, transactions);
   }
 
   /**
@@ -165,6 +169,7 @@ class LocationConfiguration {
    *
    * @param announcements the announcement table
    * @param locations the location table
+   * @param uploads deletes replaced pictures
    * @param events publishes audit events
    * @return the use cases
    */
@@ -172,8 +177,21 @@ class LocationConfiguration {
   Announcements announcements(
       AnnouncementRepository announcements,
       LocationRepository locations,
+      ImageUploads uploads,
       ApplicationEventPublisher events) {
-    return new Announcements(announcements, locations, events, CLOCK);
+    return new Announcements(announcements, locations, uploads, events, CLOCK);
+  }
+
+  /**
+   * Announcements' uploaded pictures.
+   *
+   * @param announcements the announcement use cases
+   * @param uploads signs and checks uploads
+   * @return the use cases
+   */
+  @Bean
+  AnnouncementImages announcementImages(Announcements announcements, ImageUploads uploads) {
+    return new AnnouncementImages(announcements, uploads);
   }
 
   /**

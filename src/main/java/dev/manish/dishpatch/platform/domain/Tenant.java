@@ -1,9 +1,13 @@
 package dev.manish.dishpatch.platform.domain;
 
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.media.ShownImage;
+import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.persistence.AuditedEntity;
 import dev.manish.dishpatch.shared.persistence.GlobalEntity;
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -11,6 +15,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * One restaurant business. Every tenant-owned row points at a tenant, and every request outside the
@@ -34,7 +39,10 @@ public class Tenant extends AuditedEntity {
   @Column(nullable = false)
   private TenantStatus status;
 
-  private String logoUrl;
+  @Embedded
+  @AttributeOverride(name = "url", column = @Column(name = "logo_url"))
+  @AttributeOverride(name = "publicId", column = @Column(name = "logo_public_id"))
+  private ShownImage logo = ShownImage.none();
 
   private String brandColor;
 
@@ -147,19 +155,42 @@ public class Tenant extends AuditedEntity {
    * @return the branding, with empty parts as {@code null}
    */
   public Branding getBranding() {
-    return new Branding(logoUrl, brandColor, termsUrl, privacyUrl);
+    return new Branding(logo().url(), brandColor, termsUrl, privacyUrl);
   }
 
   /**
    * Replaces the storefront's branding and legal links.
    *
-   * @param branding the new branding; {@link Branding#NONE} clears it
+   * @param branding the new branding; {@link Branding#NONE} clears it, and the address of the
+   *     uploaded logo keeps that logo
+   * @return the uploaded logo it no longer shows, to delete
    */
-  public void changeBranding(Branding branding) {
+  public Optional<String> changeBranding(Branding branding) {
     Objects.requireNonNull(branding, "branding");
-    this.logoUrl = branding.logoUrl();
     this.brandColor = branding.brandColor();
     this.termsUrl = branding.termsUrl();
     this.privacyUrl = branding.privacyUrl();
+    return show(logo().at(branding.logoUrl()));
+  }
+
+  /**
+   * Shows an uploaded logo.
+   *
+   * @param uploaded the checked upload
+   * @return the uploaded logo it replaces, to delete
+   */
+  public Optional<String> showLogo(StoredImage uploaded) {
+    return show(ShownImage.of(uploaded));
+  }
+
+  private Optional<String> show(ShownImage next) {
+    Optional<String> replaced = logo().uploadReplacedBy(next);
+    this.logo = next;
+    return replaced;
+  }
+
+  /** The logo; Hibernate loads one with no column set as {@code null}. */
+  private ShownImage logo() {
+    return logo == null ? ShownImage.none() : logo;
   }
 }

@@ -5,5 +5,7 @@ public enum ActorType {
   /** One of the tenant's own users, or nobody signed in. */
   USER,
   /** A platform operator. */
-  OPERATOR
+  OPERATOR,
+  /** The system itself, such as a scheduled job. */
+  SYSTEM
 }

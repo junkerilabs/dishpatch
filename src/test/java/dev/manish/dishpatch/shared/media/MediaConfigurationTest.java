@@ -7,92 +7,67 @@ import static org.mockito.Mockito.mock;
 import com.github.kagkarlsson.scheduler.task.ExecutionContext;
 import com.github.kagkarlsson.scheduler.task.TaskInstance;
 import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask;
-import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.TestData;
-import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.time.Duration;
-import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 
 class MediaConfigurationTest {
 
+  private static final MediaProperties.Bucket NO_BUCKET =
+      new MediaProperties.Bucket("", "", "", "", "", "", false);
+  private static final String SECRET = TestData.secret("", 40);
+
   private final MediaConfiguration configuration = new MediaConfiguration();
 
   @Test
-  void imageStore_withoutAnAccount_answersNotConfigured() {
-    ImageStore store = configuration.imageStore(properties(" "));
+  void imageStore_withoutBucket_answersNotConfigured() {
+    ImageStore store = configuration.imageStore(properties(NO_BUCKET));
 
-    assertThatThrownBy(() -> store.sign("f", List.of("png")))
+    assertThatThrownBy(() -> store.sign("f/a.png", ImageFormat.PNG, 1))
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(MediaErrorCode.MEDIA_NOT_CONFIGURED);
-    assertThatThrownBy(() -> store.find("f/a"))
+    assertThatThrownBy(() -> store.find("f/a.png"))
         .extracting(e -> ((DomainException) e).code())
         .isEqualTo(MediaErrorCode.MEDIA_NOT_CONFIGURED);
-    store.delete("f/a");
+    store.delete("f/a.png");
   }
 
   @Test
-  void imageStore_withAnAccount_isCloudinary() {
-    assertThat(configuration.imageStore(properties(account(TestData.secret("", 27)))))
-        .isInstanceOf(CloudinaryImageStore.class);
+  void imageStore_withBucket_signsForIt() {
+    MediaProperties.Bucket bucket =
+        new MediaProperties.Bucket(
+            "https://s3.example.com", "auto", "pictures", "id", SECRET, "https://p.example", false);
+
+    UploadTicket ticket =
+        configuration.imageStore(properties(bucket)).sign("f/a.png", ImageFormat.PNG, 7);
+
+    assertThat(ticket.uploadUrl())
+        .startsWith("https://pictures.s3.example.com/f/a.png?")
+        .contains("X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost")
+        .doesNotContain("checksum");
   }
 
   @Test
-  void imageStore_withAnAccount_givesUpOnSlowCloudinary() throws IOException {
-    HttpServer slow = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    slow.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
-    slow.createContext(
-        "/",
-        exchange -> {
-          try {
-            Thread.sleep(Duration.ofSeconds(5));
-          } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-          }
-          exchange.close();
-        });
-    slow.start();
-    try {
-      String account =
-          "%s?upload_prefix=http://127.0.0.1:%d"
-              .formatted(account(TestData.secret("", 27)), slow.getAddress().getPort());
-      ImageStore store =
-          configuration.imageStore(
-              new MediaProperties(
-                  account,
-                  "root",
-                  List.of("png"),
-                  DataSize.ofMegabytes(5),
-                  6000,
-                  Duration.ofSeconds(1)));
+  void bucket_withOnlySomeSettings_isRefusedAtStartup() {
+    MediaProperties.Bucket half =
+        new MediaProperties.Bucket("https://s3.example.com", "auto", "p", "id", "", "", false);
 
-      long started = System.nanoTime();
-      assertThatThrownBy(() -> store.find("f/a"))
-          .extracting(e -> ((DomainException) e).code())
-          .isEqualTo(MediaErrorCode.MEDIA_UNAVAILABLE);
-      // At least most of the 1-second timeout, so a timeout in the wrong unit can't pass.
-      assertThat(Duration.ofNanos(System.nanoTime() - started))
-          .isGreaterThanOrEqualTo(Duration.ofMillis(900))
-          .isLessThan(Duration.ofSeconds(4));
-    } finally {
-      slow.stop(0);
-    }
+    assertThat(half.isConfigured()).isFalse();
+    assertThat(half.isFullySetOrEmpty()).isFalse();
+    assertThat(NO_BUCKET.isFullySetOrEmpty()).isTrue();
+    assertThat(TestPictures.bucket("https://s3.example.com", "id", SECRET).isFullySetOrEmpty())
+        .isTrue();
   }
 
   @Test
-  void properties_toString_hidesTheAccount() {
-    String secret = TestData.secret("", 27);
-    MediaProperties properties = properties(account(secret));
-
-    assertThat(properties.canUpload()).isTrue();
-    assertThat(properties.toString()).doesNotContain(secret);
-    assertThat(properties(null).canUpload()).isFalse();
+  void properties_toString_hidesTheLogin() {
+    assertThat(properties(TestPictures.bucket("https://s3.example.com", "id", SECRET)).toString())
+        .contains("s3.example.com")
+        .doesNotContain(SECRET);
   }
 
   @Test
@@ -110,12 +85,8 @@ class MediaConfigurationTest {
     assertThat(store.deleted()).containsExactly("f/a");
   }
 
-  private static String account(String secret) {
-    return "cloudinary://%s:%s@demo".formatted(TestData.secret("", 15), secret);
-  }
-
-  private static MediaProperties properties(String url) {
+  private static MediaProperties properties(MediaProperties.Bucket bucket) {
     return new MediaProperties(
-        url, "root", List.of("png"), DataSize.ofMegabytes(5), 6000, Duration.ofSeconds(10));
+        bucket, "root", DataSize.ofMegabytes(5), 6000, Duration.ofSeconds(10));
   }
 }

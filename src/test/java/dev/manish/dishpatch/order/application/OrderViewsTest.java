@@ -27,16 +27,13 @@ class OrderViewsTest {
 
   @Test
   void guestPickup_readsEveryLineChoiceAndAmountAsStored() {
-    when(orders.findById(orderId))
-        .thenReturn(
-            Optional.of(
-                saved(
-                    OrderFixtures.guestPickup(
-                        location,
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
-                        UUID.randomUUID(),
-                        "MS-1"))));
+    UUID burgerId = UUID.randomUUID();
+    UUID cheeseId = UUID.randomUUID();
+    UUID lineId = UUID.randomUUID();
+    Order placed =
+        saved(OrderFixtures.guestPickup(location, burgerId, UUID.randomUUID(), cheeseId, "MS-1"));
+    ReflectionTestUtils.setField(placed.getLines().get(0), "id", lineId);
+    when(orders.findById(orderId)).thenReturn(Optional.of(placed));
 
     OrderView view = views.find(orderId).orElseThrow();
 
@@ -53,14 +50,18 @@ class OrderViewsTest {
     assertThat(view.payment()).isEqualTo(OrderView.Payment.AWAITING_CARD_PAYMENT);
     assertThat(view.lines()).hasSize(2);
     OrderView.Line burger = view.lines().get(0);
+    assertThat(burger.id()).isEqualTo(lineId);
+    assertThat(burger.itemId()).isEqualTo(burgerId);
     assertThat(burger.itemName()).isEqualTo("Burger");
     assertThat(burger.quantity()).isEqualTo(2);
+    assertThat(burger.refundedQuantity()).isZero();
     assertThat(burger.unitPrice()).isEqualByComparingTo("10.50");
     assertThat(burger.lineTotal()).isEqualByComparingTo("21.00");
     assertThat(burger.specialInstructions()).isEqualTo("<no onions>");
     assertThat(burger.modifiers())
         .singleElement()
         .satisfies(cheese -> {
+          assertThat(cheese.choiceId()).isEqualTo(cheeseId);
           assertThat(cheese.groupName()).isEqualTo("Extras");
           assertThat(cheese.choiceName()).isEqualTo("Cheese");
           assertThat(cheese.priceDelta()).isEqualByComparingTo(BigDecimal.ONE);

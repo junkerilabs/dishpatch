@@ -127,6 +127,43 @@ public interface RefundRepository extends Repository<Refund, UUID> {
   List<LineUnits> sumUnitsForOrder(UUID orderId, RefundStatus status);
 
   /**
+   * The orders behind some refunds, for the entries of a payout (KAN-319).
+   *
+   * @param ids the provider's ids, which may include ids of other things
+   * @return the order of each refund the tenant has
+   */
+  @BoundedResult("a lookup by at most the entries read for one payout")
+  @Query(
+      """
+      select x.externalId as sourceId, x.orderId as orderId from Refund x where x.externalId in :ids
+      """)
+  List<SourceOrder> findOrdersByExternalIdIn(Collection<String> ids);
+
+  /**
+   * Refunds across orders, newest first, read by keyset (KAN-319).
+   *
+   * @param everyLocation whether refunds at every location are in scope, as for an owner
+   * @param locationIds the locations in scope when not every one; never empty
+   * @param before below the refund asked for at this time, the previous page's last
+   * @param beforeId with {@code before}, that refund's id
+   * @param limit the most to return
+   * @return the refunds, without their items
+   */
+  @Query(
+      """
+      select r from Refund r
+      where (:everyLocation = true or r.locationId in :locationIds)
+        and (r.createdAt < :before or (r.createdAt = :before and r.id < :beforeId))
+      order by r.createdAt desc, r.id desc
+      """)
+  List<Refund> findRecent(
+      boolean everyLocation,
+      Collection<UUID> locationIds,
+      Instant before,
+      UUID beforeId,
+      Limit limit);
+
+  /**
    * Units refunded on one order line.
    *
    * @param orderLineId the order line

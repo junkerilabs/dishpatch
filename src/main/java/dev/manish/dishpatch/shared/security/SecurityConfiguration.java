@@ -129,7 +129,9 @@ public class SecurityConfiguration {
     "/api/v1/platform/auth/csrf",
     "/api/v1/platform/auth/login",
     "/api/v1/platform/auth/refresh",
-    "/api/v1/platform/auth/logout"
+    "/api/v1/platform/auth/logout",
+    // A new operator choosing a password with their emailed link (KAN-321), rate limited.
+    "/api/v1/platform/auth/invitation"
   };
 
   /**
@@ -147,14 +149,16 @@ public class SecurityConfiguration {
 
   private static final String PLATFORM_TENANT = "/api/v1/platform/tenants/*";
   private static final String PLATFORM_MEMBER = PLATFORM_TENANT + "/members/*";
-  private static final String PLATFORM_OPERATOR = "/api/v1/platform/operators/*";
+  private static final String PLATFORM_OPERATORS = "/api/v1/platform/operators";
+  private static final String PLATFORM_OPERATOR = PLATFORM_OPERATORS + "/*";
 
   /**
    * Platform actions that need an administrator who entered a code within {@link #STEP_UP_WINDOW}:
    * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
-   * and resetting a colleague's password, disabling, enabling, unlocking them or ending their
-   * sessions (KAN-248).
+   * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
+   * (KAN-248), adding an operator or resending their invitation (KAN-321), and exporting the
+   * activity log (KAN-163).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -164,6 +168,8 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/suspend",
           PLATFORM_TENANT + "/archive",
           PLATFORM_TENANT + "/domains",
+          PLATFORM_OPERATORS,
+          PLATFORM_OPERATOR + "/invitation",
           PLATFORM_OPERATOR + "/password-reset",
           PLATFORM_OPERATOR + "/disable",
           PLATFORM_OPERATOR + "/enable",
@@ -174,7 +180,9 @@ public class SecurityConfiguration {
           HttpMethod.DELETE,
           PLATFORM_OPERATOR + "/totp",
           PLATFORM_TENANT + "/locations/*",
-          PLATFORM_TENANT + "/domains/*");
+          PLATFORM_TENANT + "/domains/*",
+          HttpMethod.GET,
+          "/api/v1/platform/audit-events/export");
 
   /**
    * Other changes to tenants, their members, locations and categories, for administrators only
@@ -192,6 +200,7 @@ public class SecurityConfiguration {
           HttpMethod.PUT,
           PLATFORM_TENANT,
           PLATFORM_TENANT + "/branding",
+          PLATFORM_TENANT + "/site-design/look",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
           "/api/v1/platform/location-categories/*",
@@ -237,6 +246,9 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/delivery-check",
     // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
     "/api/v1/locations/*/cart-check",
+    // An order's full price before it is placed (KAN-309); the handler lets in only guests and
+    // signed-in customers. Rate limited.
+    "/api/v1/locations/*/order-quotes",
     // Placing an order (KAN-193): guests order without an account; the handler lets in only
     // guests and signed-in customers, and every request is rate limited and idempotent.
     "/api/v1/locations/*/orders",
@@ -252,7 +264,8 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/reservations",
     "/api/v1/reservations/links/*",
     "/api/v1/reservations/links/*/cancellation",
-    "/api/v1/locations/*/catering-inquiries"
+    "/api/v1/locations/*/catering-inquiries",
+    "/api/v1/locations/*/contact-messages"
   };
 
   /**
@@ -263,6 +276,9 @@ public class SecurityConfiguration {
    */
   private static final String[] PUBLIC_API_READS = {
     "/api/v1/client-config",
+    "/api/v1/site-design",
+    // A design that is not live yet, opened by its private link (KAN-311).
+    "/api/v1/site-design/previews/*",
     "/api/v1/locations",
     "/api/v1/locations/*",
     "/api/v1/locations/*/order-times",
@@ -297,14 +313,18 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/orders", "/api/v1/locations/*/reservations"
   };
 
-  /** Administration that creates what only an owner may: a new location. */
-  private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
+  /** Administration that only an owner may start: a new location, and publishing the website. */
+  private static final String[] OWNER_ONLY_CREATES = {
+    "/api/v1/admin/locations", "/api/v1/admin/site-design/publish"
+  };
 
   /** Administration that removes what only an owner may: archiving a location. */
   private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
-  /** Administration that changes what only an owner may: the business's branding. */
-  private static final String[] OWNER_ONLY_UPDATES = {"/api/v1/admin/branding"};
+  /** Administration that changes what only an owner may: the business's branding and website. */
+  private static final String[] OWNER_ONLY_UPDATES = {
+    "/api/v1/admin/branding", "/api/v1/admin/site-design/draft"
+  };
 
   /**
    * Stripe's webhooks (ADR 0012, KAN-114). Stripe proves each call with a signature over the body,

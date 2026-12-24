@@ -1,8 +1,12 @@
 package dev.manish.dishpatch.menu.domain;
 
+import dev.manish.dishpatch.shared.media.ShownImage;
+import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -60,7 +64,10 @@ public class MenuItem extends TenantOwnedEntity {
   @Column(nullable = false)
   private List<String> tags = new ArrayList<>();
 
-  private String imageUrl;
+  @Embedded
+  @AttributeOverride(name = "url", column = @Column(name = "image_url"))
+  @AttributeOverride(name = "publicId", column = @Column(name = "image_public_id"))
+  private ShownImage image = ShownImage.none();
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
@@ -194,14 +201,37 @@ public class MenuItem extends TenantOwnedEntity {
   /**
    * Sets or clears the image.
    *
-   * @param imageUrl an https URL from the image upload flow; blank for none
+   * @param imageUrl an https URL; blank for none, and the address of the uploaded picture it shows
+   *     keeps that picture
+   * @return the uploaded picture it no longer shows, to delete
    */
-  public void showImage(String imageUrl) {
+  public Optional<String> showImage(String imageUrl) {
     String url = MenuRules.optionalText(imageUrl, 2048);
     if (url != null && !url.startsWith("https://")) {
       throw new IllegalArgumentException("An image URL must use https");
     }
-    this.imageUrl = url;
+    return show(image().at(url));
+  }
+
+  /**
+   * Shows an uploaded picture.
+   *
+   * @param uploaded the checked upload
+   * @return the uploaded picture it replaces, to delete
+   */
+  public Optional<String> showUpload(StoredImage uploaded) {
+    return show(ShownImage.of(uploaded));
+  }
+
+  private Optional<String> show(ShownImage next) {
+    Optional<String> replaced = image().uploadReplacedBy(next);
+    this.image = next;
+    return replaced;
+  }
+
+  /** The picture; Hibernate loads one with no column set as {@code null}. */
+  private ShownImage image() {
+    return image == null ? ShownImage.none() : image;
   }
 
   /**
@@ -420,7 +450,7 @@ public class MenuItem extends TenantOwnedEntity {
    * @return the image URL, or empty when there is none
    */
   public Optional<String> getImageUrl() {
-    return Optional.ofNullable(imageUrl);
+    return Optional.ofNullable(image().url());
   }
 
   /**
