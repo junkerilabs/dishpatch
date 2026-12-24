@@ -193,7 +193,9 @@ class CrossTenantIT {
             "start an image upload",
             HttpMethod.POST,
             "/api/v1/admin/locations/{id}/image-uploads",
-            null),
+            """
+            {"contentType": "image/jpeg", "bytes": 1000}
+            """),
         new CrossTenantWrite(
             "attach an uploaded image",
             HttpMethod.PUT,

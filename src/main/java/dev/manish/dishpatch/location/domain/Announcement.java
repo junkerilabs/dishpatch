@@ -1,7 +1,11 @@
 package dev.manish.dishpatch.location.domain;
 
+import dev.manish.dishpatch.shared.media.ShownImage;
+import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
@@ -30,7 +34,10 @@ public class Announcement extends TenantOwnedEntity {
 
   private String body;
 
-  private String imageUrl;
+  @Embedded
+  @AttributeOverride(name = "url", column = @Column(name = "image_url"))
+  @AttributeOverride(name = "publicId", column = @Column(name = "image_public_id"))
+  private ShownImage image = ShownImage.NONE;
 
   @Column(nullable = false)
   private int priority;
@@ -61,21 +68,52 @@ public class Announcement extends TenantOwnedEntity {
   /**
    * Replaces what the announcement says and when it shows.
    *
-   * @param content the new content
+   * @param content the new content; the address of the uploaded picture it shows keeps that picture
+   * @return the uploaded picture it no longer shows, to delete
    */
-  public void change(Content content) {
-    apply(content);
+  public Optional<String> change(Content content) {
+    return apply(content);
   }
 
-  private void apply(Content content) {
+  /**
+   * Shows an uploaded picture.
+   *
+   * @param uploaded the checked upload
+   * @return the uploaded picture it replaces, to delete
+   */
+  public Optional<String> showUpload(StoredImage uploaded) {
+    return show(ShownImage.of(uploaded));
+  }
+
+  /**
+   * The uploaded picture, to delete with the announcement.
+   *
+   * @return the picture's id, or empty when it shows none or one at a web address
+   */
+  public Optional<String> getUploadedImage() {
+    return Optional.ofNullable(image().publicId());
+  }
+
+  private Optional<String> apply(Content content) {
     Objects.requireNonNull(content, "content");
     this.title = content.title();
     this.body = content.body();
-    this.imageUrl = content.imageUrl();
     this.priority = content.priority();
     this.published = content.published();
     this.startsAt = content.startsAt();
     this.endsAt = content.endsAt();
+    return show(image().at(content.imageUrl()));
+  }
+
+  private Optional<String> show(ShownImage next) {
+    Optional<String> replaced = image().uploadReplacedBy(next);
+    this.image = next;
+    return replaced;
+  }
+
+  /** The picture; Hibernate loads one with no column set as {@code null}. */
+  private ShownImage image() {
+    return image == null ? ShownImage.NONE : image;
   }
 
   /**
@@ -93,7 +131,7 @@ public class Announcement extends TenantOwnedEntity {
    * @return the content
    */
   public Content getContent() {
-    return new Content(title, body, imageUrl, priority, published, startsAt, endsAt);
+    return new Content(title, body, image().url(), priority, published, startsAt, endsAt);
   }
 
   /**

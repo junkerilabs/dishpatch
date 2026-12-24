@@ -6,6 +6,8 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.cache.TenantKeyGenerator;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.media.ImageUploads;
+import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -29,6 +31,7 @@ public class Storefronts {
 
   private final TenantRepository tenants;
   private final List<PublicClientKeys> keySources;
+  private final ImageUploads uploads;
   private final ApplicationEventPublisher events;
 
   /**
@@ -36,14 +39,17 @@ public class Storefronts {
    *
    * @param tenants the tenant table
    * @param keySources the public keys each module adds
+   * @param uploads deletes logos no storefront shows any more
    * @param events publishes audit events
    */
   public Storefronts(
       TenantRepository tenants,
       List<PublicClientKeys> keySources,
+      ImageUploads uploads,
       ApplicationEventPublisher events) {
     this.tenants = tenants;
     this.keySources = List.copyOf(keySources);
+    this.uploads = uploads;
     this.events = events;
   }
 
@@ -84,15 +90,32 @@ public class Storefronts {
   public Tenant changeBranding(IfMatch precondition, Branding branding) {
     Tenant tenant = current();
     precondition.check(tenant.getVersion());
-    tenant.changeBranding(branding);
+    tenant.changeBranding(branding).ifPresent(uploads::scheduleDelete);
+    return saveChanged(tenant, "TENANT_BRANDING_CHANGED");
+  }
+
+  /**
+   * Shows a checked upload as the bound tenant's logo.
+   *
+   * @param precondition the version the caller read
+   * @param image the checked upload
+   * @return the tenant after the change
+   * @throws DomainException with {@code STALE_VERSION} when the tenant changed since it was read
+   */
+  @Transactional
+  @CacheEvict(cacheNames = CLIENT_CONFIG, allEntries = true)
+  public Tenant showLogo(IfMatch precondition, StoredImage image) {
+    Tenant tenant = current();
+    precondition.check(tenant.getVersion());
+    tenant.showLogo(image).ifPresent(uploads::scheduleDelete);
+    return saveChanged(tenant, "TENANT_LOGO_CHANGED");
+  }
+
+  private Tenant saveChanged(Tenant tenant, String action) {
     Tenant saved = tenants.saveAndFlush(tenant);
     events.publishEvent(
         new AuditEvent(
-            "TENANT_BRANDING_CHANGED",
-            AuditEvent.Outcome.SUCCESS,
-            null,
-            "tenant",
-            saved.getId().toString()));
+            action, AuditEvent.Outcome.SUCCESS, null, "tenant", saved.getId().toString()));
     return saved;
   }
 
