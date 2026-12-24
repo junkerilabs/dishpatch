@@ -64,6 +64,24 @@ public interface OperatorRepository extends Repository<Operator, UUID> {
   Optional<Operator> findLockedById(UUID id);
 
   /**
+   * Finds an operator by their invitation link (KAN-321).
+   *
+   * @param invitationTokenHash the SHA-256 hash of the link's token, in hex
+   * @return the operator, or empty when no open invitation has that token
+   */
+  Optional<Operator> findByInvitationTokenHash(String invitationTokenHash);
+
+  /**
+   * Finds an operator by their invitation link and locks the row until the transaction ends, so a
+   * link used twice at once sets one password.
+   *
+   * @param invitationTokenHash the SHA-256 hash of the link's token, in hex
+   * @return the operator, or empty when no open invitation has that token
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Operator> findLockedByInvitationTokenHash(String invitationTokenHash);
+
+  /**
    * Finds the operators with a status and role, such as the active admins a security alert goes to.
    *
    * @param status the status

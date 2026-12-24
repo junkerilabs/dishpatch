@@ -469,6 +469,20 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators/me", OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/operators/{operatorId}", ADMIN_OPERATORS),
           new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators",
+              STEPPED_UP_ADMINS,
+              json("email", TestData.email(), "name", TestData.fullName(), "role", "SUPPORT")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/operators/{operatorId}/invitation",
+              STEPPED_UP_ADMINS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/auth/invitation",
+              OPERATOR_SIGN_IN,
+              json("token", TestData.hex(43), "password", PASSWORD)),
+          new Endpoint(
               HttpMethod.DELETE, "/api/v1/platform/operators/{operatorId}/totp", STEPPED_UP_ADMINS),
           new Endpoint(
               HttpMethod.POST,

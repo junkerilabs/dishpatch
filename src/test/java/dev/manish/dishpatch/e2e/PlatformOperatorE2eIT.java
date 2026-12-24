@@ -3,14 +3,16 @@ package dev.manish.dishpatch.e2e;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
+import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TestData;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
- * An administrator finds a colleague in the list, sees them signed in and ends their session
- * (KAN-321).
+ * An administrator invites a colleague, who chooses a password with the emailed link and signs in;
+ * the administrator sees them signed in and ends their session (KAN-321).
  */
 class PlatformOperatorE2eIT extends ApiE2eTest {
 
@@ -20,7 +22,7 @@ class PlatformOperatorE2eIT extends ApiE2eTest {
   @Autowired private PasswordEncoder passwordEncoder;
 
   @Test
-  void administrator_seesColleagueSignedInUntilTheirSessionIsEnded() {
+  void administrator_invitesColleagueAndSeesThemSignIn() {
     String adminEmail = newEmail();
     operators.saveAndFlush(
         new Operator(
@@ -41,15 +43,24 @@ class PlatformOperatorE2eIT extends ApiE2eTest {
 
     String email = newEmail();
     String id =
-        operators
-            .saveAndFlush(
-                new Operator(
-                    email,
-                    passwordEncoder.encode(PASSWORD),
-                    TestData.fullName(),
-                    OperatorRole.SUPPORT))
-            .getId()
+        admin
+            .post(OPERATORS, Map.of("email", email, "name", TestData.fullName(), "role", "SUPPORT"))
+            .expectStatus()
+            .isCreated()
+            .expectBody(Map.class)
+            .returnResult()
+            .getResponseBody()
+            .get("id")
             .toString();
+    // The colleague chooses a password with the emailed link, before they can sign in.
+    String mail = Mailbox.text(mailbox().await("You were added as a platform operator", email));
+    ApiSession colleague = browser(newTenant());
+    colleague
+        .post(
+            "/api/v1/platform/auth/invitation",
+            Map.of("token", Mailbox.find(TOKEN_PARAM, mail), "password", PASSWORD))
+        .expectStatus()
+        .isNoContent();
     expectSignedIn(admin, id, false);
 
     admin
@@ -60,7 +71,6 @@ class PlatformOperatorE2eIT extends ApiE2eTest {
         .jsonPath("$.content[?(@.id == '%s')].email".formatted(id))
         .isEqualTo(email);
 
-    ApiSession colleague = browser(newTenant());
     colleague.signInAsOperator(email, PASSWORD);
     expectSignedIn(admin, id, true);
     // A support operator reads their own account and nobody else's.

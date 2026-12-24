@@ -13509,6 +13509,66 @@
         "tags" : [ "operator-sign-in-controller" ]
       }
     },
+    "/api/v1/platform/auth/invitation" : {
+      "post" : {
+        "operationId" : "acceptOperatorInvitation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AcceptOperatorInvitationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Too many attempts from this address. Try again after Retry-After seconds.",
+            "headers" : {
+              "Retry-After" : {
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Choose a new operator's password with the emailed link",
+        "tags" : [ "operator-invitation-controller" ]
+      }
+    },
     "/api/v1/platform/auth/login" : {
       "post" : {
         "operationId" : "signInOperator",
@@ -14766,6 +14826,72 @@
         },
         "summary" : "List the platform's operators",
         "tags" : [ "operator-controller" ]
+      },
+      "post" : {
+        "operationId" : "inviteOperator",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InviteOperatorRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OperatorResponse"
+                }
+              }
+            },
+            "description" : "Created",
+            "headers" : {
+              "Location" : {
+                "description" : "The new operator",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "An operator with the email exists"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add an operator, who chooses a password through an emailed link",
+        "tags" : [ "operator-invitation-controller" ]
       }
     },
     "/api/v1/platform/operators/me" : {
@@ -15062,6 +15188,57 @@
         },
         "summary" : "Re-enable a disabled operator",
         "tags" : [ "operator-lifecycle-controller" ]
+      }
+    },
+    "/api/v1/platform/operators/{operatorId}/invitation" : {
+      "post" : {
+        "operationId" : "resendOperatorInvitation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "operatorId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The operator already chose a password"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Email a new invitation link to an operator who has no password yet",
+        "tags" : [ "operator-invitation-controller" ]
       }
     },
     "/api/v1/platform/operators/{operatorId}/password-reset" : {
@@ -18225,6 +18402,22 @@
   },
   "components" : {
     "schemas" : {
+      "AcceptOperatorInvitationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "password" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "token" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "password", "token" ]
+      },
       "AddPrinterRequest" : {
         "type" : "object",
         "properties" : {
@@ -20458,6 +20651,28 @@
           }
         }
       },
+      "InviteOperatorRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "role" : {
+            "type" : "string",
+            "enum" : [ "SUPPORT", "BILLING", "ADMIN" ]
+          }
+        },
+        "required" : [ "email", "name", "role" ]
+      },
       "InviteUserRequest" : {
         "type" : "object",
         "properties" : {
@@ -21549,6 +21764,10 @@
           "id" : {
             "type" : "string",
             "format" : "uuid"
+          },
+          "invitedAt" : {
+            "type" : "string",
+            "format" : "date-time"
           },
           "lastSignInAt" : {
             "type" : "string",

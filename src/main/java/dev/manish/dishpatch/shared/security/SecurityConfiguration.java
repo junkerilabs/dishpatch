@@ -129,7 +129,9 @@ public class SecurityConfiguration {
     "/api/v1/platform/auth/csrf",
     "/api/v1/platform/auth/login",
     "/api/v1/platform/auth/refresh",
-    "/api/v1/platform/auth/logout"
+    "/api/v1/platform/auth/logout",
+    // A new operator choosing a password with their emailed link (KAN-321), rate limited.
+    "/api/v1/platform/auth/invitation"
   };
 
   /**
@@ -147,14 +149,15 @@ public class SecurityConfiguration {
 
   private static final String PLATFORM_TENANT = "/api/v1/platform/tenants/*";
   private static final String PLATFORM_MEMBER = PLATFORM_TENANT + "/members/*";
-  private static final String PLATFORM_OPERATOR = "/api/v1/platform/operators/*";
+  private static final String PLATFORM_OPERATORS = "/api/v1/platform/operators";
+  private static final String PLATFORM_OPERATOR = PLATFORM_OPERATORS + "/*";
 
   /**
    * Platform actions that need an administrator who entered a code within {@link #STEP_UP_WINDOW}:
    * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
-   * and resetting a colleague's password, disabling, enabling, unlocking them or ending their
-   * sessions (KAN-248).
+   * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
+   * (KAN-248), and adding an operator or resending their invitation (KAN-321).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -164,6 +167,8 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/suspend",
           PLATFORM_TENANT + "/archive",
           PLATFORM_TENANT + "/domains",
+          PLATFORM_OPERATORS,
+          PLATFORM_OPERATOR + "/invitation",
           PLATFORM_OPERATOR + "/password-reset",
           PLATFORM_OPERATOR + "/disable",
           PLATFORM_OPERATOR + "/enable",

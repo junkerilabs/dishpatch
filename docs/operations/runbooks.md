@@ -141,7 +141,8 @@ has not been rehearsed.
    step of drift. On the host, `timedatectl` shows `System clock synchronized: yes` and
    `chronyc tracking` (or `timedatectl timesync-status`) shows an offset well under a second.
 4. **At least two operators will exist.** Each one can reset the other's authenticator through
-   the API. Add the second with the [setup command](../../README.md#first-platform-operator) and
+   the API. Invite the second as an administrator, or add them with the
+   [setup command](../../README.md#first-platform-operator) and
    `DISHPATCH_OPERATOR_SETUP_FORCE=true`. With a single operator, the only way back from a lost
    device and lost recovery codes is the break-glass command below.
 5. **Tell on-call.** V453 and V472 end every operator session when they run: each operator signs

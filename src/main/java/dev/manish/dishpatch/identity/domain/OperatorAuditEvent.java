@@ -22,4 +22,19 @@ public record OperatorAuditEvent(AuditEvent event, UUID operatorId) {
   public OperatorAuditEvent {
     Objects.requireNonNull(event, "event");
   }
+
+  /**
+   * Something one operator did to an operator account.
+   *
+   * @param action what happened, in upper snake case
+   * @param actorId who did it
+   * @param operatorId whose account
+   * @return the event
+   */
+  public static OperatorAuditEvent onOperator(String action, UUID actorId, UUID operatorId) {
+    return new OperatorAuditEvent(
+        new AuditEvent(
+            action, AuditEvent.Outcome.SUCCESS, actorId, "operator", operatorId.toString()),
+        actorId);
+  }
 }

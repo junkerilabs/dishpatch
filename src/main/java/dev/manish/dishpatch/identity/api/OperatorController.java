@@ -96,6 +96,7 @@ public class OperatorController {
    *     they are not locked
    * @param authenticatorSetUp whether they confirmed an authenticator app
    * @param signedIn whether they have a live session
+   * @param invitedAt when they were invited, absent once they chose a password
    * @param lastSignInAt their last sign-in, absent before the first
    * @param createdAt when they were added
    */
@@ -108,6 +109,7 @@ public class OperatorController {
       Instant lockedUntil,
       boolean authenticatorSetUp,
       boolean signedIn,
+      Instant invitedAt,
       Instant lastSignInAt,
       Instant createdAt) {
 
@@ -122,6 +124,7 @@ public class OperatorController {
           profile.lockedUntil(),
           profile.authenticatorSetUp(),
           profile.signedIn(),
+          operator.getInvitedAt().orElse(null),
           operator.getLastSignInAt().orElse(null),
           operator.getCreatedAt());
     }

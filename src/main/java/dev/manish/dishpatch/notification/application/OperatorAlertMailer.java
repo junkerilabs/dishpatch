@@ -1,7 +1,10 @@
 package dev.manish.dishpatch.notification.application;
 
 import dev.manish.dishpatch.identity.OperatorAlertMail;
+import dev.manish.dishpatch.identity.OperatorInvitationMail;
 import dev.manish.dishpatch.identity.OperatorSecurityAlertMail;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -9,8 +12,9 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
- * Sends identity's operator security alerts with the {@code operator-security-alert} template,
- * through the platform's own SMTP account: operators belong to no restaurant.
+ * Sends identity's operator security alerts and invitations with the {@code
+ * operator-security-alert} and {@code operator-invitation} templates, through the platform's own
+ * SMTP account: operators belong to no restaurant.
  */
 @Service
 public class OperatorAlertMailer implements OperatorAlertMail {
@@ -45,5 +49,16 @@ public class OperatorAlertMailer implements OperatorAlertMail {
                 "operatorEmail", mail.operatorEmail(),
                 "actor", mail.actor(),
                 "at", TIME.format(mail.at()))));
+  }
+
+  @Override
+  public void sendInvitation(OperatorInvitationMail mail) {
+    long hours = Math.max(1, Duration.between(Instant.now(), mail.expiresAt()).toHours());
+    mailer.send(
+        new MailMessage(
+            mail.to(),
+            "You were added as a platform operator",
+            "operator-invitation",
+            Map.of("name", mail.name(), "role", mail.role(), "link", mail.link(), "hours", hours)));
   }
 }
