@@ -10,6 +10,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.time.Instant;
@@ -108,7 +109,7 @@ public class SiteDesigns {
   @Transactional
   public DesignView publish(IfMatch precondition, UUID ownerId) {
     SiteDesign saved = change(precondition, design -> design.publish(by(ownerId, false)));
-    audit("SITE_DESIGN_PUBLISHED", saved);
+    events.publishEvent(event("SITE_DESIGN_PUBLISHED", saved));
     return viewOf(saved);
   }
 
@@ -124,9 +125,18 @@ public class SiteDesigns {
    */
   @Transactional
   public DesignView changeLook(IfMatch precondition, SiteLook look, UUID operatorId) {
+    SiteLook before = designs.findCurrent().map(SiteDesign::getLook).orElse(SiteLook.DEFAULT);
     SiteDesign saved =
         change(precondition, design -> design.changeLook(look, by(operatorId, true)));
-    audit("SITE_LOOK_CHANGED", saved);
+    events.publishEvent(
+        event("SITE_LOOK_CHANGED", saved)
+            .withDetail(
+                new ChangeSummary()
+                    .add("Theme", before.theme(), look.theme())
+                    .add("Header", before.header(), look.header())
+                    .add("Top", before.top(), look.top())
+                    .add("Footer", before.footer(), look.footer())
+                    .text()));
     return viewOf(saved);
   }
 
@@ -148,10 +158,9 @@ public class SiteDesigns {
     return new Change(clock.instant(), accountId, operator);
   }
 
-  private void audit(String action, SiteDesign design) {
-    events.publishEvent(
-        new AuditEvent(
-            action, AuditEvent.Outcome.SUCCESS, null, TARGET, design.getId().toString()));
+  private static AuditEvent event(String action, SiteDesign design) {
+    return new AuditEvent(
+        action, AuditEvent.Outcome.SUCCESS, null, TARGET, design.getId().toString());
   }
 
   private static long versionOf(SiteDesign saved) {

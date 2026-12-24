@@ -228,6 +228,14 @@ class PlatformAuditCoverageIT {
         "{\"brandColor\": \"#c0392b\"}",
         tenant);
     changeLogo(tenant);
+    act(
+        HttpMethod.PUT,
+        TENANT + "/site-design/look",
+        "SITE_LOOK_CHANGED",
+        """
+        {"theme": "KAITO", "header": "MINIMAL", "top": "STILL_PHOTO", "footer": "COLUMNS"}
+        """,
+        tenant);
     finishDesignRequest(tenant);
     changeDomain(tenant);
     changeMembers(tenant);
@@ -550,6 +558,8 @@ class PlatformAuditCoverageIT {
                 .filter(path -> !path.startsWith(SIGN_IN))
                 // Signing an upload changes nothing; showing the picture does.
                 .filter(path -> !path.endsWith("-uploads"))
+                // A preview link shows a look without saving it.
+                .filter(path -> !path.endsWith("/preview-links"))
                 .forEach(path ->
                     mapping.getMethodsCondition().getMethods().stream()
                         .filter(method -> method != RequestMethod.GET)
