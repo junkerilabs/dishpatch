@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.shared.security;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ApplicationEventPublisher;
@@ -76,6 +77,7 @@ class AuthorizationConfiguration {
    * @return the registration
    */
   @Bean
+  @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
   FilterRegistrationBean<TenantMatchFilter> tenantMatchFilter(
       @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
     FilterRegistrationBean<TenantMatchFilter> registration =
