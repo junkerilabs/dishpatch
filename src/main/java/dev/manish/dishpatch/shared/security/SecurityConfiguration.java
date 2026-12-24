@@ -251,7 +251,8 @@ public class SecurityConfiguration {
     // or cancelling the booking by its private link. All rate limited.
     "/api/v1/locations/*/reservations",
     "/api/v1/reservations/links/*",
-    "/api/v1/reservations/links/*/cancellation"
+    "/api/v1/reservations/links/*/cancellation",
+    "/api/v1/locations/*/catering-inquiries"
   };
 
   /**

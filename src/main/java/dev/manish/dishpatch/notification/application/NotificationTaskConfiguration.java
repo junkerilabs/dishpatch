@@ -36,4 +36,17 @@ class NotificationTaskConfiguration {
         .onFailure(SideEffectRetries.<ReservationEmailTask>retryThenKeep())
         .execute((instance, context) -> mailer.send(instance.getData()));
   }
+
+  /**
+   * Sends one email about a catering inquiry, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<CateringInquiryEmailTask> cateringInquiryEmailTask(CateringInquiryMailer mailer) {
+    return Tasks.oneTime(CateringInquiryEmailTask.TASK)
+        .onFailure(SideEffectRetries.<CateringInquiryEmailTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
 }

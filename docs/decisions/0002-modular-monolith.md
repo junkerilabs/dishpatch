@@ -36,6 +36,7 @@ of these modules, and nothing else:
 | `delivery` | DoorDash Drive quotes, dispatch and status |
 | `review` | review sync and replies |
 | `reservation` | bookings by party size, reservation hours, guest limit and blocked times |
+| `inquiry` | requests to cater an event, which staff follow up |
 | `notification` | email and live events (SSE) |
 | `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
 
@@ -101,7 +102,8 @@ the graph must stay free of cycles:
 | `printing` | `order`, `location` |
 | `review` | `location` |
 | `reservation` | `location` |
-| `notification` | `identity`, `location`, `order`, `payment`, `delivery`, `reservation` |
+| `inquiry` | `location` |
+| `notification` | `identity`, `location`, `order`, `payment`, `delivery`, `reservation`, `inquiry` |
 
 Two consequences follow from the direction of these arrows:
 

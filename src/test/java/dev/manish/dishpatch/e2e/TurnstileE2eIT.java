@@ -158,6 +158,32 @@ class TurnstileE2eIT extends ApiE2eTest {
         .isNotFound();
   }
 
+  @Test
+  void cateringInquiry_needsToken_beforeAnythingIsLookedUp() {
+    String path = "/api/v1/locations/%s/catering-inquiries".formatted(UUID.randomUUID());
+    Map<String, Object> inquiry =
+        Map.of(
+            "name", "Ana",
+            "email", newEmail(),
+            "phone", "+12175550123",
+            "time", "2099-12-25T18:00:00",
+            "guests", 80,
+            "handover", "PICKUP",
+            "message", "Lunch for a team.");
+    ApiSession guest = browser(newTenant());
+
+    assertThat(problemCode(guest.post(path, inquiry).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    guest
+        .send(
+            HttpMethod.POST,
+            path,
+            inquiry,
+            headers -> headers.set(RequiresTurnstile.HEADER, "good"))
+        .expectStatus()
+        .isNotFound();
+  }
+
   private static ResponseSpec forgot(ApiSession browser, String token) {
     return browser.send(
         HttpMethod.POST,

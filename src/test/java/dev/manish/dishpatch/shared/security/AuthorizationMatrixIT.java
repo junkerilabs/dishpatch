@@ -283,6 +283,14 @@ class AuthorizationMatrixIT {
       """
           .formatted(TestData.email());
 
+  /** A catering inquiry that passes validation. */
+  private static final String CATERING_INQUIRY =
+      """
+      {"name": "Ana", "email": "%s", "phone": "+12175550123", "time": "2099-12-25T18:00:00",
+       "guests": 80, "handover": "PICKUP", "message": "Lunch for a team."}
+      """
+          .formatted(TestData.email());
+
   /** A phone booking that passes validation. */
   private static final String PHONE_RESERVATION =
       """
@@ -744,6 +752,25 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/reservations/{reservationId}/status",
               STAFF_AND_ABOVE,
               json("status", "SEATED")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/catering-inquiries",
+              PUBLIC,
+              CATERING_INQUIRY),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/catering-inquiries",
+              STAFF_AND_ABOVE,
+              "?status=NEW"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/catering-inquiries/{inquiryId}",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/locations/{locationId}/catering-inquiries/{inquiryId}/status",
+              STAFF_AND_ABOVE,
+              json("status", "CONTACTED")),
           new Endpoint(HttpMethod.GET, "/api/v1/reservations/links/{token}", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/reservations/links/{token}/cancellation", PUBLIC),
           new Endpoint(
