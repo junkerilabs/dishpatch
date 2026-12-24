@@ -19,7 +19,9 @@ import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,7 +38,10 @@ class PayableOrderAccessTest {
   private final OrderRepository orders = mock(OrderRepository.class);
   private final OrderStatuses statuses = mock(OrderStatuses.class);
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
-  private final PayableOrderAccess reader = new PayableOrderAccess(orders, statuses, history);
+  private static final Instant NOW = Instant.parse("2027-03-15T12:00:00Z");
+
+  private final PayableOrderAccess reader =
+      new PayableOrderAccess(orders, statuses, history, Clock.fixed(NOW, ZoneOffset.UTC));
 
   @Test
   void signedInCardOrder_isPayableOnlineByItsCustomer() {
@@ -236,5 +241,31 @@ class PayableOrderAccessTest {
     assertThat(reader.cancelledBy(orderId)).isEmpty();
     assertThat(reader.cancelledBy(other)).isEmpty();
     assertThat(reader.cancelledBy(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void startPreparingPaid_onlyAcceptsAnOrderTheKitchenStartsLater() {
+    Order later = paidFor(NOW.plusSeconds(3600));
+    when(orders.findById(orderId)).thenReturn(Optional.of(later));
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.CONFIRMED, "recovered");
+
+    // Recovered after the kitchen had to start: straight to it, like any other order.
+    Order due = paidFor(NOW);
+    when(orders.findById(orderId)).thenReturn(Optional.of(due));
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.PREPARING, "recovered");
+  }
+
+  private Order paidFor(Instant kitchenAt) {
+    Order order =
+        saved(
+            OrderFixtures.scheduled(
+                OrderFixtures.customerPickupPaidOnline(
+                    location, customer, UUID.randomUUID(), "MS-12"),
+                kitchenAt.plusSeconds(1800),
+                kitchenAt));
+    order.recordPaymentReceived();
+    return order;
   }
 }

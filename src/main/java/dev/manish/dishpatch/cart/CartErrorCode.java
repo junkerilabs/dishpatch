@@ -16,6 +16,19 @@ public enum CartErrorCode implements ErrorCode {
   SCHEDULED_ORDERS_NOT_OFFERED(
       HttpStatus.UNPROCESSABLE_CONTENT, "Scheduled orders are not offered"),
 
+  /** A catering order at a location that takes none (KAN-304). */
+  CATERING_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Catering is not offered"),
+
+  /** A catering order without the time it is wanted at. */
+  CATERING_TIME_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Catering needs a requested time"),
+
+  /** Fewer or more of an item than a catering order takes. */
+  CATERING_QUANTITY_INVALID(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Quantity does not meet the item's catering limits"),
+
+  /** A subtotal above the largest catering order the location takes. */
+  ABOVE_MAXIMUM_ORDER(HttpStatus.UNPROCESSABLE_CONTENT, "Order is above the maximum"),
+
   /** The time asked for has passed, or leaves the kitchen too little time. */
   REQUESTED_TIME_TOO_SOON(HttpStatus.UNPROCESSABLE_CONTENT, "Requested time is too soon"),
 

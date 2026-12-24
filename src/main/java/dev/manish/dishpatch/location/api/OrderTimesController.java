@@ -5,6 +5,7 @@ import dev.manish.dishpatch.location.application.PublicLocations.OrderTimes;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -44,15 +45,18 @@ public class OrderTimesController {
    * @param locationId the location
    * @param fulfillment pickup or delivery, which decides the preparation time
    * @param date the date in the location's time zone; the first one with a time when left out
+   * @param catering true for the times of a catering order (KAN-304)
    * @return the times
    */
   @GetMapping("/api/v1/locations/{locationId}/order-times")
   @Operation(
       operationId = "listOrderTimes",
-      summary = "List the times a scheduled order can be placed for on one date")
+      summary = "List the times a scheduled or catering order can be placed for on one date")
   @ApiResponse(
       responseCode = "200",
-      description = "OK; no times when the location takes no scheduled orders that day")
+      description =
+          "OK; no times when the location takes no scheduled orders that day, or no catering orders"
+              + " when those are asked for")
   @ApiResponse(
       responseCode = "400",
       description = "The fulfillment or date is missing or malformed",
@@ -70,8 +74,14 @@ public class OrderTimesController {
   public OrderTimesResponse list(
       @PathVariable UUID locationId,
       @RequestParam Fulfillment fulfillment,
-      @RequestParam(required = false) LocalDate date) {
-    return OrderTimesResponse.of(locations.orderTimes(locationId, fulfillment, date));
+      @RequestParam(required = false) LocalDate date,
+      @Parameter(description = "True for the times of a catering order")
+          @RequestParam(defaultValue = "false")
+          boolean catering) {
+    return OrderTimesResponse.of(
+        catering
+            ? locations.cateringTimes(locationId, fulfillment, date)
+            : locations.orderTimes(locationId, fulfillment, date));
   }
 
   /**

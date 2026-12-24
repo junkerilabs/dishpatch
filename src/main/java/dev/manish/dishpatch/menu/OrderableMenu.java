@@ -23,6 +23,15 @@ public interface OrderableMenu {
   Map<UUID, Item> items(UUID locationId);
 
   /**
+   * The items customers can order for catering at a location now, by id (KAN-304), read the same
+   * way from the catering menu.
+   *
+   * @param locationId the location, which the caller has already checked takes catering orders
+   * @return the items
+   */
+  Map<UUID, Item> cateringItems(UUID locationId);
+
+  /**
    * An item customers can see.
    *
    * @param id the item
@@ -31,6 +40,8 @@ public interface OrderableMenu {
    * @param price its price at the location
    * @param available whether it can be ordered now; false while sold out
    * @param groups the groups of choices it offers, in order
+   * @param minQuantity the fewest one catering order takes, or {@code null} for no limit
+   * @param maxQuantity the most one catering order takes, or {@code null} for no limit
    */
   record Item(
       UUID id,
@@ -38,7 +49,9 @@ public interface OrderableMenu {
       String name,
       BigDecimal price,
       boolean available,
-      List<Group> groups) {
+      List<Group> groups,
+      Integer minQuantity,
+      Integer maxQuantity) {
 
     /** Copies the groups. */
     public Item {

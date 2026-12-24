@@ -18,6 +18,9 @@ import java.util.UUID;
  * @param status where the order stands
  * @param placedAt when it was placed
  * @param requestedTime the later time the customer asked for, or empty for as soon as possible
+ * @param kitchenAt when the kitchen starts an order for a later time, or empty for as soon as
+ *     possible
+ * @param catering whether it is a catering order (KAN-304)
  * @param customerId the signed-in customer, or empty for a guest
  * @param guest the guest's contact details, or empty for a signed-in customer
  * @param deliveryAddress where to deliver, or empty for pickup
@@ -33,6 +36,8 @@ public record OrderView(
     OrderStatus status,
     Instant placedAt,
     Optional<Instant> requestedTime,
+    Optional<Instant> kitchenAt,
+    boolean catering,
     Optional<UUID> customerId,
     Optional<Guest> guest,
     Optional<Address> deliveryAddress,
@@ -49,6 +54,7 @@ public record OrderView(
     Objects.requireNonNull(status, "status");
     Objects.requireNonNull(placedAt, "placedAt");
     Objects.requireNonNull(requestedTime, "requestedTime");
+    Objects.requireNonNull(kitchenAt, "kitchenAt");
     Objects.requireNonNull(customerId, "customerId");
     Objects.requireNonNull(guest, "guest");
     Objects.requireNonNull(deliveryAddress, "deliveryAddress");

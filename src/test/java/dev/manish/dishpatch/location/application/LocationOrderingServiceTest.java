@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import dev.manish.dishpatch.location.infrastructure.CateringSettingsRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -22,7 +23,11 @@ class LocationOrderingServiceTest {
     given(cache.get(id)).willThrow(failure);
     LocationOrderingService service =
         new LocationOrderingService(
-            cache, mock(DeliveryZones.class), mock(LocationRepository.class));
+            cache,
+            mock(DeliveryZones.class),
+            mock(LocationRepository.class),
+            mock(CateringSchedule.class),
+            mock(CateringSettingsRepository.class));
 
     assertThatThrownBy(() -> service.status(id, Instant.now())).isSameAs(failure);
   }
