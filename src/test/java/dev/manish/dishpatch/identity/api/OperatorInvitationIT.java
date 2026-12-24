@@ -23,8 +23,9 @@ import dev.manish.dishpatch.support.OperatorSignInFlow;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -78,6 +79,7 @@ class OperatorInvitationIT {
   @Autowired private PasswordEncoder passwordEncoder;
   @Autowired private AccessTokenIssuer tokens;
   @Autowired private SchemaOwner schemaOwner;
+  @Autowired private Clock clock;
 
   // The Have I Been Pwned service is not called from tests.
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
@@ -151,11 +153,8 @@ class OperatorInvitationIT {
     String old = emailedToken();
     schemaOwner
         .jdbc()
-        .sql(
-            """
-            update platform_operators set invitation_expires_at = now() - interval '1 second'
-             where email = :email
-            """)
+        .sql("update platform_operators set invitation_expires_at = :at where email = :email")
+        .param("at", clock.instant().minusSeconds(1).atOffset(ZoneOffset.UTC))
         .param("email", email)
         .update();
     acceptIsRefused(old);
@@ -238,10 +237,8 @@ class OperatorInvitationIT {
   void invite_byAdministratorLockedMeanwhile_isRefused() throws Exception {
     schemaOwner
         .jdbc()
-        .sql(
-            """
-            update platform_operators set locked_until = now() + interval '1 hour' where id = :id
-            """)
+        .sql("update platform_operators set locked_until = :until where id = :id")
+        .param("until", clock.instant().plus(Duration.ofHours(1)).atOffset(ZoneOffset.UTC))
         .param("id", admin.getId())
         .update();
 
@@ -274,7 +271,7 @@ class OperatorInvitationIT {
     String token =
         tokens
             .issueForOperator(
-                caller.getId(), caller.getRole().tokenRoles(), Instant.now().minus(sinceCode))
+                caller.getId(), caller.getRole().tokenRoles(), clock.instant().minus(sinceCode))
             .value();
     return mvc.perform(request.with(csrf()).header("Authorization", "Bearer %s".formatted(token)));
   }
