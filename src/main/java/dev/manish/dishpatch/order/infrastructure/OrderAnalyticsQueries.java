@@ -33,6 +33,7 @@ public class OrderAnalyticsQueries {
              currency,
              SUM(CASE WHEN counted = 1 THEN 1 ELSE 0 END) AS orders,
              COALESCE(SUM(CASE WHEN counted = 1 THEN total END), 0) AS sales,
+             COALESCE(SUM(CASE WHEN counted = 1 THEN subtotal - discount END), 0) AS food_sales,
              SUM(CASE WHEN cancelled = 1 THEN 1 ELSE 0 END) AS cancelled_orders,
              COALESCE(SUM(CASE WHEN cancelled = 1 THEN total END), 0) AS cancelled_amount,
              COALESCE(SUM(refunded_amount), 0) AS refunded,
@@ -44,6 +45,8 @@ public class OrderAnalyticsQueries {
                      o.fulfillment,
                      o.currency,
                      o.total,
+                     o.subtotal,
+                     o.discount,
                      o.refunded_amount,
                      o.catering_date,
                      CASE WHEN o.status = 'CANCELLED' THEN 1 ELSE 0 END AS cancelled,
@@ -102,6 +105,7 @@ public class OrderAnalyticsQueries {
                 rs.getString("currency"),
                 rs.getInt("orders"),
                 rs.getBigDecimal("sales"),
+                rs.getBigDecimal("food_sales"),
                 rs.getInt("cancelled_orders"),
                 rs.getBigDecimal("cancelled_amount"),
                 rs.getBigDecimal("refunded"),
@@ -134,6 +138,7 @@ public class OrderAnalyticsQueries {
    * @param currency the orders' currency code
    * @param orders orders that count as sales
    * @param sales what those orders came to
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on that day's orders
@@ -146,6 +151,7 @@ public class OrderAnalyticsQueries {
       String currency,
       int orders,
       BigDecimal sales,
+      BigDecimal foodSales,
       int cancelledOrders,
       BigDecimal cancelledAmount,
       BigDecimal refunded,

@@ -1,10 +1,13 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
 import dev.manish.dishpatch.payment.domain.Dispute;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
 /** Disputes in the current tenant (KAN-223). */
@@ -34,4 +37,17 @@ public interface DisputeRepository extends Repository<Dispute, UUID> {
    * @return the disputes
    */
   List<Dispute> findByOrderIdOrderByCreatedAtAscIdAsc(UUID orderId, Limit limit);
+
+  /**
+   * The orders behind some disputes, for the entries of a payout (KAN-319).
+   *
+   * @param ids the provider's ids, which may include ids of other things
+   * @return the order of each dispute the tenant has
+   */
+  @BoundedResult("a lookup by at most the entries read for one payout")
+  @Query(
+      """
+      select x.externalId as sourceId, x.orderId as orderId from Dispute x where x.externalId in :ids
+      """)
+  List<SourceOrder> findOrdersByExternalIdIn(Collection<String> ids);
 }

@@ -19,11 +19,11 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Checks that each shape of the order list (KAN-97), and the daily analytics (KAN-212), can be read
- * from an index, so a page or report stays fast however many orders a restaurant has. Sequential
- * scans are switched off for the check, so the planner shows which index serves the query. Each
- * check first adds a busy restaurant's orders and gathers statistics, so the plan does not depend
- * on what other tests left in the table.
+ * Checks that each shape of the order list (KAN-97), and the analytics (KAN-212, KAN-316), can be
+ * read from an index, so a page or report stays fast however many orders a restaurant has.
+ * Sequential scans are switched off for the check, so the planner shows which index serves the
+ * query. Each check first adds a busy restaurant's orders and gathers statistics, so the plan does
+ * not depend on what other tests left in the table.
  */
 @SpringBootTest
 @Import(PostgresContainerConfiguration.class)
@@ -131,13 +131,19 @@ class OrderListPlansIT {
       delimiter = '|',
       value = {
         "one location's days | DAILY | ix_orders_tenant_id_location_id_placed_at_id",
-        "an owner's locations | LOCATIONS_WITH_ORDERS | ix_orders_tenant_id_placed_at_id"
+        "an owner's locations | LOCATIONS_WITH_ORDERS | ix_orders_tenant_id_placed_at_id",
+        "sales by hour | CELLS | ix_orders_tenant_id_location_id_placed_at_id",
+        "returning guests | CELLS | ix_orders_tenant_id_customer_id_placed_at_id",
+        "best sellers | ITEMS | ix_orders_tenant_id_location_id_placed_at_id"
       })
   void analytics_readFromTheOrdersByTimeIndexes(String shape, String query, String index) {
     String named =
-        "DAILY".equals(query)
-            ? OrderAnalyticsQueries.DAILY
-            : OrderAnalyticsQueries.LOCATIONS_WITH_ORDERS;
+        switch (query) {
+          case "DAILY" -> OrderAnalyticsQueries.DAILY;
+          case "CELLS" -> SalesReportQueries.CELLS;
+          case "ITEMS" -> SalesReportQueries.ITEMS;
+          default -> OrderAnalyticsQueries.LOCATIONS_WITH_ORDERS;
+        };
     List<String> plan =
         asBusyRestaurant((sql, tenant, location) ->
             sql.queryForList(
@@ -145,6 +151,8 @@ class OrderListPlansIT {
                     .formatted(named)
                     .replace(":zone", "'America/New_York'")
                     .replace(":tenantId", "'%s'".formatted(tenant))
+                    .replace(":locationIds", "'%s'".formatted(location))
+                    .replace(":guestLocationIds", "'%s'".formatted(location))
                     .replace(":locationId", "'%s'".formatted(location))
                     .replace(":fromInstant", "'2027-03-01T05:00:00Z'")
                     .replace(":toInstant", "'2027-04-01T04:00:00Z'"),

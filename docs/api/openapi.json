@@ -398,6 +398,267 @@
         "tags" : [ "branding-controller" ]
       }
     },
+    "/api/v1/admin/customers" : {
+      "get" : {
+        "description" : "Someone who ordered as a guest and later opened an account with the same email is one customer. Cancelled and unpaid orders do not count, and refunds are taken off. Managers get masked emails and phone numbers.",
+        "operationId" : "listCustomers",
+        "parameters" : [ {
+          "description" : "NEW_THIS_MONTH: first order this calendar month. REGULARS: at least 3 orders in the last six months. NOT_SEEN_LATELY: last order over 60 days ago. MEMBERS: in the rewards program",
+          "in" : "query",
+          "name" : "segment",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "ALL",
+            "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
+          }
+        }, {
+          "description" : "Part of a name, email or phone",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Only orders at this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Latest, highest or most first",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "LAST_ORDER",
+            "enum" : [ "LAST_ORDER", "SPENT", "ORDERS" ]
+          }
+        }, {
+          "description" : "The page, from 0",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0,
+            "maximum" : 100000,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The most customers on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 25,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CustomerPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A filter, page or size is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the people who ordered, with their orders and spend",
+        "tags" : [ "customer-controller" ]
+      }
+    },
+    "/api/v1/admin/customers/export" : {
+      "get" : {
+        "operationId" : "exportCustomers",
+        "parameters" : [ {
+          "description" : "NEW_THIS_MONTH: first order this calendar month. REGULARS: at least 3 orders in the last six months. NOT_SEEN_LATELY: last order over 60 days ago. MEMBERS: in the rewards program",
+          "in" : "query",
+          "name" : "segment",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "ALL",
+            "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
+          }
+        }, {
+          "description" : "Part of a name, email or phone",
+          "in" : "query",
+          "name" : "search",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "Only orders at this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Latest, highest or most first",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "LAST_ORDER",
+            "enum" : [ "LAST_ORDER", "SPENT", "ORDERS" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "At most 50,000 rows, in the order asked for"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "A filter is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Export the customers as CSV",
+        "tags" : [ "customer-controller" ]
+      }
+    },
+    "/api/v1/admin/customers/{customerId}" : {
+      "get" : {
+        "operationId" : "getCustomer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "customerId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CustomerDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No customer at the caller's locations has that id"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read one customer with their favorites and latest orders",
+        "tags" : [ "customer-controller" ]
+      }
+    },
     "/api/v1/admin/design-requests" : {
       "get" : {
         "operationId" : "listDesignRequests",
@@ -2768,6 +3029,301 @@
         },
         "summary" : "Start or continue a location's Stripe onboarding",
         "tags" : [ "payment-account-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/payments/overview" : {
+      "get" : {
+        "operationId" : "getPaymentOverview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentOverviewResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size, cursor or payout id is not valid"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location, or no such payout"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no connected Stripe account"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's next payout, what is still processing and this month's totals",
+        "tags" : [ "payout-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/payments/payouts" : {
+      "get" : {
+        "operationId" : "listPayouts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most payouts on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10,
+            "maximum" : 10,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PayoutPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size, cursor or payout id is not valid"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location, or no such payout"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no connected Stripe account"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the payouts sent to a location's bank, newest first",
+        "tags" : [ "payout-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/payments/payouts/{payoutId}" : {
+      "get" : {
+        "operationId" : "getPayout",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "payoutId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PayoutDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size, cursor or payout id is not valid"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location, or no such payout"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no connected Stripe account"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read one payout with the orders, refunds and fees inside it",
+        "tags" : [ "payout-controller" ]
       }
     },
     "/api/v1/admin/locations/{locationId}/reservation-blocks" : {
@@ -15823,6 +16379,19 @@
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
           }
         }, {
+          "description" : "Any of these statuses, such as every open one; repeat it for each. Adds to status when both are given",
+          "in" : "query",
+          "name" : "statuses",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            },
+            "uniqueItems" : true
+          }
+        }, {
           "description" : "Only pickup or delivery orders",
           "in" : "query",
           "name" : "fulfillment",
@@ -15983,6 +16552,94 @@
         },
         "summary" : "Count orders and sales per day at the caller's locations",
         "tags" : [ "order-analytics-controller" ]
+      }
+    },
+    "/api/v1/orders/analytics/summary" : {
+      "get" : {
+        "description" : "Covers the caller's locations, each in its own time zone. It is compared with as many days just before, or for one day with the same weekday a week before; while the range is not over, both stop at the current time of day.",
+        "operationId" : "getSalesReport",
+        "parameters" : [ {
+          "description" : "The first day, in each location's own time zone; 30 days up to the last if left out",
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "The last day, at most 366 days after the first; today if left out",
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SalesReportResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The range ends before it starts or is longer than 366 days"
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The caller is not an owner, or not a manager of the location"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Report sales by hour and weekday, best sellers and returning guests",
+        "tags" : [ "sales-report-controller" ]
       }
     },
     "/api/v1/orders/lookup" : {
@@ -22799,6 +23456,87 @@
         "tags" : [ "platform-tenant-controller" ]
       }
     },
+    "/api/v1/refunds" : {
+      "get" : {
+        "operationId" : "listRefunds",
+        "parameters" : [ {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most refunds on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RecentRefundPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size or cursor is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the refunds at the caller's locations, newest first",
+        "tags" : [ "recent-refund-controller" ]
+      }
+    },
     "/api/v1/reservations/links/{token}" : {
       "get" : {
         "operationId" : "getReservationByLink",
@@ -23888,6 +24626,28 @@
           }
         },
         "required" : [ "availability" ]
+      },
+      "BestSellerResponse" : {
+        "type" : "object",
+        "properties" : {
+          "foodSales" : {
+            "type" : "string"
+          },
+          "menuItemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "shareOfSales" : {
+            "type" : "string"
+          },
+          "sold" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
       },
       "BillingChange" : {
         "type" : "object",
@@ -25410,6 +26170,213 @@
           "rate" : {
             "type" : "string",
             "description" : "The rate a credit card pays, such as 0.029 for 2.9%"
+          }
+        }
+      },
+      "CustomerAddressResponse" : {
+        "type" : "object",
+        "properties" : {
+          "city" : {
+            "type" : "string"
+          },
+          "countryCode" : {
+            "type" : "string"
+          },
+          "line1" : {
+            "type" : "string"
+          },
+          "line2" : {
+            "type" : "string"
+          },
+          "postalCode" : {
+            "type" : "string"
+          },
+          "region" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CustomerCountsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "all" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "members" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "newThisMonth" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "notSeenLately" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "regulars" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "CustomerDetailResponse" : {
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "$ref" : "#/components/schemas/CustomerAddressResponse"
+          },
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "customer" : {
+            "$ref" : "#/components/schemas/CustomerResponse"
+          },
+          "favorites" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomerFavoriteResponse"
+            }
+          },
+          "recentOrders" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomerOrderResponse"
+            }
+          }
+        }
+      },
+      "CustomerFavoriteResponse" : {
+        "type" : "object",
+        "properties" : {
+          "menuItemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "ordered" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "CustomerLoyaltyResponse" : {
+        "type" : "object",
+        "properties" : {
+          "points" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tier" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CustomerOrderResponse" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "placedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+          },
+          "total" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CustomerPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "counts" : {
+            "$ref" : "#/components/schemas/CustomerCountsResponse"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "customers" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CustomerResponse"
+            }
+          },
+          "page" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "CustomerResponse" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "firstOrderAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "lastOrderAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "loyalty" : {
+            "$ref" : "#/components/schemas/CustomerLoyaltyResponse"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "spent" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string",
+            "format" : "uuid"
           }
         }
       },
@@ -27072,6 +28039,28 @@
           }
         }
       },
+      "MonthTotalsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "cardSales" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "paidOut" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "payouts" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "processingFees" : {
+            "$ref" : "#/components/schemas/Money"
+          }
+        }
+      },
       "NewDesignRequest" : {
         "type" : "object",
         "properties" : {
@@ -27418,6 +28407,9 @@
             "type" : "string",
             "format" : "date"
           },
+          "foodSales" : {
+            "type" : "string"
+          },
           "fulfillment" : {
             "type" : "string",
             "enum" : [ "PICKUP", "DELIVERY" ]
@@ -27753,6 +28745,12 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderItem"
+            }
+          },
           "locationId" : {
             "type" : "string",
             "format" : "uuid"
@@ -27771,6 +28769,9 @@
           "requestedTime" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "specialInstructions" : {
+            "type" : "string"
           },
           "status" : {
             "type" : "string",
@@ -28337,6 +29338,29 @@
           }
         }
       },
+      "PaymentOverviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "available" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Money"
+            }
+          },
+          "month" : {
+            "$ref" : "#/components/schemas/MonthTotalsResponse"
+          },
+          "nextPayout" : {
+            "$ref" : "#/components/schemas/PayoutResponse"
+          },
+          "processing" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Money"
+            }
+          }
+        }
+      },
       "PaymentResponse" : {
         "type" : "object",
         "properties" : {
@@ -28364,6 +29388,137 @@
           "stripeAccount" : {
             "type" : "string",
             "description" : "The restaurant's connected account, passed to Stripe.js as stripeAccount"
+          }
+        }
+      },
+      "PayoutBankResponse" : {
+        "type" : "object",
+        "properties" : {
+          "last4" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PayoutDetailResponse" : {
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayoutEntryResponse"
+            }
+          },
+          "parts" : {
+            "$ref" : "#/components/schemas/PayoutPartsResponse"
+          },
+          "payout" : {
+            "$ref" : "#/components/schemas/PayoutResponse"
+          }
+        }
+      },
+      "PayoutEntryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "fee" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "SALE", "REFUND", "DISPUTE", "FEE", "OTHER" ]
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PayoutPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "payouts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayoutSummaryResponse"
+            }
+          }
+        }
+      },
+      "PayoutPartsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "disputes" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "fees" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "other" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "payments" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunds" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "sales" : {
+            "$ref" : "#/components/schemas/Money"
+          }
+        }
+      },
+      "PayoutResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "arrivalDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "bank" : {
+            "$ref" : "#/components/schemas/PayoutBankResponse"
+          },
+          "failureReason" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "IN_TRANSIT", "PAID", "FAILED", "CANCELED" ]
+          }
+        }
+      },
+      "PayoutSummaryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "parts" : {
+            "$ref" : "#/components/schemas/PayoutPartsResponse"
+          },
+          "payout" : {
+            "$ref" : "#/components/schemas/PayoutResponse"
           }
         }
       },
@@ -29318,6 +30473,58 @@
           }
         }
       },
+      "RecentRefundPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "refunds" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RecentRefundResponse"
+            }
+          }
+        }
+      },
+      "RecentRefundResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "requestedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "DISHPATCH", "STRIPE_DASHBOARD" ]
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "SUCCEEDED", "FAILED" ]
+          }
+        }
+      },
       "RecoveredResponse" : {
         "type" : "object",
         "properties" : {
@@ -30043,6 +31250,251 @@
           "version" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "SalesCurrencyResponse" : {
+        "type" : "object",
+        "properties" : {
+          "byFulfillment" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesFulfillmentResponse"
+            }
+          },
+          "byHour" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesHourResponse"
+            }
+          },
+          "byPaymentMethod" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesPaymentMethodResponse"
+            }
+          },
+          "byWeekday" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesWeekdayResponse"
+            }
+          },
+          "byWeekdayAndHour" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesWeekdayHourResponse"
+            }
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "previous" : {
+            "$ref" : "#/components/schemas/SalesTotalsResponse"
+          },
+          "topByQuantity" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BestSellerResponse"
+            }
+          },
+          "topBySales" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BestSellerResponse"
+            }
+          },
+          "totals" : {
+            "$ref" : "#/components/schemas/SalesTotalsResponse"
+          }
+        }
+      },
+      "SalesFulfillmentResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "fulfillment" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sales" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SalesHourResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "hour" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sales" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SalesPaymentMethodResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "paymentMethod" : {
+            "type" : "string",
+            "enum" : [ "ONLINE", "CASH_ON_PICKUP", "CASH_ON_DELIVERY" ]
+          },
+          "sales" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SalesReportResponse" : {
+        "type" : "object",
+        "properties" : {
+          "currencies" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SalesCurrencyResponse"
+            }
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "previousFrom" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "previousTo" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }
+      },
+      "SalesTotalsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageMinutesToReady" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "cancelledAmount" : {
+            "type" : "string"
+          },
+          "cancelledOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "newGuests" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "promoCodeOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunded" : {
+            "type" : "string"
+          },
+          "returningGuestOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sales" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SalesWeekdayHourResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "hour" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sales" : {
+            "type" : "string"
+          },
+          "weekday" : {
+            "type" : "string",
+            "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
+          }
+        }
+      },
+      "SalesWeekdayResponse" : {
+        "type" : "object",
+        "properties" : {
+          "averageOrder" : {
+            "type" : "string"
+          },
+          "days" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "foodSales" : {
+            "type" : "string"
+          },
+          "orders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sales" : {
+            "type" : "string"
+          },
+          "weekday" : {
+            "type" : "string",
+            "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
           }
         }
       },

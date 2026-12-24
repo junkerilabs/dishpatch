@@ -3,6 +3,7 @@ package dev.manish.dishpatch.loyalty.infrastructure;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
 import dev.manish.dishpatch.loyalty.domain.TierChange;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import dev.manish.dishpatch.shared.persistence.SqlFilters;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.sql.ResultSet;
@@ -10,6 +11,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -115,6 +117,23 @@ public class MemberDirectory {
   }
 
   /**
+   * The members among some users who have not left the program.
+   *
+   * @param userIds the users, at least one
+   * @param tiersEnabled whether tiers are on; while off, no member has a tier
+   * @param now the time a tier override is checked against
+   * @return the members, in no order
+   */
+  @BoundedResult("at most one row per user asked for")
+  public List<MemberListing> current(Collection<UUID> userIds, boolean tiersEnabled, Instant now) {
+    SqlFilters filters = new SqlFilters();
+    filters.add("x.user_id IN (:userIds) AND x.left_at IS NULL", Map.of("userIds", userIds));
+    MemberSearch everyone =
+        new MemberSearch(null, null, false, null, tiersEnabled, now, MemberSort.JOINED, true);
+    return listing(everyone, filters, userIds.size()).query(MemberDirectory::member).list();
+  }
+
+  /**
    * A member's id, name and email.
    *
    * @param userId the user
@@ -184,9 +203,8 @@ public class MemberDirectory {
     if (search.hasBalance() != null) {
       filters.add(search.hasBalance() ? "x.balance > 0" : "x.balance = 0", Map.of());
     }
-    String column = SORT_COLUMNS.get(search.sort());
-    String direction = search.descending() ? DESCENDING : ASCENDING;
     if (after != null) {
+      String column = SORT_COLUMNS.get(search.sort());
       Object value =
           after.value() instanceof Instant time
               ? OffsetDateTime.ofInstant(time, ZoneOffset.UTC)
@@ -196,6 +214,12 @@ public class MemberDirectory {
               .formatted(column, search.descending() ? "<" : ">"),
           Map.of("afterValue", value, "afterId", after.memberId()));
     }
+    return listing(search, filters, limit);
+  }
+
+  private JdbcClient.StatementSpec listing(MemberSearch search, SqlFilters filters, int limit) {
+    String column = SORT_COLUMNS.get(search.sort());
+    String direction = search.descending() ? DESCENDING : ASCENDING;
     // The inner query works out the tier in force and the sort values once, so the outer filters,
     // the keyset and the order name them by column.
     return jdbc.sql(

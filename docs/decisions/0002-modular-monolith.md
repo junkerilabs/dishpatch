@@ -63,9 +63,10 @@ on it is scoped by tenant like any other.
 
 | View | Owner | Columns | Read by |
 | --- | --- | --- | --- |
-| `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty`, `platform` |
+| `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty`, `order`, `platform` |
 | `identity_operator_directory` (V567) | `identity` | `operator_id`, `name` | `platform` |
 | `identity_audit_log` (V567) | `identity` | every audit event of every tenant and of the platform, without the user agent | `platform` |
+| `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
 
 The console's lists for platform operators span every restaurant, so `platform` reads these views
 without a tenant, through `TenantJdbc.acrossTenants`.

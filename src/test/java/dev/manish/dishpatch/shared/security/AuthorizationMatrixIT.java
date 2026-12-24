@@ -1296,6 +1296,19 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/payments/account",
               EnumSet.of(Caller.OWNER)),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/overview",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/payouts",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/payouts/{payoutId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/refunds", EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/payments/connect-existing",
               EnumSet.of(Caller.OWNER)),
@@ -1376,9 +1389,14 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/coupons/{couponId}/uses/export", EnumSet.of(Caller.OWNER)),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/orders/analytics", EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
               HttpMethod.GET,
-              "/api/v1/orders/analytics",
-              EnumSet.of(Caller.MANAGER, Caller.OWNER)));
+              "/api/v1/orders/analytics/summary",
+              EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/customers", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/{customerId}", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/customers/export", EnumSet.of(Caller.OWNER)));
 
   /** The codes the security filters and method security answer with. */
   private static final Set<String> SECURITY_REFUSALS =
