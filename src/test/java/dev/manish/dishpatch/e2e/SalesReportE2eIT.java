@@ -118,6 +118,7 @@ class SalesReportE2eIT extends ApiE2eTest {
     assertThat(usd.get("byPaymentMethod").get(0).get("paymentMethod").asString())
         .isEqualTo("ONLINE");
     assertThat(usd.get("byPaymentMethod").get(0).get("orders").asInt()).isEqualTo(1);
+    assertThat(usd.get("byFulfillment").get(1).get("fulfillment").asString()).isEqualTo("DELIVERY");
     assertThat(usd.get("byFulfillment").get(1).get("orders").asInt()).isEqualTo(4);
     JsonNode cola = usd.get("topByQuantity").get(0);
     assertThat(cola.get("name").asString()).isEqualTo("Cola");
