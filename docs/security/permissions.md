@@ -44,6 +44,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
 | Location hours, special hours, closure, geocode, maps config | no | yes | yes |
 | Location delivery zones and announcements | no | yes | yes |
+| Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes | yes |
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff or manager | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/role` | no | yes, up to manager | yes, any staff role |

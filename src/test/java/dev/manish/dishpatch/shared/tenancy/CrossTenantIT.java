@@ -118,6 +118,14 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/delivery-zones"),
         new CrossTenantCase(
+            "reservation settings of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/reservation-settings"),
+        new CrossTenantCase(
+            "blocked reservation times of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/admin/locations/{id}/reservation-blocks"),
+        new CrossTenantCase(
             "staff maps settings of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/maps-config"),
@@ -166,6 +174,13 @@ class CrossTenantIT {
             """
             {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
              "minOrderAmount": "15.00"}
+            """),
+        new CrossTenantWrite(
+            "block a reservation time",
+            HttpMethod.POST,
+            "/api/v1/admin/locations/{id}/reservation-blocks",
+            """
+            {"from": "2099-01-01T00:00:00", "to": "2099-01-02T00:00:00"}
             """),
         new CrossTenantWrite(
             "check a delivery address",
