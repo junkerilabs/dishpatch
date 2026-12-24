@@ -36,8 +36,19 @@ final class Modules {
           Map.entry("delivery", Set.of("order", "location")),
           Map.entry("printing", Set.of("order", "location")),
           Map.entry("review", Set.of("location")),
+          Map.entry("reservation", Set.of("location")),
+          Map.entry("inquiry", Set.of("location")),
           Map.entry(
-              "notification", Set.of("identity", "location", "order", "payment", "delivery")));
+              "notification",
+              Set.of(
+                  "identity",
+                  "platform",
+                  "location",
+                  "order",
+                  "payment",
+                  "delivery",
+                  "reservation",
+                  "inquiry")));
 
   private Modules() {}
 

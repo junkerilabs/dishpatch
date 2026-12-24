@@ -38,6 +38,7 @@ import java.util.UUID;
  * @param nextClosing when the doors next close, left out when it does not open within a month
  * @param acceptsPickup whether customers may collect orders
  * @param acceptsDelivery whether it delivers
+ * @param cateringInquiries whether customers may send catering inquiries
  * @param taxRate the tax rate as a decimal fraction
  * @param restaurantFee the fee added to every order
  * @param deliveryFee the delivery fee where no delivery zone sets its own
@@ -53,6 +54,7 @@ import java.util.UUID;
  * @param paymentMethods how customers may pay
  * @param tips the tip options at checkout
  * @param socialLinks the location's pages elsewhere
+ * @param scheduledOrders whether guests may order for a later time, and how many days ahead
  * @param weeklyHours the weekly opening windows in local time; a day with none is closed
  * @param specialHours dates in the coming month whose hours replace the weekly ones
  */
@@ -74,6 +76,7 @@ public record LocationResponse(
     Instant nextClosing,
     boolean acceptsPickup,
     boolean acceptsDelivery,
+    boolean cateringInquiries,
     @Schema(type = "string", example = "0.08875") BigDecimal taxRate,
     Money restaurantFee,
     Money deliveryFee,
@@ -86,6 +89,7 @@ public record LocationResponse(
     LocationSettings.PaymentMethods paymentMethods,
     LocationSettings.Tips tips,
     LocationSettings.SocialLinks socialLinks,
+    LocationSettings.ScheduledOrders scheduledOrders,
     List<WindowResponse> weeklyHours,
     List<SpecialDayResponse> specialHours) {
 
@@ -110,6 +114,7 @@ public record LocationResponse(
         view.nextClosing(),
         rules.acceptsPickup(),
         rules.acceptsDelivery(),
+        location.cateringInquiries(),
         rules.taxRate(),
         money(rules.restaurantFee(), currency),
         money(rules.deliveryFee(), currency),
@@ -122,6 +127,7 @@ public record LocationResponse(
         location.settings().paymentMethods(),
         location.settings().tips(),
         location.settings().socialLinks(),
+        location.settings().scheduledOrders(),
         location.weeklyHours().stream().map(WindowResponse::of).toList(),
         location.specialHours().stream()
             .filter(day -> !day.date().isBefore(view.today()))

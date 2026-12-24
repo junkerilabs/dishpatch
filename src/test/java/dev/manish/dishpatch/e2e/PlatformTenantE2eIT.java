@@ -4,7 +4,10 @@ import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -20,6 +23,8 @@ class PlatformTenantE2eIT extends ApiE2eTest {
 
   @Autowired private OperatorRepository operators;
   @Autowired private PasswordEncoder passwordEncoder;
+  @Autowired private SchemaOwner schemaOwner;
+  @Autowired private Clock clock;
 
   @Test
   void operator_opensSuspendsAndReactivatesTenant() {
@@ -44,6 +49,43 @@ class PlatformTenantE2eIT extends ApiE2eTest {
             .toString();
     ApiSession visitor = new ApiSession(client, slug);
     visitor.get("/api/v1/client-config").expectStatus().isOk();
+    String domain = "%s.example.com".formatted(slug);
+    operator
+        .post("/api/v1/platform/tenants/%s/domains".formatted(id), Map.of("domain", domain))
+        .expectStatus()
+        .isCreated();
+    operator
+        .get("/api/v1/platform/tenants?q=%s".formatted(domain))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content.length()")
+        .isEqualTo(1)
+        .jsonPath("$.content[0].id")
+        .isEqualTo(id)
+        .jsonPath("$.content[0].domain.name")
+        .isEqualTo(domain)
+        .jsonPath("$.content[0].domain.verified")
+        .isEqualTo(false)
+        .jsonPath("$.content[0].payoutsEnabled")
+        .isEqualTo(false)
+        .jsonPath("$.content[0].ordersLast30Days")
+        .isEqualTo(0);
+    // Other tests leave waiting restaurants behind, and the list starts with the longest wait.
+    schemaOwner
+        .jdbc()
+        .sql("update tenant_domains set created_at = :longAgo where domain = :domain")
+        .param("longAgo", OffsetDateTime.now(clock).minusDays(8000))
+        .param("domain", domain)
+        .update();
+    operator
+        .get("/api/v1/platform/tenants/waiting")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.content[?(@.id == '%s')].reasons[0].reason".formatted(id))
+        .isEqualTo("DOMAIN_NOT_VERIFIED");
+    operator.get("/api/v1/platform/tenants/%s/locations".formatted(id)).expectStatus().isOk();
 
     operator
         .send(

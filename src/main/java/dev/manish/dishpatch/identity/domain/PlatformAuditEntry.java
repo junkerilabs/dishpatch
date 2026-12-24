@@ -13,9 +13,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * An operator action that belongs to no tenant, such as changing a plan (KAN-154). Operator actions
- * on a tenant go to that tenant's {@link AuditEntry} log instead. Rows are only ever inserted, and
- * the database refuses updates and deletes.
+ * An operator action outside any tenant, such as changing a plan (KAN-154) or suspending a
+ * restaurant, or one the system made there by itself. Operator actions inside a tenant go to that
+ * tenant's {@link AuditEntry} log instead. Rows are only ever inserted, and the database refuses
+ * updates and deletes.
  */
 @Entity
 @Table(name = "platform_audit_events")
@@ -23,6 +24,12 @@ import java.util.UUID;
 public class PlatformAuditEntry extends AuditedEntity {
 
   private UUID actorId;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private ActorType actorType;
+
+  private UUID tenantId;
 
   @Column(nullable = false)
   private String action;
@@ -34,6 +41,8 @@ public class PlatformAuditEntry extends AuditedEntity {
   private String targetType;
 
   private String targetId;
+
+  private String detail;
 
   private String clientIp;
 
@@ -48,16 +57,21 @@ public class PlatformAuditEntry extends AuditedEntity {
    * A new entry.
    *
    * @param event what happened, to what, and with what outcome
-   * @param actorId the operator who did it
+   * @param actorId the operator who did it, or {@code null}
+   * @param actorType whether an operator or the system did it
    * @param request where the request came from
    */
-  public PlatformAuditEntry(AuditEvent event, UUID actorId, AuditEntry.RequestDetails request) {
+  public PlatformAuditEntry(
+      AuditEvent event, UUID actorId, ActorType actorType, AuditEntry.RequestDetails request) {
     Objects.requireNonNull(event, "event");
     Objects.requireNonNull(request, "request");
+    this.actorType = Objects.requireNonNull(actorType, "actorType");
+    this.tenantId = event.tenantId();
     this.action = event.action();
     this.outcome = event.outcome();
     this.targetType = event.targetType();
     this.targetId = event.targetId();
+    this.detail = event.detail();
     this.actorId = actorId;
     this.clientIp = request.clientIp();
     this.userAgent = request.userAgent();
@@ -71,6 +85,24 @@ public class PlatformAuditEntry extends AuditedEntity {
    */
   public Optional<UUID> getActorId() {
     return Optional.ofNullable(actorId);
+  }
+
+  /**
+   * Whether an operator or the system did it.
+   *
+   * @return the actor type
+   */
+  public ActorType getActorType() {
+    return actorType;
+  }
+
+  /**
+   * The restaurant it was done to.
+   *
+   * @return the tenant id, or empty when it is about none, or only its target names it
+   */
+  public Optional<UUID> getTenantId() {
+    return Optional.ofNullable(tenantId);
   }
 
   /**
@@ -89,6 +121,15 @@ public class PlatformAuditEntry extends AuditedEntity {
    */
   public Optional<String> getTargetId() {
     return Optional.ofNullable(targetId);
+  }
+
+  /**
+   * What changed, in a few words.
+   *
+   * @return the detail, or empty
+   */
+  public Optional<String> getDetail() {
+    return Optional.ofNullable(detail);
   }
 
   /**

@@ -127,6 +127,24 @@ final class ApiSession {
    * @return the access token
    */
   String signInAsOperator(String email, String password) {
+    return operatorSignIn(email, password, true);
+  }
+
+  /**
+   * Signs in a platform operator who has already set up the authenticator, such as staging's
+   * operator, and refuses to set one up: a new authenticator made here would be lost when the run
+   * ends and lock the operator out.
+   *
+   * @param email the operator's email
+   * @param password their password
+   * @return the access token
+   * @throws IllegalStateException when the operator has not set up the authenticator yet
+   */
+  String signInAsEnrolledOperator(String email, String password) {
+    return operatorSignIn(email, password, false);
+  }
+
+  private String operatorSignIn(String email, String password, boolean mayEnrol) {
     String nextStep =
         post(
                 "%s/login".formatted(OperatorSignInController.AUTH_PATH),
@@ -140,6 +158,10 @@ final class ApiSession {
             .toString();
     String step = OperatorSecondStepController.SECOND_STEP_PATH;
     if ("SET_UP_AUTHENTICATOR".equals(nextStep)) {
+      if (!mayEnrol) {
+        throw new IllegalStateException(
+            "%s has not set up the authenticator yet; sign in once by hand first".formatted(email));
+      }
       Map<?, ?> enrolment =
           post("%s/enrolment".formatted(step), null)
               .expectStatus()

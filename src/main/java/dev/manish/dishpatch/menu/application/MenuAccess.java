@@ -4,6 +4,7 @@ import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.infrastructure.MenuRevisions;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.util.UUID;
@@ -97,6 +98,23 @@ class MenuAccess {
    */
   void changed(UUID locationId) {
     events.publishEvent(MenuChanged.at(locationId));
+  }
+
+  /**
+   * Puts a catering choice in the audit log (KAN-302).
+   *
+   * @param staff the signed-in owner or manager
+   * @param targetType what changed, such as {@code menu_item}
+   * @param targetId its id
+   */
+  void auditCatering(StaffMember staff, String targetType, UUID targetId) {
+    events.publishEvent(
+        new AuditEvent(
+            "MENU_CATERING_CHANGED",
+            AuditEvent.Outcome.SUCCESS,
+            staff.userId(),
+            targetType,
+            targetId.toString()));
   }
 
   /**

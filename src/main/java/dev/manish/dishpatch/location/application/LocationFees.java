@@ -24,6 +24,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.math.BigDecimal;
@@ -160,7 +161,20 @@ public class LocationFees implements LocationOrderFees {
           if (!Objects.equals(before.noticeCompletedOn().orElse(null), change.noticeCompletedOn())
               || !sameRate(before.costOfAcceptance().orElse(null), change.costOfAcceptance())) {
             location.recordSurchargeNotice(change.noticeCompletedOn(), change.costOfAcceptance());
-            audit(NOTICE_RECORDED, operatorId, locationId.toString());
+            audit(
+                NOTICE_RECORDED,
+                operatorId,
+                locationId.toString(),
+                new ChangeSummary()
+                    .add(
+                        "Notice completed",
+                        before.noticeCompletedOn().orElse(null),
+                        change.noticeCompletedOn())
+                    .add(
+                        "Cost of acceptance",
+                        before.costOfAcceptance().orElse(null),
+                        change.costOfAcceptance())
+                    .text());
           }
           FeePayer old = location.getFeePayer();
           if (old != change.feePayer()) {
@@ -172,7 +186,8 @@ public class LocationFees implements LocationOrderFees {
             audit(
                 CHANGED_ACTION,
                 operatorId,
-                "%s:%s>%s".formatted(locationId, old, change.feePayer()));
+                "%s:%s>%s".formatted(locationId, old, change.feePayer()),
+                new ChangeSummary().add("Fees paid by", old, change.feePayer()).text());
           }
           return setting(locations.saveAndFlush(location));
         });
@@ -221,7 +236,7 @@ public class LocationFees implements LocationOrderFees {
     return transactions.execute(status -> {
       Location location = load(locationId);
       location.acknowledgeSurchargeGap(ownerId, clock.instant());
-      audit(GAP_ACKNOWLEDGED, ownerId, locationId.toString());
+      audit(GAP_ACKNOWLEDGED, ownerId, locationId.toString(), null);
       return ownerFees(locations.saveAndFlush(location));
     });
   }
@@ -425,9 +440,10 @@ public class LocationFees implements LocationOrderFees {
     return properties.surcharge().allowedIn(address.region(), address.countryCode());
   }
 
-  private void audit(String action, UUID actorId, String target) {
+  private void audit(String action, UUID actorId, String target, String detail) {
     events.publishEvent(
-        new AuditEvent(action, AuditEvent.Outcome.SUCCESS, actorId, AUDIT_TARGET, target));
+        new AuditEvent(action, AuditEvent.Outcome.SUCCESS, actorId, AUDIT_TARGET, target)
+            .withDetail(detail));
   }
 
   private static boolean sameRate(BigDecimal a, BigDecimal b) {

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * One line of an order, with the item and its prices as they were when the order was placed.
@@ -64,6 +65,7 @@ public class OrderLine extends TenantOwnedEntity {
   private String specialInstructions;
 
   @OneToMany(mappedBy = "line", cascade = CascadeType.ALL)
+  @BatchSize(size = Order.LINES_BATCH)
   private List<OrderLineModifier> modifiers = new ArrayList<>();
 
   /** For Hibernate, which creates instances when it loads rows. */

@@ -89,7 +89,64 @@ public final class OrderFixtures {
         order.lines(),
         order.coupon(),
         order.specialInstructions(),
-        order.placedAt());
+        order.autoAccept(),
+        order.placedAt(),
+        order.schedule());
+  }
+
+  /**
+   * The same order from a location that accepts orders automatically (KAN-306); the other fixtures
+   * wait for staff.
+   *
+   * @param order the order
+   * @return the order, accepted without staff once nothing holds it back
+   */
+  public static NewOrder autoAccepted(NewOrder order) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        order.deliveryAddress(),
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        order.fees(),
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        true,
+        order.placedAt(),
+        order.schedule());
+  }
+
+  /**
+   * The same order for a later time (KAN-298).
+   *
+   * @param order the order
+   * @param requestedTime when the customer wants it
+   * @param kitchenAt when the kitchen starts it
+   * @return the scheduled order
+   */
+  public static NewOrder scheduled(NewOrder order, Instant requestedTime, Instant kitchenAt) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        order.deliveryAddress(),
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        order.fees(),
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.autoAccept(),
+        order.placedAt(),
+        Optional.of(new NewOrder.Schedule(requestedTime, kitchenAt, Optional.empty())));
   }
 
   /**
@@ -162,7 +219,9 @@ public final class OrderFixtures {
                 colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(1))),
         Optional.of(new NewOrder.AppliedCoupon(couponId, "SAVE2")),
         "Ring the bell",
-        PLACED_AT);
+        false,
+        PLACED_AT,
+        Optional.empty());
   }
 
   /**
@@ -201,7 +260,9 @@ public final class OrderFixtures {
                 colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(0))),
         Optional.empty(),
         "",
-        PLACED_AT);
+        false,
+        PLACED_AT,
+        Optional.empty());
   }
 
   /**
@@ -262,7 +323,9 @@ public final class OrderFixtures {
                 colaId, "Cola", unitPrice.amount(), List.of(), "", priced.lines().get(0))),
         Optional.empty(),
         "",
-        PLACED_AT);
+        false,
+        PLACED_AT,
+        Optional.empty());
   }
 
   private static Money usd(String amount) {

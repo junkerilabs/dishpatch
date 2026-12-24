@@ -1,32 +1,32 @@
 package dev.manish.dishpatch.shared.media;
 
-import java.util.List;
 import java.util.Optional;
 
-/** Where uploaded images live; Cloudinary in production, a fake in tests. */
+/** Where uploaded pictures live; an S3-compatible bucket in production, a fake in tests. */
 public interface ImageStore {
 
   /**
-   * Signs the parameters of one direct upload.
+   * Signs one direct upload.
    *
-   * @param folder the folder the upload must land in
-   * @param formats the formats Cloudinary should accept
-   * @return the signed parameters
+   * @param publicId the id the picture gets
+   * @param format the only format the upload may declare
+   * @param bytes the exact size of the upload
+   * @return the signed upload
    */
-  UploadTicket sign(String folder, List<String> formats);
+  UploadTicket sign(String publicId, ImageFormat format, long bytes);
 
   /**
-   * Looks up an uploaded image.
+   * Reads an uploaded picture's type and size from the file itself.
    *
-   * @param publicId the image's id
-   * @return the image, or empty when there is none
+   * @param publicId the picture's id
+   * @return the picture, or empty when there is none
    */
   Optional<StoredImage> find(String publicId);
 
   /**
-   * Deletes an image; an image that is already gone counts as deleted.
+   * Deletes a picture; one that is already gone counts as deleted.
    *
-   * @param publicId the image's id
+   * @param publicId the picture's id
    */
   void delete(String publicId);
 }

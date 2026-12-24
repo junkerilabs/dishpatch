@@ -19,8 +19,7 @@ The frontend is hosted separately on Vercel.
 staging (see "Deploy runner"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
-  running the API and worker roles in one process. Limited to 512 MB and half a CPU (`APP_CPUS`
-  raises it; staging uses 2), non-root,
+  running the API and worker roles in one process. Limited by default to 512 MB and one CPU (`APP_MEMORY_LIMIT`, `APP_CPUS`), non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
 - **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
   all: only the app container can reach it. Data lives in a named Docker volume. Runs only where
@@ -81,7 +80,8 @@ checks `/livez` and `/readyz` answer 200 on the loopback port. If either step fa
 previous digest and the previous deploy files back (the pipeline keeps them in
 `.previous-deploy-files` in the deploy directory), starts that again and the run fails. Every deploy, rollback and failure is a
 line in `deploys.log` beside the script: time, outcome, image, commit and who started it. GitHub
-keeps each environment's deployments, with who approved production.
+keeps each environment's deployments, with who approved production. CI tests the rollback on
+every build with stub `docker` and `curl` commands (`scripts/deploy-test.sh`).
 
 Going back to the previous digest is safe because migrations are expand-then-contract (ADR 0009):
 the older version still works on the migrated schema. To deploy a digest by hand, for example an
@@ -96,22 +96,23 @@ GitHub-hosted runners can't reach a host behind a home router, so each deploy ho
 GitHub Actions runner, which only makes outbound HTTPS connections to GitHub: no inbound port,
 SSH key or deploy secret is needed. The job pulls the image with the run's own short-lived token.
 
-Staging runs on the owner's Mac Studio (Dec 23), with OrbStack as its Docker engine, and its
-runner as a macOS runner. The production steps, once it has a host, are the same on Linux, with
-the Linux differences noted.
+Staging runs on the owner's Linux server (moved there from the Mac Studio on Dec 23, owner's
+decision), with Docker Engine, its runner as the `dishpatch` user, the deploy directory at
+`/opt/dishpatch` and its API on a custom domain behind the server's TLS reverse proxy. The owner set
+its app to 2 CPUs and up to 4 GB (`APP_CPUS=2`, `APP_MEMORY_LIMIT=4g`,
+`APP_MEMORY_RESERVATION=512m`, Dec 23), as the server is shared and the first start runs every
+migration. Production, once it has a host, is set up the same way.
 
 Setting up the staging host, once:
 
-1. Install a Docker engine with the Compose plugin (v2.24 or later), plus `git` and `curl`
-   (macOS has both): OrbStack on the Mac, Docker Engine on Linux. The image is built for `linux/amd64`; on Apple silicon OrbStack runs it
-   through Rosetta, which is slower to start but needs no setting.
-2. Pick the account the runner runs as. On the staging Mac it is the owner's own login, because
-   OrbStack runs per user (owner's decision, 2026-12-23). Before production, move the runner to a
-   separate macOS user with its own OrbStack, so a workflow can't reach the owner's files. On Linux, create a user for it, for example `dishpatch`, and add it to the
-   `docker` group. Docker access is root access on that machine, so use a machine or account that
+1. Install Docker Engine with the Compose plugin (v2.24 or later), plus `git` and `curl`. The
+   image is built for `linux/amd64`. On a Mac, OrbStack also works: it runs the image through
+   Rosetta, which is slower to start but needs no setting.
+2. Pick the account the runner runs as: create a user for it, for example `dishpatch`, and add
+   it to the `docker` group. On a Mac, OrbStack runs per user, so the runner runs as that user's
+   login. Docker access is root access on that machine, so use a machine or account that
    holds nothing else important.
-3. Make the deploy directory, owned by that account: `/Users/manish/dishpatch-staging` on the
-   staging Mac, `/opt/dishpatch/` by default on Linux. The pipeline writes `deploy/`,
+3. Make the deploy directory, owned by that account, `/opt/dishpatch/` by default. The pipeline writes `deploy/`,
    `docker/mosquitto/` and `.previous-deploy-files/` inside it. Copy `deploy/.env.example` to
    `deploy/.env` there, fill it in and `chmod 600` it. On staging set
    `COMPOSE_PROFILES=local-db,printing,mailpit,stripe-forward` and send mail to Mailpit (see `.env.example`), so test
@@ -129,20 +130,20 @@ Setting up the staging host, once:
    GitHub's documentation doesn't say clearly which plans have the workflow access setting. If the
    group shows no "Selected workflows" choice, keep step 6 below as the only guard and tell the
    project owner before staging holds anything that matters.
-5. In the runner group, New runner, pick the host's system (macOS ARM64 for the staging Mac,
-   Linux x64 for a Linux host) and follow GitHub's commands as that account. When asked for
+5. In the runner group, New runner, pick the host's system (Linux x64, or macOS ARM64 for a Mac)
+   and follow GitHub's commands as that account. When asked for
    labels, add `dishpatch-staging` (`dishpatch-production` on the production host); the deploy
-   jobs ask for that label and no operating system. Install it as a service: `./svc.sh install`
-   and `./svc.sh start` on the Mac, which runs it at login as the owner, or
-   `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start` on Linux.
+   jobs ask for that label and no operating system. Install it as a service:
+   `sudo ./svc.sh install dishpatch` and `sudo ./svc.sh start` on Linux, or `./svc.sh install` and
+   `./svc.sh start` on a Mac.
 6. In the repository's Settings, Actions, General, set "Require approval for all external
    contributors" for workflows from forks. Approve a fork's workflows only after reading the pull
    request, and never one that changes `.github/` or names `self-hosted`.
 7. In the repository's Settings, Environments, create `staging` and `production`. On
    `production`, add yourself as a required reviewer and allow only the `main` branch.
 8. If the deploy directory isn't `/opt/dishpatch`, set `DEPLOY_DIR` as a variable of that
-   host's environment, not of the repository, so the other environment keeps its own: on
-   `staging`, `/Users/manish/dishpatch-staging` for the staging Mac.
+   host's environment, not of the repository, so the other environment keeps its own. Staging
+   uses the default and sets none.
 
 No repository secrets are needed for deploys. The application's own secrets stay in the host's
 `.env`.
@@ -235,9 +236,18 @@ fake those headers.
   that domain over https: the first of its domains to be verified (KAN-297). The full URL is the
   fallback, used while a restaurant has no verified domain yet. Every restaurant's web app needs
   these pages at the same paths.
+- `OPERATOR_INVITATION_URL` is the operator console's page where a new operator chooses a password
+  (KAN-321), such as `https://console.example.com/accept-invite`. Leave it empty until the console
+  is deployed: adding an operator then answers 503 `OPERATOR_INVITATIONS_NOT_CONFIGURED`, and the
+  [setup command](../../README.md#first-platform-operator) still works.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
-  allows any address. `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_BROWSER_KEY` and `CLOUDINARY_URL` are
-  optional; without them address lookups and image uploads answer 503.
+  allows any address. `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without
+  them address lookups answer 503.
+- `MEDIA_BUCKET_ENDPOINT`, `MEDIA_BUCKET_REGION`, `MEDIA_BUCKET_NAME`, `MEDIA_BUCKET_ACCESS_KEY_ID`,
+  `MEDIA_BUCKET_SECRET_ACCESS_KEY` and `MEDIA_PUBLIC_URL` are the bucket pictures live in, at any
+  S3-compatible provider. They are optional together: with none, picture uploads answer 503; with
+  only some, the application stops at startup. What to set up at the provider, and
+  `MEDIA_BUCKET_PATH_STYLE`, are in [picture storage](picture-storage.md).
 - `PRINTING_ENABLED` turns printing on. `MQTT_HOST`, `MQTT_PORT` (8883 by default) and
   `MQTT_TLS` (on by default) point at the printers' broker, and `MQTT_WORKER_USERNAME` and
   `MQTT_WORKER_PASSWORD` are the application's account there. With printing on, a missing host or
@@ -459,7 +469,7 @@ KAN-202 sets up and tests the backup and restore for both, and KAN-203 turns it 
 
 ## Still to add
 
-- The API's custom domain on the reverse proxy, once the domain is chosen.
+- Production's custom domain on its reverse proxy, once its host is chosen. Staging's is in place.
 
 ## Monthly cost
 
@@ -467,7 +477,7 @@ The hosting budget is under $50 a month for everything until there are paying cu
 
 | Item | Monthly cost |
 |---|---|
-| Staging: the owner's Mac Studio (OrbStack), with its own deploy runner | No added cost |
+| Staging: the owner's Linux server, with its own deploy runner | No added cost |
 | Production: DigitalOcean Basic Droplet, 4 GiB, 2 vCPU, 80 GiB disk | $24.00 (from launch) |
 | Production: DigitalOcean managed PostgreSQL, 1 GiB, 1 vCPU | $15.15 (from launch) |
 | GitHub Actions and the GitHub container registry | Free for this public repository |

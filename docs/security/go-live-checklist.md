@@ -26,6 +26,9 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Sign-in endpoints are rate limited and answer 429 with `Retry-After` | `RateLimitIT`, `RateLimitFilterTest`, `RateLimitE2eIT` | Met |
 | The public delivery check validates the location before geocoding, and its Google lookups are capped at 1,000 a day per restaurant and 10,000 for the platform (over the cap it answers 429 and a point still works); a per-address rate limit keeps one visitor from spending the day. Checkout and staff lookups never wait on the cap, so it cannot stop an order | `GeocodeBudgetTest`, `GeocoderTest`, `DeliveryZoneIT.check_addressesPastTheDailyBudget_areRefused_whileCheckoutAndOtherRestaurantsGoOn`, `DeliveryE2eIT` (KAN-266) | Met |
 | Sign-up and password reset always need a Turnstile bot check, and sign-in needs one after repeated failures from an address; an unreachable Cloudflare fails closed | `TurnstileIT`, `TurnstileInterceptorTest`, `TurnstileE2eIT` | Met. Production needs its own `TURNSTILE_SECRET_KEY` at deploy time |
+| Booking a table online needs a Turnstile check and is rate limited, simultaneous bookings never pass a location's guest limit, and a booking opens only by its private link, kept as a hash and dead 30 days after the visit | `TurnstileE2eIT.bookingTable_*`, `GuestReservationE2eIT`, `GuestReservationsTest` (KAN-303) | Met |
+| Sending a catering inquiry needs a Turnstile check and is rate limited, and the confirmation leaves the sender's name and message out, so the form cannot send strangers a text of the sender's choosing | `TurnstileE2eIT.cateringInquiry_*`, `CateringInquiryE2eIT`, `CateringInquiryMailerTest` (KAN-300) | Met |
+| Writing to a location needs a Turnstile check and is rate limited, the confirmation leaves the sender's name and message out, and messages are deleted after 90 days | `TurnstileE2eIT.contactMessage_*`, `ContactMessageE2eIT`, `ContactMessageMailerTest`, `ContactMessageRetentionIT` (KAN-314) | Met |
 | Reset links are single-use and expire, a reset ends every session and is confirmed by email, and reset emails are limited per hour | `PasswordResetIT` | Met |
 | Changing a password needs the current one and ends the user's other sessions | `PasswordResetIT.changePassword_*` | Met |
 | A new email address is confirmed by a link, and the old address is told | `EmailChangeIT` | Met |
@@ -56,6 +59,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 |---|---|---|
 | Unknown or misspelt JSON fields, trailing data and nulls for required numbers are refused, so a field like `role` can't be slipped into sign-up | `JsonConventionsTest.read_unknownProperty_isRejected`, `SignUpRoleScenariosTest` | Met |
 | JSON bodies, headers and uploads have size limits, and deeply nested JSON is refused | `RequestSizeLimitsTest` | Met |
+| An uploaded picture goes only into the restaurant's own folder, at the exact type and size signed; its real type and size are read from the file before it shows | `S3ImageStoreIT`, `ImageUploadsTest`, `PictureUploadE2eIT` | Met |
 | Validation failures come back as problem documents that name the fields | `ValidationProblemsTest`, `GlobalExceptionHandlerTest` | Met |
 | Lists are paged with a maximum page size, and sorting is limited to allowed fields | `PagingConventionsTest`, `SortAllowlistTest` | Met |
 | Errors reveal no internals: unexpected errors return a generic 500 with the request id, and no response names the server or framework | `GlobalExceptionHandlerTest.unexpectedException_returnsGeneric500WithRequestIdOnly`, `HttpEdgeIT.responses_nameNoServerOrFramework`, `HttpEdgeIT.malformedRequest_errorPageNamesNoServerVersion` | Met |
@@ -69,6 +73,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Under the `prod` profile a missing or weak setting stops startup: database logins, token keys, mail encryption key, CORS origins | `DeploymentDatabaseSettingsTest`, `AccessTokenPropertiesTest`, `CorsPropertiesTest`, `ArchitectureRulesTest` (every settings class is validated) | Met |
 | Secret values never reach logs or `toString` | `SensitiveDataMaskerTest`, the `toString` tests of each settings and token class | Met |
 | Loyalty member emails: only owners see full addresses and export member, ledger and redemption CSVs; managers see masked addresses on every loyalty list and page (KAN-262). A manager can still search by email, which confirms an address exists, as Square and Toast allow staff with customer access | `MemberEmailsTest`, `LoyaltyLedgerListsIT`, `LoyaltyLedgerE2eIT` | Met |
+| Customer list: managers see only who ordered at their locations, with masked email and phone; only owners see full details and export them, and each export is audited (KAN-318) | `CustomerE2eIT`, `MaskedContactTest` | Met |
 | A tier that a live reward or campaign names as its minimum can't be archived or switched off, so the gate never opens for everyone (KAN-263) | `LoyaltyTiersIT`, `LoyaltyTierE2eIT` | Met |
 | Restaurants' SMTP passwords are encrypted in the database | `TenantMailSettingsTest`, `TenantMailSettingsServiceTest` | Met |
 | A stored SMTP password is never reused for a changed host, port, TLS mode or user name, and mail-settings changes are audited | `TenantMailSettingsServiceTest` (KAN-265; no endpoint yet) | Met |
@@ -119,7 +124,7 @@ Owned by KAN-198; listed here so the checklist shows the whole picture.
 | Item | Evidence | Status |
 |---|---|---|
 | Container image (Trivy), secrets in history (Gitleaks), dependencies (Dependabot), code (SonarCloud, DeepSource) on every pull request | Required checks on `main` (`docs/operations/branch-protection.md`) | Met |
-| OWASP ZAP API scan against staging, signed in as a tenant user and an operator | KAN-198, needs staging | Open |
+| OWASP ZAP API scan against staging, signed in as a tenant user and an operator | KAN-198: `Scan staging for security problems` in `deploy.yml` (`docs/operations/security-scanning.md`); turned on once the staging operator's authenticator is set up | Open until its first clean run |
 
 ## Manual review before go-live
 
@@ -130,7 +135,8 @@ To be done and dated just before launch, by someone other than the author of the
 - Authorization on every route added in phases 3 to 10, checked against `AuthorizationMatrixIT`.
 - Tenant isolation of every table added after phase 2, including reports and exports.
 - Secret handling for Stripe, DoorDash and Google Maps keys, and webhook signature checks.
-- Uploaded files: type and content checks, and where they are stored.
+- Uploaded files: type and content checks, and where they are stored
+  ([picture storage](../operations/picture-storage.md)).
 - Queries built from text: none take user input.
 
 ## Accepted risks

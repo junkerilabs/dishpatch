@@ -13,6 +13,42 @@ work at answers 404.
 Staff may skip steps forward but never move back, never use the other fulfillment type's statuses
 and never leave a final status. Every non-final status can be cancelled.
 
+## Orders for a later time
+
+A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer wants it, and
+`kitchenAt`, that time minus the location's preparation time (KAN-301).
+
+- Its ticket is one print task planned for `kitchenAt`, whether the location prints on placement or
+  on acceptance. The rule that expires stale prints (KAN-286) counts from the planned time. A ticket
+  is skipped when its order was cancelled.
+- `GET /api/v1/orders/upcoming` lists the scheduled orders that are pending or confirmed, the one
+  wanted soonest first.
+- Moving one to `PREPARING` sends it to the kitchen early: `kitchenAt` becomes now and the ticket
+  prints.
+- `PATCH /api/v1/orders/{orderId}/requested-time` moves one to another time the location offers,
+  while it is pending or confirmed. The planned ticket moves with it, and the customer is emailed. A
+  ticket that already printed doesn't print again by itself; staff reprint it.
+- The customer gets a reminder 24 hours before when the order was placed more than 48 hours ahead.
+- The abandoned-order job treats a scheduled order like any other, except that a recovered payment
+  moves it to `CONFIRMED` instead of `PREPARING` while its `kitchenAt` is still ahead.
+
+## Accepting orders automatically
+
+Each location has an `autoAcceptOrders` setting (KAN-306), on by default and changed with the rest
+of the location's details (`PUT /api/v1/admin/locations/{locationId}`). When it is on, the system
+moves a new order from `PENDING` to `CONFIRMED` through `OrderStatuses`, as a staff accept does, so
+the history (with no user), `OrderStatusChanged`, the customer's email and printing all follow:
+
+- A cash order is accepted in the transaction that places it, after everything else in checkout
+  succeeded.
+- A card order is accepted at the end of the transaction that records its payment. A payment that
+  failed, does not match the order or arrives after a cancel accepts nothing (BR-023), and a
+  repeated report finds the order already moved.
+
+An order keeps the setting it was placed with, so a change affects new orders only. An order that
+moved first, such as one the abandoned-order job recovers straight to `PREPARING` (KAN-108), is left
+as it is. When the setting is off, orders wait for staff.
+
 ## Delivery
 
 ```mermaid
@@ -73,7 +109,7 @@ stateDiagram-v2
 | Staff and managers | Only at the locations they work at (BR-007); an order elsewhere reads as not found. |
 | Owners | Every location. |
 | Customers | Cancel their own order while it is pending or confirmed; after that the restaurant decides. |
-| System | Jobs such as the abandoned-order job (KAN-108), in their own transaction. |
+| System | Accepting orders automatically (KAN-306), and jobs such as the abandoned-order job (KAN-108), in the caller's transaction. |
 | Online orders | While the payment is pending or failed, the order can only wait or be cancelled (BR-023). |
 
 Recording a payment sets the payment status to paid; a repeat changes nothing, and a refunded
@@ -84,3 +120,14 @@ order cannot take a new payment.
 Each change needs the order's current `ETag` in `If-Match`: an older one gets 412, a missing one
 428 (ADR 0012). Two requests that read the same version cannot both win: the second to commit fails
 the version check and gets 409.
+
+## Catering orders
+
+A catering order (KAN-304) moves through the same states as any order for a later time. It is held
+to the location's catering menu, hours, notice, amounts and quantities instead of the everyday ones,
+and it is paid online in full when it is placed.
+
+`orders.catering_date` holds the date it is for, in the location's time zone. The daily limit counts
+the orders with that date that are not cancelled, while holding a lock on the location's catering
+settings, so two orders for the last place wait for each other and a cancelled order gives its place
+back by itself. An order waiting for its card payment keeps its place until it is paid or cancelled.

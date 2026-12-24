@@ -211,7 +211,11 @@ public class OrderPrinter {
   private List<Copy> orderCopies(
       PrintTask task, OrderView order, LocationProfile profile, PrintOptions options) {
     PrintableOrder document =
-        OrderDocuments.from(order, profile.timeZone(), locale(profile), new DueTime.Unknown());
+        OrderDocuments.from(
+            order,
+            profile.timeZone(),
+            locale(profile),
+            order.requestedTime().map(DueTime::at).orElse(DueTime.UNKNOWN));
     PrintableStore store = store(profile);
     List<Printer> available = printers.findAllByLocationIdAndClaimedAtIsNotNull(task.locationId());
     List<Copy> copies = new ArrayList<>();

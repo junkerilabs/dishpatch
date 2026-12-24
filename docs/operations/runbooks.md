@@ -6,8 +6,7 @@ the parts in depth rather than repeating them. No secret or credential belongs o
 any page it links to.
 
 Paths and commands assume the deploy directory on the host (`/opt/dishpatch/deploy` by default,
-`/Users/manish/dishpatch-staging/deploy` on the staging Mac Studio; see
-[environments](environments.md)) and `docker compose -f compose.yaml`, shortened below to `dc`.
+also on staging; see [environments](environments.md)) and `docker compose -f compose.yaml`, shortened below to `dc`.
 
 | Runbook | Start here when |
 |---|---|
@@ -141,7 +140,8 @@ has not been rehearsed.
    step of drift. On the host, `timedatectl` shows `System clock synchronized: yes` and
    `chronyc tracking` (or `timedatectl timesync-status`) shows an offset well under a second.
 4. **At least two operators will exist.** Each one can reset the other's authenticator through
-   the API. Add the second with the [setup command](../../README.md#first-platform-operator) and
+   the API. Invite the second as an administrator, or add them with the
+   [setup command](../../README.md#first-platform-operator) and
    `DISHPATCH_OPERATOR_SETUP_FORCE=true`. With a single operator, the only way back from a lost
    device and lost recovery codes is the break-glass command below.
 5. **Tell on-call.** V453 and V472 end every operator session when they run: each operator signs
@@ -444,9 +444,19 @@ until then.
 
 When a customer disputes a payment with their bank, the app flags the payment
 (`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
-restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows. The
-app doesn't follow the dispute after that yet (later dispute events are marked `IGNORED`), and no
-Dishpatch fee is taken on payments yet, so there is no fee to return.
+restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows.
+
+The app follows the dispute from Stripe's `charge.dispute.updated` and `charge.dispute.closed`
+events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes at
+`GET /api/v1/orders/{orderId}/disputes`, with what was returned of the fee.
+
+- **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
+  already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
+  It happens once, however often Stripe reports the close.
+- **Won:** Dishpatch keeps its fee. A closed inquiry changes nothing.
+- **The fee return failed** (for example Stripe was unreachable): the event's processing fails and
+  is tried again like any other Stripe event ([Stripe webhook failures and replays](#stripe-webhook-failures-and-replays)).
+  Don't return the fee by hand in the Dashboard as well, or the restaurant gets it twice.
 
 Managers and owners see open flags in the flagged-payments queue (`GET
 /api/v1/payments/flagged`, managers only for their own locations) and close one with `POST

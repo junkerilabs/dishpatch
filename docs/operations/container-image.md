@@ -62,7 +62,8 @@ for the app and lets it grow to 2 GB. The heap share is taken from the limit, so
 heap of about 715 MB. At most the process then holds about 1.1 GB (heap, the 192 MB metaspace cap,
 the 64 MB code cache, about 70 MB of symbols and other native memory, and the health check's JVM),
 well inside 2 GB. Checked the same way with those two settings: healthy in about 80 seconds, about
-450 MB held after 8,000 requests, a peak of about 610 MB. Staging keeps 512 MB for both.
+450 MB held after 8,000 requests, a peak of about 610 MB. Staging runs with 2 CPUs and up to
+4 GB on the owner's shared Linux server (`APP_CPUS=2`, `APP_MEMORY_LIMIT=4g`, owner's decision, Dec 23).
 
 ## Maven cache in CI
 

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.order.application;
 
 import dev.manish.dishpatch.order.OrderLookup;
+import dev.manish.dishpatch.order.OrderReferences;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.DeliveryAddress;
 import dev.manish.dishpatch.order.domain.Order;
@@ -9,16 +10,20 @@ import dev.manish.dishpatch.order.domain.OrderLine;
 import dev.manish.dishpatch.order.domain.OrderLineModifier;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository.OrderNumber;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Builds {@link OrderView}s from the order tables. */
+/** Builds {@link OrderView}s, and looks up order numbers, from the order tables. */
 @Service
-class OrderViews implements OrderLookup {
+class OrderViews implements OrderLookup, OrderReferences {
 
   private final OrderRepository orders;
 
@@ -37,6 +42,16 @@ class OrderViews implements OrderLookup {
     return orders.findById(orderId).map(OrderViews::view);
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public Map<UUID, String> numbersOf(Collection<UUID> orderIds) {
+    if (orderIds.isEmpty()) {
+      return Map.of();
+    }
+    return orders.findNumbersByIdIn(orderIds).stream()
+        .collect(Collectors.toMap(OrderNumber::id, OrderNumber::orderNumber));
+  }
+
   static OrderView view(Order order) {
     PriceBreakdown parts = order.getBreakdown();
     Optional<UUID> customerId = Optional.empty();
@@ -52,6 +67,9 @@ class OrderViews implements OrderLookup {
         order.getOrderNumber(),
         order.getStatus(),
         order.getPlacedAt(),
+        order.getRequestedTime(),
+        order.getKitchenAt(),
+        order.getCateringDate().isPresent(),
         customerId,
         guest,
         order.getDeliveryAddress().map(OrderViews::address),
@@ -71,7 +89,13 @@ class OrderViews implements OrderLookup {
         order.getSpecialInstructions().orElse(""));
   }
 
-  private static OrderView.Payment payment(Order order) {
+  /**
+   * How far the order's payment is, as other modules see it.
+   *
+   * @param order the order
+   * @return the payment
+   */
+  static OrderView.Payment payment(Order order) {
     return switch (order.getPaymentStatus()) {
       case PAID -> OrderView.Payment.PAID;
       case PARTIALLY_REFUNDED -> OrderView.Payment.PARTIALLY_REFUNDED;
@@ -94,10 +118,19 @@ class OrderViews implements OrderLookup {
         Objects.toString(address.instructions(), ""));
   }
 
-  private static OrderView.Line line(OrderLine line) {
+  /**
+   * One line as other modules and the order screens see it.
+   *
+   * @param line the line
+   * @return the line as it was when the order was placed
+   */
+  static OrderView.Line line(OrderLine line) {
     return new OrderView.Line(
+        line.getId(),
+        line.getMenuItemId(),
         line.getItemName(),
         line.getQuantity(),
+        line.getRefundedQuantity(),
         line.getUnitPrice(),
         line.getLineTotal(),
         line.getModifiers().stream().map(OrderViews::modifier).toList(),
@@ -106,6 +139,9 @@ class OrderViews implements OrderLookup {
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {
     return new OrderView.Modifier(
-        modifier.getGroupName(), modifier.getChoiceName(), modifier.getPriceDelta());
+        modifier.getModifierChoiceId(),
+        modifier.getGroupName(),
+        modifier.getChoiceName(),
+        modifier.getPriceDelta());
   }
 }

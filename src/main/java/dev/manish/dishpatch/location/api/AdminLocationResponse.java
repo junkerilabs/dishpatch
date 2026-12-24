@@ -41,6 +41,8 @@ import java.util.UUID;
  * @param acceptsPickup whether customers may collect orders
  * @param acceptsDelivery whether it delivers
  * @param acceptingOrders false while online ordering is paused
+ * @param autoAcceptOrders whether new orders are accepted without staff, card orders once paid
+ * @param cateringInquiries whether customers may send catering inquiries
  * @param closedUntil the end of an early closure, left out when there is none
  * @param settings the storefront options
  * @param termsOfService the terms in plain text, left out when there are none
@@ -75,6 +77,8 @@ public record AdminLocationResponse(
     boolean acceptsPickup,
     boolean acceptsDelivery,
     boolean acceptingOrders,
+    boolean autoAcceptOrders,
+    boolean cateringInquiries,
     Instant closedUntil,
     LocationSettings settings,
     String termsOfService,
@@ -110,6 +114,8 @@ public record AdminLocationResponse(
         rules.acceptsPickup(),
         rules.acceptsDelivery(),
         location.acceptingOrders(),
+        location.autoAcceptOrders(),
+        location.cateringInquiries(),
         location.closedUntil(),
         location.settings(),
         location.termsOfService(),

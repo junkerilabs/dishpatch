@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Your message</title>
+</head>
+<body>
+  <main>
+    <p>Hi,</p>
+    <p th:text="|${locationName} received your message and will get back to you.|">Received.</p>
+    <p th:text="|In a hurry? Call ${locationPhone}.|">In a hurry? Call us.</p>
+  </main>
+</body>
+</html>

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.payment.domain;
 
 import dev.manish.dishpatch.shared.Money;
+import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.Map;
 import java.util.Objects;
@@ -40,5 +41,16 @@ public record ReportedPayment(
         .amount()
         .movePointRight(amount.currency().getDefaultFractionDigits())
         .longValueExact();
+  }
+
+  /**
+   * An amount the provider gives in the currency's smallest unit.
+   *
+   * @param minor such as 1250, or a negative amount for money taken
+   * @param currency the currency
+   * @return such as 12.50 USD
+   */
+  public static Money fromMinorUnits(long minor, Currency currency) {
+    return new Money(BigDecimal.valueOf(minor, currency.getDefaultFractionDigits()), currency);
   }
 }

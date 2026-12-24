@@ -1,14 +1,19 @@
 package dev.manish.dishpatch.location.application;
 
 import dev.manish.dishpatch.location.domain.Announcement;
+import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.infrastructure.AnnouncementRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.media.ImageUploads;
+import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -24,6 +29,7 @@ public class Announcements {
 
   private final AnnouncementRepository announcements;
   private final LocationRepository locations;
+  private final ImageUploads uploads;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -32,16 +38,19 @@ public class Announcements {
    *
    * @param announcements the announcement table
    * @param locations the location table
+   * @param uploads deletes pictures no announcement shows any more
    * @param events publishes audit events
    * @param clock the source of the current time
    */
   public Announcements(
       AnnouncementRepository announcements,
       LocationRepository locations,
+      ImageUploads uploads,
       ApplicationEventPublisher events,
       Clock clock) {
     this.announcements = announcements;
     this.locations = locations;
+    this.uploads = uploads;
     this.events = events;
     this.clock = clock;
   }
@@ -66,8 +75,11 @@ public class Announcements {
    */
   @Transactional(readOnly = true)
   public List<Announcement> showing(UUID locationId) {
-    requireLocation(locationId);
-    return announcements.findShownAt(locationId, clock.instant());
+    ZoneId zone = requireLocation(locationId).getTimeZone();
+    Instant now = clock.instant();
+    return announcements.findShownAt(locationId, now).stream()
+        .filter(announcement -> announcement.getContent().showsAt(now, zone))
+        .toList();
   }
 
   /**
@@ -109,9 +121,40 @@ public class Announcements {
       UUID locationId, UUID id, IfMatch precondition, Announcement.Content content) {
     Announcement announcement = load(locationId, id);
     precondition.check(announcement.getVersion());
-    announcement.change(content);
+    announcement.change(content).ifPresent(uploads::scheduleDelete);
     Announcement saved = announcements.saveAndFlush(announcement);
     audit("ANNOUNCEMENT_UPDATED", id);
+    return saved;
+  }
+
+  /**
+   * Checks that a location has an announcement, before a picture for it is signed or read.
+   *
+   * @param locationId the location
+   * @param id the announcement
+   */
+  @Transactional(readOnly = true)
+  public void requireAnnouncement(UUID locationId, UUID id) {
+    load(locationId, id);
+  }
+
+  /**
+   * Shows a checked upload on an announcement.
+   *
+   * @param locationId the location
+   * @param id the announcement
+   * @param precondition the version the caller read
+   * @param image the checked upload
+   * @return the announcement after the change
+   */
+  @Transactional
+  public Announcement showUpload(
+      UUID locationId, UUID id, IfMatch precondition, StoredImage image) {
+    Announcement announcement = load(locationId, id);
+    precondition.check(announcement.getVersion());
+    announcement.showUpload(image).ifPresent(uploads::scheduleDelete);
+    Announcement saved = announcements.saveAndFlush(announcement);
+    audit("ANNOUNCEMENT_IMAGE_CHANGED", id);
     return saved;
   }
 
@@ -126,14 +169,13 @@ public class Announcements {
   public void delete(UUID locationId, UUID id, IfMatch precondition) {
     Announcement announcement = load(locationId, id);
     precondition.check(announcement.getVersion());
+    announcement.getUploadedImage().ifPresent(uploads::scheduleDelete);
     announcements.delete(announcement);
     audit("ANNOUNCEMENT_DELETED", id);
   }
 
-  private void requireLocation(UUID id) {
-    if (locations.findById(id).isEmpty()) {
-      throw noLocation(id);
-    }
+  private Location requireLocation(UUID id) {
+    return locations.findById(id).orElseThrow(() -> noLocation(id));
   }
 
   private static DomainException noLocation(UUID id) {

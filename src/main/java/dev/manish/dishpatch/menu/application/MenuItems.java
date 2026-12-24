@@ -5,11 +5,14 @@ import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.MenuItemLocationOverride;
+import dev.manish.dishpatch.menu.domain.OfferedFor;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemLocationOverrideRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.media.ImageUploads;
+import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
@@ -39,6 +42,7 @@ public class MenuItems {
   private final MenuCategoryRepository categories;
   private final MenuItemLocationOverrideRepository overrides;
   private final MenuAccess access;
+  private final ImageUploads uploads;
   private final EntityManager entities;
   private final Clock clock;
 
@@ -49,6 +53,7 @@ public class MenuItems {
    * @param categories reads the categories items belong to
    * @param overrides reads and saves locations' settings for shared items
    * @param access checks who may change what, and records each change
+   * @param uploads deletes pictures no item shows any more
    * @param entities re-reads a row once its menu is locked
    * @param clock the time archives and sold-out times are checked against
    */
@@ -57,12 +62,14 @@ public class MenuItems {
       MenuCategoryRepository categories,
       MenuItemLocationOverrideRepository overrides,
       MenuAccess access,
+      ImageUploads uploads,
       EntityManager entities,
       Clock clock) {
     this.items = items;
     this.categories = categories;
     this.overrides = overrides;
     this.access = access;
+    this.uploads = uploads;
     this.entities = entities;
     this.clock = clock;
   }
@@ -149,7 +156,35 @@ public class MenuItems {
         changes.description().orElseGet(() -> item.getDescription().orElse("")));
     changes.price().ifPresent(item::reprice);
     changes.tags().ifPresent(item::tag);
-    changes.imageUrl().ifPresent(item::showImage);
+    changes.imageUrl().flatMap(item::showImage).ifPresent(uploads::scheduleDelete);
+    return save(item);
+  }
+
+  /**
+   * Checks that the worker may change an item, before a picture for it is signed or read.
+   *
+   * @param staff the signed-in owner or manager
+   * @param itemId the item
+   */
+  @Transactional(readOnly = true)
+  public void requireEditor(StaffMember staff, UUID itemId) {
+    access.requireEditorOf(staff, item(itemId).getLocationId().orElse(null));
+  }
+
+  /**
+   * Shows a checked upload on an item.
+   *
+   * @param staff the signed-in owner or manager
+   * @param itemId the item
+   * @param precondition the version the caller last read
+   * @param image the checked upload
+   * @return the changed item
+   */
+  @Transactional
+  public MenuItem showUpload(
+      StaffMember staff, UUID itemId, IfMatch precondition, StoredImage image) {
+    MenuItem item = editable(staff, itemId, precondition);
+    item.showUpload(image).ifPresent(uploads::scheduleDelete);
     return save(item);
   }
 
@@ -180,6 +215,32 @@ public class MenuItems {
     } else {
       item.soldOutUntil(soldOutUntil);
     }
+    return save(item);
+  }
+
+  /**
+   * Chooses whether an item is for everyday orders, catering or both, and how many of it a catering
+   * order may ask for (KAN-302).
+   *
+   * @param staff the signed-in owner or manager
+   * @param itemId the item
+   * @param precondition the version the caller last read
+   * @param offeredFor the menus, or null to follow the item's category
+   * @param minQuantity the fewest in a catering order, or null for one
+   * @param maxQuantity the most in a catering order, or null for the overall limit
+   * @return the changed item
+   */
+  @Transactional
+  public MenuItem cater(
+      StaffMember staff,
+      UUID itemId,
+      IfMatch precondition,
+      OfferedFor offeredFor,
+      Integer minQuantity,
+      Integer maxQuantity) {
+    MenuItem item = editable(staff, itemId, precondition);
+    item.cater(offeredFor, minQuantity, maxQuantity);
+    access.auditCatering(staff, "menu_item", itemId);
     return save(item);
   }
 

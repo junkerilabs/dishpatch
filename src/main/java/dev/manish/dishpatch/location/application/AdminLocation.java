@@ -31,6 +31,8 @@ import java.util.UUID;
  * @param rules the numbers checkout reads
  * @param settings the storefront options
  * @param acceptingOrders false while online ordering is paused
+ * @param autoAcceptOrders false when staff accept each new order
+ * @param cateringInquiries whether customers may send catering inquiries
  * @param closedUntil the end of an early closure, or null
  * @param termsOfService the terms in plain text, or null
  * @param privacyPolicy the privacy policy in plain text, or null
@@ -54,6 +56,8 @@ public record AdminLocation(
     OrderingRules rules,
     LocationSettings settings,
     boolean acceptingOrders,
+    boolean autoAcceptOrders,
+    boolean cateringInquiries,
     Instant closedUntil,
     String termsOfService,
     String privacyPolicy,
@@ -83,6 +87,8 @@ public record AdminLocation(
         location.getOrderingRules(),
         location.getSettings(),
         location.isAcceptingOrders(),
+        location.isAutoAcceptOrders(),
+        location.isCateringInquiries(),
         location.getClosedUntil().orElse(null),
         location.getTermsOfService().orElse(null),
         location.getPrivacyPolicy().orElse(null),

@@ -9,11 +9,15 @@ public enum IdentityErrorCode implements ErrorCode {
   /** The new password is shorter than the minimum. */
   PASSWORD_TOO_SHORT(HttpStatus.BAD_REQUEST, "Password too short"),
 
-  /** Another account of the restaurant already uses the email. */
+  /** Another account of the restaurant, or another operator, already uses the email. */
   USER_ALREADY_EXISTS(HttpStatus.CONFLICT, "An account with this email exists"),
 
   /** The change would leave the restaurant with no active owner. */
   LAST_OWNER(HttpStatus.CONFLICT, "The restaurant needs an owner"),
+
+  /** Operators cannot be invited until this server knows the console page to link to (KAN-321). */
+  OPERATOR_INVITATIONS_NOT_CONFIGURED(
+      HttpStatus.SERVICE_UNAVAILABLE, "Operator invitations are not set up"),
 
   /** The person already chose a password, so there is no invitation to resend or revoke. */
   INVITATION_NOT_PENDING(HttpStatus.CONFLICT, "No pending invitation"),

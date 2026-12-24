@@ -129,7 +129,9 @@ public class SecurityConfiguration {
     "/api/v1/platform/auth/csrf",
     "/api/v1/platform/auth/login",
     "/api/v1/platform/auth/refresh",
-    "/api/v1/platform/auth/logout"
+    "/api/v1/platform/auth/logout",
+    // A new operator choosing a password with their emailed link (KAN-321), rate limited.
+    "/api/v1/platform/auth/invitation"
   };
 
   /**
@@ -147,14 +149,16 @@ public class SecurityConfiguration {
 
   private static final String PLATFORM_TENANT = "/api/v1/platform/tenants/*";
   private static final String PLATFORM_MEMBER = PLATFORM_TENANT + "/members/*";
-  private static final String PLATFORM_OPERATOR = "/api/v1/platform/operators/*";
+  private static final String PLATFORM_OPERATORS = "/api/v1/platform/operators";
+  private static final String PLATFORM_OPERATOR = PLATFORM_OPERATORS + "/*";
 
   /**
    * Platform actions that need an administrator who entered a code within {@link #STEP_UP_WINDOW}:
    * inviting an owner, changing a member's role, suspending or archiving a tenant, adding or
    * removing a custom domain, deleting a location, resetting an operator's authenticator (KAN-242),
-   * and resetting a colleague's password, disabling, enabling, unlocking them or ending their
-   * sessions (KAN-248).
+   * resetting a colleague's password, disabling, enabling, unlocking them or ending their sessions
+   * (KAN-248), adding an operator or resending their invitation (KAN-321), and exporting the
+   * activity log (KAN-163).
    */
   private static final RequestMatcher PLATFORM_STEP_UP_REQUESTS =
       anyOf(
@@ -164,6 +168,8 @@ public class SecurityConfiguration {
           PLATFORM_TENANT + "/suspend",
           PLATFORM_TENANT + "/archive",
           PLATFORM_TENANT + "/domains",
+          PLATFORM_OPERATORS,
+          PLATFORM_OPERATOR + "/invitation",
           PLATFORM_OPERATOR + "/password-reset",
           PLATFORM_OPERATOR + "/disable",
           PLATFORM_OPERATOR + "/enable",
@@ -174,7 +180,9 @@ public class SecurityConfiguration {
           HttpMethod.DELETE,
           PLATFORM_OPERATOR + "/totp",
           PLATFORM_TENANT + "/locations/*",
-          PLATFORM_TENANT + "/domains/*");
+          PLATFORM_TENANT + "/domains/*",
+          HttpMethod.GET,
+          "/api/v1/platform/audit-events/export");
 
   /**
    * Other changes to tenants, their members, locations and categories, for administrators only
@@ -192,6 +200,7 @@ public class SecurityConfiguration {
           HttpMethod.PUT,
           PLATFORM_TENANT,
           PLATFORM_TENANT + "/branding",
+          PLATFORM_TENANT + "/site-design/look",
           PLATFORM_TENANT + "/locations/*",
           PLATFORM_TENANT + "/locations/*/categories",
           "/api/v1/platform/location-categories/*",
@@ -218,10 +227,10 @@ public class SecurityConfiguration {
 
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
-   * storefront's delivery and cart checks, placing an order, a guest's order lookup, and the
-   * refresh and logout endpoints, which a browser calls with the refresh cookie instead of an
-   * access token. Every other API path needs a valid access token before its handler's own rule is
-   * even checked.
+   * storefront's delivery and cart checks, placing an order, booking a table, a guest's order
+   * lookup, and the refresh and logout endpoints, which a browser calls with the refresh cookie
+   * instead of an access token. Every other API path needs a valid access token before its
+   * handler's own rule is even checked.
    */
   private static final String[] PUBLIC_API_PATHS = {
     "/api/v1/auth/csrf",
@@ -237,6 +246,9 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/delivery-check",
     // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
     "/api/v1/locations/*/cart-check",
+    // An order's full price before it is placed (KAN-309); the handler lets in only guests and
+    // signed-in customers. Rate limited.
+    "/api/v1/locations/*/order-quotes",
     // Placing an order (KAN-193): guests order without an account; the handler lets in only
     // guests and signed-in customers, and every request is rate limited and idempotent.
     "/api/v1/locations/*/orders",
@@ -246,7 +258,14 @@ public class SecurityConfiguration {
     // A guest starting and confirming the card payment for their order by its link (KAN-229),
     // rate limited.
     "/api/v1/orders/lookup/*/payment",
-    "/api/v1/orders/lookup/*/payment/confirmation"
+    "/api/v1/orders/lookup/*/payment/confirmation",
+    // Booking a table (KAN-303) by a guest or a signed-in customer, behind Turnstile, and opening
+    // or cancelling the booking by its private link. All rate limited.
+    "/api/v1/locations/*/reservations",
+    "/api/v1/reservations/links/*",
+    "/api/v1/reservations/links/*/cancellation",
+    "/api/v1/locations/*/catering-inquiries",
+    "/api/v1/locations/*/contact-messages"
   };
 
   /**
@@ -257,12 +276,20 @@ public class SecurityConfiguration {
    */
   private static final String[] PUBLIC_API_READS = {
     "/api/v1/client-config",
+    "/api/v1/site-design",
+    // A design that is not live yet, opened by its private link (KAN-311).
+    "/api/v1/site-design/previews/*",
     "/api/v1/locations",
     "/api/v1/locations/*",
+    "/api/v1/locations/*/order-times",
+    "/api/v1/locations/*/catering",
+    "/api/v1/locations/*/catering-menu",
     "/api/v1/locations/*/announcements",
     "/api/v1/locations/*/reviews",
     "/api/v1/locations/*/menu",
     "/api/v1/locations/*/menu/items",
+    "/api/v1/locations/*/reservation-options",
+    "/api/v1/locations/*/reservation-times",
     "/api/v1/loyalty/program",
     "/api/v1/location-categories"
   };
@@ -279,18 +306,25 @@ public class SecurityConfiguration {
   };
 
   /**
-   * Placing an order: open to guests, while a signed-in caller needs a verified email (KAN-241).
+   * Placing an order or booking a table: open to guests, while a signed-in caller needs a verified
+   * email (KAN-241).
    */
-  private static final String PLACE_ORDER_PATH = "/api/v1/locations/*/orders";
+  private static final String[] GUEST_CHECKOUT_PATHS = {
+    "/api/v1/locations/*/orders", "/api/v1/locations/*/reservations"
+  };
 
-  /** Administration that creates what only an owner may: a new location. */
-  private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
+  /** Administration that only an owner may start: a new location, and publishing the website. */
+  private static final String[] OWNER_ONLY_CREATES = {
+    "/api/v1/admin/locations", "/api/v1/admin/site-design/publish"
+  };
 
   /** Administration that removes what only an owner may: archiving a location. */
   private static final String[] OWNER_ONLY_DELETES = {"/api/v1/admin/locations/*"};
 
-  /** Administration that changes what only an owner may: the business's branding. */
-  private static final String[] OWNER_ONLY_UPDATES = {"/api/v1/admin/branding"};
+  /** Administration that changes what only an owner may: the business's branding and website. */
+  private static final String[] OWNER_ONLY_UPDATES = {
+    "/api/v1/admin/branding", "/api/v1/admin/site-design/draft"
+  };
 
   /**
    * Stripe's webhooks (ADR 0012, KAN-114). Stripe proves each call with a signature over the body,
@@ -400,9 +434,9 @@ public class SecurityConfiguration {
                         requiredFactors(
                             FactorGrantedAuthority.PASSWORD_AUTHORITY,
                             AccessTokenConfiguration.TOTP_AUTHORITY)))
-                // Before the public paths, which also hold this one: a guest needs no account, but
+                // Before the public paths, which also hold these: a guest needs no account, but
                 // a signed-in caller must have verified their email (KAN-241).
-                .requestMatchers(HttpMethod.POST, PLACE_ORDER_PATH)
+                .requestMatchers(HttpMethod.POST, GUEST_CHECKOUT_PATHS)
                 .access(guestOrVerifiedEmail())
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()

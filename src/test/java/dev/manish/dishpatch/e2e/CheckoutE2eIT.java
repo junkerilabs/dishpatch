@@ -13,6 +13,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationSettings;
+import dev.manish.dishpatch.location.domain.LocationSettings.ScheduledOrders;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -54,9 +56,40 @@ import tools.jackson.databind.json.JsonMapper;
  * signed-in customer's shows in their order list, and staff, missing keys and wrong details are
  * refused. Each order pays the online fees its location's fee payer gives it (KAN-230), shown as
  * their own lines, and a guest pays by card on the restaurant's account with the token they get
- * when placing the order (KAN-229).
+ * when placing the order (KAN-229). A cash order is accepted as it is placed, unless its location
+ * leaves orders to staff (KAN-306).
  */
 class CheckoutE2eIT extends ApiE2eTest {
+
+  /** A location's editable details, as its settings page sends them, taking cash for pickup. */
+  static final Map<String, Object> LOCATION_DETAILS =
+      Map.ofEntries(
+          Map.entry("name", "Side Street"),
+          Map.entry(
+              "address",
+              Map.of(
+                  "line1", "2 Side St",
+                  "city", "New York",
+                  "region", "NY",
+                  "postalCode", "10001",
+                  "countryCode", "US")),
+          Map.entry("phone", "+12125550124"),
+          Map.entry("timeZone", "America/New_York"),
+          Map.entry("taxRate", "0.08"),
+          Map.entry("restaurantFee", "1.00"),
+          Map.entry("deliveryFee", "4.00"),
+          Map.entry("minOrderAmount", "0.00"),
+          Map.entry("preparationMinutes", 30),
+          Map.entry("lastOrderBufferMinutes", 0),
+          Map.entry("acceptsPickup", true),
+          Map.entry("acceptsDelivery", true),
+          Map.entry("acceptingOrders", true),
+          Map.entry(
+              "paymentMethods",
+              Map.of("online", true, "cashOnDelivery", false, "cashOnPickup", true)),
+          Map.entry("tips", Map.of("enabled", true, "percentages", List.of(15, 20))),
+          Map.entry("socialLinks", Map.of()),
+          Map.entry("sendOrderEmails", true));
 
   @Autowired private LocationRepository locations;
   @Autowired private MenuCategoryRepository categories;
@@ -183,6 +216,174 @@ class CheckoutE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.usesCount")
         .isEqualTo(0);
+  }
+
+  @Test
+  void aQuote_isWhatTheOrderThenCosts_forPickupAndDelivery_andSpendsNoCouponUse() {
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .post(
+            "/api/v1/coupons",
+            Map.of(
+                "code", "TAKE2",
+                "type", "FIXED_AMOUNT",
+                "amountOff", "2.00",
+                "maxUses", 1,
+                "validFrom", "2026-01-01T00:00:00Z"))
+        .expectStatus()
+        .isCreated();
+    ApiSession guest = browser(tenant);
+    Map<String, Object> pickup = new HashMap<>(guestOrder(TestData.email()));
+    pickup.put("couponCode", "TAKE2");
+    // A guest sees the price before giving their details.
+    Map<String, Object> anonymous = new HashMap<>(pickup);
+    anonymous.remove("guest");
+
+    quote(guest, anonymous);
+    JsonNode quoted = quote(guest, anonymous);
+    // 21.50 less 2.00; tax 8% of 19.50; fees 1.00 and 1.00; tip 2.40.
+    assertThat(quoted.get("currency").asString()).isEqualTo("USD");
+    assertThat(quoted.get("discount").asString()).isEqualTo("2.00");
+    assertThat(quoted.get("tax").asString()).isEqualTo("1.56");
+    assertThat(quoted.get("total").asString()).isEqualTo("25.46");
+    assertThat(quoted.has("creditCardSurcharge")).isFalse();
+    // The coupon's only use is still there for the order.
+    assertSamePrice(quoted, place(guest, "quoted-1", pickup));
+    guest
+        .post(quotesPath(), anonymous)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_NOT_VALID");
+
+    owner
+        .post(
+            "/api/v1/admin/locations/%s/delivery-zones".formatted(location),
+            Map.of(
+                "name",
+                "Downtown",
+                "kind",
+                "AREA",
+                "deliveryFee",
+                "2.50",
+                "boundary",
+                List.of(
+                    Map.of("latitude", 40.69, "longitude", -74.01),
+                    Map.of("latitude", 40.69, "longitude", -73.99),
+                    Map.of("latitude", 40.71, "longitude", -73.99),
+                    Map.of("latitude", 40.71, "longitude", -74.01))))
+        .expectStatus()
+        .isCreated();
+    Map<String, Object> delivery = new HashMap<>(guestOrder(TestData.email()));
+    delivery.put("fulfillment", "DELIVERY");
+    delivery.put(
+        "delivery",
+        Map.of(
+            "address",
+            Map.of(
+                "line1", "5 Elm St",
+                "city", "New York",
+                "region", "NY",
+                "postalCode", "10002",
+                "countryCode", "US"),
+            "latitude",
+            40.7,
+            "longitude",
+            -74.0));
+    JsonNode delivered = quote(guest, delivery);
+    assertThat(delivered.get("deliveryFee").asString()).isEqualTo("2.50");
+    assertSamePrice(delivered, place(guest, "quoted-2", delivery));
+  }
+
+  @Test
+  void quotes_areRefusedAsTheOrderWouldBe_andOnlyForGuestsAndCustomers() {
+    Map<String, Object> order = guestOrder(TestData.email());
+    Map<String, Object> cash = new HashMap<>(order);
+    cash.put("paymentMethod", "CASH_ON_PICKUP");
+    browser(tenant)
+        .post(quotesPath(), cash)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENT_METHOD_NOT_ACCEPTED");
+    Map<String, Object> unknownCode = new HashMap<>(order);
+    unknownCode.put("couponCode", "NOSUCHCODE");
+    browser(tenant)
+        .post(quotesPath(), unknownCode)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_NOT_FOUND");
+    // A code that depends on who the guest is says so at once, before they type an email.
+    Map<String, Object> firstOrderCode = new HashMap<>(order);
+    firstOrderCode.remove("guest");
+    firstOrderCode.put("couponCode", firstOrderCoupon());
+    browser(tenant)
+        .post(quotesPath(), firstOrderCode)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_SIGN_IN_REQUIRED");
+    browser(newTenant()).post(quotesPath(), order).expectStatus().isNotFound();
+    String email = newEmail();
+    saveUser(tenant, email, Role.STAFF);
+    ApiSession staff = browser(tenant);
+    staff.signIn(email, PASSWORD);
+    staff.post(quotesPath(), order).expectStatus().isForbidden();
+  }
+
+  private String firstOrderCoupon() {
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    owner
+        .post(
+            "/api/v1/coupons",
+            Map.of(
+                "code", "FIRST5",
+                "type", "FIXED_AMOUNT",
+                "amountOff", "5.00",
+                "firstOrderOnly", true,
+                "validFrom", "2026-01-01T00:00:00Z"))
+        .expectStatus()
+        .isCreated();
+    return "FIRST5";
+  }
+
+  private JsonNode quote(ApiSession session, Map<String, Object> body) {
+    return JsonMapper.shared()
+        .readTree(
+            session
+                .post(quotesPath(), body)
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody());
+  }
+
+  private String quotesPath() {
+    return "/api/v1/locations/%s/order-quotes".formatted(location);
+  }
+
+  /** Every amount of the quote is the placed order's amount of the same name. */
+  private static void assertSamePrice(JsonNode quote, ResponseSpec placed) {
+    JsonNode totals =
+        JsonMapper.shared()
+            .readTree(
+                placed.expectStatus().isCreated().expectBody().returnResult().getResponseBody())
+            .get("totals");
+    for (Map.Entry<String, JsonNode> amount : quote.properties()) {
+      assertThat(totals.get(amount.getKey())).as(amount.getKey()).isEqualTo(amount.getValue());
+    }
   }
 
   @Test
@@ -328,7 +529,7 @@ class CheckoutE2eIT extends ApiE2eTest {
     changeLocation(location ->
         location.changeSettings(
             new LocationSettings(
-                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true, null)));
     Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
     cash.put("paymentMethod", "CASH_ON_PICKUP");
 
@@ -340,6 +541,126 @@ class CheckoutE2eIT extends ApiE2eTest {
         .isEqualTo("0.00")
         .jsonPath("$.totals.total")
         .isEqualTo("26.62");
+  }
+
+  @Test
+  void aLocationThatNeverTouchedTheSetting_acceptsCashOrdersWhenTheyArePlaced() {
+    changeLocation(CheckoutE2eIT::takeCash);
+    Map<String, Object> cash = cashOrder();
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+      // The retry reads the same accepted order; it is not accepted again (KAN-306).
+      place(browser(tenant), "auto-1", cash)
+          .expectStatus()
+          .isCreated()
+          .expectHeader()
+          .valueEquals(HttpHeaders.ETAG, "\"1\"")
+          .expectBody()
+          .jsonPath("$.status")
+          .isEqualTo("CONFIRMED")
+          .jsonPath("$.history.length()")
+          .isEqualTo(2)
+          .jsonPath("$.history[-1].to")
+          .isEqualTo("CONFIRMED");
+    }
+  }
+
+  @Test
+  void aLocationThatTurnsAutoAcceptOff_leavesNewOrdersToStaff_whileAnotherAcceptsItsOwn() {
+    changeLocation(CheckoutE2eIT::takeCash);
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    UUID manual =
+        TwoTenants.as(
+            tenant,
+            () ->
+                transactions.execute(status -> {
+                  Location second = openLocation("side-street");
+                  takeCash(second);
+                  return locations.save(second).getId();
+                }));
+    setAutoAccept(owner, manual, false);
+
+    final String waiting = placedStatus(manual, "manual-1", "PENDING");
+    placedStatus(location, "auto-2", "CONFIRMED");
+
+    // Turning it on again accepts new orders only; the waiting one is still the staff's.
+    setAutoAccept(owner, manual, true);
+    placedStatus(manual, "manual-2", "CONFIRMED");
+    String order = "/api/v1/orders/%s".formatted(waiting);
+    owner.get(order).expectStatus().isOk().expectBody().jsonPath("$.status").isEqualTo("PENDING");
+    owner
+        .send(
+            HttpMethod.PATCH,
+            "%s/status".formatted(order),
+            Map.of("status", "CONFIRMED"),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "\"0\""))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("CONFIRMED");
+  }
+
+  /** Places a cash order at a location, checks the status it starts with and returns its id. */
+  private String placedStatus(UUID at, String key, String status) {
+    return JsonMapper.shared()
+        .readTree(
+            place(browser(tenant), at, key, cashOrder())
+                .expectStatus()
+                .isCreated()
+                .expectBody()
+                .jsonPath("$.status")
+                .isEqualTo(status)
+                .returnResult()
+                .getResponseBody())
+        .get("id")
+        .asString();
+  }
+
+  /** Changes the setting as the owner does: the whole location is read, edited and sent back. */
+  private static void setAutoAccept(ApiSession owner, UUID location, boolean automatic) {
+    String path = "/api/v1/admin/locations/%s".formatted(location);
+    var read =
+        owner
+            .get(path)
+            .expectStatus()
+            .isOk()
+            .expectBody()
+            .jsonPath("$.autoAcceptOrders")
+            .isEqualTo(!automatic)
+            .returnResult();
+    Map<String, Object> details = new HashMap<>(LOCATION_DETAILS);
+    details.put("autoAcceptOrders", automatic);
+    owner
+        .send(
+            HttpMethod.PUT,
+            path,
+            details,
+            headers -> headers.set(HttpHeaders.IF_MATCH, read.getResponseHeaders().getETag()))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.autoAcceptOrders")
+        .isEqualTo(automatic);
+  }
+
+  private static void takeCash(Location location) {
+    location.changeSettings(
+        new LocationSettings(
+            new LocationSettings.PaymentMethods(true, false, true),
+            null,
+            null,
+            true,
+            ScheduledOrders.OFF));
+  }
+
+  private Map<String, Object> cashOrder() {
+    Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
+    cash.put("paymentMethod", "CASH_ON_PICKUP");
+    return cash;
   }
 
   private void changeLocation(Consumer<Location> change) {
@@ -456,7 +777,7 @@ class CheckoutE2eIT extends ApiE2eTest {
     changeLocation(location ->
         location.changeSettings(
             new LocationSettings(
-                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true, null)));
     Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
     cash.put("paymentMethod", "CASH_ON_PICKUP");
     String token =
@@ -503,12 +824,21 @@ class CheckoutE2eIT extends ApiE2eTest {
   }
 
   private ResponseSpec place(ApiSession session, String key, Map<String, Object> body) {
+    return place(session, location, key, body);
+  }
+
+  private static ResponseSpec place(
+      ApiSession session, UUID at, String key, Map<String, Object> body) {
     return session.send(
-        HttpMethod.POST, path(), body, headers -> headers.set(IdempotentRequest.HEADER, key));
+        HttpMethod.POST, path(at), body, headers -> headers.set(IdempotentRequest.HEADER, key));
   }
 
   private String path() {
-    return "/api/v1/locations/%s/orders".formatted(location);
+    return path(location);
+  }
+
+  private static String path(UUID at) {
+    return "/api/v1/locations/%s/orders".formatted(at);
   }
 
   /** Two burgers and a cola for pickup, paid online, with a tip: 21.50, tax 1.72, fee 1.00. */
@@ -526,9 +856,13 @@ class CheckoutE2eIT extends ApiE2eTest {
   }
 
   private static Location openLocation() {
+    return openLocation("main-street");
+  }
+
+  private static Location openLocation(String slug) {
     Location location =
         new Location(
-            "main-street",
+            slug,
             "Main Street",
             new PostalAddress("1 Main St", null, "New York", "NY", "10001", "US"),
             "+12125550123",

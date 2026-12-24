@@ -76,6 +76,12 @@ more than `dishpatch.stripe-events.retention` ago (90 days by default), in batch
 when they arrive (KAN-260); events stored before that change keep their full payload until this
 job empties them, and production holds none.
 
+### Contact messages
+
+`contact-message-retention` runs every night at 04:00 UTC and deletes what guests wrote from the
+contact page more than `CONTACT_MESSAGE_RETENTION` ago (90 days by default), in batches of 1,000 up
+to 100,000 a night (KAN-314). The location's email copy is the restaurant's own and stays.
+
 ## Settings
 
 They are under `db-scheduler` in `application.yml`; any of them can be overridden with an
@@ -119,8 +125,9 @@ system once metrics export is set up (KAN-169), which also adds the alerts below
 Alerts to add with KAN-169:
 
 - **Failed job:** `increase(dbscheduler_task_completions_total{result="failed"}[15m]) > 0`.
+  Runbook: [background task backlog](runbooks.md#background-task-backlog).
 - **Stripe event given up on:** `increase(dishpatch_stripe_events_unknown_total{outcome="dead_letter"}[15m]) > 0`
-  (KAN-255).
+  (KAN-255). Runbook: [Stripe webhook failures and replays](runbooks.md#stripe-webhook-failures-and-replays).
 - **Overdue job:** `time() - dbscheduler_task_last_run_timestamp_seconds` above twice the task's
-  interval, per recurring task. The "due but not running" query above catches the same thing from
+  interval, per recurring task. Runbook: [background task backlog](runbooks.md#background-task-backlog). The "due but not running" query above catches the same thing from
   the database.

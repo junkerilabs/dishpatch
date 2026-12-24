@@ -8,6 +8,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
@@ -53,7 +54,7 @@ public class TenantLifecycle {
             () ->
                 new DomainException(
                     TenantErrorCode.TENANT_SLUG_TAKEN, "Slug %s is already used".formatted(slug)));
-    audit("TENANT_CREATED", saved);
+    audit("TENANT_CREATED", saved, "Name: %s; Slug: %s".formatted(saved.getName(), slug));
     return saved;
   }
 
@@ -62,11 +63,12 @@ public class TenantLifecycle {
    *
    * @param id the tenant
    * @param precondition the version the operator read
+   * @param reason why, kept with the audit entry; empty when none was given
    * @return the tenant after the change
    */
   @Transactional
-  public Tenant suspend(UUID id, IfMatch precondition) {
-    return change(id, precondition, Tenant::suspend, "TENANT_SUSPENDED");
+  public Tenant suspend(UUID id, IfMatch precondition, Optional<String> reason) {
+    return change(id, precondition, Tenant::suspend, "TENANT_SUSPENDED", reason);
   }
 
   /**
@@ -78,7 +80,7 @@ public class TenantLifecycle {
    */
   @Transactional
   public Tenant reactivate(UUID id, IfMatch precondition) {
-    return change(id, precondition, Tenant::reactivate, "TENANT_REACTIVATED");
+    return change(id, precondition, Tenant::reactivate, "TENANT_REACTIVATED", Optional.empty());
   }
 
   /**
@@ -86,11 +88,12 @@ public class TenantLifecycle {
    *
    * @param id the tenant
    * @param precondition the version the operator read
+   * @param reason why, kept with the audit entry; empty when none was given
    * @return the tenant after the change
    */
   @Transactional
-  public Tenant archive(UUID id, IfMatch precondition) {
-    return change(id, precondition, Tenant::archive, "TENANT_ARCHIVED");
+  public Tenant archive(UUID id, IfMatch precondition, Optional<String> reason) {
+    return change(id, precondition, Tenant::archive, "TENANT_ARCHIVED", reason);
   }
 
   /**
@@ -107,18 +110,29 @@ public class TenantLifecycle {
             () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No tenant %s".formatted(id)));
   }
 
-  private Tenant change(UUID id, IfMatch precondition, Consumer<Tenant> change, String action) {
+  private Tenant change(
+      UUID id,
+      IfMatch precondition,
+      Consumer<Tenant> change,
+      String action,
+      Optional<String> reason) {
     Tenant tenant = load(id);
     precondition.check(tenant.getVersion());
     change.accept(tenant);
     Tenant saved = tenants.saveAndFlush(tenant);
-    audit(action, saved);
+    audit(action, saved, reason.map("Reason: %s"::formatted).orElse(null));
     return saved;
   }
 
-  private void audit(String action, Tenant tenant) {
+  private void audit(String action, Tenant tenant, String detail) {
     events.publishEvent(
         new AuditEvent(
-            action, AuditEvent.Outcome.SUCCESS, null, "tenant", tenant.getId().toString()));
+            action,
+            AuditEvent.Outcome.SUCCESS,
+            null,
+            "tenant",
+            tenant.getId().toString(),
+            tenant.getId(),
+            detail));
   }
 }

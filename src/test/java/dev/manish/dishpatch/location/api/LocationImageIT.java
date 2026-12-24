@@ -2,6 +2,8 @@ package dev.manish.dishpatch.location.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -55,6 +57,8 @@ class LocationImageIT {
        "currency": "USD", "orderPrefix": "M-"}
       """;
 
+  private static final String PHOTO = "{\"contentType\": \"image/jpeg\", \"bytes\": 1000}";
+
   private static final String AUDIT_ACTIONS =
       """
       select action from audit_events where target_type = 'location'
@@ -84,28 +88,47 @@ class LocationImageIT {
   }
 
   @Test
-  void sign_givesParametersForTheLocationsOwnFolder() throws Exception {
-    as("MANAGER", post(admin("image-uploads")))
+  void sign_givesAnUploadIntoTheLocationsOwnFolder() throws Exception {
+    as("MANAGER", post(admin("image-uploads")).content(PHOTO))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(jsonPath("$.folder").value(folder))
-        .andExpect(jsonPath("$.allowedFormats").value("jpg,png,webp"))
-        .andExpect(jsonPath("$.signature").value(FakeImageStore.TEST_SIGNATURE));
+        .andExpect(jsonPath("$.publicId").value(startsWith("%s/".formatted(folder))))
+        .andExpect(jsonPath("$.uploadUrl").value(startsWith("https://bucket.example/")))
+        .andExpect(jsonPath("$.contentType").value("image/jpeg"))
+        .andExpect(jsonPath("$.expiresAt").value("2026-12-24T12:10:00.000Z"));
+  }
+
+  @Test
+  void sign_typeOrSizeNotAllowed_isRefusedWithTheLimits() throws Exception {
+    for (String file :
+        List.of(
+            "{\"contentType\": \"image/heic\", \"bytes\": 1000}",
+            "{\"contentType\": \"image/png\", \"bytes\": 10485761}")) {
+      as("MANAGER", post(admin("image-uploads")).content(file))
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("INVALID_IMAGE"))
+          .andExpect(
+              jsonPath("$.detail")
+                  .value(
+                      "Send a JPEG, PNG or WebP picture of at most 10 MB and 10000 pixels on each"
+                          + " side"));
+    }
+    as("MANAGER", post(admin("image-uploads")).content("{\"contentType\": \"image/png\"}"))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
   void attach_showsThePhotoAndReplacingItDeletesTheOldOne() throws Exception {
-    store.upload(image("first"), "png", 1000, 800, 600);
-    store.upload(image("second"), "webp", 2000, 1200, 900);
+    store.upload(image("first"), "image/png", 1000, 800, 600);
+    store.upload(image("second"), "image/webp", 2000, 1200, 900);
 
     as("MANAGER", attach(image("first")))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
-        .andExpect(
-            jsonPath("$.imageUrl")
-                .value("https://res.cloudinary.example/%s.png".formatted(image("first"))));
+        .andExpect(jsonPath("$.imageUrl").value(FakeImageStore.urlOf(image("first"))));
     mvc.perform(get("/api/v1/locations/{id}", location).header("X-Tenant", tenant.getSlug()))
-        .andExpect(jsonPath("$.imageUrl").value(endsWith("/first.png")));
+        .andExpect(jsonPath("$.imageUrl").value(endsWith("/first")));
 
     as("MANAGER", attach(image("second"))).andExpect(status().isOk());
 
@@ -116,7 +139,7 @@ class LocationImageIT {
 
   @Test
   void remove_clearsThePhotoAndDeletesIt() throws Exception {
-    store.upload(image("only"), "jpg", 1000, 100, 100);
+    store.upload(image("only"), "image/jpeg", 1000, 100, 100);
     as("MANAGER", attach(image("only"))).andExpect(status().isOk());
 
     as("MANAGER", delete(admin("image")))
@@ -131,7 +154,7 @@ class LocationImageIT {
   @Test
   void attach_uploadFromAnotherFolder_isNotFound() throws Exception {
     String elsewhere = "dishpatch/%s/locations/%s/x".formatted(UUID.randomUUID(), location);
-    store.upload(elsewhere, "png", 1000, 100, 100);
+    store.upload(elsewhere, "image/png", 1000, 100, 100);
 
     for (String publicId : List.of(elsewhere, image("missing"), image("../other/x"))) {
       as("MANAGER", attach(publicId))
@@ -142,9 +165,9 @@ class LocationImageIT {
 
   @Test
   void attach_tooLargeOrWrongFormat_isRefusedAndDeleted() throws Exception {
-    store.upload(image("huge"), "png", 6L * 1024 * 1024, 100, 100);
-    store.upload(image("wide"), "png", 1000, 6001, 100);
-    store.upload(image("vector"), "svg", 1000, 100, 100);
+    store.upload(image("huge"), "image/png", 11L * 1024 * 1024, 100, 100);
+    store.upload(image("wide"), "image/png", 1000, 10_001, 100);
+    store.upload(image("vector"), "image/svg+xml", 1000, 100, 100);
 
     for (String name : List.of("huge", "wide", "vector")) {
       as("MANAGER", attach(image(name)))
@@ -163,19 +186,25 @@ class LocationImageIT {
 
   @Test
   void unknownLocation_isNotFound() throws Exception {
-    as("OWNER", post("/api/v1/admin/locations/%s/image-uploads".formatted(UUID.randomUUID())))
+    as(
+            "OWNER",
+            post("/api/v1/admin/locations/%s/image-uploads".formatted(UUID.randomUUID()))
+                .content(PHOTO))
         .andExpect(status().isNotFound());
   }
 
   @Test
   void managerOfAnotherLocation_isRefusedThisLocationsPhoto() throws Exception {
-    store.upload(image("first"), "png", 1000, 800, 600);
+    store.upload(image("first"), "image/png", 1000, 800, 600);
     JdbcClient jdbc = JdbcClient.create(dataSource);
     UUID elsewhere =
         TestStaff.assignedTo(jdbc, tenant.getId(), TestLocations.insert(jdbc, tenant.getId()));
 
     for (MockHttpServletRequestBuilder request :
-        List.of(post(admin("image-uploads")), attach(image("first")), delete(admin("image")))) {
+        List.of(
+            post(admin("image-uploads")).content(PHOTO),
+            attach(image("first")),
+            delete(admin("image")))) {
       as("MANAGER", elsewhere, request)
           .andExpect(status().isForbidden())
           .andExpect(matchesContract())
@@ -183,10 +212,6 @@ class LocationImageIT {
     }
     verify(uploads, never()).scheduleDelete(image("first"));
     as("OWNER", attach(image("first"))).andExpect(status().isOk());
-  }
-
-  private static org.hamcrest.Matcher<String> endsWith(String suffix) {
-    return org.hamcrest.Matchers.endsWith(suffix);
   }
 
   private MockHttpServletRequestBuilder attach(String publicId) {

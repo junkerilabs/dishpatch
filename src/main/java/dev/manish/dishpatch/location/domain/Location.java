@@ -84,6 +84,12 @@ public class Location extends TenantOwnedEntity {
   @Column(nullable = false)
   private boolean acceptingOrders;
 
+  @Column(nullable = false)
+  private boolean autoAcceptOrders;
+
+  @Column(nullable = false)
+  private boolean cateringInquiries;
+
   private Instant closedUntil;
 
   @JdbcTypeCode(SqlTypes.JSON)
@@ -156,6 +162,7 @@ public class Location extends TenantOwnedEntity {
     this.rules = OrderingRules.defaults();
     this.settings = LocationSettings.defaults();
     this.acceptingOrders = true;
+    this.autoAcceptOrders = true;
     this.feePayer = FeePayer.CUSTOMER_PLATFORM_FEE;
   }
 
@@ -209,6 +216,25 @@ public class Location extends TenantOwnedEntity {
    */
   public void acceptOrders(boolean accepting) {
     this.acceptingOrders = accepting;
+  }
+
+  /**
+   * Turns automatic acceptance on or off, for orders placed from now on (KAN-306). Each order keeps
+   * the choice it was placed with.
+   *
+   * @param automatic false to leave new orders waiting for staff
+   */
+  public void acceptOrdersAutomatically(boolean automatic) {
+    this.autoAcceptOrders = automatic;
+  }
+
+  /**
+   * Turns catering inquiries on or off (KAN-300).
+   *
+   * @param taken whether customers may send them
+   */
+  public void takeCateringInquiries(boolean taken) {
+    this.cateringInquiries = taken;
   }
 
   /**
@@ -386,6 +412,25 @@ public class Location extends TenantOwnedEntity {
    */
   public boolean isAcceptingOrders() {
     return acceptingOrders;
+  }
+
+  /**
+   * Whether new orders are accepted without staff: a card order once it is paid, any other when it
+   * is placed.
+   *
+   * @return false when staff accept each order
+   */
+  public boolean isAutoAcceptOrders() {
+    return autoAcceptOrders;
+  }
+
+  /**
+   * Whether customers may send catering inquiries.
+   *
+   * @return false until the location turns them on
+   */
+  public boolean isCateringInquiries() {
+    return cateringInquiries;
   }
 
   /**

@@ -26,6 +26,7 @@ import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * A placed order: who ordered, how it is fulfilled and paid, its money parts and its lines as they
@@ -48,6 +50,9 @@ import java.util.UUID;
 @Entity(name = "CustomerOrder")
 @Table(name = "orders")
 public class Order extends TenantOwnedEntity {
+
+  /** How many orders' lines, or lines' modifiers, one query reads for a page (KAN-315). */
+  static final int LINES_BATCH = 100;
 
   @Column(nullable = false)
   private UUID locationId;
@@ -155,8 +160,17 @@ public class Order extends TenantOwnedEntity {
 
   @Embedded private DeliveryAddress deliveryAddress;
 
+  @Column(nullable = false, updatable = false)
+  private boolean autoAccept;
+
   @Column(nullable = false)
   private Instant placedAt;
+
+  private Instant requestedTime;
+
+  private Instant kitchenAt;
+
+  private LocalDate cateringDate;
 
   @Column(nullable = false)
   private int sweepAttempts;
@@ -165,6 +179,7 @@ public class Order extends TenantOwnedEntity {
 
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
   @OrderBy("lineNumber")
+  @BatchSize(size = LINES_BATCH)
   private List<OrderLine> lines = new ArrayList<>();
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
@@ -222,7 +237,11 @@ public class Order extends TenantOwnedEntity {
         });
     this.specialInstructions =
         order.specialInstructions().isBlank() ? null : order.specialInstructions();
+    this.autoAccept = order.autoAccept();
     this.placedAt = order.placedAt();
+    this.requestedTime = order.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
+    this.kitchenAt = order.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
+    this.cateringDate = order.schedule().flatMap(NewOrder.Schedule::cateringDate).orElse(null);
   }
 
   /**
@@ -494,6 +513,24 @@ public class Order extends TenantOwnedEntity {
   }
 
   /**
+   * The later time the customer asked for (KAN-298).
+   *
+   * @return the time, or empty for an order for as soon as possible
+   */
+  public Optional<Instant> getRequestedTime() {
+    return Optional.ofNullable(requestedTime);
+  }
+
+  /**
+   * When the kitchen starts an order for a later time (KAN-301).
+   *
+   * @return the time, or empty for an order for as soon as possible
+   */
+  public Optional<Instant> getKitchenAt() {
+    return Optional.ofNullable(kitchenAt);
+  }
+
+  /**
    * How many times the abandoned-order sweep left this order for staff or a later check (KAN-258).
    *
    * @return the count
@@ -587,6 +624,69 @@ public class Order extends TenantOwnedEntity {
     OrderStatus from = status;
     status = to;
     return from;
+  }
+
+  /**
+   * Notes that the kitchen started the order, which may be earlier than planned (KAN-301).
+   *
+   * @param now when it started
+   */
+  public void startInKitchen(Instant now) {
+    if (kitchenAt != null && now.isBefore(kitchenAt)) {
+      kitchenAt = now;
+    }
+  }
+
+  /**
+   * Moves an order for a later time to another time (KAN-301). The caller checks that the location
+   * offers it.
+   *
+   * @param schedule the new time
+   * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_SCHEDULED} for an order for as
+   *     soon as possible, {@link OrderErrorCode#ORDER_RESCHEDULE_TOO_LATE} once the kitchen started
+   *     it or it was cancelled, or {@link OrderErrorCode#ORDER_NOT_PAID} while an online order
+   *     waits for its payment (BR-023)
+   */
+  public void reschedule(NewOrder.Schedule schedule) {
+    if (requestedTime == null) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_SCHEDULED, "The order is for as soon as possible");
+    }
+    if (status != OrderStatus.PENDING && status != OrderStatus.CONFIRMED) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_RESCHEDULE_TOO_LATE,
+          "The order is already %s".formatted(describe(status)));
+    }
+    if (awaitsOnlinePayment()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_NOT_PAID,
+          "This online order can only wait for its payment or be cancelled");
+    }
+    requestedTime = schedule.requestedTime();
+    kitchenAt = schedule.kitchenAt();
+    cateringDate = schedule.cateringDate().orElse(null);
+  }
+
+  /**
+   * The date a catering order is for at its location (KAN-304), which the daily limit counts by.
+   *
+   * @return the date, or empty for an everyday order
+   */
+  public Optional<LocalDate> getCateringDate() {
+    return Optional.ofNullable(cateringDate);
+  }
+
+  /**
+   * Whether the order is to be accepted now without staff (KAN-306): its location accepted orders
+   * automatically when it was placed, nothing moved it since, and a card order's payment arrived
+   * (BR-023).
+   *
+   * @return true when the system accepts it
+   */
+  public boolean isDueForAutoAccept() {
+    return autoAccept
+        && status == OrderStatus.PENDING
+        && (paymentMethod != PaymentMethod.ONLINE || paymentStatus == PaymentStatus.PAID);
   }
 
   /**

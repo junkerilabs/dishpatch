@@ -7,9 +7,11 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.cart.Cart;
@@ -30,6 +32,7 @@ import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
+import dev.manish.dishpatch.order.application.CheckoutPricing.OrderQuote;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
@@ -54,6 +57,7 @@ import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
@@ -66,7 +70,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 
 /** Checkout's steps in order, against stubbed collaborators and the real calculator (KAN-193). */
@@ -93,24 +99,25 @@ class CheckoutTest {
   private final CouponUsage couponUsage = mock();
   private final OrderNumbers numbers = mock();
   private final OrderPlacement placement = mock();
+  private final OrderStatuses statuses = mock();
   private final OrderRepository orders = mock();
   private final OrderQueries queries = mock();
   private final IdempotentRequests idempotentRequests = mock();
+  private final CateringDays cateringDays = mock();
   private final LoyaltyQuotes loyaltyQuotes = mock();
   private final LoyaltyOrders loyalty = mock();
+  private final CheckoutPricing pricing =
+      new CheckoutPricing(
+          carts, locations, profiles, fees, coupons, new OrderPricing(), loyaltyQuotes, orders);
   private final Checkout checkout =
       new Checkout(
-          carts,
-          locations,
-          profiles,
-          fees,
-          coupons,
+          pricing,
           couponUsage,
-          new OrderPricing(),
-          loyaltyQuotes,
           loyalty,
+          cateringDays,
           numbers,
           placement,
+          statuses,
           orders,
           queries,
           idempotentRequests,
@@ -130,7 +137,8 @@ class CheckoutTest {
             LoyaltyOrders.Placed.none(
                 call.<LoyaltyOrders.OrderLoyalty>getArgument(0).subtotalAfterCoupon()));
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false));
+        .thenReturn(
+            new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false, true));
     when(profiles.find(LOCATION))
         .thenReturn(
             Optional.of(
@@ -194,9 +202,69 @@ class CheckoutTest {
   }
 
   @Test
+  void laterTime_isWrittenOnTheOrder() {
+    Instant later = NOW.plusSeconds(86_400);
+    PlaceOrder soon = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null);
+    Cart cart = soon.cart();
+
+    checkout.place(
+        new PlaceOrder(
+            new Cart(LOCATION, Fulfillment.PICKUP, null, cart.lines(), later, false),
+            soon.paymentMethod(),
+            soon.tip(),
+            soon.couponCode(),
+            soon.specialInstructions(),
+            soon.deliveryInstructions(),
+            soon.rewardId(),
+            soon.redeemPoints()),
+        GUEST,
+        "k-later");
+
+    assertThat(written().schedule())
+        .contains(new NewOrder.Schedule(later, later.minusSeconds(1200), Optional.empty()));
+  }
+
+  @Test
+  void cateringOrder_takesPlaceOnItsDate_andOnlyOnlinePayment() {
+    Cart cart = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null).cart();
+    Instant wanted = NOW.plusSeconds(259_200);
+    LocalDate date = LocalDate.of(2027, 1, 6);
+    Cart catering = new Cart(LOCATION, Fulfillment.PICKUP, null, cart.lines(), wanted, true);
+    CheckedCart everyday = checked(cart);
+    doReturn(
+            new CheckedCart(
+                LOCATION,
+                Fulfillment.PICKUP,
+                everyday.lines(),
+                everyday.subtotal(),
+                everyday.deliveryFee(),
+                null,
+                wanted.minusSeconds(7200),
+                date))
+        .when(carts)
+        .check(catering);
+
+    checkout.place(catering(catering, PaymentMethod.ONLINE), GUEST, "k-catering");
+
+    verify(cateringDays).requirePlace(LOCATION, date);
+    assertThat(written().schedule())
+        .contains(new NewOrder.Schedule(wanted, wanted.minusSeconds(7200), Optional.of(date)));
+    assertCode(
+        () ->
+            checkout.place(
+                catering(catering, PaymentMethod.CASH_ON_PICKUP), GUEST, "k-catering-cash"),
+        OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED);
+  }
+
+  private static PlaceOrder catering(Cart cart, PaymentMethod method) {
+    return new PlaceOrder(cart, method, BigDecimal.ZERO, Optional.empty(), "", null, null, 0);
+  }
+
+  @Test
   void customerDelivery_withCoupon_reservesItForTheOrder_asFirstOrder() {
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, false, true));
+        .thenReturn(
+            new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, false, true, true));
     UUID coupon = UUID.randomUUID();
     when(coupons.check(any())).thenReturn(new CouponQuote(coupon, "SAVE2", usd("2.00")));
     when(orders.existsByCustomerId(CUSTOMER)).thenReturn(false);
@@ -299,6 +367,28 @@ class CheckoutTest {
   }
 
   @Test
+  void order_keepsTheLocationsAutoAcceptChoice_andIsAcceptedOnceEverythingElseSucceeded() {
+    checkout.place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k20");
+
+    assertThat(written().autoAccept()).isTrue();
+    InOrder steps = inOrder(placement, loyalty, statuses);
+    steps.verify(placement).place(any());
+    steps.verify(loyalty).place(any());
+    steps.verify(statuses).acceptAutomatically(ORDER);
+  }
+
+  @Test
+  void order_whereStaffAcceptOrders_isWrittenWithoutAutoAccept() {
+    when(locations.charges(LOCATION))
+        .thenReturn(
+            new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false, false));
+
+    checkout.place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k21");
+
+    assertThat(written().autoAccept()).isFalse();
+  }
+
+  @Test
   void pointsThatChangeBeforeTheyAreSpent_placeNoOrder() {
     when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
     doReturn(new LoyaltyOrders.Placed(usd("2.50"), 50, null, new LoyaltyQuotes.Earn(0, List.of())))
@@ -315,6 +405,65 @@ class CheckoutTest {
     assertThatThrownBy(() ->
             new PlaceOrder(pickupCart(), PaymentMethod.ONLINE, null, null, null, null, null, -1))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void quote_isThePriceTheOrderIsWrittenWith_andUsesNothingUp() {
+    when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
+    when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
+
+    OrderQuote quote = pricing.quote(withPoints(100, "SAVE2"), Optional.of(CUSTOMER));
+
+    verifyNoInteractions(couponUsage, loyalty, numbers, placement);
+    // 20.00 less 7.00, tax 1.04, restaurant fee 1.00 and the 1.00 service fee.
+    assertThat(quote.breakdown().discount()).isEqualTo(usd("7.00"));
+    assertThat(quote.serviceFee()).isEqualTo(usd("1.00"));
+    assertThat(quote.total()).isEqualTo(usd("16.04"));
+    assertThat(quote.creditCardSurcharge()).isEmpty();
+    doReturn(new LoyaltyOrders.Placed(usd("5.00"), 100, null, new LoyaltyQuotes.Earn(0, List.of())))
+        .when(loyalty)
+        .place(any());
+    checkout.place(withPoints(100, "SAVE2"), new OrderCustomer.SignedIn(CUSTOMER), "k30");
+    assertThat(written().breakdown()).isEqualTo(quote.breakdown());
+    assertThat(written().fees().charge()).isEqualTo(quote.total());
+  }
+
+  @Test
+  void quote_saysWhatCreditAdds_onTheFoodAfterDiscounts_andNothingForCash() {
+    when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
+    when(fees.creditCardSurchargeRate(LOCATION)).thenReturn(Optional.of(new BigDecimal("0.029")));
+
+    OrderQuote online =
+        pricing.quote(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"), Optional.empty());
+    OrderQuote cash =
+        pricing.quote(
+            order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, "SAVE2"), Optional.empty());
+
+    // 2.9% of 18.00, rounded half up.
+    assertThat(online.creditCardSurcharge())
+        .hasValueSatisfying(surcharge -> {
+          assertThat(surcharge.amount()).isEqualTo(usd("0.52"));
+          assertThat(surcharge.rate()).isEqualByComparingTo("0.029");
+        });
+    assertThat(online.total()).isEqualTo(online.breakdown().total().plus(online.serviceFee()));
+    assertThat(cash.creditCardSurcharge()).isEmpty();
+    assertThat(cash.serviceFee()).isEqualTo(usd("0.00"));
+  }
+
+  @ParameterizedTest
+  @EnumSource(LoyaltyQuotes.Unavailable.class)
+  void quote_withLoyaltyThatCannotBeUsed_isRefusedWithTheOrdersCode(LoyaltyQuotes.Unavailable why) {
+    when(loyaltyQuotes.quote(any()))
+        .thenReturn(
+            new LoyaltyQuotes.Quote(
+                true,
+                null,
+                List.of(),
+                null,
+                new LoyaltyQuotes.Selection(null, 100, usd("0.00"), why),
+                new LoyaltyQuotes.Earn(0, List.of())));
+
+    assertCode(() -> pricing.quote(withPoints(100, null), Optional.of(CUSTOMER)), why.errorCode());
   }
 
   private static LoyaltyQuotes.Quote quoteTakingOff(Money discount) {
@@ -370,7 +519,7 @@ class CheckoutTest {
   @Test
   void onlinePayment_isRefused_whereTheLocationTakesOnlyCash() {
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", false, true, true));
+        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", false, true, true, true));
 
     assertCode(
         () -> checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, "k5"),
@@ -385,17 +534,19 @@ class CheckoutTest {
   @Test
   void delivery_withoutStreetAddress_isRefused() {
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", true, true, true));
+        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", true, true, true, true));
     PlaceOrder pointOnly =
         new PlaceOrder(
             new Cart(
                 LOCATION,
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(null, 40.7, -74.0),
-                List.of(new Cart.Line(ITEM, 2, List.of(), ""))),
+                List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+                null,
+                false),
             PaymentMethod.ONLINE,
             BigDecimal.ZERO,
-            Optional.empty(),
+            Optional.of("SAVE2"),
             "",
             null,
             null,
@@ -403,6 +554,9 @@ class CheckoutTest {
 
     assertCode(
         () -> checkout.place(pointOnly, GUEST, "k7"), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+    assertCode(
+        () -> pricing.quote(pointOnly, Optional.empty()), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+    verify(coupons, never()).check(any());
   }
 
   @Test
@@ -450,7 +604,9 @@ class CheckoutTest {
                 LOCATION,
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(ADDRESS, null, null),
-                List.of(new Cart.Line(ITEM, 2, List.of(), "")));
+                List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+                null,
+                false);
     return new PlaceOrder(
         cart,
         method,
@@ -480,7 +636,12 @@ class CheckoutTest {
 
   private static Cart pickupCart() {
     return new Cart(
-        LOCATION, Fulfillment.PICKUP, null, List.of(new Cart.Line(ITEM, 2, List.of(), "")));
+        LOCATION,
+        Fulfillment.PICKUP,
+        null,
+        List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+        null,
+        false);
   }
 
   private static CheckedCart checked(Cart cart) {
@@ -500,7 +661,9 @@ class CheckoutTest {
         List.of(line),
         usd("20.00"),
         delivery ? usd("4.00") : usd("0.00"),
-        delivery ? UUID.randomUUID() : null);
+        delivery ? UUID.randomUUID() : null,
+        cart.requestedTime() == null ? null : cart.requestedTime().minusSeconds(1200),
+        null);
   }
 
   /** Option 2 at $1.00 on a card order, as the location's fees would answer; none for cash. */
