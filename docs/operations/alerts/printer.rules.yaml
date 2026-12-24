@@ -1,0 +1,33 @@
+# Printer alert rules (KAN-169), kept apart so they can be imported paused while printer work is
+# paused (docs/operations/metrics.md, "Setting up Grafana Cloud"). Same format and metric naming
+# as dishpatch.rules.yaml.
+groups:
+  - name: dishpatch-printer
+    interval: 1m
+    rules:
+      - alert: DishpatchPrinterBrokerDisconnected
+        # The application lost its subscription to the printer broker, so it hears no printer
+        # replies or heartbeats.
+        expr: max by (environment) (dishpatch_printer_broker_subscribed{job="dishpatch"}) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The application is not subscribed to the printer broker in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#printer-or-broker-outage
+
+      - alert: DishpatchPrintJobsFailing
+        # Tickets that never printed: the printer did not answer in time, never received the job,
+        # or the job expired.
+        # Each outcome's counter is created at its first job, already at 1, which increase()
+        # cannot see, so a series that is new in the last 15 minutes adds its whole value.
+        expr: >-
+          sum by (environment) (
+            (increase(dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"}[15m]) + (dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"} unless dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"} offset 15m))
+            or increase(dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"}[15m])
+          ) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} print jobs failed in 15 minutes in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#printer-or-broker-outage

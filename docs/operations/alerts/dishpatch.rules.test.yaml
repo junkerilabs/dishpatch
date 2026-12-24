@@ -1,0 +1,186 @@
+# promtool unit tests for dishpatch.rules.yaml and printer.rules.yaml (KAN-169), run by
+# scripts/check-alert-rules.sh. Series are one sample a minute, as the application pushes them.
+rule_files:
+  - dishpatch.rules.yaml
+  - printer.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A healthy application: requests succeed quickly, tasks run, nothing is flagged. No alert.
+  - interval: 1m
+    input_series:
+      - series: 'process_uptime_milliseconds{job="dishpatch", environment="production"}'
+        values: '60000+60000x60'
+      - series: 'http_server_requests_milliseconds{job="dishpatch", environment="production", uri="/api/v1/locations/{locationId}/menu", outcome="SUCCESS"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:60 sum:1200 offset:5 buckets:[60]}}x60'
+      - series: 'hikaricp_connections_timeout_total{job="dishpatch", environment="production"}'
+        values: '0x60'
+      - series: 'dbscheduler_task_completions_total{job="dishpatch", environment="production", task="abandoned-orders", result="ok"}'
+        values: '0+0.2x60'
+      - series: 'dbscheduler_task_completions_total{job="dishpatch", environment="production", task="abandoned-orders", result="failed"}'
+        values: '0x60'
+      - series: 'dishpatch_printer_broker_subscribed{job="dishpatch", environment="production"}'
+        values: '1x60'
+    alert_rule_test:
+      - {eval_time: 45m, alertname: DishpatchMetricsStopped, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchHighErrorRate, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchSlowRequests, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchSlowMenu, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchDatabasePoolExhausted, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchBackgroundTasksFailing, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchBackgroundTasksStalled, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchPaymentFlagged, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchStripeEventDeadLetter, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchPrinterBrokerDisconnected, exp_alerts: []}
+      - {eval_time: 45m, alertname: DishpatchPrintJobsFailing, exp_alerts: []}
+
+  # Metrics stop arriving at minute 30.
+  - interval: 1m
+    input_series:
+      - series: 'process_uptime_milliseconds{job="dishpatch", environment="staging"}'
+        values: '60000+60000x30 _x30'
+    alert_rule_test:
+      - {eval_time: 32m, alertname: DishpatchMetricsStopped, exp_alerts: []}
+      - eval_time: 45m
+        alertname: DishpatchMetricsStopped
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: staging}
+            exp_annotations:
+              summary: "No metrics from dishpatch in staging for 5 minutes"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+  # One request in eight fails with a server error, and every request takes 1 to 2 seconds.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds{job="dishpatch", environment="production", uri="/api/v1/orders", outcome="SUCCESS"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:70 sum:105000 offset:11 buckets:[70]}}x40'
+      - series: 'http_server_requests_milliseconds{job="dishpatch", environment="production", uri="/api/v1/orders", outcome="SERVER_ERROR"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:10 sum:15000 offset:11 buckets:[10]}}x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DishpatchHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: production}
+            exp_annotations:
+              summary: "12.5% of requests failed with a server error in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+      - eval_time: 30m
+        alertname: DishpatchSlowRequests
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: production}
+            exp_annotations:
+              summary: "p95 latency is 1.978k ms in production, over the 1 s budget"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+  # The menu takes 512 ms to 1 second.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds{job="dishpatch", environment="staging", uri="/api/v1/locations/{locationId}/menu", outcome="SUCCESS"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:60 sum:45000 offset:10 buckets:[60]}}x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DishpatchSlowMenu
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: staging}
+            exp_annotations:
+              summary: "Menu p95 is 989.1 ms in staging, over the 300 ms budget"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+  # A request gives up waiting for a database connection, and an email task fails.
+  - interval: 1m
+    input_series:
+      - series: 'hikaricp_connections_timeout_total{job="dishpatch", environment="production"}'
+        values: '0x10 1x10'
+      - series: 'dbscheduler_task_completions_total{job="dishpatch", environment="production", task="notification-order-status", result="failed"}'
+        values: '0x10 1x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DishpatchDatabasePoolExhausted
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: production}
+            exp_annotations:
+              summary: "Requests timed out waiting for a database connection in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+      - eval_time: 12m
+        alertname: DishpatchBackgroundTasksFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: production, task: notification-order-status}
+            exp_annotations:
+              summary: "Background task notification-order-status failed in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#background-task-backlog
+
+  # The abandoned-order sweep stops completing at minute 10 while the application stays up.
+  - interval: 1m
+    input_series:
+      - series: 'process_uptime_milliseconds{job="dishpatch", environment="production"}'
+        values: '60000+60000x60'
+      - series: 'dbscheduler_task_completions_total{job="dishpatch", environment="production", task="abandoned-orders", result="ok"}'
+        values: '0+0.2x10 2x50'
+    alert_rule_test:
+      - {eval_time: 25m, alertname: DishpatchBackgroundTasksStalled, exp_alerts: []}
+      - eval_time: 40m
+        alertname: DishpatchBackgroundTasksStalled
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: production}
+            exp_annotations:
+              summary: "Background tasks have stopped running in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#background-task-backlog
+
+  # Counters created at their first event, already at 1 (flagged payment, dead-letter Stripe event,
+  # failed print jobs), and the broker subscription lost.
+  - interval: 1m
+    input_series:
+      - series: 'dishpatch_payments_flagged_total{job="dishpatch", environment="production", outcome="flagged"}'
+        values: '_x20 1x20'
+      - series: 'dishpatch_stripe_events_unknown_total{job="dishpatch", environment="production", outcome="dead_letter"}'
+        values: '_x20 1x20'
+      - series: 'dishpatch_printing_jobs_total{job="dishpatch", environment="production", outcome="timed_out"}'
+        values: '_x20 3x20'
+      - series: 'dishpatch_printer_broker_subscribed{job="dishpatch", environment="production"}'
+        values: '1x10 0x30'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: DishpatchPaymentFlagged
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: production}
+            exp_annotations:
+              summary: "A payment was flagged for staff in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
+      - eval_time: 22m
+        alertname: DishpatchStripeEventDeadLetter
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: production}
+            exp_annotations:
+              summary: "A Stripe event could not be matched and its retries ran out in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
+      - eval_time: 22m
+        alertname: DishpatchPrintJobsFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: production}
+            exp_annotations:
+              summary: "3 print jobs failed in 15 minutes in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#printer-or-broker-outage
+      - eval_time: 20m
+        alertname: DishpatchPrinterBrokerDisconnected
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: production}
+            exp_annotations:
+              summary: "The application is not subscribed to the printer broker in production"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#printer-or-broker-outage
+      - {eval_time: 40m, alertname: DishpatchPaymentFlagged, exp_alerts: []}
+
+  # Print jobs failing on a counter that already existed.
+  - interval: 1m
+    input_series:
+      - series: 'dishpatch_printing_jobs_total{job="dishpatch", environment="staging", outcome="not_received"}'
+        values: '1x20 2 3 4 5x20'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: DishpatchPrintJobsFailing, exp_alerts: []}
+      - eval_time: 25m
+        alertname: DishpatchPrintJobsFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: staging}
+            exp_annotations:
+              summary: "4 print jobs failed in 15 minutes in staging"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#printer-or-broker-outage
