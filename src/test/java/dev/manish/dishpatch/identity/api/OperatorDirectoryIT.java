@@ -69,6 +69,8 @@ class OperatorDirectoryIT {
   void list_showsWhoHasAnAuthenticatorAndWhoIsSignedIn() throws Exception {
     signIn(colleague);
 
+    createdYesterday(admin);
+
     read(admin, "?sort=createdAt,desc")
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.page.totalElements").value(2))
@@ -165,6 +167,16 @@ class OperatorDirectoryIT {
     return mvc.perform(
         MockMvcRequestBuilders.get(OPERATORS + path)
             .header("Authorization", "Bearer %s".formatted(token(caller))));
+  }
+
+  /** Sets the two operators' creation times apart, so their order is certain. */
+  private void createdYesterday(Operator operator) {
+    schemaOwner
+        .jdbc()
+        .sql("update platform_operators set created_at = :at where id = :id")
+        .param("at", OffsetDateTime.now(ZoneOffset.UTC).minusDays(1))
+        .param("id", operator.getId())
+        .update();
   }
 
   private void lock(Operator operator, Duration fromNow) {

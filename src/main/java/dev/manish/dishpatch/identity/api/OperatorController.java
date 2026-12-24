@@ -121,7 +121,7 @@ public class OperatorController {
           operator.getEmail(),
           operator.getRole(),
           operator.getStatus(),
-          profile.lockedUntil(),
+          profile.lockedUntil().orElse(null),
           profile.authenticatorSetUp(),
           profile.signedIn(),
           operator.getInvitedAt().orElse(null),
