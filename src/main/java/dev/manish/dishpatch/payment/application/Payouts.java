@@ -44,6 +44,15 @@ public class Payouts {
   /** The most movements read for one payout, about a week of a very busy location. */
   static final int MAX_ENTRIES = 1000;
 
+  /**
+   * The most movements read for each payout in a list, three calls to Stripe. A payout that holds
+   * more shows its parts when it is opened.
+   */
+  static final int MAX_LISTED_ENTRIES = 300;
+
+  /** How far back a payout that is late may have been due and still count as on its way. */
+  static final int LATE_DAYS = 30;
+
   private final LocationProfiles locations;
   private final StripePayouts stripe;
   private final PaymentRepository payments;
@@ -96,7 +105,9 @@ public class Payouts {
     PayoutPage page = stripe.list(locationId, after, size);
     return new PayoutList(
         page.payouts().stream()
-            .map(payout -> new PayoutSummary(payout, parts(payout, entries(locationId, payout))))
+            .map(payout ->
+                new PayoutSummary(
+                    payout, parts(payout, entries(locationId, payout, MAX_LISTED_ENTRIES))))
             .toList(),
         page.hasMore());
   }
@@ -112,8 +123,8 @@ public class Payouts {
     LocationProfile location = location(locationId);
     LocalDate today = LocalDate.now(clock.withZone(location.timeZone()));
     LocalDate firstDay = today.withDayOfMonth(1);
-    // Every payout still on its way arrives this month or later, so one read serves both.
-    List<Payout> payouts = stripe.arrivingFrom(locationId, firstDay);
+    // One read serves both: a late payout can still be on its way after the month it was due in.
+    List<Payout> payouts = stripe.arrivingFrom(locationId, firstDay.minusDays(LATE_DAYS));
     Optional<Payout> next =
         payouts.stream()
             .filter(payout -> payout.status().isUpcoming())
@@ -122,6 +133,7 @@ public class Payouts {
     List<Money> paid =
         payouts.stream()
             .filter(payout -> payout.status() == PayoutStatus.PAID)
+            .filter(payout -> !payout.arrivalDate().isBefore(firstDay))
             .map(Payout::amount)
             .filter(amount -> amount.currency().equals(location.currency()))
             .toList();
@@ -155,15 +167,15 @@ public class Payouts {
   public PayoutDetail detail(UUID locationId, String payoutId) {
     location(locationId);
     Payout payout = stripe.get(locationId, payoutId);
-    Entries entries = entries(locationId, payout);
+    Entries entries = entries(locationId, payout, MAX_ENTRIES);
     return new PayoutDetail(
         new PayoutSummary(payout, parts(payout, entries)), withOrders(entries.entries()));
   }
 
   /** Stripe does not record which payments a payout made by hand holds, so that one has none. */
-  private Entries entries(UUID locationId, Payout payout) {
+  private Entries entries(UUID locationId, Payout payout, int limit) {
     return payout.automatic()
-        ? stripe.entries(locationId, payout.id(), MAX_ENTRIES)
+        ? stripe.entries(locationId, payout.id(), limit)
         : new Entries(List.of(), false);
   }
 

@@ -88,7 +88,7 @@ public class StripePayouts {
   }
 
   /**
-   * The payouts due at the bank on or after a day, for a month's total.
+   * The payouts due at the bank on or after a day.
    *
    * @param locationId the location in the current tenant
    * @param firstDay the first arrival day
@@ -98,27 +98,27 @@ public class StripePayouts {
    */
   public List<Payout> arrivingFrom(UUID locationId, LocalDate firstDay) {
     StripeAccount account = clients.account(locationId);
-    PayoutListParams params =
-        PayoutListParams.builder()
-            .setLimit((long) PAGE)
-            .setArrivalDate(
-                PayoutListParams.ArrivalDate.builder()
-                    .setGte(firstDay.atStartOfDay(ZoneOffset.UTC).toEpochSecond())
-                    .build())
-            .build();
-    try {
+    return withBankWhenAllowed(expandBank -> {
+      PayoutListParams.Builder params =
+          PayoutListParams.builder()
+              .setLimit((long) PAGE)
+              .setArrivalDate(
+                  PayoutListParams.ArrivalDate.builder()
+                      .setGte(firstDay.atStartOfDay(ZoneOffset.UTC).toEpochSecond())
+                      .build());
+      if (expandBank) {
+        params.addExpand(LIST_DESTINATION);
+      }
       List<Payout> payouts = new ArrayList<>();
       account
           .client()
           .v1()
           .payouts()
-          .list(params, account.options())
+          .list(params.build(), account.options())
           .autoPagingIterable()
           .forEach(payout -> payouts.add(payout(payout)));
       return payouts;
-    } catch (StripeException e) {
-      throw failed(e);
-    }
+    });
   }
 
   /**

@@ -73,7 +73,7 @@ public class PayoutController {
 
   private static final int MAX_ID = 255;
   private static final String DEFAULT_SIZE = "10";
-  private static final int MAX_SIZE = 25;
+  private static final int MAX_SIZE = 10;
 
   private final Payouts payouts;
 

@@ -190,7 +190,7 @@ class StripePayoutsTest {
   }
 
   @Test
-  void arrivingFrom_asksByArrivalDay() {
+  void arrivingFrom_asksByArrivalDay_andForTheBank() {
     STRIPE.stubFor(
         get(urlPathEqualTo(PAYOUTS))
             .willReturn(
@@ -203,7 +203,8 @@ class StripePayoutsTest {
     assertThat(payouts.arrivingFrom(location, LocalDate.parse("2026-12-01"))).hasSize(1);
     STRIPE.verify(
         getRequestedFor(urlPathEqualTo(PAYOUTS))
-            .withQueryParam("arrival_date[gte]", equalTo("1796083200")));
+            .withQueryParam("arrival_date[gte]", equalTo("1796083200"))
+            .withQueryParam("expand[0]", equalTo("data.destination")));
   }
 
   @Test

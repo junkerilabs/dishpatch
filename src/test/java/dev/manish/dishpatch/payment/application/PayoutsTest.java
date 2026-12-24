@@ -16,6 +16,7 @@ import dev.manish.dishpatch.payment.application.Payouts.Overview;
 import dev.manish.dishpatch.payment.application.Payouts.PayoutDetail;
 import dev.manish.dishpatch.payment.application.Payouts.PayoutLine;
 import dev.manish.dishpatch.payment.application.Payouts.PayoutParts;
+import dev.manish.dishpatch.payment.application.Payouts.PayoutSummary;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.Payout;
 import dev.manish.dishpatch.payment.domain.PayoutEntry;
@@ -156,7 +157,7 @@ class PayoutsTest {
     when(stripe.list(location, Optional.of("po_9"), 10))
         .thenReturn(
             new PayoutPage(List.of(payout("po_1", "8.00", PayoutStatus.IN_TRANSIT, true)), true));
-    when(stripe.entries(location, "po_1", Payouts.MAX_ENTRIES))
+    when(stripe.entries(location, "po_1", Payouts.MAX_LISTED_ENTRIES))
         .thenReturn(new Entries(List.of(entry(Kind.SALE, "ch_1", "9.00", "1.00")), false));
 
     Payouts.PayoutList list = payouts.list(location, Optional.of("po_9"), 10);
@@ -169,16 +170,31 @@ class PayoutsTest {
   }
 
   @Test
+  void list_leavesThePartsOfVeryLargePayout_toThePayoutItself() {
+    when(stripe.list(location, Optional.empty(), 10))
+        .thenReturn(
+            new PayoutPage(List.of(payout("po_1", "8.00", PayoutStatus.PAID, true)), false));
+    when(stripe.entries(location, "po_1", Payouts.MAX_LISTED_ENTRIES))
+        .thenReturn(new Entries(List.of(entry(Kind.SALE, "ch_1", "9.00", "1.00")), true));
+
+    assertThat(payouts.list(location, Optional.empty(), 10).payouts())
+        .extracting(PayoutSummary::parts)
+        .containsExactly(Optional.empty());
+  }
+
+  @Test
   void overview_isTheSoonestPayoutOnItsWay_andTheMonthWhereTheLocationIs() {
     LocalDate february = LocalDate.parse("2027-02-01");
-    when(stripe.arrivingFrom(location, february))
+    when(stripe.arrivingFrom(location, february.minusDays(Payouts.LATE_DAYS)))
         .thenReturn(
             List.of(
                 arriving("po_4", "4.00", PayoutStatus.PENDING, "2027-03-03"),
                 arriving("po_3", "3.00", PayoutStatus.IN_TRANSIT, "2027-03-02"),
                 arriving("po_2", "2.00", PayoutStatus.PAID, "2027-02-26"),
                 arriving("po_1", "1.50", PayoutStatus.PAID, "2027-02-25"),
-                arriving("po_0", "7.00", PayoutStatus.FAILED, "2027-02-24")));
+                arriving("po_0", "7.00", PayoutStatus.FAILED, "2027-02-24"),
+                arriving("po_late", "6.00", PayoutStatus.IN_TRANSIT, "2027-01-29"),
+                arriving("po_january", "9.00", PayoutStatus.PAID, "2027-01-28")));
     when(stripe.balance(location))
         .thenReturn(new AccountBalance(List.of(usd("12.00")), List.of(usd("0.00"))));
     when(payments.sumCardSales(
@@ -187,7 +203,7 @@ class PayoutsTest {
 
     Overview overview = payouts.overview(location);
 
-    assertThat(overview.nextPayout()).map(Payout::id).contains("po_3");
+    assertThat(overview.nextPayout()).map(Payout::id).contains("po_late");
     assertThat(overview.processing()).containsExactly(usd("12.00"));
     assertThat(overview.month())
         .isEqualTo(new Payouts.MonthTotals(february, 2, usd("3.50"), usd("100.00"), usd("3.20")));
