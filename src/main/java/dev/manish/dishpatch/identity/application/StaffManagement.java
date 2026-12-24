@@ -203,7 +203,8 @@ public class StaffManagement {
         UniqueConstraints.save(
             () -> users.saveAndFlush(invited), EMAIL_CONSTRAINT, StaffManagement::alreadyExists);
     emails.scheduleInvitation(saved.getId(), clock.instant());
-    events.publishEvent(AuditEvent.onUser("USER_INVITED", saved.getId()));
+    events.publishEvent(
+        AuditEvent.onUser("USER_INVITED", saved.getId()).withDetail("Role: %s".formatted(role)));
     return saved;
   }
 
@@ -225,7 +226,8 @@ public class StaffManagement {
         passwordEncoder.encode(OpaqueTokens.generate()), name.strip(), role, clock.instant());
     User saved = users.saveAndFlush(existing);
     emails.scheduleInvitation(saved.getId(), clock.instant());
-    events.publishEvent(AuditEvent.onUser("USER_INVITED", saved.getId()));
+    events.publishEvent(
+        AuditEvent.onUser("USER_INVITED", saved.getId()).withDetail("Role: %s".formatted(role)));
     return saved;
   }
 

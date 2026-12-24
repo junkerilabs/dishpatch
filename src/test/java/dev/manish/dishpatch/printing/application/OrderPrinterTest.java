@@ -27,6 +27,7 @@ import dev.manish.dishpatch.printing.domain.PrintOutcome;
 import dev.manish.dishpatch.printing.domain.PrintReason;
 import dev.manish.dishpatch.printing.domain.Printer;
 import dev.manish.dishpatch.printing.domain.PrinterRole;
+import dev.manish.dishpatch.printing.domain.ReceiptFormats;
 import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
@@ -165,6 +166,24 @@ class OrderPrinterTest {
           assertThat(job.getOrderId()).contains(ORDER);
           assertThat(job.getRequestedBy()).isEmpty();
         });
+  }
+
+  @Test
+  void run_scheduledOrder_printsThatTimeOnTheTicket() {
+    ready(options(1, 0), List.of(kitchen), PrintOutcome.PRINTED);
+    Instant later = NOW.plus(Duration.ofDays(1));
+    given(orders.find(ORDER))
+        .willReturn(Optional.of(order(0, OrderStatus.CONFIRMED, Optional.of(later))));
+
+    printer.run(TASK_ID, PrintTask.automatic(LOCATION, ORDER, NOW));
+
+    ArgumentCaptor<byte[]> ticket = ArgumentCaptor.forClass(byte[].class);
+    verify(broker).print(anyString(), anyString(), ticket.capture());
+    ZoneId zone = location("Suite 2").timeZone();
+    assertThat(new String(ticket.getValue(), StandardCharsets.ISO_8859_1))
+        .contains(
+            "READY BY %s, %s"
+                .formatted(ReceiptFormats.date(later, zone), ReceiptFormats.time(later, zone)));
   }
 
   @Test
@@ -606,15 +625,31 @@ class OrderPrinterTest {
 
   /** The order, with this many extra items on it, for orders too long for one print job. */
   private static OrderView order(int extraItems, OrderStatus status) {
+    return order(extraItems, status, Optional.empty());
+  }
+
+  private static OrderView order(
+      int extraItems, OrderStatus status, Optional<Instant> requestedTime) {
     List<OrderView.Line> lines = new ArrayList<>();
     lines.add(
         new OrderView.Line(
-            "Pad Thai", 1, new BigDecimal("13.50"), new BigDecimal("13.50"), List.of(), ""));
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "Pad Thai",
+            1,
+            0,
+            new BigDecimal("13.50"),
+            new BigDecimal("13.50"),
+            List.of(),
+            ""));
     for (int item = 1; item <= extraItems; item++) {
       lines.add(
           new OrderView.Line(
+              UUID.randomUUID(),
+              UUID.randomUUID(),
               "Item %d with a long name for the ticket".formatted(item),
               1,
+              0,
               new BigDecimal("1.00"),
               new BigDecimal("1.00"),
               List.of(),
@@ -626,6 +661,9 @@ class OrderPrinterTest {
         "DT-1042",
         status,
         NOW,
+        requestedTime,
+        Optional.empty(),
+        false,
         Optional.empty(),
         Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),
         Optional.empty(),

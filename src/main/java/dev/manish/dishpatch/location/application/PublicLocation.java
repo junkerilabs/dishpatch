@@ -6,7 +6,9 @@ import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.domain.ScheduledTimes;
 import dev.manish.dishpatch.location.domain.SpecialHours;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,6 +42,7 @@ import java.util.stream.Collectors;
  * @param rules the numbers checkout reads
  * @param settings the storefront options
  * @param acceptingOrders false while online ordering is paused
+ * @param cateringInquiries whether customers may send catering inquiries
  * @param closedUntil the end of an early closure, or null
  * @param weeklyHours the weekly windows
  * @param specialHours the special dates around the time the copy was made
@@ -60,6 +63,7 @@ public record PublicLocation(
     OrderingRules rules,
     LocationSettings settings,
     boolean acceptingOrders,
+    boolean cateringInquiries,
     Instant closedUntil,
     List<OpeningWindow> weeklyHours,
     List<SpecialDay> specialHours) {
@@ -94,6 +98,7 @@ public record PublicLocation(
         location.getOrderingRules(),
         location.getSettings(),
         location.isAcceptingOrders(),
+        location.isCateringInquiries(),
         location.getClosedUntil().orElse(null),
         location.getWeeklyHours(),
         special.stream()
@@ -119,6 +124,18 @@ public record PublicLocation(
         Duration.ofMinutes(rules.lastOrderBufferMinutes()),
         Objects.requireNonNullElse(closedUntil, BusinessHours.NOT_CLOSED),
         acceptingOrders);
+  }
+
+  /**
+   * The later times a guest can order for (KAN-298).
+   *
+   * @param fulfillment pickup or delivery
+   * @param now the moment the guest is choosing at
+   * @return the times
+   */
+  public ScheduledTimes scheduledTimes(Fulfillment fulfillment, Instant now) {
+    return new ScheduledTimes(
+        hours(), timeZone, settings.scheduledOrders(), rules.preparation(fulfillment), now);
   }
 
   /**

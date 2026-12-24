@@ -154,21 +154,37 @@ class OrderDocumentsTest {
         "DT-1042",
         OrderStatus.PENDING,
         PLACED,
+        Optional.empty(),
+        Optional.empty(),
+        false,
         guest.isPresent() ? Optional.empty() : Optional.of(UUID.randomUUID()),
         guest,
         address,
         List.of(
             new OrderView.Line(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
                 "Pad Thai",
                 2,
+                0,
                 new BigDecimal("13.50"),
                 new BigDecimal("27.00"),
                 List.of(
-                    new OrderView.Modifier("Protein", "Chicken", new BigDecimal("2.00")),
-                    new OrderView.Modifier("Allergies", "No peanuts", BigDecimal.ZERO)),
+                    new OrderView.Modifier(
+                        UUID.randomUUID(), "Protein", "Chicken", new BigDecimal("2.00")),
+                    new OrderView.Modifier(
+                        UUID.randomUUID(), "Allergies", "No peanuts", BigDecimal.ZERO)),
                 "Extra spicy"),
             new OrderView.Line(
-                "Spring Rolls", 1, new BigDecimal("6.00"), new BigDecimal("6.00"), List.of(), "")),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Spring Rolls",
+                1,
+                0,
+                new BigDecimal("6.00"),
+                new BigDecimal("6.00"),
+                List.of(),
+                "")),
         new OrderView.Totals(
             money("33.00"),
             money("3.30"),

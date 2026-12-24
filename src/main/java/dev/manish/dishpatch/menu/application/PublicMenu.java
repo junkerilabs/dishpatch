@@ -54,6 +54,8 @@ public record PublicMenu(
    * @param available whether it can be ordered now; a sold-out item is shown but not orderable
    * @param soldOutUntil when a sold-out item comes back by itself, or {@code null}
    * @param modifierGroupIds the modifier groups offered with it, in order
+   * @param minQuantity on the catering menu, the fewest to order, or {@code null} for one
+   * @param maxQuantity on the catering menu, the most to order, or {@code null} for no own limit
    */
   public record PublicItem(
       UUID id,
@@ -65,7 +67,9 @@ public record PublicMenu(
       String imageUrl,
       boolean available,
       Instant soldOutUntil,
-      List<UUID> modifierGroupIds) {
+      List<UUID> modifierGroupIds,
+      Integer minQuantity,
+      Integer maxQuantity) {
 
     /** Keeps copies of the lists. */
     public PublicItem {

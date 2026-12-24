@@ -88,6 +88,9 @@ class OrderAnalyticsE2eIT extends ApiE2eTest {
       assertThat(day.get("refunded").isString()).as("refunded is a JSON string").isTrue();
     });
     assertThat(new BigDecimal(days.get(0).get("sales").asString())).isPositive();
+    // One cola, without the delivery fee.
+    assertThat(new BigDecimal(days.get(0).get("foodSales").asString()))
+        .isEqualByComparingTo("2.50");
     assertThat(days.get(0).get("currency").asString()).isEqualTo("USD");
 
     String managerEmail = newEmail();

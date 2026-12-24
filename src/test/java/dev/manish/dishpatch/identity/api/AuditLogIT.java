@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.identity.api;
 
+import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -13,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -64,6 +68,7 @@ class AuditLogIT {
   @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
   @Autowired private JsonMapper json;
+  @Autowired private ApplicationEventPublisher events;
 
   // The Have I Been Pwned service is not called from tests.
   @MockitoBean private CompromisedPasswordChecker compromisedPasswords;
@@ -252,6 +257,33 @@ class AuditLogIT {
                 .header("Authorization", "Bearer " + token))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.page.totalElements").value(1));
+  }
+
+  /** The owner's list keeps its two kinds of actor: what a scheduled job did has neither. */
+  @Test
+  void changeTheSystemMakes_hasNoActorForTheOwner() throws Exception {
+    AuditEvent change =
+        new AuditEvent("FEE_STARTED", AuditEvent.Outcome.SUCCESS, null, "location", "1");
+    CompletableFuture.runAsync(
+            () -> {
+              try (TenantContext.Scope scope = TenantContext.open(tenantId)) {
+                events.publishEvent(change);
+              }
+            })
+        .join();
+    saveUser(ownerEmail, Role.OWNER);
+    String token = accessToken(login(ownerEmail, password, null).andReturn());
+
+    mvc.perform(
+            get("/api/v1/audit-events")
+                .param("action", "FEE_STARTED")
+                .header("X-Tenant", slug)
+                .header("Authorization", "Bearer %s".formatted(token)))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.page.totalElements").value(1))
+        .andExpect(jsonPath("$.content[0].actorType").doesNotExist())
+        .andExpect(jsonPath("$.content[0].actorId").doesNotExist());
   }
 
   @Test

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.order.api;
 import static dev.manish.dishpatch.shared.validation.PlainText.LINES;
 import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
@@ -10,6 +11,7 @@ import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
@@ -20,6 +22,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -39,6 +42,10 @@ import java.util.UUID;
  * @param rewardId the loyalty reward to use, for a signed-in member only; none when left out
  * @param redeemPoints the loyalty points to pay with, for a signed-in member only; none when left
  *     out. Use a reward or points, not both.
+ * @param requestedTime when the customer wants it, one of the location's order times; left out for
+ *     as soon as possible
+ * @param catering whether it is a catering order, from the location's catering menu and for one of
+ *     its catering times; an everyday order when left out
  */
 @Schema(name = "PlaceOrderRequest")
 record PlaceOrderRequest(
@@ -51,7 +58,20 @@ record PlaceOrderRequest(
     @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
     @Valid GuestDetails guest,
     UUID rewardId,
-    @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints) {
+    @Min(0) @Max(MAX_REDEEM_POINTS) Integer redeemPoints,
+    Instant requestedTime,
+    Boolean catering) {
+
+  /** Only a catering order takes more than {@value Cart#MAX_QUANTITY} units on a line. */
+  @JsonIgnore
+  @AssertTrue(
+      message =
+          "an everyday order takes at most 50 units on each of its lines, a catering order more")
+  public boolean isQuantityAllowed() {
+    return Boolean.TRUE.equals(catering)
+        || lines == null
+        || lines.stream().allMatch(line -> line == null || line.quantity() <= Cart.MAX_QUANTITY);
+  }
 
   /** More points than any balance holds, so a larger number is a mistake. */
   static final int MAX_REDEEM_POINTS = 10_000_000;
@@ -62,7 +82,9 @@ record PlaceOrderRequest(
             locationId,
             fulfillment,
             delivery == null ? null : delivery.toDelivery(),
-            lines.stream().map(OrderLineRequest::toLine).toList()),
+            lines.stream().map(OrderLineRequest::toLine).toList(),
+            requestedTime,
+            Boolean.TRUE.equals(catering)),
         paymentMethod,
         tip == null ? BigDecimal.ZERO : tip,
         Optional.ofNullable(couponCode).filter(code -> !code.isBlank()),
@@ -76,14 +98,14 @@ record PlaceOrderRequest(
    * One line.
    *
    * @param itemId the menu item
-   * @param quantity how many units
+   * @param quantity how many units; at most 50 unless the order is for catering
    * @param choiceIds the modifier choices picked; none when left out
    * @param specialInstructions a note for the kitchen about this item, saved as typed
    */
   @Schema(name = "OrderLineRequest")
   record OrderLineRequest(
       @NotNull UUID itemId,
-      @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
+      @Min(1) @Max(Cart.MAX_CATERING_QUANTITY) int quantity,
       @Size(max = 100) List<@NotNull UUID> choiceIds,
       @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
 

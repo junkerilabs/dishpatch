@@ -7,6 +7,8 @@ import dev.manish.dishpatch.platform.infrastructure.PlanRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
+import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.Collection;
 import java.util.List;
@@ -15,29 +17,29 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The plans platform operators offer (KAN-162). Plans are global, so their changes go to the
- * application log with the operator; the operator audit log comes with the operator accounts.
+ * platform's audit log.
  */
 public class Plans implements PlanCatalog {
-
-  private static final Logger LOG = LoggerFactory.getLogger(Plans.class);
 
   private static final String CODE_CONSTRAINT = "uq_plans_code";
 
   private final PlanRepository plans;
+  private final ApplicationEventPublisher events;
 
   /**
    * Creates the use cases.
    *
    * @param plans the plan table
+   * @param events where audit events are published
    */
-  public Plans(PlanRepository plans) {
+  public Plans(PlanRepository plans, ApplicationEventPublisher events) {
     this.plans = plans;
+    this.events = events;
   }
 
   /**
@@ -62,7 +64,11 @@ public class Plans implements PlanCatalog {
   @Transactional
   public Plan create(UUID operatorId, String code, Plan.Terms terms) {
     Plan saved = save(new Plan(code, terms));
-    LOG.info("Operator {} created plan {}", operatorId, saved.getCode());
+    audit(
+        "PLAN_CREATED",
+        operatorId,
+        saved,
+        "%s: %s".formatted(saved.getTerms().name(), shown(saved.getTerms())));
     return saved;
   }
 
@@ -81,10 +87,20 @@ public class Plans implements PlanCatalog {
       UUID operatorId, UUID id, IfMatch precondition, Plan.Terms terms, boolean active) {
     Plan plan = load(id);
     precondition.check(plan.getVersion());
+    Plan.Terms before = plan.getTerms();
+    boolean offered = plan.isActive();
     plan.change(terms);
     plan.offer(active);
     Plan saved = save(plan);
-    LOG.info("Operator {} changed plan {}", operatorId, saved.getCode());
+    audit(
+        "PLAN_CHANGED",
+        operatorId,
+        saved,
+        new ChangeSummary()
+            .add("Name", before.name(), saved.getTerms().name())
+            .add("Price and trial", shown(before), shown(saved.getTerms()))
+            .add("Offered", offered, active)
+            .text());
     return saved;
   }
 
@@ -110,6 +126,18 @@ public class Plans implements PlanCatalog {
         .findById(id)
         .orElseThrow(
             () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No plan %s".formatted(id)));
+  }
+
+  private static String shown(Plan.Terms terms) {
+    return "%s %s, %d trial days"
+        .formatted(terms.price().toPlainString(), terms.currency(), terms.trialDays());
+  }
+
+  private void audit(String action, UUID operatorId, Plan plan, String detail) {
+    events.publishEvent(
+        new AuditEvent(
+                action, AuditEvent.Outcome.SUCCESS, operatorId, "plan", plan.getId().toString())
+            .withDetail(detail));
   }
 
   private Plan save(Plan plan) {

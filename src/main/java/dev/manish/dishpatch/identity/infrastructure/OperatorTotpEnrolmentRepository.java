@@ -2,8 +2,10 @@ package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.OperatorTotpEnrolment;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -98,4 +100,18 @@ public interface OperatorTotpEnrolmentRepository extends Repository<OperatorTotp
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("update OperatorTotpEnrolment e set e.lastUsedStep = null where e.id = :id")
   int clearLastUsedStep(UUID id);
+
+  /**
+   * Which of some operators have a confirmed authenticator (KAN-321).
+   *
+   * @param operatorIds the operators
+   * @return those with one
+   */
+  @BoundedResult("at most the operators asked for, one page of them")
+  @Query(
+      """
+      select e.operatorId from OperatorTotpEnrolment e
+      where e.operatorId in :operatorIds and e.confirmedAt is not null
+      """)
+  Set<UUID> findOperatorIdsWithAuthenticator(Collection<UUID> operatorIds);
 }

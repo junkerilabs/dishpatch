@@ -7,24 +7,27 @@ import dev.manish.dishpatch.shared.jobs.RequestIdTaskData;
 import dev.manish.dishpatch.shared.jobs.TenantTaskData;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Direct image uploads for every module (KAN-82). A module asks for a ticket for one purpose, such
- * as {@code locations/<id>}; the browser uploads to Cloudinary with it; the module then confirms
- * the upload before it stores the image, and schedules the replaced image's delete.
+ * Direct picture uploads for every module (KAN-82). A module asks for a ticket for one purpose,
+ * such as {@code locations/<id>}; the browser uploads straight to the store with it; the module
+ * then confirms the upload before it shows the picture, and schedules the replaced picture's
+ * delete.
  *
- * <p>Each tenant has its own folder, so a ticket or an id from one tenant never fits another.
- * Cloudinary checks the format when the file arrives, from the file itself; the confirmation checks
- * the format, size and dimensions again, and deletes an upload it refuses.
+ * <p>Each tenant has its own folder, so a ticket or an id from one tenant never fits another. The
+ * store refuses a file of another size or declared type than the ticket's. The confirmation reads
+ * the file itself, checks its real type, size and dimensions, and deletes an upload it refuses.
+ *
+ * <p>Pictures are kept as they were sent, not resized: the front ends resize them when they show
+ * them. An upload that is never attached stays in the bucket.
  */
 public class ImageUploads {
 
-  /** Deletes a replaced or refused image, retried until Cloudinary answers. */
+  /** Deletes a replaced or refused image, retried until the store answers. */
   public static final TaskDescriptor<ImageDeletion> DELETE =
       TaskDescriptor.of("media-image-delete", ImageDeletion.class);
 
@@ -41,7 +44,7 @@ public class ImageUploads {
    * Creates the uploads.
    *
    * @param store where images live
-   * @param properties the formats and limits
+   * @param properties the limits
    * @param scheduler schedules deletes
    * @param clock the source of the current time
    */
@@ -56,19 +59,26 @@ public class ImageUploads {
   /**
    * Signs one upload into the bound tenant's folder for a purpose.
    *
-   * @param purpose what the image is for, such as {@code locations/<id>}
-   * @return the signed parameters
-   * @throws DomainException with {@code MEDIA_NOT_CONFIGURED} when there is no account
+   * @param purpose what the picture is for, such as {@code locations/<id>}
+   * @param file the file's type and exact size
+   * @return the signed upload
+   * @throws DomainException with {@code INVALID_IMAGE} when the type or size is not allowed, or
+   *     {@code MEDIA_NOT_CONFIGURED} when there is no bucket
    */
-  public UploadTicket ticket(String purpose) {
-    return store.sign(folder(purpose), properties.allowedFormats());
+  public UploadTicket ticket(String purpose, ImageUploadRequest file) {
+    ImageFormat format =
+        ImageFormat.of(file.contentType())
+            .filter(allowed -> file.bytes() <= properties.maxSize().toBytes())
+            .orElseThrow(this::notAllowed);
+    String publicId = "%s/%s.%s".formatted(folder(purpose), UUID.randomUUID(), format.extension());
+    return store.sign(publicId, format, file.bytes());
   }
 
   /**
    * Checks an upload made with a ticket for the same purpose.
    *
    * @param purpose what the image is for
-   * @param publicId the id Cloudinary gave the upload
+   * @param publicId the id the ticket gave the upload
    * @return the image
    * @throws DomainException with {@code IMAGE_NOT_FOUND} when no such upload is in the purpose's
    *     folder, or {@code INVALID_IMAGE} when its format, size or dimensions are not allowed
@@ -79,10 +89,9 @@ public class ImageUploads {
       throw notFound(publicId);
     }
     StoredImage image = store.find(publicId).orElseThrow(() -> notFound(publicId));
-    String problem = problem(image);
-    if (problem != null) {
+    if (!isAllowed(image)) {
       deleteNow(publicId);
-      throw new DomainException(MediaErrorCode.INVALID_IMAGE, problem);
+      throw notAllowed();
     }
     return image;
   }
@@ -108,18 +117,22 @@ public class ImageUploads {
     return String.join("/", properties.rootFolder(), TenantContext.require().toString(), purpose);
   }
 
-  private String problem(StoredImage image) {
-    if (!properties.allowedFormats().contains(image.format().toLowerCase(Locale.ROOT))) {
-      return "Only %s images are allowed".formatted(String.join(", ", properties.allowedFormats()));
-    }
-    if (image.bytes() > properties.maxSize().toBytes()) {
-      return "The image is larger than %d MB".formatted(properties.maxSize().toMegabytes());
-    }
+  private boolean isAllowed(StoredImage image) {
     int max = properties.maxDimension();
-    if (image.width() < 1 || image.height() < 1 || image.width() > max || image.height() > max) {
-      return "The image must be at most %d pixels wide and high".formatted(max);
-    }
-    return null;
+    return image.bytes() <= properties.maxSize().toBytes()
+        && ImageFormat.of(image.contentType()).isPresent()
+        && image.width() >= 1
+        && image.height() >= 1
+        && image.width() <= max
+        && image.height() <= max;
+  }
+
+  /** Names every limit, so staff know which picture to send instead. */
+  private DomainException notAllowed() {
+    return new DomainException(
+        MediaErrorCode.INVALID_IMAGE,
+        "Send a JPEG, PNG or WebP picture of at most %d MB and %d pixels on each side"
+            .formatted(properties.maxSize().toMegabytes(), properties.maxDimension()));
   }
 
   /** Deletes a refused upload at once; the request fails, so a scheduled delete would roll back. */

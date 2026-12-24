@@ -31,8 +31,8 @@ class ReservationSettingsTest {
     ReservationSettings settings = new ReservationSettings(UUID.randomUUID());
     BookingRules open = new BookingRules(true, 15, 120, 2, 10, 60, 120, 30);
 
-    settings.change(open, List.of(FRIDAY_DINNER, FRIDAY_LUNCH));
-    settings.change(open, List.of(FRIDAY_DINNER, MONDAY_DINNER, FRIDAY_DINNER));
+    settings.change(open, List.of(FRIDAY_DINNER, FRIDAY_LUNCH), true);
+    settings.change(open, List.of(FRIDAY_DINNER, MONDAY_DINNER, FRIDAY_DINNER), true);
 
     assertThat(settings.getRules()).isEqualTo(open);
     assertThat(settings.getHours()).containsExactly(MONDAY_DINNER, FRIDAY_DINNER);

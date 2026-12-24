@@ -45,7 +45,9 @@ class OrderSearchRepositoryImpl implements OrderSearchRepository {
     }
     whereEqual(cb, where, order.get("customerId"), search.customerId());
     whereEqual(cb, where, order.get("locationId"), search.locationId());
-    whereEqual(cb, where, order.get("status"), search.status());
+    if (!search.statuses().isEmpty()) {
+      where.add(order.get("status").in(search.statuses()));
+    }
     whereEqual(cb, where, order.get("fulfillment"), search.fulfillment());
     whereEqual(cb, where, order.get("orderNumber"), search.orderNumber());
     Path<Instant> placedAt = order.get(PLACED_AT);

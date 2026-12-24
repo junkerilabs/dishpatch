@@ -11,7 +11,8 @@
     <p>
       <strong th:text="|Order ${orderNumber}|">Order MS-1</strong><br>
       <span th:text="|Placed ${placedAt}|">Placed today</span><br>
-      <span th:text="${delivery} ? 'Delivery' : 'Pickup'">Pickup</span>
+      <span th:text="${catering} ? (${delivery} ? 'Catering delivery' : 'Catering pickup') : (${delivery} ? 'Delivery' : 'Pickup')">Pickup</span>
+      <strong th:if="${!#strings.isEmpty(requestedTime)}" th:text="|on ${requestedTime}|">on Friday at noon</strong>
     </p>
     <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;">
       <tr th:each="line : ${lines}">

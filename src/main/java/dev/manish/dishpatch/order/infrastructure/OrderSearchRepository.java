@@ -13,7 +13,7 @@ public interface OrderSearchRepository {
    *
    * @param search the scope, filters and cursor
    * @param limit the most to return
-   * @return the orders, without their lines
+   * @return the orders; their lines are read in batches when first asked for
    */
   List<Order> search(OrderSearch search, Limit limit);
 }

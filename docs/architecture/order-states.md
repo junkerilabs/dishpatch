@@ -13,6 +13,25 @@ work at answers 404.
 Staff may skip steps forward but never move back, never use the other fulfillment type's statuses
 and never leave a final status. Every non-final status can be cancelled.
 
+## Orders for a later time
+
+A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer wants it, and
+`kitchenAt`, that time minus the location's preparation time (KAN-301).
+
+- Its ticket is one print task planned for `kitchenAt`, whether the location prints on placement or
+  on acceptance. The rule that expires stale prints (KAN-286) counts from the planned time. A ticket
+  is skipped when its order was cancelled.
+- `GET /api/v1/orders/upcoming` lists the scheduled orders that are pending or confirmed, the one
+  wanted soonest first.
+- Moving one to `PREPARING` sends it to the kitchen early: `kitchenAt` becomes now and the ticket
+  prints.
+- `PATCH /api/v1/orders/{orderId}/requested-time` moves one to another time the location offers,
+  while it is pending or confirmed. The planned ticket moves with it, and the customer is emailed. A
+  ticket that already printed doesn't print again by itself; staff reprint it.
+- The customer gets a reminder 24 hours before when the order was placed more than 48 hours ahead.
+- The abandoned-order job treats a scheduled order like any other, except that a recovered payment
+  moves it to `CONFIRMED` instead of `PREPARING` while its `kitchenAt` is still ahead.
+
 ## Accepting orders automatically
 
 Each location has an `autoAcceptOrders` setting (KAN-306), on by default and changed with the rest
@@ -101,3 +120,14 @@ order cannot take a new payment.
 Each change needs the order's current `ETag` in `If-Match`: an older one gets 412, a missing one
 428 (ADR 0012). Two requests that read the same version cannot both win: the second to commit fails
 the version check and gets 409.
+
+## Catering orders
+
+A catering order (KAN-304) moves through the same states as any order for a later time. It is held
+to the location's catering menu, hours, notice, amounts and quantities instead of the everyday ones,
+and it is paid online in full when it is placed.
+
+`orders.catering_date` holds the date it is for, in the location's time zone. The daily limit counts
+the orders with that date that are not cancelled, while holding a lock on the location's catering
+settings, so two orders for the last place wait for each other and a cancelled order gives its place
+back by itself. An order waiting for its card payment keeps its place until it is paid or cancelled.

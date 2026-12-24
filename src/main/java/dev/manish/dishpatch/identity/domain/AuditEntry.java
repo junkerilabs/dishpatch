@@ -37,6 +37,8 @@ public class AuditEntry extends TenantOwnedEntity {
 
   private String targetId;
 
+  private String detail;
+
   private String clientIp;
 
   private String userAgent;
@@ -62,6 +64,7 @@ public class AuditEntry extends TenantOwnedEntity {
     this.outcome = event.outcome();
     this.targetType = event.targetType();
     this.targetId = event.targetId();
+    this.detail = event.detail();
     this.actorId = actorId;
     this.clientIp = request.clientIp();
     this.userAgent = request.userAgent();
@@ -93,6 +96,15 @@ public class AuditEntry extends TenantOwnedEntity {
    */
   public String getAction() {
     return action;
+  }
+
+  /**
+   * What changed, in a few words.
+   *
+   * @return the detail, or empty
+   */
+  public Optional<String> getDetail() {
+    return Optional.ofNullable(detail);
   }
 
   /**

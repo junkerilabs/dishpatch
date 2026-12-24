@@ -3,11 +3,13 @@ package dev.manish.dishpatch.cart.api;
 import static dev.manish.dishpatch.shared.validation.PlainText.LINES;
 import static dev.manish.dishpatch.shared.validation.PlainText.ONE_LINE;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.manish.dishpatch.cart.Cart;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -16,6 +18,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -26,12 +29,29 @@ import java.util.UUID;
  * @param fulfillment {@code PICKUP} or {@code DELIVERY}
  * @param delivery where to deliver, for delivery only
  * @param lines what to order
+ * @param requestedTime when the customer wants it, one of the location's order times; left out for
+ *     as soon as possible
+ * @param catering whether it is a catering order, from the location's catering menu and for one of
+ *     its catering times; an everyday order when left out
  */
 @Schema(name = "CartCheckRequest")
 record CartCheckRequest(
     @NotNull Fulfillment fulfillment,
     @Valid CartDelivery delivery,
-    @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid CartLine> lines) {
+    @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid CartLine> lines,
+    Instant requestedTime,
+    Boolean catering) {
+
+  /** Only a catering order takes more than {@value Cart#MAX_QUANTITY} units on a line. */
+  @JsonIgnore
+  @AssertTrue(
+      message =
+          "an everyday order takes at most 50 units on each of its lines, a catering order more")
+  public boolean isQuantityAllowed() {
+    return Boolean.TRUE.equals(catering)
+        || lines == null
+        || lines.stream().allMatch(line -> line == null || line.quantity() <= Cart.MAX_QUANTITY);
+  }
 
   /**
    * The cart the checks take.
@@ -44,21 +64,23 @@ record CartCheckRequest(
         locationId,
         fulfillment,
         delivery == null ? null : delivery.toDelivery(),
-        lines.stream().map(CartLine::toLine).toList());
+        lines.stream().map(CartLine::toLine).toList(),
+        requestedTime,
+        Boolean.TRUE.equals(catering));
   }
 
   /**
    * One line.
    *
    * @param itemId the menu item
-   * @param quantity how many units
+   * @param quantity how many units; at most 50 unless the order is for catering
    * @param choiceIds the modifier choices picked; none when left out
    * @param specialInstructions a note for the kitchen, saved as typed
    */
   @Schema(name = "CartLineRequest")
   record CartLine(
       @NotNull UUID itemId,
-      @Min(1) @Max(Cart.MAX_QUANTITY) int quantity,
+      @Min(1) @Max(Cart.MAX_CATERING_QUANTITY) int quantity,
       @Size(max = 100) List<@NotNull UUID> choiceIds,
       @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions) {
 

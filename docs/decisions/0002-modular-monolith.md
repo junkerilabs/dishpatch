@@ -22,7 +22,7 @@ of these modules, and nothing else:
 
 | Module | Owns |
 | --- | --- |
-| `platform` | operator accounts, tenants, plans and billing state, Dishpatch fee tiers and processing rates |
+| `platform` | operator accounts, tenants, plans and billing state, Dishpatch fee tiers and processing rates, restaurants' design requests |
 | `identity` | users, roles, sign-in, tokens, password reset |
 | `location` | locations, business hours, holidays, delivery radius, settings, fee payer |
 | `menu` | categories, items, modifiers, availability, images |
@@ -35,7 +35,8 @@ of these modules, and nothing else:
 | `printing` | ESC/POS rendering, printers, MQTT delivery |
 | `delivery` | DoorDash Drive quotes, dispatch and status |
 | `review` | review sync and replies |
-| `reservation` | booking by party size: reservation hours, guest limit and blocked times |
+| `reservation` | bookings by party size, reservation hours, guest limit and blocked times |
+| `inquiry` | requests to cater an event, which staff follow up, and messages from the contact page |
 | `notification` | email and live events (SSE) |
 | `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
 
@@ -62,7 +63,16 @@ on it is scoped by tenant like any other.
 
 | View | Owner | Columns | Read by |
 | --- | --- | --- | --- |
-| `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty` |
+| `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty`, `order`, `platform` |
+| `identity_operator_directory` (V567) | `identity` | `operator_id`, `name` | `platform` |
+| `identity_audit_log` (V567) | `identity` | every audit event of every tenant and of the platform, without the user agent | `platform` |
+| `location_directory` (V571) | `location` | `location_id`, `tenant_id`, `name`, `opened_at`, `plan_id`; open locations only | `platform` |
+| `payment_payout_directory` (V571) | `payment` | `location_id`, `tenant_id`, `payouts_on`, `since` | `platform`, `location` |
+| `order_counted_orders` (V571) | `order` | `tenant_id`, `location_id`, `placed_at` of the orders that reports count | `platform`, `location` |
+| `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
+
+The console's lists for platform operators span every restaurant, so `platform` reads these views
+without a tenant, through `TenantJdbc.acrossTenants`.
 
 `TableOwnershipTest` fails the build when code outside `identity` names the `users` table in SQL.
 
@@ -101,7 +111,8 @@ the graph must stay free of cycles:
 | `printing` | `order`, `location` |
 | `review` | `location` |
 | `reservation` | `location` |
-| `notification` | `identity`, `location`, `order`, `payment`, `delivery` |
+| `inquiry` | `location` |
+| `notification` | `identity`, `platform`, `location`, `order`, `payment`, `delivery`, `reservation`, `inquiry` |
 
 Two consequences follow from the direction of these arrows:
 

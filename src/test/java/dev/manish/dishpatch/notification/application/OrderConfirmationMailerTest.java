@@ -84,6 +84,7 @@ class OrderConfirmationMailerTest {
         .containsEntry("locationName", "Main Street")
         .containsEntry("delivery", false)
         .containsEntry("placedAt", "Monday, March 15 at 7:30 PM EDT")
+        .containsEntry("requestedTime", "")
         .containsEntry("link", "https://shop.test/orders/lookup?token=tok-en");
     assertThat(variables.get("lines"))
         .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
@@ -138,6 +139,9 @@ class OrderConfirmationMailerTest {
             placed.orderNumber(),
             placed.status(),
             placed.placedAt(),
+            placed.requestedTime(),
+            Optional.empty(),
+            false,
             placed.customerId(),
             placed.guest(),
             placed.deliveryAddress(),
@@ -259,6 +263,9 @@ class OrderConfirmationMailerTest {
         order.orderNumber(),
         order.status(),
         order.placedAt(),
+        order.requestedTime(),
+        Optional.empty(),
+        false,
         order.customerId(),
         order.guest(),
         order.deliveryAddress(),
@@ -284,16 +291,23 @@ class OrderConfirmationMailerTest {
         "MS-7",
         OrderStatus.PENDING,
         PLACED_AT,
+        Optional.empty(),
+        Optional.empty(),
+        false,
         customer,
         guest,
         Optional.empty(),
         List.of(
             new OrderView.Line(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
                 "Burger",
                 2,
+                0,
                 new BigDecimal("10.50"),
                 new BigDecimal("21.00"),
-                List.of(new OrderView.Modifier("Extras", "Cheese", BigDecimal.ONE)),
+                List.of(
+                    new OrderView.Modifier(UUID.randomUUID(), "Extras", "Cheese", BigDecimal.ONE)),
                 "No onions")),
         new OrderView.Totals(
             usd("21.00"),

@@ -44,14 +44,18 @@ class OrderAnalyticsTest {
   // 03:00 UTC on March 2 is still March 1 in New York.
   private final OrderAnalytics analytics =
       new OrderAnalytics(
-          queries, locations, Clock.fixed(Instant.parse("2027-03-02T03:00:00Z"), ZoneOffset.UTC));
+          queries,
+          new ReportRanges(
+              queries,
+              locations,
+              Clock.fixed(Instant.parse("2027-03-02T03:00:00Z"), ZoneOffset.UTC)));
 
   @Test
   void owner_seesEveryLocationWithOrders_eachInItsOwnZone_byDayThenLocation() {
     when(queries.locationsWithOrders(any(), any())).thenReturn(List.of(east, west));
     when(locations.find(west)).thenReturn(Optional.of(profile(west, LOS_ANGELES)));
     when(locations.find(east)).thenReturn(Optional.empty());
-    when(queries.daily(east, OrderAnalytics.DEFAULT_ZONE, MARCH_1, MARCH_2))
+    when(queries.daily(east, ReportRanges.DEFAULT_ZONE, MARCH_1, MARCH_2))
         .thenReturn(List.of(row(MARCH_2, Fulfillment.PICKUP), row(MARCH_1, Fulfillment.DELIVERY)));
     when(queries.daily(west, LOS_ANGELES, MARCH_1, MARCH_2))
         .thenReturn(List.of(row(MARCH_1, Fulfillment.PICKUP)));
@@ -66,6 +70,7 @@ class OrderAnalyticsTest {
     assertThat(days).extracting(LocationDay::day).containsExactly(MARCH_1, MARCH_1, MARCH_2);
     assertThat(days.get(2).locationId()).isEqualTo(east);
     assertThat(days.get(0).sales()).isEqualByComparingTo("20.00");
+    assertThat(days.get(0).foodSales()).isEqualByComparingTo("18.00");
     verify(queries)
         .locationsWithOrders(
             Instant.parse("2027-02-28T00:00:00Z"), Instant.parse("2027-03-04T00:00:00Z"));
@@ -125,8 +130,7 @@ class OrderAnalyticsTest {
 
     analytics.daily(owner, Optional.empty(), Optional.empty(), Optional.of(east));
 
-    verify(queries)
-        .daily(east, OrderAnalytics.DEFAULT_ZONE, LocalDate.parse("2027-01-31"), MARCH_1);
+    verify(queries).daily(east, ReportRanges.DEFAULT_ZONE, LocalDate.parse("2027-01-31"), MARCH_1);
     assertThat(
             analytics.daily(
                 owner, Optional.of(MARCH_1), Optional.of(MARCH_1.plusDays(365)), Optional.of(east)))
@@ -149,9 +153,12 @@ class OrderAnalyticsTest {
         "USD",
         2,
         new BigDecimal("20.00"),
+        new BigDecimal("18.00"),
         1,
         new BigDecimal("5.00"),
-        new BigDecimal("1.00"));
+        new BigDecimal("1.00"),
+        0,
+        BigDecimal.ZERO);
   }
 
   private static LocationProfile profile(UUID id, ZoneId zone) {

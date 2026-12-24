@@ -43,6 +43,9 @@ public enum MenuErrorCode implements ErrorCode {
    */
   MENU_LIMIT_REACHED(HttpStatus.UNPROCESSABLE_CONTENT, "Menu limit reached"),
 
+  /** The catering menu of a location that takes no catering orders (KAN-302). */
+  CATERING_NOT_OFFERED(HttpStatus.NOT_FOUND, "Catering is not offered"),
+
   /** A sold-out time without sold out, or one already past. */
   INVALID_AVAILABILITY(HttpStatus.UNPROCESSABLE_CONTENT, "Availability is not valid");
 

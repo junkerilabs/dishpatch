@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.identity.application.ExpiredTokenCleanup;
+import dev.manish.dishpatch.identity.domain.ActorType;
 import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.identity.domain.Operator;
 import dev.manish.dishpatch.identity.domain.OperatorRefreshToken;
@@ -241,6 +242,7 @@ class OperatorRepositoriesIT {
             new PlatformAuditEntry(
                 new AuditEvent("PLAN_CHANGED", AuditEvent.Outcome.SUCCESS, null, "plan", target),
                 actor,
+                ActorType.OPERATOR,
                 new AuditEntry.RequestDetails(TestData.ipv4(), "curl", "req-1")));
 
     PlatformAuditEntry found =
