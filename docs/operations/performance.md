@@ -43,8 +43,8 @@ kitchen screens follow new orders by reloading the order list, which the staff s
 are earned when a cash order is picked up, which the simulation does not do; members' reads of
 their balance, rewards and history are loaded.
 
-The real run waits until all go-live code has merged (the owner's decision), so the budgets below
-are set from a run that includes every flow.
+The real run waited until all go-live code had merged (the owner's decision), so the budgets below
+are set from runs that include every flow.
 
 ## Budgets
 
@@ -55,11 +55,59 @@ latency per request, plus:
 - throughput must reach 90% of the rate the workload generates, so a server that falls behind
   fails the run.
 
-The numbers in the file today are provisional. They are replaced by measurements from the first
-full run on the owner's Mac (below), with margin, and confirmed on the production host once it
-exists. The container is limited to the deployed size either way (`APP_MEMORY_LIMIT` and
-`APP_CPUS` in `deploy/compose.yaml`; at least one CPU, so the app starts within the health check's
-window).
+The numbers in the file were set from the first full runs on the owner's Mac (below): at least
+three times the slower of the two runs, never under 50 ms for the 95th percentile or 100 ms for
+the 99th so that noise in one run does not fail it, and about twice for sign-in, whose time is
+password hashing and varies little. They are confirmed on the production host once it exists.
+They hold for the size planned for production, 2 GB and 2 CPUs (`APP_MEMORY_LIMIT=2g APP_CPUS=2`);
+a run at the 512 MB, one-CPU default in `deploy/compose.yaml` is slower and may miss them.
+
+### Measured on Dec 24, 2026
+
+Both runs were on the owner's Mac (Apple Silicon, Docker Desktop with 10 CPUs and 16 GB) on the
+code merged that day (`d832ce2e`), with the application limited to 2 GB and 2 CPUs, a two-minute
+ramp-up and ten steady minutes. PostgreSQL ran under emulation, so database time reads higher than
+it will on the x86 production host.
+
+| | Busiest hour | 3 times the busiest hour |
+|---|---|---|
+| Requests answered | 14,557 | 43,501 |
+| Requests failed | 0 | 0 |
+| Throughput (floor: 90% of the workload's rate) | 19.15 a second (floor 17.30) | 56.42 a second (floor 51.91) |
+| All requests, 95th / 99th percentile | 15 / 59 ms | 10 / 35 ms |
+| Slowest request | 915 ms | 418 ms |
+| Container memory, peak (limit 2 GB) | 643 MiB | 724 MiB |
+| Container CPU, peak (limit 2 CPUs) | 79% of one CPU | 128% of one CPU |
+| Database connections busy, peak | 2 of 10 open | 4 of 10 open |
+| Requests that timed out waiting for a connection | 0 | 0 |
+| Application restarts | 0 | 0 |
+
+Latency per request, 95th / 99th percentile in milliseconds over the whole run, ramp-up included:
+
+| Request | Busiest hour | 3 times the busiest hour | Budget |
+|---|---|---|---|
+| list locations | 16 / 20 | 11 / 14 | 50 / 100 |
+| view location | 12 / 18 | 8 / 11 | 50 / 100 |
+| view menu | 7 / 13 | 6 / 9 | 50 / 100 |
+| list reviews | 14 / 20 | 10 / 13 | 50 / 100 |
+| sign in | 370 / 677 | 351 / 371 | 800 / 1500 |
+| my profile | 13 / 28 | 11 / 16 | 50 / 100 |
+| list menu categories | 8 / 13 | 7 / 10 | 50 / 100 |
+| list printers | 8 / 13 | 6 / 10 | 50 / 100 |
+| list orders | 9 / 15 | 8 / 11 | 50 / 100 |
+| read order | 9 / 12 | 6 / 10 | 50 / 100 |
+| accept order | 31 / 196 | 21 / 30 | 100 / 600 |
+| check cart | 19 / 28 | 15 / 27 | 75 / 150 |
+| place order | 47 / 114 | 39 / 49 | 150 / 350 |
+| my loyalty | 6 / 11 | 8 / 11 | 50 / 100 |
+| my rewards | 9 / 12 | 7 / 13 | 50 / 100 |
+| my points history | 11 / 13 | 6 / 12 | 50 / 100 |
+
+Every budget that was in the file before these runs was met in both. The busiest hour reads
+slower than three times it on most requests most likely because the application is still warming up
+(the JVM compiling its code) for a larger share of the lighter run; with few samples the 99th
+percentile is close to the slowest single request (67 orders accepted and 96 sign-ins in the
+busiest hour).
 
 ## Running a load test
 
@@ -162,5 +210,8 @@ same way once the staging host exists (KAN-196).
     compiled code, threads). Production may grow to 2 GB with 512 MB reserved, which covers it; a
     host left at the 512 MB default in `deploy/compose.yaml` sits at the edge. The full run on the
     owner's Mac confirms the number at production size.
-- In the same runs most latency budgets were missed at half a CPU, ramp-up included. The budgets
-  are still provisional and are set from the full run.
+- In the same runs most latency budgets were missed at half a CPU, ramp-up included.
+- At 2 GB and 2 CPUs (the full runs above) three times the busiest hour used about a third of the
+  memory limit, under two thirds of the CPU limit and at most 4 of the pool's 10 database
+  connections, with no failed request, so the size planned for production has room beyond the
+  headroom the model asks for.
