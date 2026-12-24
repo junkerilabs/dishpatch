@@ -21573,8 +21573,16 @@
       "OrderItem" : {
         "type" : "object",
         "properties" : {
+          "itemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
           "itemName" : {
             "type" : "string"
+          },
+          "lineId" : {
+            "type" : "string",
+            "format" : "uuid"
           },
           "lineTotal" : {
             "type" : "string"
@@ -21589,6 +21597,10 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "refundedQuantity" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "specialInstructions" : {
             "type" : "string"
           },
@@ -21600,6 +21612,10 @@
       "OrderItemChoice" : {
         "type" : "object",
         "properties" : {
+          "choiceId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
           "choiceName" : {
             "type" : "string"
           },

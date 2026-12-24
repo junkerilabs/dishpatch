@@ -168,18 +168,26 @@ public record OrderResponse(
   }
 
   /**
-   * One line, as it was priced when the order was placed.
+   * One line, as it was priced when the order was placed. Its ids let a client refund chosen lines
+   * and fill a new cart with the same items at today's prices.
    *
+   * @param lineId the order line, as a refund of chosen items names it
+   * @param itemId the menu item, as a cart names it; it may be archived by now
    * @param itemName the item's name then
    * @param quantity how many
+   * @param refundedQuantity how many of them were already refunded as items; a refund of the whole
+   *     order or of an amount names no items, so it leaves this as it was
    * @param unitPrice the price of one, modifiers included
    * @param lineTotal the line's total
    * @param modifiers the choices made
    * @param specialInstructions the customer's note for the line; empty for none
    */
   public record OrderItem(
+      UUID lineId,
+      UUID itemId,
       String itemName,
       int quantity,
+      int refundedQuantity,
       BigDecimal unitPrice,
       BigDecimal lineTotal,
       List<OrderItemChoice> modifiers,
@@ -187,13 +195,20 @@ public record OrderResponse(
 
     static OrderItem of(OrderView.Line line) {
       return new OrderItem(
+          line.id(),
+          line.itemId(),
           line.itemName(),
           line.quantity(),
+          line.refundedQuantity(),
           line.unitPrice(),
           line.lineTotal(),
           line.modifiers().stream()
               .map(choice ->
-                  new OrderItemChoice(choice.groupName(), choice.choiceName(), choice.priceDelta()))
+                  new OrderItemChoice(
+                      choice.choiceId(),
+                      choice.groupName(),
+                      choice.choiceName(),
+                      choice.priceDelta()))
               .toList(),
           line.specialInstructions());
     }
@@ -202,11 +217,13 @@ public record OrderResponse(
   /**
    * One modifier choice on a line.
    *
+   * @param choiceId the menu choice, as a cart names it; it may be archived by now
    * @param groupName the modifier group's name then
    * @param choiceName the choice's name then
    * @param priceDelta what it added to the unit price
    */
-  public record OrderItemChoice(String groupName, String choiceName, BigDecimal priceDelta) {}
+  public record OrderItemChoice(
+      UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {}
 
   /**
    * The order's amounts, in one currency.
