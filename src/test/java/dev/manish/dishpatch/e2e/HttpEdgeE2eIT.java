@@ -88,7 +88,13 @@ class HttpEdgeE2eIT extends ApiE2eTest {
         .expectHeader()
         .exists("Content-Security-Policy")
         .expectHeader()
-        .valueMatches(HttpHeaders.SET_COOKIE, "XSRF-TOKEN=.*; SameSite=Strict(;.*)?");
+        .value(
+            HttpHeaders.SET_COOKIE,
+            cookie ->
+                assertThat(cookie)
+                    .startsWith("XSRF-TOKEN=")
+                    .contains("SameSite=Strict")
+                    .doesNotContain("HttpOnly"));
   }
 
   @Test
