@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import dev.manish.dishpatch.location.application.Announcements;
 import dev.manish.dishpatch.location.domain.Announcement;
+import dev.manish.dishpatch.location.domain.AnnouncementDisplay;
+import dev.manish.dishpatch.location.domain.AnnouncementType;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
@@ -190,7 +192,8 @@ class AnnouncementIT {
         List.of(
             "{\"priority\": 1}",
             "{\"title\": \"  \", \"body\": \" \"}",
-            announcement("Backwards", null, 0, now, now.minusSeconds(1)))) {
+            announcement("Backwards", null, 0, now, now.minusSeconds(1)),
+            "{\"title\": \"Closed\", \"type\": \"ALERT\", \"promoCode\": \"MOMO10\"}")) {
       asManager(post(admin()).content(body))
           .andExpect(status().isBadRequest())
           .andExpect(matchesContract())
@@ -210,6 +213,66 @@ class AnnouncementIT {
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
         .andExpect(jsonPath("$.errors.length()").value(2));
+  }
+
+  @Test
+  void create_withoutRules_getsTheTypesDefaults() throws Exception {
+    asManager(post(admin()).content(announcement("Holiday", null, 0, null, null)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.type").value("BAR"))
+        .andExpect(jsonPath("$.placement").value("EVERY_PAGE"))
+        .andExpect(jsonPath("$.frequency").value("ALWAYS"))
+        .andExpect(jsonPath("$.daysOfWeek").isEmpty())
+        .andExpect(jsonPath("$.promoCode").doesNotExist())
+        .andExpect(jsonPath("$.button").doesNotExist());
+    asManager(post(admin()).content("{\"title\": \"Deal\", \"type\": \"OFFER\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.placement").value("HOME_PAGE"))
+        .andExpect(jsonPath("$.frequency").value("ONCE_PER_VISIT"));
+    asManager(post(admin()).content("{\"title\": \"Storm\", \"type\": \"ALERT\"}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.placement").value("EVERY_PAGE"))
+        .andExpect(jsonPath("$.frequency").value("ONCE_PER_VISIT"));
+  }
+
+  @Test
+  void announcementFromBeforeTheTypes_isBarOnEveryPage() throws Exception {
+    JdbcClient.create(dataSource)
+        .sql(
+            """
+            insert into location_announcements (id, tenant_id, location_id, title)
+            values (:id, :tenant, :location, 'Old news')
+            """)
+        .param("id", UUID.randomUUID())
+        .param("tenant", tenant.getId())
+        .param("location", UUID.fromString(location))
+        .update();
+
+    publicList()
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$[0].title").value("Old news"))
+        .andExpect(jsonPath("$[0].type").value("BAR"))
+        .andExpect(jsonPath("$[0].placement").value("EVERY_PAGE"))
+        .andExpect(jsonPath("$[0].frequency").value("ALWAYS"));
+  }
+
+  @Test
+  void create_buttonToAnotherSite_isRefused() throws Exception {
+    for (String path :
+        List.of("https://evil.example", "//evil.example", "/\\\\evil.example", "menu", "")) {
+      asManager(
+              post(admin())
+                  .content(
+                      """
+                      {"title": "A", "button": {"label": "Go", "path": "%s"}}
+                      """
+                          .formatted(path)))
+          .andExpect(status().isBadRequest())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+          .andExpect(jsonPath("$.errors[0].field").value("button.path"));
+    }
   }
 
   @Test
@@ -238,7 +301,17 @@ class AnnouncementIT {
       List<Future<Boolean>> results = new ArrayList<>();
       for (int i = 0; i < adds; i++) {
         Announcement.Content content =
-            new Announcement.Content("Race %d".formatted(i), null, null, 0, true, null, null);
+            new Announcement.Content(
+                "Race %d".formatted(i),
+                null,
+                null,
+                0,
+                true,
+                null,
+                null,
+                AnnouncementDisplay.defaultsFor(AnnouncementType.BAR),
+                null,
+                null);
         results.add(
             pool.submit(() -> {
               start.await();

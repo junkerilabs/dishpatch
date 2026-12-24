@@ -19236,6 +19236,17 @@
           }
         }
       },
+      "AnnouncementButton" : {
+        "type" : "object",
+        "properties" : {
+          "label" : {
+            "type" : "string"
+          },
+          "path" : {
+            "type" : "string"
+          }
+        }
+      },
       "AnnouncementRequest" : {
         "type" : "object",
         "properties" : {
@@ -19244,9 +19255,26 @@
             "maxLength" : 1000,
             "minLength" : 1
           },
+          "button" : {
+            "$ref" : "#/components/schemas/AnnouncementButton"
+          },
+          "daysOfWeek" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
+            },
+            "maxItems" : 7,
+            "minItems" : 0,
+            "uniqueItems" : true
+          },
           "endsAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "frequency" : {
+            "type" : "string",
+            "enum" : [ "ALWAYS", "ONCE_PER_VISIT", "ONCE_PER_DAY", "ONCE" ]
           },
           "imageUrl" : {
             "type" : "string",
@@ -19254,11 +19282,22 @@
             "minLength" : 0,
             "pattern" : "https://\\S+"
           },
+          "placement" : {
+            "type" : "string",
+            "enum" : [ "EVERY_PAGE", "HOME_PAGE", "MENU_PAGE" ]
+          },
           "priority" : {
             "type" : "integer",
             "format" : "int32",
             "maximum" : 1000,
             "minimum" : 0
+          },
+          "promoCode" : {
+            "type" : "string",
+            "example" : "MOMO10",
+            "maxLength" : 50,
+            "minLength" : 0,
+            "pattern" : "\\S+"
           },
           "published" : {
             "type" : "boolean"
@@ -19271,6 +19310,10 @@
             "type" : "string",
             "maxLength" : 100,
             "minLength" : 1
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "OFFER", "ALERT", "BAR" ]
           }
         }
       },
@@ -19280,9 +19323,23 @@
           "body" : {
             "type" : "string"
           },
+          "button" : {
+            "$ref" : "#/components/schemas/AnnouncementButton"
+          },
+          "daysOfWeek" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY" ]
+            }
+          },
           "endsAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "frequency" : {
+            "type" : "string",
+            "enum" : [ "ALWAYS", "ONCE_PER_VISIT", "ONCE_PER_DAY", "ONCE" ]
           },
           "id" : {
             "type" : "string",
@@ -19291,9 +19348,16 @@
           "imageUrl" : {
             "type" : "string"
           },
+          "placement" : {
+            "type" : "string",
+            "enum" : [ "EVERY_PAGE", "HOME_PAGE", "MENU_PAGE" ]
+          },
           "priority" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "promoCode" : {
+            "type" : "string"
           },
           "published" : {
             "type" : "boolean"
@@ -19304,6 +19368,10 @@
           },
           "title" : {
             "type" : "string"
+          },
+          "type" : {
+            "type" : "string",
+            "enum" : [ "OFFER", "ALERT", "BAR" ]
           }
         }
       },
