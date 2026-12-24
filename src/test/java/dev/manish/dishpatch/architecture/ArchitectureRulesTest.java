@@ -113,6 +113,16 @@ class ArchitectureRulesTest {
   }
 
   @Test
+  void controllersAreNotValidatedProxies_validatedController_fails() {
+    JavaClasses classes = importScenario("validatedcontroller");
+
+    assertThat(classes).isNotEmpty();
+    assertThat(
+            ArchitectureRules.controllersAreNotValidatedProxies().evaluate(classes).hasViolation())
+        .isTrue();
+  }
+
+  @Test
   void accessTokensNameTheTokenVersion_versionlessToken_fails() {
     JavaClasses classes = importScenario("versionlesstoken");
 
