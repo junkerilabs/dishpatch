@@ -432,7 +432,8 @@ public class User extends TenantOwnedEntity {
     UUID id = getId();
     if (id != null) {
       domainEvents.add(
-          new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, "user_role", id + ":" + role));
+          new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, "user_role", id + ":" + role)
+              .withDetail("Role: %s".formatted(role)));
     }
   }
 

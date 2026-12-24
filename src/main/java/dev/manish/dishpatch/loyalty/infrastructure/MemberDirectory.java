@@ -3,6 +3,7 @@ package dev.manish.dishpatch.loyalty.infrastructure;
 import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
 import dev.manish.dishpatch.loyalty.domain.TierChange;
+import dev.manish.dishpatch.shared.persistence.SqlFilters;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -170,7 +171,7 @@ public class MemberDirectory {
 
   /** The member query with the filters, the keyset and the order bound. */
   JdbcClient.StatementSpec members(MemberSearch search, Keyset after, int limit) {
-    Filters filters = new Filters();
+    SqlFilters filters = new SqlFilters();
     filters.add(
         search.pattern(),
         "(x.sort_name LIKE :pattern ESCAPE '\\' OR x.email LIKE :pattern ESCAPE '\\')",

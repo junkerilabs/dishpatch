@@ -9,6 +9,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.media.ImageUploads;
 import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.PublicClientKeys;
@@ -90,8 +91,9 @@ public class Storefronts {
   public Tenant changeBranding(IfMatch precondition, Branding branding) {
     Tenant tenant = current();
     precondition.check(tenant.getVersion());
+    Branding before = tenant.getBranding();
     tenant.changeBranding(branding).ifPresent(uploads::scheduleDelete);
-    return saveChanged(tenant, "TENANT_BRANDING_CHANGED");
+    return saveChanged(tenant, "TENANT_BRANDING_CHANGED", before);
   }
 
   /**
@@ -107,15 +109,23 @@ public class Storefronts {
   public Tenant showLogo(IfMatch precondition, StoredImage image) {
     Tenant tenant = current();
     precondition.check(tenant.getVersion());
+    Branding before = tenant.getBranding();
     tenant.showLogo(image).ifPresent(uploads::scheduleDelete);
-    return saveChanged(tenant, "TENANT_LOGO_CHANGED");
+    return saveChanged(tenant, "TENANT_LOGO_CHANGED", before);
   }
 
-  private Tenant saveChanged(Tenant tenant, String action) {
+  private Tenant saveChanged(Tenant tenant, String action, Branding before) {
     Tenant saved = tenants.saveAndFlush(tenant);
+    Branding after = saved.getBranding();
     events.publishEvent(
-        new AuditEvent(
-            action, AuditEvent.Outcome.SUCCESS, null, "tenant", saved.getId().toString()));
+        new AuditEvent(action, AuditEvent.Outcome.SUCCESS, null, "tenant", saved.getId().toString())
+            .withDetail(
+                new ChangeSummary()
+                    .add("Color", before.brandColor(), after.brandColor())
+                    .add("Logo", before.logoUrl(), after.logoUrl())
+                    .add("Terms", before.termsUrl(), after.termsUrl())
+                    .add("Privacy", before.privacyUrl(), after.privacyUrl())
+                    .text()));
     return saved;
   }
 

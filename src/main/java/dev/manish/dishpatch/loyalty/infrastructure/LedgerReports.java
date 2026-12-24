@@ -3,6 +3,7 @@ package dev.manish.dishpatch.loyalty.infrastructure;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerLine;
 import dev.manish.dishpatch.loyalty.domain.Redemption;
+import dev.manish.dishpatch.shared.persistence.SqlFilters;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -118,7 +119,7 @@ public class LedgerReports {
   /** The ledger query with the filters and the keyset bound. */
   JdbcClient.StatementSpec entriesQuery(
       LedgerSearch search, Instant afterAt, UUID afterId, int limit) {
-    Filters filters = new Filters();
+    SqlFilters filters = new SqlFilters();
     filters.add(search.memberId(), "e.member_id = :memberId", "memberId");
     filters.add(
         search.types().isEmpty() ? null : names(search.types()),
@@ -170,7 +171,7 @@ public class LedgerReports {
    */
   JdbcClient.StatementSpec redemptionsQuery(
       RedemptionSearch search, Instant afterAt, UUID afterId, int limit) {
-    Filters filters = new Filters();
+    SqlFilters filters = new SqlFilters();
     filters.add(search.memberId(), "e.member_id = :memberId", "memberId");
     filters.add(time(search.from()), "e.created_at >= :from", "from");
     filters.add(time(search.to()), "e.created_at < :to", "to");

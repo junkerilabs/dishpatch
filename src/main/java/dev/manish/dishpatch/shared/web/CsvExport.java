@@ -29,7 +29,8 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
  * stays a number.
  *
  * <p>The rows are written on Spring MVC's async thread after the controller returns, so the export
- * runs there in the tenant of the request.
+ * runs there in the tenant of the request. A platform operator's export, which spans restaurants,
+ * runs in none.
  */
 public final class CsvExport {
 
@@ -57,13 +58,38 @@ public final class CsvExport {
   public static ResponseEntity<StreamingResponseBody> response(
       String fileName, int maxRows, List<String> header, Consumer<Table> rows) {
     UUID tenantId = TenantContext.require();
-    StreamingResponseBody body =
+    return stream(
+        fileName,
         out -> {
           try (TenantContext.Scope scope = TenantContext.open(tenantId);
               Table table = new Table(out, header, maxRows)) {
             rows.accept(table);
           }
-        };
+        });
+  }
+
+  /**
+   * The response for a platform operator's export, which spans restaurants and so runs in none.
+   *
+   * @param fileName the name the browser saves the file as
+   * @param maxRows the most rows the file holds; rows past it are left out
+   * @param header the column names
+   * @param rows writes the rows to the table it is given
+   * @return the response, which streams the file
+   */
+  public static ResponseEntity<StreamingResponseBody> platformResponse(
+      String fileName, int maxRows, List<String> header, Consumer<Table> rows) {
+    return stream(
+        fileName,
+        out -> {
+          try (Table table = new Table(out, header, maxRows)) {
+            rows.accept(table);
+          }
+        });
+  }
+
+  private static ResponseEntity<StreamingResponseBody> stream(
+      String fileName, StreamingResponseBody body) {
     return ResponseEntity.ok()
         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
         .header(
@@ -122,6 +148,15 @@ public final class CsvExport {
       print(Arrays.stream(values).map(CsvExport::cell).toArray());
       rows++;
       return true;
+    }
+
+    /**
+     * Adds a last line that is not a record, such as that rows were left out.
+     *
+     * @param text the line, in the first column
+     */
+    public void note(String text) {
+      print(new Object[] {cell(text)});
     }
 
     /**

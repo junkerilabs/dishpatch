@@ -21,6 +21,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.util.Optional;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -141,6 +142,7 @@ public class PlatformTenantController {
    *
    * @param tenantId the tenant
    * @param ifMatch the version the operator read
+   * @param request why, for the activity log
    * @return the tenant with its new version
    */
   @PostMapping("/{tenantId}/suspend")
@@ -150,8 +152,9 @@ public class PlatformTenantController {
   @StatusConflictResponse
   public ResponseEntity<TenantResponse> suspendTenant(
       @PathVariable UUID tenantId,
-      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
-    return withVersion(lifecycle.suspend(tenantId, IfMatch.require(ifMatch)));
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody(required = false) TenantRequests.StatusReasonRequest request) {
+    return withVersion(lifecycle.suspend(tenantId, IfMatch.require(ifMatch), reason(request)));
   }
 
   /**
@@ -177,6 +180,7 @@ public class PlatformTenantController {
    *
    * @param tenantId the tenant
    * @param ifMatch the version the operator read
+   * @param request why, for the activity log
    * @return the tenant with its new version
    */
   @PostMapping("/{tenantId}/archive")
@@ -186,8 +190,9 @@ public class PlatformTenantController {
   @StatusConflictResponse
   public ResponseEntity<TenantResponse> archiveTenant(
       @PathVariable UUID tenantId,
-      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch) {
-    return withVersion(lifecycle.archive(tenantId, IfMatch.require(ifMatch)));
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody(required = false) TenantRequests.StatusReasonRequest request) {
+    return withVersion(lifecycle.archive(tenantId, IfMatch.require(ifMatch), reason(request)));
   }
 
   /**
@@ -258,6 +263,10 @@ public class PlatformTenantController {
       @Valid @RequestBody ImageRequest request) {
     return brandingWithVersion(
         profiles.attachLogo(tenantId, IfMatch.require(ifMatch), request.publicId()));
+  }
+
+  private static Optional<String> reason(TenantRequests.StatusReasonRequest request) {
+    return Optional.ofNullable(request).map(TenantRequests.StatusReasonRequest::reason);
   }
 
   private static ResponseEntity<TenantResponse> withVersion(Tenant tenant) {

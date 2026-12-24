@@ -104,6 +104,8 @@ services:
       EMAIL_CHANGE_URL: ${EMAIL_CHANGE_URL:?Set EMAIL_CHANGE_URL in deploy/.env}
       GUEST_ORDER_URL: ${GUEST_ORDER_URL:?Set GUEST_ORDER_URL in deploy/.env}
       EMAIL_VERIFICATION_URL: ${EMAIL_VERIFICATION_URL:?Set EMAIL_VERIFICATION_URL in deploy/.env}
+      # The console page a new operator's invitation links to. Until it is set, nobody can be invited.
+      OPERATOR_INVITATION_URL: ${OPERATOR_INVITATION_URL:-}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
       # Optional providers: without them, address lookups and picture uploads answer 503.

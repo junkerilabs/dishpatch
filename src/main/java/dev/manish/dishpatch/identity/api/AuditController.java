@@ -6,6 +6,7 @@ import dev.manish.dishpatch.identity.domain.AuditEntry;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
@@ -69,7 +70,8 @@ public class AuditController {
    * @param id the entry id
    * @param occurredAt when it happened
    * @param actorId who did it, absent when nobody was signed in
-   * @param actorType whether a user of the restaurant or a platform operator did it
+   * @param actorType whether a user of the restaurant or a platform operator did it, absent when
+   *     the platform did it by itself, such as a fee that starts on its date
    * @param action what happened
    * @param outcome whether it went through
    * @param targetType the kind of thing it was done to
@@ -82,7 +84,7 @@ public class AuditController {
       UUID id,
       Instant occurredAt,
       UUID actorId,
-      ActorType actorType,
+      @Schema(allowableValues = {"USER", "OPERATOR"}) ActorType actorType,
       String action,
       AuditEvent.Outcome outcome,
       String targetType,
@@ -103,7 +105,7 @@ public class AuditController {
           entry.getId(),
           entry.getCreatedAt(),
           entry.getActorId().orElse(null),
-          entry.getActorType(),
+          entry.getActorType() == ActorType.SYSTEM ? null : entry.getActorType(),
           entry.getAction(),
           entry.getOutcome(),
           entry.getTargetType().orElse(null),

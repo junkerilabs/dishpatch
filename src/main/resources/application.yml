@@ -249,6 +249,13 @@ dishpatch:
       max-resends-per-hour: ${INVITATION_MAX_RESENDS_PER_HOUR:3}
       # How long an invitation link works (1h to 14d).
       token-time-to-live: ${INVITATION_TTL:7d}
+    operator-invitations:
+      # The console page where a new platform operator chooses a password (KAN-321); the email links
+      # to it with ?token=... and the page sends the token to POST /api/v1/platform/auth/invitation.
+      # Unset or empty, nobody can be invited.
+      url: ${OPERATOR_INVITATION_URL:}
+      # How long the link works (1h to 7d).
+      token-time-to-live: ${OPERATOR_INVITATION_TTL:24h}
     email-verification:
       # The web app page that confirms a new customer's email address; the email links to it with
       # ?token=... and the page sends the token to POST /api/v1/auth/email/verify.
@@ -422,6 +429,11 @@ dishpatch:
         method: POST
         path: /api/v1/platform/operators/me/recovery-codes
         capacity: ${RATE_LIMIT_OPERATOR_RECOVERY_CODES:5}
+        period: 15m
+      - name: operator-invitation
+        method: POST
+        path: /api/v1/platform/auth/invitation
+        capacity: ${RATE_LIMIT_OPERATOR_INVITATION:10}
         period: 15m
       - name: password-change
         method: POST

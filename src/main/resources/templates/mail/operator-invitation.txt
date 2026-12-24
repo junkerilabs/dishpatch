@@ -1,0 +1,11 @@
+Hi [(${name})],
+
+You were added as a platform operator with the [(${role})] role. Open this link to choose your password, then sign in and set up an authenticator app straight away:
+
+[(${link})]
+
+The link works once and expires in [(${hours})] hours. After that, ask an administrator to send a new one.
+
+If you did not expect this, do not use the link and tell an administrator.
+
+[(${brandName})]

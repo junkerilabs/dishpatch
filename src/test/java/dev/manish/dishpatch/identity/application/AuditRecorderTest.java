@@ -39,6 +39,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 // The scope variables are only closed, never read, which javac's "try" lint reports.
 @SuppressWarnings("try")
@@ -51,13 +53,50 @@ class AuditRecorderTest {
   @AfterEach
   void clearCaller() {
     SecurityContextHolder.clearContext();
+    RequestContextHolder.resetRequestAttributes();
   }
 
   @Test
-  void onAuditEvent_outsideTenant_isNotRecorded() {
+  void onAuditEvent_byAnonymousRequestOutsideTenant_isNotRecorded() {
+    RequestContextHolder.setRequestAttributes(
+        new ServletRequestAttributes(new MockHttpServletRequest()));
+
     recorder.onAuditEvent(AuditEvent.onUser("PASSWORD_CHANGED", UUID.randomUUID()));
 
+    verifyNoInteractions(entries, platformEntries);
+  }
+
+  @Test
+  void onAuditEvent_byJobOutsideTenant_goesToThePlatformLogAsTheSystems() {
+    UUID tenantId = UUID.randomUUID();
+
+    recorder.onAuditEvent(
+        new AuditEvent("FEE_STARTED", AuditEvent.Outcome.SUCCESS, null, "fee_tier", "f-1")
+            .forTenant(tenantId)
+            .withDetail("Fee: 1.00 to 0.50"));
+
+    ArgumentCaptor<PlatformAuditEntry> entry = ArgumentCaptor.captor();
+    verify(platformEntries).save(entry.capture());
+    assertThat(entry.getValue().getActorType()).isEqualTo(ActorType.SYSTEM);
+    assertThat(entry.getValue().getActorId()).isEmpty();
+    assertThat(entry.getValue().getTenantId()).contains(tenantId);
+    assertThat(entry.getValue().getDetail()).contains("Fee: 1.00 to 0.50");
     verifyNoInteractions(entries);
+  }
+
+  /** A change a person asked for and a job finished stays that person's. */
+  @Test
+  void onAuditEvent_byJobForNamedPerson_isMarkedAsTheUsers() {
+    UUID userId = UUID.randomUUID();
+
+    try (TenantContext.Scope scope = TenantContext.open(UUID.randomUUID())) {
+      recorder.onAuditEvent(
+          new AuditEvent("EXPORT_SENT", AuditEvent.Outcome.SUCCESS, userId, "export", "e-1"));
+    }
+
+    assertThat(saved().getActorType()).isEqualTo(ActorType.USER);
+    assertThat(saved().getActorId()).contains(userId);
+    verifyNoInteractions(platformEntries);
   }
 
   @Test
