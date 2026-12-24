@@ -85,7 +85,8 @@ between the restore point and the newest row the original had.
 | Date | Environment | Source | Data size | Restore time | Data loss window | Result |
 |---|---|---|---|---|---|---|
 | Dec 21, 2026 | Local load-test stack | Logical export of a seeded database | 192 KB export | pg_restore 0.6 s; application switched and ready in 61 s | none (export taken with the database quiet) | Row counts matched; the application served all 20 seeded locations from the restored database |
+| Dec 24, 2026 | Staging (the owner's Linux server) | Logical export of staging's live database, restored into a second, new database | 460,623-byte export | pg_restore 3.0 s; the application was not switched and no second application was started | not measured: the restored copy matched the export exactly | 89 tables and 8,659 rows identical, Flyway at version 571 in both; staging's own database was left as it was |
 
-The first row only proves the procedure: the data is tiny. Each [launch rehearsal](launch-rehearsal.md)
+The first row only proves the procedure: the data is tiny. The staging row restores real staging data but stops before switching the service; whether a drill must switch the service to the restored database is still the owner's call (KAN-202). Each [launch rehearsal](launch-rehearsal.md)
 also restores staging from its export and times it there. The production-sized drill runs on the
 managed cluster once it exists, before launch, and its row goes here.
