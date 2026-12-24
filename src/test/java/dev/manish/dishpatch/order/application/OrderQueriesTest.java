@@ -3,8 +3,11 @@ package dev.manish.dishpatch.order.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,6 +29,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -89,7 +93,7 @@ class OrderQueriesTest {
     assertThat(search.placedFrom()).isEqualTo(from);
     assertThat(search.placedTo()).isEqualTo(to);
     assertThat(search.orderNumber()).isEqualTo("MS-9");
-    assertThat(search.afterPlacedAt()).isEqualTo(after.placedAt());
+    assertThat(search.afterPlacedAt()).isEqualTo(after.at());
     assertThat(search.afterId()).isEqualTo(after.id());
   }
 
@@ -190,6 +194,33 @@ class OrderQueriesTest {
     when(orders.findById(guest.getId())).thenReturn(Optional.of(guest));
 
     assertNotFound(new OrderViewer.Customer(customer), guest.getId());
+  }
+
+  @Test
+  void lists_neverReadTheOrdersLines_whichCostOneQueryEach() {
+    Order guest =
+        spy(
+            saved(
+                Order.place(
+                    OrderFixtures.scheduled(
+                        OrderFixtures.guestPickup(
+                            location,
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            "MS-4"),
+                        OrderFixtures.PLACED_AT.plus(Duration.ofDays(2)),
+                        OrderFixtures.PLACED_AT.plus(Duration.ofDays(1))))));
+    when(orders.findUpcoming(anyBoolean(), any(), any(), any(), any())).thenReturn(List.of(guest));
+    when(orders.search(any(), any())).thenReturn(List.of(guest));
+    StaffMember staff = StaffMember.at(UUID.randomUUID(), Set.of(location));
+
+    assertThat(queries.upcoming(staff, Optional.empty(), Optional.empty(), 20).orders())
+        .extracting(OrderQueries.Summary::guestName)
+        .containsExactly(Optional.of("Ana"));
+    assertThat(queries.list(new OrderViewer.Staff(staff), NONE, Optional.empty(), 20).orders())
+        .hasSize(1);
+    verify(guest, never()).getLines();
   }
 
   private void assertNotFound(OrderViewer viewer, UUID orderId) {

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
 import dev.manish.dishpatch.location.Locations;
+import dev.manish.dishpatch.location.infrastructure.CateringSettingsRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -11,19 +12,32 @@ import org.springframework.transaction.annotation.Transactional;
 public class LocationLookup implements Locations {
 
   private final LocationRepository locations;
+  private final CateringSettingsRepository catering;
 
   /**
    * Creates the lookup.
    *
    * @param locations reads the current tenant's active locations
+   * @param catering reads each location's catering settings
    */
-  public LocationLookup(LocationRepository locations) {
+  public LocationLookup(LocationRepository locations, CateringSettingsRepository catering) {
     this.locations = locations;
+    this.catering = catering;
   }
 
   @Override
   @Transactional(readOnly = true)
   public boolean isActive(UUID locationId) {
     return locations.existsById(locationId);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public boolean offersCatering(UUID locationId) {
+    return isActive(locationId)
+        && catering
+            .findByLocationId(locationId)
+            .map(settings -> settings.getRules().enabled())
+            .orElse(false);
   }
 }

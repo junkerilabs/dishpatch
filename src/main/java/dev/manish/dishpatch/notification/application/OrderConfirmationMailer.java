@@ -120,6 +120,7 @@ public class OrderConfirmationMailer {
     variables.put("delivery", order.deliveryAddress().isPresent());
     variables.put("placedAt", placedAt(order, location));
     variables.put("requestedTime", requestedTime(order, location));
+    variables.put("catering", order.catering());
     variables.put("lines", lines(order));
     variables.put("totals", totals(order.totals()));
     variables.put("link", recipient.get().link().orElse(""));

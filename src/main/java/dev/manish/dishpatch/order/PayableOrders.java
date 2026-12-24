@@ -106,8 +106,9 @@ public interface PayableOrders {
   /**
    * Starts preparing an online order whose payment the abandoned-order check found and recorded
    * (KAN-108). The order goes straight from pending to preparing with the system as the actor, so a
-   * paid customer is not left waiting for staff to accept it. Runs in the caller's transaction, the
-   * one that recorded the payment.
+   * paid customer is not left waiting for staff to accept it. An order for a later time that the
+   * kitchen does not start yet is accepted instead, and waits for its time (KAN-301). Runs in the
+   * caller's transaction, the one that recorded the payment.
    *
    * @param orderId the order
    * @param reason why, kept in the order's history

@@ -41,6 +41,7 @@ public final class OrderDocuments {
     return new PrintableOrder(
         order.orderNumber(),
         order.isDelivery() ? Fulfillment.DELIVERY : Fulfillment.PICKUP,
+        order.catering(),
         order.placedAt(),
         due,
         zone,

@@ -10,10 +10,12 @@
       <span th:case="'CONFIRMED'" th:text="|${locationName} accepted your order ${orderNumber}| + (${#strings.isEmpty(requestedTime)} ? ' and is getting it ready.' : '.')">Accepted.</span>
       <span th:case="'READY'" th:text="|Your order ${orderNumber} is ready to pick up at ${locationName}.|">Ready.</span>
       <span th:case="'OUT_FOR_DELIVERY'" th:text="|Your order ${orderNumber} from ${locationName} is on its way.|">On its way.</span>
+      <span th:case="'MOVED'" th:text="|${locationName} moved your order ${orderNumber} to a new time.|">Moved.</span>
+      <span th:case="'REMINDER'" th:text="|Your order ${orderNumber} from ${locationName} is coming up.|">Coming up.</span>
       <span th:case="'CANCELLED'" th:text="|${locationName} cancelled your order ${orderNumber}.|">Cancelled.</span>
     </p>
     <p th:text="|Placed ${placedAt}|">Placed today</p>
-    <p th:if="${!#strings.isEmpty(requestedTime)}" th:text="|Scheduled for ${requestedTime}|">Scheduled for Friday</p>
+    <p th:if="${!#strings.isEmpty(requestedTime)}" th:text="|${catering ? 'Catering' : 'Scheduled'} for ${requestedTime}|">Scheduled for Friday</p>
     <p th:if="${!#strings.isEmpty(link)}">
       <a th:href="${link}" style="color:#2563eb;">Check your order</a>
     </p>

@@ -24,9 +24,11 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -115,6 +117,55 @@ class OrderRepositoriesIT {
           .update();
     }
     schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+  }
+
+  @Test
+  void upcomingOrders_areTheOnesTheKitchenHasNotStarted_soonestFirst() {
+    UUID customer =
+        inOwner(() -> users.save(new User(TestData.email(), HASH, "Ana", Role.CUSTOMER)).getId());
+    Instant wanted = OrderFixtures.PLACED_AT.plusSeconds(86_400);
+    final UUID later = cash(customer, "UP-1", wanted.plusSeconds(3600), OrderStatus.PENDING);
+    final UUID sooner = cash(customer, "UP-2", wanted, OrderStatus.CONFIRMED);
+    cash(customer, "UP-3", wanted, OrderStatus.PREPARING);
+    cash(customer, "UP-4", wanted, OrderStatus.CANCELLED);
+    inOwner(() ->
+        orders.save(
+            Order.place(
+                OrderFixtures.scheduled(
+                    OrderFixtures.customerPickupPaidOnline(locationId, customer, colaId, "UP-5"),
+                    wanted,
+                    wanted))));
+    inOwner(() ->
+        orders.save(
+            Order.place(OrderFixtures.customerDelivery(locationId, customer, colaId, "UP-6"))));
+
+    assertThat(upcoming(true, Set.of(), Instant.EPOCH, new UUID(0, 0)))
+        .containsExactly(sooner, later);
+    assertThat(upcoming(false, Set.of(locationId), wanted, sooner)).containsExactly(later);
+    assertThat(upcoming(false, Set.of(UUID.randomUUID()), Instant.EPOCH, new UUID(0, 0))).isEmpty();
+    assertThat(upcoming(false, Set.of(), Instant.EPOCH, new UUID(0, 0))).isEmpty();
+  }
+
+  private List<UUID> upcoming(boolean everyLocation, Set<UUID> at, Instant after, UUID afterId) {
+    return inOwner(() ->
+        orders.findUpcoming(everyLocation, at, after, afterId, Limit.of(10)).stream()
+            .map(Order::getId)
+            .toList());
+  }
+
+  private UUID cash(UUID customer, String number, Instant wanted, OrderStatus status) {
+    return inOwner(() -> {
+      Order order =
+          Order.place(
+              OrderFixtures.scheduled(
+                  OrderFixtures.customerDelivery(locationId, customer, colaId, number),
+                  wanted,
+                  wanted.minusSeconds(1800)));
+      if (status != OrderStatus.PENDING) {
+        order.moveTo(status);
+      }
+      return orders.save(order).getId();
+    });
   }
 
   @Test
