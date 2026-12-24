@@ -1055,6 +1055,19 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/payments/account",
               EnumSet.of(Caller.OWNER)),
           new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/overview",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/payouts",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/payments/payouts/{payoutId}",
+              EnumSet.of(Caller.OWNER)),
+          new Endpoint(HttpMethod.GET, "/api/v1/refunds", EnumSet.of(Caller.MANAGER, Caller.OWNER)),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/payments/connect-existing",
               EnumSet.of(Caller.OWNER)),
