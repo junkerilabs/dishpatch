@@ -16,6 +16,8 @@ import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
 import dev.manish.dishpatch.location.LocationOrdering.PickupCheck;
+import dev.manish.dishpatch.location.LocationOrdering.ScheduleCheck;
+import dev.manish.dishpatch.location.LocationOrdering.ScheduleRefusal;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.menu.OrderableMenu;
 import dev.manish.dishpatch.menu.OrderableMenu.Choice;
@@ -28,6 +30,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -108,6 +111,49 @@ class CartValidatorTest {
     assertThat(cart.subtotal()).isEqualTo(usd("30.00"));
     assertThat(cart.deliveryFee()).isEqualTo(usd("0.00"));
     assertThat(cart.deliveryZoneId()).isNull();
+  }
+
+  @Test
+  void laterTime_isCheckedInsteadOfTheHoursNow() {
+    when(locations.status(LOCATION, NOW))
+        .thenReturn(Optional.of(new OrderingStatus(false, null, null)));
+    schedule(null);
+
+    CheckedCart cart = validator.check(later());
+
+    assertThat(cart.subtotal()).isEqualTo(usd("4.00"));
+    verify(locations, never()).status(any(), any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "SCHEDULING_OFF,SCHEDULED_ORDERS_NOT_OFFERED",
+    "ORDERING_PAUSED,LOCATION_CLOSED",
+    "TOO_SOON,REQUESTED_TIME_TOO_SOON",
+    "TOO_FAR_AHEAD,REQUESTED_TIME_TOO_FAR_AHEAD",
+    "NOT_AVAILABLE,REQUESTED_TIME_NOT_AVAILABLE",
+  })
+  void laterTimeNotOffered_isRefused_namingTheFirstOneThatIs(
+      ScheduleRefusal refusal, CartErrorCode code) {
+    schedule(refusal);
+
+    assertThatThrownBy(() -> validator.check(later()))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refused -> {
+              assertThat(refused.code()).isEqualTo(code);
+              assertThat(refused.getBody().getProperties())
+                  .containsEntry("earliestTime", NOW.plusSeconds(1800).toString());
+            });
+  }
+
+  private void schedule(ScheduleRefusal refusal) {
+    when(locations.checkSchedule(LOCATION, Fulfillment.PICKUP, NOW.plusSeconds(7200), NOW))
+        .thenReturn(new ScheduleCheck(refusal, NOW.plusSeconds(1800), LocalDate.of(2027, 1, 2)));
+  }
+
+  private static Cart later() {
+    return new Cart(LOCATION, Fulfillment.PICKUP, null, List.of(lassi(1)), NOW.plusSeconds(7200));
   }
 
   @Test
@@ -338,11 +384,11 @@ class CartValidatorTest {
   }
 
   private static Cart pickup(Cart.Line... lines) {
-    return new Cart(LOCATION, Fulfillment.PICKUP, null, List.of(lines));
+    return new Cart(LOCATION, Fulfillment.PICKUP, null, List.of(lines), null);
   }
 
   private static Cart delivery(Cart.Delivery place, Cart.Line... lines) {
-    return new Cart(LOCATION, Fulfillment.DELIVERY, place, List.of(lines));
+    return new Cart(LOCATION, Fulfillment.DELIVERY, place, List.of(lines), null);
   }
 
   private static Money usd(String amount) {

@@ -199,6 +199,28 @@ class CheckoutTest {
   }
 
   @Test
+  void laterTime_isWrittenOnTheOrder() {
+    Instant later = NOW.plusSeconds(86_400);
+    PlaceOrder soon = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null);
+    Cart cart = soon.cart();
+
+    checkout.place(
+        new PlaceOrder(
+            new Cart(LOCATION, Fulfillment.PICKUP, null, cart.lines(), later),
+            soon.paymentMethod(),
+            soon.tip(),
+            soon.couponCode(),
+            soon.specialInstructions(),
+            soon.deliveryInstructions(),
+            soon.rewardId(),
+            soon.redeemPoints()),
+        GUEST,
+        "k-later");
+
+    assertThat(written().requestedTime()).contains(later);
+  }
+
+  @Test
   void customerDelivery_withCoupon_reservesItForTheOrder_asFirstOrder() {
     when(locations.charges(LOCATION))
         .thenReturn(
@@ -479,7 +501,8 @@ class CheckoutTest {
                 LOCATION,
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(null, 40.7, -74.0),
-                List.of(new Cart.Line(ITEM, 2, List.of(), ""))),
+                List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+                null),
             PaymentMethod.ONLINE,
             BigDecimal.ZERO,
             Optional.empty(),
@@ -537,7 +560,8 @@ class CheckoutTest {
                 LOCATION,
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(ADDRESS, null, null),
-                List.of(new Cart.Line(ITEM, 2, List.of(), "")));
+                List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+                null);
     return new PlaceOrder(
         cart,
         method,
@@ -567,7 +591,7 @@ class CheckoutTest {
 
   private static Cart pickupCart() {
     return new Cart(
-        LOCATION, Fulfillment.PICKUP, null, List.of(new Cart.Line(ITEM, 2, List.of(), "")));
+        LOCATION, Fulfillment.PICKUP, null, List.of(new Cart.Line(ITEM, 2, List.of(), "")), null);
   }
 
   private static CheckedCart checked(Cart cart) {

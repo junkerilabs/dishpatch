@@ -154,6 +154,7 @@ class OrderDocumentsTest {
         "DT-1042",
         OrderStatus.PENDING,
         PLACED,
+        Optional.empty(),
         guest.isPresent() ? Optional.empty() : Optional.of(UUID.randomUUID()),
         guest,
         address,

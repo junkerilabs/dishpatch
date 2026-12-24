@@ -155,7 +155,8 @@ public class Checkout {
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 charges.autoAcceptsOrders(),
-                now));
+                now,
+                Optional.ofNullable(cart.requestedTime())));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote ->

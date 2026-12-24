@@ -118,7 +118,8 @@ class LocationRepositoriesIT {
             new LocationSettings.PaymentMethods(true, true, false),
             new LocationSettings.Tips(false, List.of(12, 20)),
             new LocationSettings.SocialLinks("https://example.com", null, null, null),
-            false);
+            false,
+            null);
 
     inOwner(() -> {
       Location location = locations.findById(id).orElseThrow();

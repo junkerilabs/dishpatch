@@ -266,6 +266,7 @@ public class SecurityConfiguration {
     "/api/v1/site-design/previews/*",
     "/api/v1/locations",
     "/api/v1/locations/*",
+    "/api/v1/locations/*/order-times",
     "/api/v1/locations/*/announcements",
     "/api/v1/locations/*/reviews",
     "/api/v1/locations/*/menu",

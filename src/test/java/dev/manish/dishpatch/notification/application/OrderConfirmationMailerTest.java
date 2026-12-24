@@ -84,6 +84,7 @@ class OrderConfirmationMailerTest {
         .containsEntry("locationName", "Main Street")
         .containsEntry("delivery", false)
         .containsEntry("placedAt", "Monday, March 15 at 7:30 PM EDT")
+        .containsEntry("requestedTime", "")
         .containsEntry("link", "https://shop.test/orders/lookup?token=tok-en");
     assertThat(variables.get("lines"))
         .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
@@ -138,6 +139,7 @@ class OrderConfirmationMailerTest {
             placed.orderNumber(),
             placed.status(),
             placed.placedAt(),
+            placed.requestedTime(),
             placed.customerId(),
             placed.guest(),
             placed.deliveryAddress(),
@@ -259,6 +261,7 @@ class OrderConfirmationMailerTest {
         order.orderNumber(),
         order.status(),
         order.placedAt(),
+        order.requestedTime(),
         order.customerId(),
         order.guest(),
         order.deliveryAddress(),
@@ -284,6 +287,7 @@ class OrderConfirmationMailerTest {
         "MS-7",
         OrderStatus.PENDING,
         PLACED_AT,
+        Optional.empty(),
         customer,
         guest,
         Optional.empty(),
