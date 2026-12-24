@@ -212,7 +212,8 @@ same way once the staging host exists (KAN-196).
     host left at the 512 MB default in `deploy/compose.yaml` sits at the edge. The full runs on the
     owner's Mac confirmed it at production size: 643 MiB at the busiest hour and 724 MiB at three
     times it.
-- In the same runs most latency budgets were missed at half a CPU, ramp-up included.
+- In those short sandbox runs at half a CPU most of the earlier, provisional latency budgets were
+  missed, ramp-up included.
 - At 2 GB and 2 CPUs (the full runs above) three times the busiest hour used about a third of the
   memory limit, under two thirds of the CPU limit and at most 4 of the pool's 10 database
   connections, with no failed request, so the size planned for production has room beyond the
