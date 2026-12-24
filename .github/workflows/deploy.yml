@@ -111,8 +111,8 @@ jobs:
     needs: publish
     if: needs.publish.outputs.current == 'true'
     # The runner on the staging host, which only this job uses (see the setup list in the docs).
-    # No operating system label: staging is the owner's Mac Studio (macOS, Apple silicon), and
-    # the deploy steps use only POSIX sh, tar, cp and curl, which macOS has too.
+    # No operating system label: the deploy steps use only POSIX sh, tar, cp and curl, so the
+    # staging host can be Linux (today) or a Mac.
     runs-on: [self-hosted, dishpatch-staging]
     environment: staging
     timeout-minutes: 20

@@ -74,6 +74,11 @@ jobs:
       - name: Test the broker start script
         run: scripts/mosquitto-start-test.sh
 
+      # The deploy script's rollback (a failed health check or smoke test puts the previous image
+      # and deploy files back) is tested with stub docker and curl commands (KAN-197).
+      - name: Test the deploy script
+        run: scripts/deploy-test.sh
+
       - name: Format, style, bug checks, tests and coverage
         run: ./mvnw -B -ntp verify
 
