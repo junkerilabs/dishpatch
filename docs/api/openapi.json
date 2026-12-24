@@ -2049,6 +2049,301 @@
         "tags" : [ "payment-account-controller" ]
       }
     },
+    "/api/v1/admin/locations/{locationId}/payments/overview" : {
+      "get" : {
+        "operationId" : "getPaymentOverview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentOverviewResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size, cursor or payout id is not valid"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location, or no such payout"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no connected Stripe account"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's next payout, what is still processing and this month's totals",
+        "tags" : [ "payout-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/payments/payouts" : {
+      "get" : {
+        "operationId" : "listPayouts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most payouts on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10,
+            "maximum" : 25,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PayoutPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size, cursor or payout id is not valid"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location, or no such payout"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no connected Stripe account"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the payouts sent to a location's bank, newest first",
+        "tags" : [ "payout-controller" ]
+      }
+    },
+    "/api/v1/admin/locations/{locationId}/payments/payouts/{payoutId}" : {
+      "get" : {
+        "operationId" : "getPayout",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "payoutId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 255,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PayoutDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size, cursor or payout id is not valid"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "There is no such location, or no such payout"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The location has no connected Stripe account"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "502" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Stripe did not answer"
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read one payout with the orders, refunds and fees inside it",
+        "tags" : [ "payout-controller" ]
+      }
+    },
     "/api/v1/admin/locations/{locationId}/special-hours/{date}" : {
       "delete" : {
         "operationId" : "removeSpecialHours",
@@ -17915,6 +18210,87 @@
         "tags" : [ "platform-tenant-controller" ]
       }
     },
+    "/api/v1/refunds" : {
+      "get" : {
+        "operationId" : "listRefunds",
+        "parameters" : [ {
+          "description" : "Only this location",
+          "in" : "query",
+          "name" : "locationId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "The previous page's nextCursor",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        }, {
+          "description" : "The most refunds on the page",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20,
+            "maximum" : 100,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RecentRefundPageResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The size or cursor is not valid"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page the refunds at the caller's locations, newest first",
+        "tags" : [ "recent-refund-controller" ]
+      }
+    },
     "/api/v1/users/{userId}/locations" : {
       "get" : {
         "operationId" : "locations",
@@ -21216,6 +21592,28 @@
           }
         }
       },
+      "MonthTotalsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "cardSales" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "paidOut" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "payouts" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "processingFees" : {
+            "$ref" : "#/components/schemas/Money"
+          }
+        }
+      },
       "NewDomainRequest" : {
         "type" : "object",
         "properties" : {
@@ -22194,6 +22592,29 @@
           }
         }
       },
+      "PaymentOverviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "available" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Money"
+            }
+          },
+          "month" : {
+            "$ref" : "#/components/schemas/MonthTotalsResponse"
+          },
+          "nextPayout" : {
+            "$ref" : "#/components/schemas/PayoutResponse"
+          },
+          "processing" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Money"
+            }
+          }
+        }
+      },
       "PaymentResponse" : {
         "type" : "object",
         "properties" : {
@@ -22221,6 +22642,137 @@
           "stripeAccount" : {
             "type" : "string",
             "description" : "The restaurant's connected account, passed to Stripe.js as stripeAccount"
+          }
+        }
+      },
+      "PayoutBankResponse" : {
+        "type" : "object",
+        "properties" : {
+          "last4" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PayoutDetailResponse" : {
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayoutEntryResponse"
+            }
+          },
+          "parts" : {
+            "$ref" : "#/components/schemas/PayoutPartsResponse"
+          },
+          "payout" : {
+            "$ref" : "#/components/schemas/PayoutResponse"
+          }
+        }
+      },
+      "PayoutEntryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "fee" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "SALE", "REFUND", "DISPUTE", "FEE", "OTHER" ]
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PayoutPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "payouts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PayoutSummaryResponse"
+            }
+          }
+        }
+      },
+      "PayoutPartsResponse" : {
+        "type" : "object",
+        "properties" : {
+          "disputes" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "fees" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "other" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "payments" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "refunds" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "sales" : {
+            "$ref" : "#/components/schemas/Money"
+          }
+        }
+      },
+      "PayoutResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "arrivalDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "bank" : {
+            "$ref" : "#/components/schemas/PayoutBankResponse"
+          },
+          "failureReason" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "IN_TRANSIT", "PAID", "FAILED", "CANCELED" ]
+          }
+        }
+      },
+      "PayoutSummaryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "parts" : {
+            "$ref" : "#/components/schemas/PayoutPartsResponse"
+          },
+          "payout" : {
+            "$ref" : "#/components/schemas/PayoutResponse"
           }
         }
       },
@@ -23107,6 +23659,58 @@
           },
           "largeItems" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "RecentRefundPageResponse" : {
+        "type" : "object",
+        "properties" : {
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "refunds" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RecentRefundResponse"
+            }
+          }
+        }
+      },
+      "RecentRefundResponse" : {
+        "type" : "object",
+        "properties" : {
+          "amount" : {
+            "$ref" : "#/components/schemas/Money"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "locationId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "orderNumber" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "requestedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "DISHPATCH", "STRIPE_DASHBOARD" ]
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "SUCCEEDED", "FAILED" ]
           }
         }
       },
