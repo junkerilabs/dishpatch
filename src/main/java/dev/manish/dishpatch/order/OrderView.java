@@ -20,6 +20,7 @@ import java.util.UUID;
  * @param requestedTime the later time the customer asked for, or empty for as soon as possible
  * @param kitchenAt when the kitchen starts an order for a later time, or empty for as soon as
  *     possible
+ * @param catering whether it is a catering order (KAN-304)
  * @param customerId the signed-in customer, or empty for a guest
  * @param guest the guest's contact details, or empty for a signed-in customer
  * @param deliveryAddress where to deliver, or empty for pickup
@@ -36,6 +37,7 @@ public record OrderView(
     Instant placedAt,
     Optional<Instant> requestedTime,
     Optional<Instant> kitchenAt,
+    boolean catering,
     Optional<UUID> customerId,
     Optional<Guest> guest,
     Optional<Address> deliveryAddress,

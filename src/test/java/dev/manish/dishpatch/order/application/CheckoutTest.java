@@ -54,6 +54,7 @@ import dev.manish.dishpatch.support.TestData;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
@@ -96,6 +97,7 @@ class CheckoutTest {
   private final OrderRepository orders = mock();
   private final OrderQueries queries = mock();
   private final IdempotentRequests idempotentRequests = mock();
+  private final CateringDays cateringDays = mock();
   private final LoyaltyQuotes loyaltyQuotes = mock();
   private final LoyaltyOrders loyalty = mock();
   private final Checkout checkout =
@@ -109,6 +111,7 @@ class CheckoutTest {
           new OrderPricing(),
           loyaltyQuotes,
           loyalty,
+          cateringDays,
           numbers,
           placement,
           orders,
@@ -201,7 +204,7 @@ class CheckoutTest {
 
     checkout.place(
         new PlaceOrder(
-            new Cart(LOCATION, Fulfillment.PICKUP, null, cart.lines(), later),
+            new Cart(LOCATION, Fulfillment.PICKUP, null, cart.lines(), later, false),
             soon.paymentMethod(),
             soon.tip(),
             soon.couponCode(),
@@ -213,7 +216,43 @@ class CheckoutTest {
         "k-later");
 
     assertThat(written().schedule())
-        .contains(new NewOrder.Schedule(later, later.minusSeconds(1200)));
+        .contains(new NewOrder.Schedule(later, later.minusSeconds(1200), Optional.empty()));
+  }
+
+  @Test
+  void cateringOrder_takesPlaceOnItsDate_andOnlyOnlinePayment() {
+    Cart cart = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null).cart();
+    Instant wanted = NOW.plusSeconds(259_200);
+    LocalDate date = LocalDate.of(2027, 1, 6);
+    Cart catering = new Cart(LOCATION, Fulfillment.PICKUP, null, cart.lines(), wanted, true);
+    CheckedCart everyday = checked(cart);
+    doReturn(
+            new CheckedCart(
+                LOCATION,
+                Fulfillment.PICKUP,
+                everyday.lines(),
+                everyday.subtotal(),
+                everyday.deliveryFee(),
+                null,
+                wanted.minusSeconds(7200),
+                date))
+        .when(carts)
+        .check(catering);
+
+    checkout.place(catering(catering, PaymentMethod.ONLINE), GUEST, "k-catering");
+
+    verify(cateringDays).requirePlace(LOCATION, date);
+    assertThat(written().schedule())
+        .contains(new NewOrder.Schedule(wanted, wanted.minusSeconds(7200), Optional.of(date)));
+    assertCode(
+        () ->
+            checkout.place(
+                catering(catering, PaymentMethod.CASH_ON_PICKUP), GUEST, "k-catering-cash"),
+        OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED);
+  }
+
+  private static PlaceOrder catering(Cart cart, PaymentMethod method) {
+    return new PlaceOrder(cart, method, BigDecimal.ZERO, Optional.empty(), "", null, null, 0);
   }
 
   @Test
@@ -416,7 +455,8 @@ class CheckoutTest {
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(null, 40.7, -74.0),
                 List.of(new Cart.Line(ITEM, 2, List.of(), "")),
-                null),
+                null,
+                false),
             PaymentMethod.ONLINE,
             BigDecimal.ZERO,
             Optional.empty(),
@@ -475,7 +515,8 @@ class CheckoutTest {
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(ADDRESS, null, null),
                 List.of(new Cart.Line(ITEM, 2, List.of(), "")),
-                null);
+                null,
+                false);
     return new PlaceOrder(
         cart,
         method,
@@ -505,7 +546,12 @@ class CheckoutTest {
 
   private static Cart pickupCart() {
     return new Cart(
-        LOCATION, Fulfillment.PICKUP, null, List.of(new Cart.Line(ITEM, 2, List.of(), "")), null);
+        LOCATION,
+        Fulfillment.PICKUP,
+        null,
+        List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+        null,
+        false);
   }
 
   private static CheckedCart checked(Cart cart) {
@@ -526,7 +572,8 @@ class CheckoutTest {
         usd("20.00"),
         delivery ? usd("4.00") : usd("0.00"),
         delivery ? UUID.randomUUID() : null,
-        cart.requestedTime() == null ? null : cart.requestedTime().minusSeconds(1200));
+        cart.requestedTime() == null ? null : cart.requestedTime().minusSeconds(1200),
+        null);
   }
 
   /** Option 2 at $1.00 on a card order, as the location's fees would answer; none for cash. */

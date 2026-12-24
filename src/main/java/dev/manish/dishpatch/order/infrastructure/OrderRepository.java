@@ -1,7 +1,9 @@
 package dev.manish.dishpatch.order.infrastructure;
 
+import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.domain.Order;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -109,6 +111,18 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
       """)
   List<Order> findUpcoming(
       boolean everyLocation, Set<UUID> locationIds, Instant afterTime, UUID afterId, Limit limit);
+
+  /**
+   * How many catering orders a location has for a date (KAN-304). A cancelled order gives its place
+   * back; one still waiting for its card payment keeps it until it is paid or cancelled.
+   *
+   * @param locationId the location
+   * @param cateringDate the date
+   * @param status the status of the orders not to count
+   * @return the count
+   */
+  long countByLocationIdAndCateringDateAndStatusNot(
+      UUID locationId, LocalDate cateringDate, OrderStatus status);
 
   /**
    * Finds a guest's newest order with a number (KAN-208). Numbers repeat across locations, so the

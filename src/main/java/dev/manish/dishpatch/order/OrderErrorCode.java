@@ -25,6 +25,9 @@ public enum OrderErrorCode implements ErrorCode {
   ORDER_RESCHEDULE_TOO_LATE(
       HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be moved to another time"),
 
+  /** The location already has as many catering orders for the date as it takes (KAN-304). */
+  CATERING_DAY_FULL(HttpStatus.CONFLICT, "Catering is full that day"),
+
   /** A payment was reported for an order whose money was already paid back. */
   ORDER_ALREADY_REFUNDED(HttpStatus.CONFLICT, "Order already refunded"),
 

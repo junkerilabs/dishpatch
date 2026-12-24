@@ -117,7 +117,7 @@ public final class OrderFixtures {
         order.coupon(),
         order.specialInstructions(),
         order.placedAt(),
-        Optional.of(new NewOrder.Schedule(requestedTime, kitchenAt)));
+        Optional.of(new NewOrder.Schedule(requestedTime, kitchenAt, Optional.empty())));
   }
 
   /**

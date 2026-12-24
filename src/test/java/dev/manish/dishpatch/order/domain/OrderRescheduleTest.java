@@ -10,6 +10,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -22,7 +23,7 @@ class OrderRescheduleTest {
   private static final Instant WANTED = OrderFixtures.PLACED_AT.plus(Duration.ofDays(1));
   private static final Instant KITCHEN = WANTED.minusSeconds(1800);
   private static final NewOrder.Schedule LATER =
-      new NewOrder.Schedule(WANTED.plusSeconds(3600), KITCHEN.plusSeconds(3600));
+      new NewOrder.Schedule(WANTED.plusSeconds(3600), KITCHEN.plusSeconds(3600), Optional.empty());
 
   @ParameterizedTest
   @EnumSource(names = {"PENDING", "CONFIRMED"})
@@ -87,7 +88,7 @@ class OrderRescheduleTest {
   @Test
   void schedule_startsInTheKitchenNoLaterThanTheOrderIsWanted() {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new NewOrder.Schedule(WANTED, WANTED.plusSeconds(1)));
+        .isThrownBy(() -> new NewOrder.Schedule(WANTED, WANTED.plusSeconds(1), Optional.empty()));
   }
 
   private static void refused(Order order, OrderErrorCode code) {

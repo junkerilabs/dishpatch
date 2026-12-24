@@ -44,6 +44,7 @@ public class OrderTimesController {
    * @param locationId the location
    * @param fulfillment pickup or delivery, which decides the preparation time
    * @param date the date in the location's time zone; the first one with a time when left out
+   * @param catering true for the times of a catering order (KAN-304)
    * @return the times
    */
   @GetMapping("/api/v1/locations/{locationId}/order-times")
@@ -70,8 +71,12 @@ public class OrderTimesController {
   public OrderTimesResponse list(
       @PathVariable UUID locationId,
       @RequestParam Fulfillment fulfillment,
-      @RequestParam(required = false) LocalDate date) {
-    return OrderTimesResponse.of(locations.orderTimes(locationId, fulfillment, date));
+      @RequestParam(required = false) LocalDate date,
+      @RequestParam(defaultValue = "false") boolean catering) {
+    return OrderTimesResponse.of(
+        catering
+            ? locations.cateringTimes(locationId, fulfillment, date)
+            : locations.orderTimes(locationId, fulfillment, date));
   }
 
   /**

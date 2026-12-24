@@ -103,3 +103,14 @@ order cannot take a new payment.
 Each change needs the order's current `ETag` in `If-Match`: an older one gets 412, a missing one
 428 (ADR 0012). Two requests that read the same version cannot both win: the second to commit fails
 the version check and gets 409.
+
+## Catering orders
+
+A catering order (KAN-304) moves through the same states as any order for a later time. It is held
+to the location's catering menu, hours, notice, amounts and quantities instead of the everyday ones,
+and it is paid online in full when it is placed.
+
+`orders.catering_date` holds the date it is for, in the location's time zone. The daily limit counts
+the orders with that date that are not cancelled, while holding a lock on the location's catering
+settings, so two orders for the last place wait for each other and a cancelled order gives its place
+back by itself. An order waiting for its card payment keeps its place until it is paid or cancelled.

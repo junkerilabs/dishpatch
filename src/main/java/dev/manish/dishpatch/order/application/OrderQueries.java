@@ -195,7 +195,8 @@ public class OrderQueries {
         guestName,
         order.getPlacedAt(),
         order.getRequestedTime(),
-        order.getKitchenAt());
+        order.getKitchenAt(),
+        order.getCateringDate().isPresent());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -274,6 +275,7 @@ public class OrderQueries {
    * @param placedAt when it was placed
    * @param requestedTime the later time the customer asked for, empty for as soon as possible
    * @param kitchenAt when the kitchen starts it, empty for as soon as possible
+   * @param catering whether it is a catering order (KAN-304)
    */
   public record Summary(
       UUID id,
@@ -286,7 +288,8 @@ public class OrderQueries {
       Optional<String> guestName,
       Instant placedAt,
       Optional<Instant> requestedTime,
-      Optional<Instant> kitchenAt) {}
+      Optional<Instant> kitchenAt,
+      boolean catering) {}
 
   /**
    * One order in full.

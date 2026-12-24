@@ -54,6 +54,7 @@ class OrderViews implements OrderLookup {
         order.getPlacedAt(),
         order.getRequestedTime(),
         order.getKitchenAt(),
+        order.getCateringDate().isPresent(),
         customerId,
         guest,
         order.getDeliveryAddress().map(OrderViews::address),

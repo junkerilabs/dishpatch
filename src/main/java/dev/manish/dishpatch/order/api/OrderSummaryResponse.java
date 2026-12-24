@@ -23,6 +23,7 @@ import java.util.UUID;
  * @param placedAt when it was placed
  * @param requestedTime the later time the customer asked for; absent for as soon as possible
  * @param kitchenAt when the kitchen starts an order for a later time; absent otherwise
+ * @param catering whether it is a catering order
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -36,7 +37,8 @@ public record OrderSummaryResponse(
     String guestName,
     Instant placedAt,
     Instant requestedTime,
-    Instant kitchenAt) {
+    Instant kitchenAt,
+    boolean catering) {
 
   static OrderSummaryResponse of(Summary order) {
     return new OrderSummaryResponse(
@@ -51,6 +53,7 @@ public record OrderSummaryResponse(
         order.guestName().orElse(null),
         order.placedAt(),
         order.requestedTime().orElse(null),
-        order.kitchenAt().orElse(null));
+        order.kitchenAt().orElse(null),
+        order.catering());
   }
 }

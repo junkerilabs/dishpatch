@@ -4997,6 +4997,14 @@
             "type" : "string",
             "format" : "date"
           }
+        }, {
+          "in" : "query",
+          "name" : "catering",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
         } ],
         "responses" : {
           "200" : {
@@ -19248,6 +19256,9 @@
       "CartCheckRequest" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "delivery" : {
             "$ref" : "#/components/schemas/CartDeliveryRequest"
           },
@@ -19346,7 +19357,7 @@
           "quantity" : {
             "type" : "integer",
             "format" : "int32",
-            "maximum" : 50,
+            "maximum" : 500,
             "minimum" : 1
           },
           "specialInstructions" : {
@@ -22038,6 +22049,13 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "cateringOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cateringSales" : {
+            "type" : "string"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -22190,7 +22208,7 @@
           "quantity" : {
             "type" : "integer",
             "format" : "int32",
-            "maximum" : 50,
+            "maximum" : 500,
             "minimum" : 1
           },
           "specialInstructions" : {
@@ -22219,6 +22237,9 @@
       "OrderResponse" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "customerId" : {
             "type" : "string",
             "format" : "uuid"
@@ -22304,6 +22325,9 @@
       "OrderSummaryResponse" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "currency" : {
             "type" : "string"
           },
@@ -22885,6 +22909,9 @@
       "PlaceOrderRequest" : {
         "type" : "object",
         "properties" : {
+          "catering" : {
+            "type" : "boolean"
+          },
           "couponCode" : {
             "type" : "string",
             "maxLength" : 50,

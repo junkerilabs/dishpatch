@@ -4,6 +4,7 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.shared.Money;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,6 +20,8 @@ import java.util.UUID;
  * @param deliveryZoneId the delivery zone the place is in, or {@code null} for pickup
  * @param kitchenAt when the kitchen has to start an order for a later time, or {@code null} for as
  *     soon as possible
+ * @param cateringDate the date a catering order counts under (KAN-304), or {@code null} for an
+ *     everyday order
  */
 public record CheckedCart(
     UUID locationId,
@@ -27,7 +30,8 @@ public record CheckedCart(
     Money subtotal,
     Money deliveryFee,
     UUID deliveryZoneId,
-    Instant kitchenAt) {
+    Instant kitchenAt,
+    LocalDate cateringDate) {
 
   /** Copies the lines. */
   public CheckedCart {

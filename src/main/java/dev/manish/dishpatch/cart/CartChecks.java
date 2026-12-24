@@ -2,6 +2,7 @@ package dev.manish.dishpatch.cart;
 
 import dev.manish.dishpatch.pricing.Fulfillment;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /** Checks a cart before an order is placed (KAN-95). Runs in the current tenant. */
@@ -31,4 +32,24 @@ public interface CartChecks {
    *     or archived location, or the {@link CartErrorCode} of the rule the time breaks
    */
   Instant checkTime(UUID locationId, Fulfillment fulfillment, Instant requested);
+
+  /**
+   * Checks that the location hands catering over at a time (KAN-304), such as when staff move a
+   * catering order to it.
+   *
+   * @param locationId the location
+   * @param requested the time asked for
+   * @return when the kitchen has to start, and the date the order counts under
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location, or the {@link CartErrorCode} of the rule the time breaks
+   */
+  CateringTime checkCateringTime(UUID locationId, Instant requested);
+
+  /**
+   * A time a location hands catering over at.
+   *
+   * @param kitchenAt when the kitchen has to start
+   * @param date the date at the location, which its daily limit counts by
+   */
+  record CateringTime(Instant kitchenAt, LocalDate date) {}
 }

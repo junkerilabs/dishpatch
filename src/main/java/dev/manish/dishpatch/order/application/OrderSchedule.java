@@ -10,6 +10,8 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ public class OrderSchedule {
 
   private final OrderRepository orders;
   private final CartChecks times;
+  private final CateringDays cateringDays;
   private final ApplicationEventPublisher events;
 
   /**
@@ -28,17 +31,24 @@ public class OrderSchedule {
    *
    * @param orders reads and saves orders
    * @param times checks that the location offers a time, as at checkout
+   * @param cateringDays keeps a location to its number of catering orders a day
    * @param events publishes the change and its audit event
    */
-  OrderSchedule(OrderRepository orders, CartChecks times, ApplicationEventPublisher events) {
+  OrderSchedule(
+      OrderRepository orders,
+      CartChecks times,
+      CateringDays cateringDays,
+      ApplicationEventPublisher events) {
     this.orders = orders;
     this.times = times;
+    this.cateringDays = cateringDays;
     this.events = events;
   }
 
   /**
    * Moves an order to another time for a restaurant worker. The same time again changes nothing, so
-   * the customer is not emailed twice.
+   * the customer is not emailed twice. A catering order stays within the location's catering times
+   * and daily limit (KAN-304).
    *
    * @param orderId the order
    * @param requested the new time
@@ -46,7 +56,8 @@ public class OrderSchedule {
    * @param staff who is asking and where they work
    * @throws DomainException with {@link dev.manish.dishpatch.order.OrderErrorCode#ORDER_NOT_FOUND},
    *     a precondition code, the code of an order that cannot move, or the cart's code for a time
-   *     the location does not offer
+   *     the location does not offer, or {@link
+   *     dev.manish.dishpatch.order.OrderErrorCode#CATERING_DAY_FULL}
    */
   @Transactional
   public void move(UUID orderId, Instant requested, IfMatch precondition, StaffMember staff) {
@@ -59,8 +70,7 @@ public class OrderSchedule {
     if (order.getRequestedTime().filter(requested::equals).isPresent()) {
       return;
     }
-    Instant kitchenAt = times.checkTime(order.getLocationId(), order.getFulfillment(), requested);
-    order.reschedule(new NewOrder.Schedule(requested, kitchenAt));
+    order.reschedule(schedule(order, requested));
     orders.saveAndFlush(order);
     events.publishEvent(new OrderTimeChanged(orderId, order.getLocationId(), requested));
     events.publishEvent(
@@ -70,5 +80,21 @@ public class OrderSchedule {
             staff.userId(),
             "order",
             orderId.toString()));
+  }
+
+  private NewOrder.Schedule schedule(Order order, Instant requested) {
+    UUID locationId = order.getLocationId();
+    Optional<LocalDate> oldDate = order.getCateringDate();
+    if (oldDate.isEmpty()) {
+      return new NewOrder.Schedule(
+          requested,
+          times.checkTime(locationId, order.getFulfillment(), requested),
+          Optional.empty());
+    }
+    CartChecks.CateringTime time = times.checkCateringTime(locationId, requested);
+    if (!oldDate.get().equals(time.date())) {
+      cateringDays.requirePlace(locationId, time.date());
+    }
+    return new NewOrder.Schedule(requested, time.kitchenAt(), Optional.of(time.date()));
   }
 }

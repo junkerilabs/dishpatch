@@ -5,6 +5,7 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -110,8 +111,11 @@ public record NewOrder(
    *
    * @param requestedTime when the customer wants it
    * @param kitchenAt when the kitchen has to start it (KAN-301), which is when its ticket prints
+   * @param cateringDate for a catering order (KAN-304), the date at the location it counts under;
+   *     empty for an everyday order
    */
-  public record Schedule(Instant requestedTime, Instant kitchenAt) {
+  public record Schedule(
+      Instant requestedTime, Instant kitchenAt, Optional<LocalDate> cateringDate) {
 
     /**
      * Checks the parts.
@@ -121,6 +125,7 @@ public record NewOrder(
     public Schedule {
       Objects.requireNonNull(requestedTime, "requestedTime");
       Objects.requireNonNull(kitchenAt, "kitchenAt");
+      Objects.requireNonNull(cateringDate, "cateringDate");
       if (kitchenAt.isAfter(requestedTime)) {
         throw new IllegalArgumentException("The kitchen starts before the requested time");
       }

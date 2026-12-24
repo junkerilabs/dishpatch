@@ -26,6 +26,7 @@ import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
@@ -162,6 +163,8 @@ public class Order extends TenantOwnedEntity {
 
   private Instant kitchenAt;
 
+  private LocalDate cateringDate;
+
   @Column(nullable = false)
   private int sweepAttempts;
 
@@ -229,6 +232,7 @@ public class Order extends TenantOwnedEntity {
     this.placedAt = order.placedAt();
     this.requestedTime = order.schedule().map(NewOrder.Schedule::requestedTime).orElse(null);
     this.kitchenAt = order.schedule().map(NewOrder.Schedule::kitchenAt).orElse(null);
+    this.cateringDate = order.schedule().flatMap(NewOrder.Schedule::cateringDate).orElse(null);
   }
 
   /**
@@ -651,6 +655,16 @@ public class Order extends TenantOwnedEntity {
     }
     requestedTime = schedule.requestedTime();
     kitchenAt = schedule.kitchenAt();
+    cateringDate = schedule.cateringDate().orElse(null);
+  }
+
+  /**
+   * The date a catering order is for at its location (KAN-304), which the daily limit counts by.
+   *
+   * @return the date, or empty for an everyday order
+   */
+  public Optional<LocalDate> getCateringDate() {
+    return Optional.ofNullable(cateringDate);
   }
 
   /**
