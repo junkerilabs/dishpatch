@@ -15,7 +15,7 @@ import java.util.UUID;
  * @param locationIds the locations in scope when not every one
  * @param customerId only this customer's orders, or null
  * @param locationId only this location, or null
- * @param status only this status, or null
+ * @param statuses any of these statuses, or empty for every status
  * @param fulfillment only pickup or delivery, or null
  * @param placedFrom only orders placed at or after this, or null
  * @param placedTo only orders placed before this, or null
@@ -28,7 +28,7 @@ public record OrderSearch(
     Set<UUID> locationIds,
     UUID customerId,
     UUID locationId,
-    OrderStatus status,
+    Set<OrderStatus> statuses,
     Fulfillment fulfillment,
     Instant placedFrom,
     Instant placedTo,
@@ -39,6 +39,7 @@ public record OrderSearch(
   /** Copies the locations; an empty set would match nothing, so it holds a placeholder id. */
   public OrderSearch {
     Objects.requireNonNull(locationIds, "locationIds");
+    statuses = Set.copyOf(statuses);
     locationIds = locationIds.isEmpty() ? Set.of(new UUID(0, 0)) : Set.copyOf(locationIds);
   }
 }

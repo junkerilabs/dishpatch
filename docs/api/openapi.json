@@ -12445,6 +12445,19 @@
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
           }
         }, {
+          "description" : "Any of these statuses, such as every open one; repeat it for each. Adds to status when both are given",
+          "in" : "query",
+          "name" : "statuses",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
+            },
+            "uniqueItems" : true
+          }
+        }, {
           "description" : "Only pickup or delivery orders",
           "in" : "query",
           "name" : "fulfillment",
@@ -22053,6 +22066,12 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OrderItem"
+            }
+          },
           "locationId" : {
             "type" : "string",
             "format" : "uuid"
@@ -22071,6 +22090,9 @@
           "requestedTime" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "specialInstructions" : {
+            "type" : "string"
           },
           "status" : {
             "type" : "string",

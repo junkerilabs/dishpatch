@@ -87,7 +87,7 @@ public class OrderQueries {
             locations,
             customerId,
             filter.locationId().orElse(null),
-            filter.status().orElse(null),
+            filter.statuses(),
             filter.fulfillment().orElse(null),
             filter.placedFrom().orElse(null),
             filter.placedTo().orElse(null),
@@ -178,7 +178,7 @@ public class OrderQueries {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }
 
-  /** Reads only the order's own columns: its lines would cost a query for every order on a page. */
+  /** The lines and their modifiers come from batch reads, one query each for a page of orders. */
   private static Summary summary(Order order) {
     Optional<String> guestName =
         order.getCustomer() instanceof OrderCustomer.Guest guest
@@ -195,7 +195,9 @@ public class OrderQueries {
         guestName,
         order.getPlacedAt(),
         order.getRequestedTime(),
-        order.getKitchenAt());
+        order.getKitchenAt(),
+        order.getLines().stream().map(OrderViews::line).toList(),
+        order.getSpecialInstructions().orElse(""));
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -211,7 +213,7 @@ public class OrderQueries {
    * What the list keeps. Empty means no filter.
    *
    * @param locationId only this location
-   * @param status only this status
+   * @param statuses any of these statuses, or empty for every status
    * @param fulfillment only pickup or delivery
    * @param placedFrom only orders placed at or after this
    * @param placedTo only orders placed before this
@@ -219,7 +221,7 @@ public class OrderQueries {
    */
   public record Filter(
       Optional<UUID> locationId,
-      Optional<OrderStatus> status,
+      Set<OrderStatus> statuses,
       Optional<Fulfillment> fulfillment,
       Optional<Instant> placedFrom,
       Optional<Instant> placedTo,
@@ -228,7 +230,7 @@ public class OrderQueries {
     /** Checks the parts are present. */
     public Filter {
       Objects.requireNonNull(locationId, "locationId");
-      Objects.requireNonNull(status, "status");
+      statuses = Set.copyOf(statuses);
       Objects.requireNonNull(fulfillment, "fulfillment");
       Objects.requireNonNull(placedFrom, "placedFrom");
       Objects.requireNonNull(placedTo, "placedTo");
@@ -274,6 +276,8 @@ public class OrderQueries {
    * @param placedAt when it was placed
    * @param requestedTime the later time the customer asked for, empty for as soon as possible
    * @param kitchenAt when the kitchen starts it, empty for as soon as possible
+   * @param lines what was ordered, in the order the customer added it
+   * @param specialInstructions the customer's note for the order; empty for none
    */
   public record Summary(
       UUID id,
@@ -286,7 +290,9 @@ public class OrderQueries {
       Optional<String> guestName,
       Instant placedAt,
       Optional<Instant> requestedTime,
-      Optional<Instant> kitchenAt) {}
+      Optional<Instant> kitchenAt,
+      List<OrderView.Line> lines,
+      String specialInstructions) {}
 
   /**
    * One order in full.

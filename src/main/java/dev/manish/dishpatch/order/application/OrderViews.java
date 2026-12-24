@@ -102,7 +102,13 @@ class OrderViews implements OrderLookup {
         Objects.toString(address.instructions(), ""));
   }
 
-  private static OrderView.Line line(OrderLine line) {
+  /**
+   * One line as other modules and the order screens see it.
+   *
+   * @param line the line
+   * @return the line as it was when the order was placed
+   */
+  static OrderView.Line line(OrderLine line) {
     return new OrderView.Line(
         line.getItemName(),
         line.getQuantity(),

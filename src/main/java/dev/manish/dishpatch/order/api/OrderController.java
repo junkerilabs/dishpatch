@@ -25,8 +25,10 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -88,6 +90,8 @@ public class OrderController {
    *
    * @param locationId only this location
    * @param status only this status
+   * @param statuses any of these statuses, such as every open one, with {@code status} when both
+   *     are given
    * @param fulfillment only pickup or delivery
    * @param from only orders placed at or after this time
    * @param to only orders placed before this time
@@ -106,6 +110,12 @@ public class OrderController {
           UUID locationId,
       @Parameter(description = "Only this status") @RequestParam(required = false)
           OrderStatus status,
+      @Parameter(
+              description =
+                  "Any of these statuses, such as every open one; repeat it for each. Adds to"
+                      + " status when both are given")
+          @RequestParam(required = false)
+          Set<OrderStatus> statuses,
       @Parameter(description = "Only pickup or delivery orders") @RequestParam(required = false)
           Fulfillment fulfillment,
       @Parameter(description = "Only orders placed at or after this time")
@@ -127,7 +137,7 @@ public class OrderController {
     Filter filter =
         new Filter(
             Optional.ofNullable(locationId),
-            Optional.ofNullable(status),
+            wanted(status, statuses),
             Optional.ofNullable(fulfillment),
             Optional.ofNullable(from),
             Optional.ofNullable(to),
@@ -317,6 +327,17 @@ public class OrderController {
     return new OrderPageResponse(
         page.orders().stream().map(OrderSummaryResponse::of).toList(),
         page.next().map(OrderCursor::write).orElse(null));
+  }
+
+  private static Set<OrderStatus> wanted(OrderStatus status, Set<OrderStatus> statuses) {
+    Set<OrderStatus> wanted = EnumSet.noneOf(OrderStatus.class);
+    if (status != null) {
+      wanted.add(status);
+    }
+    if (statuses != null) {
+      wanted.addAll(statuses);
+    }
+    return wanted;
   }
 
   private OrderViewer viewer(Jwt accessToken) {
