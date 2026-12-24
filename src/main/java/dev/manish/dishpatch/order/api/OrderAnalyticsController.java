@@ -99,6 +99,8 @@ public class OrderAnalyticsController {
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on the day's orders
+   * @param cateringOrders how many of {@code orders} were for catering
+   * @param cateringSales how much of {@code sales} was catering
    */
   public record OrderDayResponse(
       UUID locationId,
@@ -110,7 +112,9 @@ public class OrderAnalyticsController {
       BigDecimal foodSales,
       int cancelledOrders,
       BigDecimal cancelledAmount,
-      BigDecimal refunded) {
+      BigDecimal refunded,
+      int cateringOrders,
+      BigDecimal cateringSales) {
 
     static OrderDayResponse of(LocationDay day) {
       return new OrderDayResponse(
@@ -123,7 +127,9 @@ public class OrderAnalyticsController {
           day.foodSales(),
           day.cancelledOrders(),
           day.cancelledAmount(),
-          day.refunded());
+          day.refunded(),
+          day.cateringOrders(),
+          day.cateringSales());
     }
   }
 }

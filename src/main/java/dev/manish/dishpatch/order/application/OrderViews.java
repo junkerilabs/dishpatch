@@ -68,6 +68,8 @@ class OrderViews implements OrderLookup, OrderReferences {
         order.getStatus(),
         order.getPlacedAt(),
         order.getRequestedTime(),
+        order.getKitchenAt(),
+        order.getCateringDate().isPresent(),
         customerId,
         guest,
         order.getDeliveryAddress().map(OrderViews::address),
@@ -87,7 +89,13 @@ class OrderViews implements OrderLookup, OrderReferences {
         order.getSpecialInstructions().orElse(""));
   }
 
-  private static OrderView.Payment payment(Order order) {
+  /**
+   * How far the order's payment is, as other modules see it.
+   *
+   * @param order the order
+   * @return the payment
+   */
+  static OrderView.Payment payment(Order order) {
     return switch (order.getPaymentStatus()) {
       case PAID -> OrderView.Payment.PAID;
       case PARTIALLY_REFUNDED -> OrderView.Payment.PARTIALLY_REFUNDED;

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +61,63 @@ class OrderListPlansIT {
         });
 
     assertThat(String.join("\n", plan)).as(shape).contains(index);
+  }
+
+  @Test
+  void upcomingOrders_readFromTheirOwnIndex() {
+    List<String> plan =
+        asBusyRestaurant((sql, tenant, location) -> {
+          // One order in fifty is for a later time.
+          sql.update(
+              """
+              UPDATE orders
+                 SET requested_time = placed_at + interval '2 days',
+                     kitchen_at = placed_at + interval '47 hours'
+               WHERE tenant_id = ? AND mod(cast(substr(order_number, 4) AS integer), 50) = 0
+              """,
+              tenant);
+          sql.execute("ANALYZE orders");
+          return sql.queryForList(
+              """
+              EXPLAIN SELECT o.id FROM orders o
+               WHERE o.tenant_id = '%s' AND o.requested_time IS NOT NULL
+                 AND o.status IN ('PENDING', 'CONFIRMED')
+                 AND (o.requested_time > '1970-01-01T00:00:00Z'
+                   OR (o.requested_time = '1970-01-01T00:00:00Z' AND o.id > '%s'))
+               ORDER BY o.requested_time, o.id LIMIT 21
+              """
+                  .formatted(tenant, new UUID(0, 0)),
+              String.class);
+        });
+
+    assertThat(String.join("\n", plan)).contains("ix_orders_tenant_id_requested_time");
+  }
+
+  @Test
+  void cateringOrdersOfOneDay_areCountedFromTheirOwnIndex() {
+    // The count runs while other catering orders at the location wait (KAN-304).
+    List<String> plan =
+        asBusyRestaurant((sql, tenant, location) -> {
+          sql.update(
+              """
+              UPDATE orders
+                 SET requested_time = placed_at + interval '2 days',
+                     catering_date = cast(placed_at + interval '2 days' AS date)
+               WHERE tenant_id = ? AND mod(cast(substr(order_number, 4) AS integer), 50) = 0
+              """,
+              tenant);
+          sql.execute("ANALYZE orders");
+          return sql.queryForList(
+              """
+              EXPLAIN SELECT count(*) FROM orders o
+               WHERE o.tenant_id = '%s' AND o.location_id = '%s'
+                 AND o.catering_date = '2027-01-05' AND o.status <> 'CANCELLED'
+              """
+                  .formatted(tenant, location),
+              String.class);
+        });
+
+    assertThat(String.join("\n", plan)).contains("ix_orders_tenant_id_location_id_catering_date");
   }
 
   /**

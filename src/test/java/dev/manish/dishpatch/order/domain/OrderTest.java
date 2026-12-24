@@ -249,7 +249,7 @@ class OrderTest {
         order.specialInstructions(),
         order.autoAccept(),
         order.placedAt(),
-        order.requestedTime());
+        order.schedule());
   }
 
   @Test
@@ -414,7 +414,7 @@ class OrderTest {
         order.specialInstructions(),
         order.autoAccept(),
         order.placedAt(),
-        order.requestedTime());
+        order.schedule());
   }
 
   @Test
