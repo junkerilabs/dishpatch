@@ -7,8 +7,10 @@
 #   LOAD_FACTOR=3 load-tests/run.sh        # three times the busiest hour
 #   APP_IMAGE=<image> load-tests/run.sh    # test an existing image instead of building one
 #   KEEP_RUNNING=1 load-tests/run.sh       # leave the containers up afterwards to look at them
-#   APP_MEMORY_LIMIT=2g load-tests/run.sh  # the application's memory limit (512m by default)
-#   APP_CPUS=2 load-tests/run.sh           # the application's CPU limit (1 by default)
+#   APP_MEMORY_LIMIT=512m load-tests/run.sh  # the application's memory limit (2g by default)
+#   APP_CPUS=1 load-tests/run.sh             # the application's CPU limit (2 by default)
+#
+# The defaults are the size planned for production, which the budgets assume.
 #
 # Any -Dname=value arguments go to Gatling, for example -DsteadyStateSeconds=60.
 set -euo pipefail
@@ -48,9 +50,9 @@ cat > "$env_file" <<ENV
 DEPLOY_ENVIRONMENT=load-test
 APP_IMAGE=$app_image
 APP_PORT=${APP_PORT:-8080}
-APP_MEMORY_LIMIT=${APP_MEMORY_LIMIT:-512m}
+APP_MEMORY_LIMIT=${APP_MEMORY_LIMIT:-2g}
 APP_MEMORY_RESERVATION=512m
-APP_CPUS=${APP_CPUS:-1}
+APP_CPUS=${APP_CPUS:-2}
 DEPLOY_SUBNET=172.31.251.0/24
 TRUSTED_PROXIES=172.31.251.1/32
 CORS_ALLOWED_ORIGINS=https://load-test.invalid
@@ -155,7 +157,7 @@ kill "$sampler" 2>/dev/null || true
 
 pool_timeouts="$("${compose[@]}" logs --no-color app | grep -c 'Connection is not available' || true)"
 restarts="$(docker inspect -f '{{.RestartCount}}' "$app_container")"
-awk -F, -v timeouts="$pool_timeouts" -v restarts="$restarts" -v limit="${APP_MEMORY_LIMIT:-512m}" -v cpus="${APP_CPUS:-1}" '
+awk -F, -v timeouts="$pool_timeouts" -v restarts="$restarts" -v limit="${APP_MEMORY_LIMIT:-2g}" -v cpus="${APP_CPUS:-2}" '
   function mib(v) {
     if (v ~ /GiB$/) return v * 1024
     if (v ~ /KiB$/) return v / 1024

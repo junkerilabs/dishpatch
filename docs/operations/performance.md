@@ -59,8 +59,9 @@ The numbers in the file were set from the first full runs on the owner's Mac (be
 three times the slower of the two runs, never under 50 ms for the 95th percentile or 100 ms for
 the 99th so that noise in one run does not fail it, and about twice for sign-in, whose time is
 password hashing and varies little. They are confirmed on the production host once it exists.
-They hold for the size planned for production, 2 GB and 2 CPUs (`APP_MEMORY_LIMIT=2g APP_CPUS=2`);
-a run at the 512 MB, one-CPU default in `deploy/compose.yaml` is slower and may miss them.
+They hold for the size planned for production, 2 GB and 2 CPUs, which is what `load-tests/run.sh`
+uses unless told otherwise; a run at the 512 MB, one-CPU default in `deploy/compose.yaml` is slower
+and may miss them.
 
 ### Measured on Dec 24, 2026
 
@@ -158,8 +159,8 @@ the WSL file system.
 | `LOAD_FACTOR` | `1` | Multiple of the busiest hour |
 | `APP_IMAGE` | built from the `Dockerfile` | Test an image that already exists |
 | `APP_PORT` | `8080` | Local port the application listens on |
-| `APP_MEMORY_LIMIT` | `512m` | The application's memory limit; production may grow to `2g` |
-| `APP_CPUS` | `1` | The application's CPU limit, as in `deploy/compose.yaml` (staging sets `2`) |
+| `APP_MEMORY_LIMIT` | `2g` | The application's memory limit; production may grow to `2g` |
+| `APP_CPUS` | `2` | The application's CPU limit (production and staging set `2`; `deploy/compose.yaml` defaults to `1`) |
 | `CUSTOMERS` | `50` | Customer accounts seeded for the loyalty members who order |
 | `KEEP_RUNNING=1` | off | Leave the containers up afterwards to look at them |
 | `-DsteadyStateSeconds=` | `600` | Time held at full load |
@@ -208,8 +209,9 @@ same way once the staging host exists (KAN-196).
     answered and the throughput floor met.
   - The heap is 35% of the limit, so most of that memory is outside the heap (class metadata,
     compiled code, threads). Production may grow to 2 GB with 512 MB reserved, which covers it; a
-    host left at the 512 MB default in `deploy/compose.yaml` sits at the edge. The full run on the
-    owner's Mac confirms the number at production size.
+    host left at the 512 MB default in `deploy/compose.yaml` sits at the edge. The full runs on the
+    owner's Mac confirmed it at production size: 643 MiB at the busiest hour and 724 MiB at three
+    times it.
 - In the same runs most latency budgets were missed at half a CPU, ramp-up included.
 - At 2 GB and 2 CPUs (the full runs above) three times the busiest hour used about a third of the
   memory limit, under two thirds of the CPU limit and at most 4 of the pool's 10 database
