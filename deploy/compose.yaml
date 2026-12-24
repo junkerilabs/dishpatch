@@ -151,7 +151,10 @@ services:
     mem_limit: ${APP_MEMORY_LIMIT:-512m}
     memswap_limit: ${APP_MEMORY_LIMIT:-512m}
     mem_reservation: ${APP_MEMORY_RESERVATION:-512m}
-    cpus: 0.5
+    # One CPU unless APP_CPUS says otherwise (staging sets 2). At half a CPU the app took 83 to 90
+    # seconds to start, so it missed the health check's window (start_period plus three retries)
+    # on staging's server and both the new and the previous image were reported unhealthy.
+    cpus: ${APP_CPUS:-1}
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m

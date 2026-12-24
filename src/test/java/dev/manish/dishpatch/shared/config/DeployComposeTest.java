@@ -77,6 +77,22 @@ class DeployComposeTest {
     assertThat(passed).containsAll(needed);
   }
 
+  /** The app service's CPU limit: {@code cpus: ${APP_CPUS:-<default>}}. */
+  private static final Pattern CPUS = Pattern.compile("(?m)^ {4}cpus: \\$\\{APP_CPUS:-([0-9.]+)}$");
+
+  /**
+   * At half a CPU the app took longer to start than the health check waits (start_period plus its
+   * retries), so every deploy and its rollback were reported unhealthy. The limit is a setting, and
+   * its default leaves the app enough CPU to start in time.
+   */
+  @Test
+  void deployCompose_givesTheAppAtLeastOneCpuByDefault() throws IOException {
+    Matcher cpus = CPUS.matcher(appService(Files.readString(Path.of("deploy/compose.yaml"))));
+
+    assertThat(cpus.find()).as("the app's cpus come from APP_CPUS with a default").isTrue();
+    assertThat(Double.parseDouble(cpus.group(1))).isGreaterThanOrEqualTo(1.0);
+  }
+
   @Test
   void deployCompose_stopsWhenRequiredSettingIsUnset() throws IOException {
     String app = appService(Files.readString(Path.of("deploy/compose.yaml")));
