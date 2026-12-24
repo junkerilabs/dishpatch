@@ -79,6 +79,11 @@ jobs:
       - name: Test the deploy script
         run: scripts/deploy-test.sh
 
+      # The alert rules Grafana Cloud imports must parse and pass their unit tests with Prometheus's
+      # own promtool (docs/operations/alerts, KAN-169).
+      - name: Test the alert rules
+        run: scripts/check-alert-rules.sh
+
       - name: Format, style, bug checks, tests and coverage
         run: ./mvnw -B -ntp verify
 

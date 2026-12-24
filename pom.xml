@@ -126,6 +126,13 @@
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-registry-otlp</artifactId>
     </dependency>
+    <!-- Spring Boot 4 turns the OTLP metrics export on only when this module is present: its
+         auto-configuration requires the module's OpenTelemetryProperties. Without it the registry
+         above is never created and nothing is pushed. Version from the Spring Boot BOM. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-opentelemetry</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.flywaydb</groupId>
       <artifactId>flyway-database-postgresql</artifactId>
