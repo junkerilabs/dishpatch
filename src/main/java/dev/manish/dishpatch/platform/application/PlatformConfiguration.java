@@ -131,6 +131,7 @@ class PlatformConfiguration {
    * @param owners names the owner who sends a request
    * @param events where audit events are published
    * @param transactions runs an operator's change once the tenant is bound
+   * @param clock when a request is done
    * @return the use cases
    */
   @Bean
@@ -140,8 +141,8 @@ class PlatformConfiguration {
       DesignRequestRepository requests,
       OwnerContacts owners,
       ApplicationEventPublisher events,
-      TransactionTemplate transactions) {
-    return new DesignRequests(
-        tenants, lifecycle, requests, owners, events, transactions, Clock.systemUTC());
+      TransactionTemplate transactions,
+      Clock clock) {
+    return new DesignRequests(tenants, lifecycle, requests, owners, events, transactions, clock);
   }
 }

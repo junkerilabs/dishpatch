@@ -22,5 +22,8 @@ CREATE TRIGGER trg_design_requests_set_updated_at
 -- One restaurant's requests, newest first; also serves the foreign key.
 CREATE INDEX ix_design_requests_tenant_id_created_at ON design_requests (tenant_id, created_at);
 
+-- One restaurant's open requests, counted before each new one.
+CREATE INDEX ix_design_requests_tenant_id_done_at ON design_requests (tenant_id, done_at);
+
 -- Every restaurant's open requests, oldest first.
 CREATE INDEX ix_design_requests_done_at_created_at ON design_requests (done_at, created_at);
