@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpHeaders;
@@ -88,7 +89,10 @@ public class CouponController {
       @Parameter(description = "True for archived coupons") @RequestParam(defaultValue = "false")
           boolean archived,
       @ParameterObject Pageable pageable) {
-    return new PagedModel<>(coupons.list(archived, pageable).map(CouponResponse::from));
+    return new PagedModel<>(
+        coupons
+            .list(archived, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize()))
+            .map(CouponResponse::from));
   }
 
   /**

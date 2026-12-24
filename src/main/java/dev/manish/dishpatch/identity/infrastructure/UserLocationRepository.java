@@ -51,7 +51,7 @@ public interface UserLocationRepository extends Repository<UserLocation, UUID> {
    * The people who work at a location, by name. The tenant filter applies to both tables.
    *
    * @param locationId the location
-   * @param pageable the page; its sort is ignored, since the order is fixed by name
+   * @param pageable the page, without a sort: the order is fixed by name
    * @return one page of the people
    */
   @Query(

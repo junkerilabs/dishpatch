@@ -8,6 +8,7 @@ import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.time.ZoneId;
 import java.util.Currency;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,6 +76,33 @@ class StaffLocationE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.managedLocationIds.length()")
         .isEqualTo(0);
+  }
+
+  @Test
+  void staffList_staysInNameOrder_whateverSortIsAskedFor() {
+    Tenant tenant = newTenant();
+    UUID location = saveLocation(tenant);
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    // Both have the same name, so the older account comes first.
+    UUID first = saveUser(tenant, newEmail(), Role.STAFF).getId();
+    UUID second = saveUser(tenant, newEmail(), Role.STAFF).getId();
+    send(owner, HttpMethod.PUT, staffPath(location, second)).expectStatus().isNoContent();
+    send(owner, HttpMethod.PUT, staffPath(location, first)).expectStatus().isNoContent();
+
+    for (String sort : List.of("userId,desc", "nonsense", "passwordHash", "id nulls first")) {
+      owner
+          .get("/api/v1/locations/%s/staff?sort=%s".formatted(location, sort))
+          .expectStatus()
+          .isOk()
+          .expectBody()
+          .jsonPath("$.content[0].userId")
+          .isEqualTo(first.toString())
+          .jsonPath("$.content[1].userId")
+          .isEqualTo(second.toString());
+    }
   }
 
   @Test

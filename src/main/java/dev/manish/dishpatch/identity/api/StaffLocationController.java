@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.util.List;
 import java.util.UUID;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.MediaType;
@@ -97,7 +98,9 @@ public class StaffLocationController {
   @Operation(summary = "Page the staff members and managers who work at a location, by name")
   public PagedModel<Member> staff(
       @PathVariable UUID locationId, @ParameterObject Pageable pageable) {
-    return new PagedModel<>(staffLocations.membersOf(locationId, pageable));
+    return new PagedModel<>(
+        staffLocations.membersOf(
+            locationId, PageRequest.of(pageable.getPageNumber(), pageable.getPageSize())));
   }
 
   /**
