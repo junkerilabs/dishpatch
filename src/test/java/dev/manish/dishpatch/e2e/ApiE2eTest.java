@@ -149,8 +149,8 @@ abstract class ApiE2eTest {
 
     /**
      * The tests' HTTP client, on the JDK client. A browser keeps no cookie jar the tests do not
-     * control, and Spring would otherwise pick Apache HttpClient, which Cloudinary's SDK brings and
-     * which stores cookies itself, so one session's CSRF cookie would leak into another.
+     * control; Spring would otherwise pick whichever client a library brings, and one that stores
+     * cookies itself would leak one session's CSRF cookie into another.
      */
     @Bean
     RestTestClient restTestClient(ApplicationContext context) {

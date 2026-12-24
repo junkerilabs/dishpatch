@@ -5,6 +5,7 @@ import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceBreakdown;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -31,8 +32,7 @@ import java.util.UUID;
  * @param autoAccept whether the location accepts the order without staff, as it was set when the
  *     order was placed (KAN-306)
  * @param placedAt when the order was placed, from the application clock
- * @param requestedTime the later time the customer asked for (KAN-298); empty for as soon as
- *     possible
+ * @param schedule the later time the customer asked for (KAN-298); empty for as soon as possible
  */
 public record NewOrder(
     UUID locationId,
@@ -50,7 +50,7 @@ public record NewOrder(
     String specialInstructions,
     boolean autoAccept,
     Instant placedAt,
-    Optional<Instant> requestedTime) {
+    Optional<Schedule> schedule) {
 
   /**
    * Checks the parts and copies the lines.
@@ -82,8 +82,8 @@ public record NewOrder(
     Objects.requireNonNull(coupon, "coupon");
     Objects.requireNonNull(specialInstructions, "specialInstructions");
     Objects.requireNonNull(placedAt, "placedAt");
-    Objects.requireNonNull(requestedTime, "requestedTime");
-    if (requestedTime.filter(time -> !time.isAfter(placedAt)).isPresent()) {
+    Objects.requireNonNull(schedule, "schedule");
+    if (schedule.filter(later -> !later.requestedTime().isAfter(placedAt)).isPresent()) {
       throw new IllegalArgumentException("A requested time is after the order is placed");
     }
     if (lines.isEmpty()) {
@@ -106,6 +106,32 @@ public record NewOrder(
     public AppliedCoupon {
       Objects.requireNonNull(couponId, "couponId");
       Objects.requireNonNull(code, "code");
+    }
+  }
+
+  /**
+   * An order for a later time.
+   *
+   * @param requestedTime when the customer wants it
+   * @param kitchenAt when the kitchen has to start it (KAN-301), which is when its ticket prints
+   * @param cateringDate for a catering order (KAN-304), the date at the location it counts under;
+   *     empty for an everyday order
+   */
+  public record Schedule(
+      Instant requestedTime, Instant kitchenAt, Optional<LocalDate> cateringDate) {
+
+    /**
+     * Checks the parts.
+     *
+     * @throws IllegalArgumentException if the kitchen would start after the requested time
+     */
+    public Schedule {
+      Objects.requireNonNull(requestedTime, "requestedTime");
+      Objects.requireNonNull(kitchenAt, "kitchenAt");
+      Objects.requireNonNull(cateringDate, "cateringDate");
+      if (kitchenAt.isAfter(requestedTime)) {
+        throw new IllegalArgumentException("The kitchen starts before the requested time");
+      }
     }
   }
 }

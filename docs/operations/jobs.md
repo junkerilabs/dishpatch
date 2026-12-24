@@ -76,6 +76,12 @@ more than `dishpatch.stripe-events.retention` ago (90 days by default), in batch
 when they arrive (KAN-260); events stored before that change keep their full payload until this
 job empties them, and production holds none.
 
+### Contact messages
+
+`contact-message-retention` runs every night at 04:00 UTC and deletes what guests wrote from the
+contact page more than `CONTACT_MESSAGE_RETENTION` ago (90 days by default), in batches of 1,000 up
+to 100,000 a night (KAN-314). The location's email copy is the restaurant's own and stays.
+
 ## Settings
 
 They are under `db-scheduler` in `application.yml`; any of them can be overridden with an

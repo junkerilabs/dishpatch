@@ -20,7 +20,7 @@ final class OrderCursor {
    * @return the cursor
    */
   static String write(Position position) {
-    return new TimeIdCursor(position.placedAt(), position.id()).encode();
+    return new TimeIdCursor(position.at(), position.id()).encode();
   }
 
   /**

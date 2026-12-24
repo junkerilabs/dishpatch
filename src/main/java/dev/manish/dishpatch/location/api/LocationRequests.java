@@ -109,6 +109,8 @@ final class LocationRequests {
    * @param acceptingOrders false to pause online ordering
    * @param autoAcceptOrders whether new orders are accepted without staff, card orders once paid;
    *     leave it out to keep the current choice
+   * @param cateringInquiries whether customers may send catering inquiries; leave it out to keep
+   *     the current choice
    * @param paymentMethods how customers may pay
    * @param tips the tip options
    * @param socialLinks the location's pages elsewhere
@@ -149,6 +151,11 @@ final class LocationRequests {
                   "Accept new orders without staff, card orders once paid. Left out, the current"
                       + " choice stays.")
           Boolean autoAcceptOrders,
+      @Schema(
+              description =
+                  "Let customers send catering inquiries. Off to start with; left out, the current"
+                      + " choice stays.")
+          Boolean cateringInquiries,
       @NotNull LocationSettings.PaymentMethods paymentMethods,
       @NotNull @Valid TipsRequest tips,
       @NotNull @Valid SocialLinksRequest socialLinks,
@@ -192,6 +199,7 @@ final class LocationRequests {
                   : scheduledOrders.settings()),
           acceptingOrders,
           autoAcceptOrders,
+          cateringInquiries,
           termsOfService,
           privacyPolicy);
     }

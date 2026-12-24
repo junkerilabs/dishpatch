@@ -20,7 +20,9 @@ public final class KitchenTicket {
   public static List<ReceiptLine> lines(
       PrintableOrder order, PrintableStore store, ReceiptWriter writer) {
     writer
-        .line("*** KITCHEN ***", BOLD_TALL.aligned(Alignment.CENTER))
+        .line(
+            order.catering() ? "*** CATERING ***" : "*** KITCHEN ***",
+            BOLD_TALL.aligned(Alignment.CENTER))
         .wrap(upper(store.name()), BOLD.aligned(Alignment.CENTER))
         .rule('=')
         .wrap("#" + order.orderNumber() + "  " + order.fulfillment().name(), BOLD_TALL)

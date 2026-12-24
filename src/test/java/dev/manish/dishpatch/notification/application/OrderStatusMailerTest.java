@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.identity.CustomerContacts;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
+import dev.manish.dishpatch.notification.domain.TimeEmail;
 import dev.manish.dishpatch.order.GuestOrderLinks;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
@@ -37,6 +39,8 @@ class OrderStatusMailerTest {
   private final CustomerContacts customers = mock(CustomerContacts.class);
   private final GuestOrderLinks links = mock(GuestOrderLinks.class);
   private final OrderEmailSettings settings = mock(OrderEmailSettings.class);
+  private static final Instant WANTED = Instant.parse("2027-03-19T22:00:00Z");
+
   private final Mailer mail = mock(Mailer.class);
   private final OrderStatusMailer mailer =
       new OrderStatusMailer(
@@ -156,6 +160,8 @@ class OrderStatusMailerTest {
         status,
         order.placedAt(),
         order.requestedTime(),
+        Optional.empty(),
+        false,
         order.customerId(),
         order.guest(),
         order.deliveryAddress(),
@@ -182,6 +188,8 @@ class OrderStatusMailerTest {
         OrderStatus.CONFIRMED,
         Instant.parse("2027-03-15T12:00:00Z"),
         Optional.empty(),
+        Optional.empty(),
+        false,
         customer,
         guest,
         Optional.empty(),
@@ -189,5 +197,78 @@ class OrderStatusMailerTest {
         new OrderView.Totals(zero, zero, zero, zero, zero, zero, zero, zero, zero, zero),
         OrderView.Payment.CASH_DUE,
         "");
+  }
+
+  @Test
+  void movedOrder_isAlwaysEmailed_withItsNewTime_andTheReminderIsOptional() {
+    UUID customer = UUID.randomUUID();
+    OrderView order = scheduled(customerOrder(customer), OrderStatus.CONFIRMED);
+    when(orders.find(order.id())).thenReturn(Optional.of(order));
+    when(settings.forLocation(order.locationId())).thenReturn(Choice.DEFAULT);
+    when(settings.wantsOrderUpdates(customer)).thenReturn(false);
+    when(customers.find(customer))
+        .thenReturn(Optional.of(new CustomerContacts.Contact(TestData.email(), "Bo")));
+
+    mailer.sendTime(about(order, TimeEmail.REMINDER, WANTED));
+    verify(mail, never()).send(any());
+
+    mailer.sendTime(about(order, TimeEmail.MOVED, WANTED));
+    ArgumentCaptor<MailMessage> sent = ArgumentCaptor.forClass(MailMessage.class);
+    verify(mail).send(sent.capture());
+    assertThat(sent.getValue().subject()).isEqualTo("Your order MS-9 has a new time");
+    assertThat(sent.getValue().template()).isEqualTo("order-status");
+    assertThat(sent.getValue().variables())
+        .containsEntry("update", "MOVED")
+        .containsEntry("requestedTime", "Friday, March 19 at 10:00 PM UTC");
+
+    when(settings.wantsOrderUpdates(customer)).thenReturn(true);
+    mailer.sendTime(about(order, TimeEmail.REMINDER, WANTED));
+    verify(mail, times(2)).send(sent.capture());
+    assertThat(sent.getValue().subject()).isEqualTo("Your order MS-9 is coming up");
+  }
+
+  @Test
+  void timeEmail_isDropped_onceTheOrderHasAnotherTimeOrIsOverOrUnpaid() {
+    OrderView moved = scheduled(guestOrder(), OrderStatus.CONFIRMED);
+    OrderView cancelled = scheduled(guestOrder(), OrderStatus.CANCELLED);
+    OrderView pickedUp = scheduled(guestOrder(), OrderStatus.PICKED_UP);
+    OrderView unpaid =
+        OrderConfirmationMailerTest.withPayment(
+            scheduled(guestOrder(), OrderStatus.PENDING), OrderView.Payment.AWAITING_CARD_PAYMENT);
+    for (OrderView order : List.of(moved, cancelled, pickedUp, unpaid)) {
+      when(orders.find(order.id())).thenReturn(Optional.of(order));
+      when(settings.forLocation(order.locationId())).thenReturn(Choice.DEFAULT);
+    }
+
+    mailer.sendTime(about(moved, TimeEmail.REMINDER, WANTED.minusSeconds(900)));
+    mailer.sendTime(about(cancelled, TimeEmail.REMINDER, WANTED));
+    mailer.sendTime(about(pickedUp, TimeEmail.MOVED, WANTED));
+    mailer.sendTime(about(unpaid, TimeEmail.REMINDER, WANTED));
+
+    verify(mail, never()).send(any());
+    verify(links, never()).issueLink(any());
+  }
+
+  private static OrderTimeEmailTask about(OrderView order, TimeEmail email, Instant time) {
+    return new OrderTimeEmailTask(order.id(), email, time, UUID.randomUUID(), "request");
+  }
+
+  private static OrderView scheduled(OrderView order, OrderStatus status) {
+    return new OrderView(
+        order.id(),
+        order.locationId(),
+        order.orderNumber(),
+        status,
+        order.placedAt(),
+        Optional.of(WANTED),
+        Optional.of(WANTED.minusSeconds(1800)),
+        false,
+        order.customerId(),
+        order.guest(),
+        order.deliveryAddress(),
+        order.lines(),
+        order.totals(),
+        order.payment(),
+        order.specialInstructions());
   }
 }

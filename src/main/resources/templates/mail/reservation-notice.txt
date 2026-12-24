@@ -1,0 +1,10 @@
+[# th:switch="${update}"][# th:case="'LOCATION_BOOKED'"][(${name})] booked a table at [(${locationName})] online.[/][# th:case="'LOCATION_CANCELLED'"][(${name})] cancelled their reservation at [(${locationName})].[/][/]
+
+[(${startsAt})]
+[(${partySize == 1 ? '1 guest' : partySize + ' guests'})]
+Phone: [(${phone})]
+[# th:unless="${#strings.isEmpty(note)}"]Note: [(${note})]
+[/]
+You can turn these emails off in the location's reservation settings.
+
+[(${brandName})]
