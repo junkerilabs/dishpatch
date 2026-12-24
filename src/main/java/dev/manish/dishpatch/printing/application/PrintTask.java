@@ -20,9 +20,10 @@ import java.util.UUID;
  * @param requestedBy the staff member who asked; {@code null} for automatic printing
  * @param tenantId the tenant
  * @param requestId the request or event that asked, for the log lines
- * @param requestedAt when the task was asked for, so a task that waited too long is recorded as
- *     expired instead of printing late (KAN-286); {@code null} on tasks stored before this field
- *     existed, which count as fresh so they drain
+ * @param requestedAt when the task was asked for, or when an order for a later time is due in the
+ *     kitchen (KAN-301), so a task that waited too long is recorded as expired instead of printing
+ *     late (KAN-286); {@code null} on tasks stored before this field existed, which count as fresh
+ *     so they drain
  */
 public record PrintTask(
     PrintReason reason,

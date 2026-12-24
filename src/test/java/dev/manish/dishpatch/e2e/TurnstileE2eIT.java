@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.identity.api.SignInController;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
@@ -14,6 +15,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterAll;
@@ -127,6 +129,59 @@ class TurnstileE2eIT extends ApiE2eTest {
             headers -> headers.set(RequiresTurnstile.HEADER, "good"))
         .expectStatus()
         .isUnauthorized();
+  }
+
+  @Test
+  void bookingTable_needsToken_beforeAnythingIsLookedUp() {
+    String path = "/api/v1/locations/%s/reservations".formatted(UUID.randomUUID());
+    Map<String, Object> booking =
+        Map.of(
+            "startsAt", "2099-12-25T18:00:00Z",
+            "partySize", 2,
+            "name", "Ana",
+            "email", newEmail(),
+            "phone", "+12175550123");
+    ApiSession guest = browser(newTenant());
+
+    assertThat(problemCode(guest.post(path, booking).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    guest
+        .send(
+            HttpMethod.POST,
+            path,
+            booking,
+            headers -> {
+              headers.set(RequiresTurnstile.HEADER, "good");
+              headers.set(IdempotentRequest.HEADER, UUID.randomUUID().toString());
+            })
+        .expectStatus()
+        .isNotFound();
+  }
+
+  @Test
+  void cateringInquiry_needsToken_beforeAnythingIsLookedUp() {
+    String path = "/api/v1/locations/%s/catering-inquiries".formatted(UUID.randomUUID());
+    Map<String, Object> inquiry =
+        Map.of(
+            "name", "Ana",
+            "email", newEmail(),
+            "phone", "+12175550123",
+            "time", "2099-12-25T18:00:00",
+            "guests", 80,
+            "handover", "PICKUP",
+            "message", "Lunch for a team.");
+    ApiSession guest = browser(newTenant());
+
+    assertThat(problemCode(guest.post(path, inquiry).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    guest
+        .send(
+            HttpMethod.POST,
+            path,
+            inquiry,
+            headers -> headers.set(RequiresTurnstile.HEADER, "good"))
+        .expectStatus()
+        .isNotFound();
   }
 
   private static ResponseSpec forgot(ApiSession browser, String token) {

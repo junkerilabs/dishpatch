@@ -142,7 +142,13 @@ public final class Mailbox {
     }
   }
 
-  private static String to(MimeMessage message) {
+  /**
+   * Returns the address an email was sent to.
+   *
+   * @param message the email
+   * @return the first address in its To header
+   */
+  public static String to(MimeMessage message) {
     try {
       return ((InternetAddress) message.getRecipients(Message.RecipientType.TO)[0]).getAddress();
     } catch (MessagingException e) {

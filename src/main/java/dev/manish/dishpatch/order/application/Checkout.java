@@ -42,6 +42,7 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -74,6 +75,7 @@ public class Checkout {
   private final OrderPricing pricing;
   private final LoyaltyQuotes loyaltyQuotes;
   private final LoyaltyOrders loyalty;
+  private final CateringDays cateringDays;
   private final OrderNumbers numbers;
   private final OrderPlacement placement;
   private final OrderStatuses statuses;
@@ -94,6 +96,7 @@ public class Checkout {
    * @param pricing prices the order
    * @param loyaltyQuotes works out what the customer's loyalty choice takes off
    * @param loyalty spends the customer's points or reward and records what the order will earn
+   * @param cateringDays keeps a location to its number of catering orders a day
    * @param numbers hands out order numbers
    * @param placement writes the order and publishes it
    * @param statuses accepts an order that needs no online payment, when its location does so itself
@@ -112,6 +115,7 @@ public class Checkout {
       OrderPricing pricing,
       LoyaltyQuotes loyaltyQuotes,
       LoyaltyOrders loyalty,
+      CateringDays cateringDays,
       OrderNumbers numbers,
       OrderPlacement placement,
       OrderStatuses statuses,
@@ -128,6 +132,7 @@ public class Checkout {
     this.pricing = pricing;
     this.loyaltyQuotes = loyaltyQuotes;
     this.loyalty = loyalty;
+    this.cateringDays = cateringDays;
     this.numbers = numbers;
     this.placement = placement;
     this.statuses = statuses;
@@ -164,7 +169,7 @@ public class Checkout {
     UUID locationId = cart.locationId();
     CheckedCart checked = carts.check(cart);
     Charges charges = locations.charges(locationId);
-    requireAccepted(request.paymentMethod(), cart.fulfillment(), charges);
+    requireAccepted(request.paymentMethod(), cart, charges);
     Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
     var currency = checked.subtotal().currency();
     Money tip = pricing.tip(request.tip(), currency);
@@ -219,6 +224,8 @@ public class Checkout {
             breakdown.subtotal().minus(breakdown.discount()),
             breakdown.total(),
             request.paymentMethod() == PaymentMethod.ONLINE);
+    Optional<LocalDate> cateringDate = Optional.ofNullable(checked.cateringDate());
+    cateringDate.ifPresent(date -> cateringDays.requirePlace(locationId, date));
     Instant now = clock.instant();
     String orderNumber =
         numbers.next(
@@ -244,7 +251,9 @@ public class Checkout {
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
                 charges.autoAcceptsOrders(),
-                now));
+                now,
+                Optional.ofNullable(cart.requestedTime())
+                    .map(time -> new NewOrder.Schedule(time, checked.kitchenAt(), cateringDate))));
     if (request.paymentMethod() == PaymentMethod.ONLINE) {
       // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
       fees.creditCardSurchargeRate(locationId).ifPresent(order::offerCreditCardSurcharge);
@@ -309,10 +318,16 @@ public class Checkout {
   }
 
   /**
-   * Refuses a method the location does not take or that does not fit how the order is fulfilled.
+   * Refuses a method the location does not take or that does not fit how the order is fulfilled. A
+   * catering order is paid in full when it is placed (KAN-304), so it takes no cash.
    */
-  private static void requireAccepted(
-      PaymentMethod method, Fulfillment fulfillment, Charges charges) {
+  private static void requireAccepted(PaymentMethod method, Cart cart, Charges charges) {
+    if (cart.catering() && method != PaymentMethod.ONLINE) {
+      throw new DomainException(
+          OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED,
+          "A catering order is paid online when it is placed");
+    }
+    Fulfillment fulfillment = cart.fulfillment();
     boolean accepted =
         switch (method) {
           case ONLINE -> charges.acceptsOnline();

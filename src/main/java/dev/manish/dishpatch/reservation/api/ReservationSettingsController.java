@@ -114,7 +114,8 @@ public class ReservationSettingsController {
             locationId,
             IfMatch.require(ifMatch),
             request.rules(),
-            request.hours().stream().map(SeatingHoursBody::toHours).toList()));
+            request.hours().stream().map(SeatingHoursBody::toHours).toList(),
+            request.sendsBookingEmails()));
   }
 
   /**

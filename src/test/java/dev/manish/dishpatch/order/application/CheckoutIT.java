@@ -311,7 +311,9 @@ class CheckoutIT {
             null,
             List.of(
                 new Cart.Line(menu.burgerId(), 2, List.of(), "No onions"),
-                new Cart.Line(menu.colaId(), 1, List.of(), ""))),
+                new Cart.Line(menu.colaId(), 1, List.of(), "")),
+            null,
+            false),
         PaymentMethod.ONLINE,
         new BigDecimal("3.00"),
         Optional.ofNullable(couponCode),

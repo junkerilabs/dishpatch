@@ -12,6 +12,32 @@ public enum CartErrorCode implements ErrorCode {
   /** The location is closed, past its last-order time, closed early or paused by staff. */
   LOCATION_CLOSED(HttpStatus.CONFLICT, "Location is not taking orders"),
 
+  /** A later time asked for at a location that takes no scheduled orders (KAN-298). */
+  SCHEDULED_ORDERS_NOT_OFFERED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Scheduled orders are not offered"),
+
+  /** A catering order at a location that takes none (KAN-304). */
+  CATERING_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Catering is not offered"),
+
+  /** A catering order without the time it is wanted at. */
+  CATERING_TIME_MISSING(HttpStatus.UNPROCESSABLE_CONTENT, "Catering needs a requested time"),
+
+  /** Fewer or more of an item than a catering order takes. */
+  CATERING_QUANTITY_INVALID(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Quantity does not meet the item's catering limits"),
+
+  /** A subtotal above the largest catering order the location takes. */
+  ABOVE_MAXIMUM_ORDER(HttpStatus.UNPROCESSABLE_CONTENT, "Order is above the maximum"),
+
+  /** The time asked for has passed, or leaves the kitchen too little time. */
+  REQUESTED_TIME_TOO_SOON(HttpStatus.UNPROCESSABLE_CONTENT, "Requested time is too soon"),
+
+  /** The time asked for is past the last date the location takes orders for. */
+  REQUESTED_TIME_TOO_FAR_AHEAD(HttpStatus.UNPROCESSABLE_CONTENT, "Requested time is too far ahead"),
+
+  /** The location cannot have an order ready at the time asked for, such as while it is closed. */
+  REQUESTED_TIME_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_CONTENT, "Requested time is not available"),
+
   /** The location takes no pickup orders. */
   PICKUP_NOT_OFFERED(HttpStatus.UNPROCESSABLE_CONTENT, "Pickup is not offered"),
 

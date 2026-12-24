@@ -9,13 +9,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.cart.Cart;
+import dev.manish.dishpatch.cart.CartChecks;
 import dev.manish.dishpatch.cart.CartErrorCode;
 import dev.manish.dishpatch.cart.CheckedCart;
 import dev.manish.dishpatch.location.LocationOrdering;
+import dev.manish.dishpatch.location.LocationOrdering.CateringCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
 import dev.manish.dishpatch.location.LocationOrdering.PickupCheck;
+import dev.manish.dishpatch.location.LocationOrdering.ScheduleCheck;
+import dev.manish.dishpatch.location.LocationOrdering.ScheduleRefusal;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.menu.OrderableMenu;
 import dev.manish.dishpatch.menu.OrderableMenu.Choice;
@@ -27,7 +31,9 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -58,14 +64,25 @@ class CartValidatorTest {
       new Group(UUID.randomUUID(), "Sides", 0, null, List.of(RICE, NAAN));
   private static final Item CURRY =
       new Item(
-          UUID.randomUUID(), MAINS, "Curry", new BigDecimal("9.50"), true, List.of(SPICE, SIDES));
+          UUID.randomUUID(),
+          MAINS,
+          "Curry",
+          new BigDecimal("9.50"),
+          true,
+          List.of(SPICE, SIDES),
+          null,
+          null);
   private static final Item LASSI =
-      new Item(UUID.randomUUID(), MAINS, "Lassi", new BigDecimal("4.00"), true, List.of());
+      new Item(
+          UUID.randomUUID(), MAINS, "Lassi", new BigDecimal("4.00"), true, List.of(), null, null);
   private static final Item SOLD_OUT =
-      new Item(UUID.randomUUID(), MAINS, "Samosa", new BigDecimal("3.00"), false, List.of());
+      new Item(
+          UUID.randomUUID(), MAINS, "Samosa", new BigDecimal("3.00"), false, List.of(), null, null);
   private static final Cart.Delivery POINT = new Cart.Delivery(null, 30.27, -97.74);
   private static final LocationProfiles.Address ADDRESS =
       new LocationProfiles.Address("1 Congress Ave", "", "Austin", "TX", "78701", "US");
+
+  private static final Instant CATERED = NOW.plusSeconds(172_800);
 
   private final LocationOrdering locations = mock();
   private final OrderableMenu menu = mock();
@@ -108,6 +125,55 @@ class CartValidatorTest {
     assertThat(cart.subtotal()).isEqualTo(usd("30.00"));
     assertThat(cart.deliveryFee()).isEqualTo(usd("0.00"));
     assertThat(cart.deliveryZoneId()).isNull();
+    assertThat(cart.kitchenAt()).isNull();
+  }
+
+  @Test
+  void laterTime_isCheckedInsteadOfTheHoursNow() {
+    when(locations.status(LOCATION, NOW))
+        .thenReturn(Optional.of(new OrderingStatus(false, null, null)));
+    schedule(null);
+
+    CheckedCart cart = validator.check(later());
+
+    assertThat(cart.subtotal()).isEqualTo(usd("4.00"));
+    // The kitchen starts the location's preparation time before the order is wanted.
+    assertThat(cart.kitchenAt()).isEqualTo(NOW.plusSeconds(5400));
+    verify(locations, never()).status(any(), any());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "SCHEDULING_OFF,SCHEDULED_ORDERS_NOT_OFFERED",
+    "ORDERING_PAUSED,LOCATION_CLOSED",
+    "TOO_SOON,REQUESTED_TIME_TOO_SOON",
+    "TOO_FAR_AHEAD,REQUESTED_TIME_TOO_FAR_AHEAD",
+    "NOT_AVAILABLE,REQUESTED_TIME_NOT_AVAILABLE",
+  })
+  void laterTimeNotOffered_isRefused_namingTheFirstOneThatIs(
+      ScheduleRefusal refusal, CartErrorCode code) {
+    schedule(refusal);
+
+    assertThatThrownBy(() -> validator.check(later()))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            refused -> {
+              assertThat(refused.code()).isEqualTo(code);
+              assertThat(refused.getBody().getProperties())
+                  .containsEntry("earliestTime", NOW.plusSeconds(1800).toString());
+            });
+  }
+
+  private void schedule(ScheduleRefusal refusal) {
+    when(locations.checkSchedule(LOCATION, Fulfillment.PICKUP, NOW.plusSeconds(7200), NOW))
+        .thenReturn(
+            new ScheduleCheck(
+                refusal, NOW.plusSeconds(1800), LocalDate.of(2027, 1, 2), Duration.ofMinutes(30)));
+  }
+
+  private static Cart later() {
+    return new Cart(
+        LOCATION, Fulfillment.PICKUP, null, List.of(lassi(1)), NOW.plusSeconds(7200), false);
   }
 
   @Test
@@ -287,7 +353,9 @@ class CartValidatorTest {
   @CsvSource({"1, 2, 'Pick 1 to 2 for Extras'", "2, , 'Pick at least 2 for Extras'"})
   void choiceLimits_readAsWordsInTheRefusal(int min, Integer max, String detail) {
     Group extras = new Group(UUID.randomUUID(), "Extras", min, max, List.of(RICE, NAAN));
-    Item bowl = new Item(UUID.randomUUID(), MAINS, "Bowl", BigDecimal.TEN, true, List.of(extras));
+    Item bowl =
+        new Item(
+            UUID.randomUUID(), MAINS, "Bowl", BigDecimal.TEN, true, List.of(extras), null, null);
     when(menu.items(LOCATION)).thenReturn(Map.of(bowl.id(), bowl));
 
     DomainException e =
@@ -315,10 +383,11 @@ class CartValidatorTest {
   }
 
   @Test
-  void line_refusesQuantityOutsideOneToFifty() {
+  void line_refusesQuantityOutsideOneToFiveHundred() {
     assertThatThrownBy(() -> new Cart.Line(LASSI.id(), 0, List.of(), ""))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new Cart.Line(LASSI.id(), Cart.MAX_QUANTITY + 1, List.of(), ""))
+    assertThatThrownBy(
+            () -> new Cart.Line(LASSI.id(), Cart.MAX_CATERING_QUANTITY + 1, List.of(), ""))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -338,14 +407,119 @@ class CartValidatorTest {
   }
 
   private static Cart pickup(Cart.Line... lines) {
-    return new Cart(LOCATION, Fulfillment.PICKUP, null, List.of(lines));
+    return new Cart(LOCATION, Fulfillment.PICKUP, null, List.of(lines), null, false);
   }
 
   private static Cart delivery(Cart.Delivery place, Cart.Line... lines) {
-    return new Cart(LOCATION, Fulfillment.DELIVERY, place, List.of(lines));
+    return new Cart(LOCATION, Fulfillment.DELIVERY, place, List.of(lines), null, false);
   }
 
   private static Money usd(String amount) {
     return Money.of(amount, "USD");
+  }
+
+  @Test
+  void cateringCart_isHeldToTheCateringMenuAndTerms_notTheEverydayOnes() {
+    // Closed now, and the everyday minimum is far above the order.
+    when(locations.checkPickup(LOCATION)).thenReturn(new PickupCheck(true, usd("900.00")));
+    catering(null, "20.00", "400.00");
+
+    CheckedCart cart = validator.check(cateringCart(lassi(60)));
+
+    assertThat(cart.subtotal()).isEqualTo(usd("240.00"));
+    assertThat(cart.kitchenAt()).isEqualTo(NOW.plusSeconds(172_800 - 7200));
+    assertThat(cart.cateringDate()).isEqualTo(LocalDate.of(2027, 1, 6));
+    verify(locations, never()).status(any(), any());
+    verify(menu, never()).items(any());
+    // The curry is on the everyday menu only.
+    assertRefused(
+        cateringCart(new Cart.Line(CURRY.id(), 1, List.of(MILD.id()), "")),
+        CartErrorCode.ITEM_NOT_ON_MENU);
+  }
+
+  @Test
+  void cateringAmounts_outsideTheLocationsLimits_areRefused_withTheLimit() {
+    catering(null, "60.00", "400.00");
+
+    DomainException below =
+        assertRefused(cateringCart(lassi(14)), CartErrorCode.BELOW_MINIMUM_ORDER);
+    assertThat(below.getBody().getProperties()).containsEntry("minOrderAmount", "60.00");
+    DomainException above =
+        assertRefused(cateringCart(lassi(101)), CartErrorCode.ABOVE_MAXIMUM_ORDER);
+    assertThat(above.getBody().getProperties()).containsEntry("maxOrderAmount", "400.00");
+    assertThat(validator.check(cateringCart(lassi(100))).subtotal()).isEqualTo(usd("400.00"));
+  }
+
+  @Test
+  void cateringQuantities_areCountedAcrossTheItemsLines() {
+    catering(null, "0.00", null);
+
+    DomainException few =
+        assertRefused(cateringCart(lassi(9)), CartErrorCode.CATERING_QUANTITY_INVALID);
+    assertThat(few.getBody().getDetail()).isEqualTo("Order at least 10 of Lassi");
+    assertThat(few.getBody().getProperties())
+        .containsEntry("itemId", LASSI.id())
+        .containsEntry("minQuantity", 10)
+        .containsEntry("maxQuantity", 120);
+    DomainException many =
+        assertRefused(cateringCart(lassi(100), lassi(21)), CartErrorCode.CATERING_QUANTITY_INVALID);
+    assertThat(many.getBody().getDetail()).isEqualTo("Order at most 120 of Lassi");
+
+    assertThat(validator.check(cateringCart(lassi(5), lassi(5))).lines()).hasSize(2);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "SCHEDULING_OFF,CATERING_NOT_OFFERED",
+    "ORDERING_PAUSED,LOCATION_CLOSED",
+    "TOO_SOON,REQUESTED_TIME_TOO_SOON",
+    "TOO_FAR_AHEAD,REQUESTED_TIME_TOO_FAR_AHEAD",
+    "NOT_AVAILABLE,REQUESTED_TIME_NOT_AVAILABLE",
+  })
+  void cateringTimeNotOffered_isRefused_forNewOrderAndForMove(
+      ScheduleRefusal refusal, CartErrorCode code) {
+    catering(refusal, "0.00", null);
+
+    assertRefused(cateringCart(lassi(10)), code);
+    assertThatThrownBy(() -> validator.checkCateringTime(LOCATION, CATERED))
+        .isInstanceOfSatisfying(
+            DomainException.class, refused -> assertThat(refused.code()).isEqualTo(code));
+  }
+
+  @Test
+  void cateringTime_isNeeded_andSaysWhenTheKitchenStarts() {
+    catering(null, "0.00", null);
+
+    assertRefused(
+        new Cart(LOCATION, Fulfillment.PICKUP, null, List.of(lassi(10)), null, true),
+        CartErrorCode.CATERING_TIME_MISSING);
+    assertThat(validator.checkCateringTime(LOCATION, CATERED))
+        .isEqualTo(
+            new CartChecks.CateringTime(CATERED.minusSeconds(7200), LocalDate.of(2027, 1, 6)));
+  }
+
+  @Test
+  void everydayCart_keepsItsFiftyUnitsOnLine() {
+    List<Cart.Line> lines = List.of(lassi(Cart.MAX_QUANTITY + 1));
+
+    assertThatThrownBy(() -> new Cart(LOCATION, Fulfillment.PICKUP, null, lines, null, false))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private void catering(ScheduleRefusal refusal, String minimum, String maximum) {
+    Item tray =
+        new Item(LASSI.id(), MAINS, "Lassi", new BigDecimal("4.00"), true, List.of(), 10, 120);
+    when(menu.cateringItems(LOCATION)).thenReturn(Map.of(tray.id(), tray));
+    when(locations.checkCatering(LOCATION, CATERED, NOW))
+        .thenReturn(
+            new CateringCheck(
+                new ScheduleCheck(refusal, null, LocalDate.of(2027, 1, 18), Duration.ofHours(2)),
+                LocalDate.of(2027, 1, 6),
+                usd(minimum),
+                maximum == null ? null : usd(maximum)));
+  }
+
+  private static Cart cateringCart(Cart.Line... lines) {
+    return new Cart(LOCATION, Fulfillment.PICKUP, null, List.of(lines), CATERED, true);
   }
 }

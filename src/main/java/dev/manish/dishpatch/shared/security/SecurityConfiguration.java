@@ -218,10 +218,10 @@ public class SecurityConfiguration {
 
   /**
    * The only API paths an anonymous caller reaches: the CSRF cookie, signing up and in, the
-   * storefront's delivery and cart checks, placing an order, a guest's order lookup, and the
-   * refresh and logout endpoints, which a browser calls with the refresh cookie instead of an
-   * access token. Every other API path needs a valid access token before its handler's own rule is
-   * even checked.
+   * storefront's delivery and cart checks, placing an order, booking a table, a guest's order
+   * lookup, and the refresh and logout endpoints, which a browser calls with the refresh cookie
+   * instead of an access token. Every other API path needs a valid access token before its
+   * handler's own rule is even checked.
    */
   private static final String[] PUBLIC_API_PATHS = {
     "/api/v1/auth/csrf",
@@ -246,7 +246,13 @@ public class SecurityConfiguration {
     // A guest starting and confirming the card payment for their order by its link (KAN-229),
     // rate limited.
     "/api/v1/orders/lookup/*/payment",
-    "/api/v1/orders/lookup/*/payment/confirmation"
+    "/api/v1/orders/lookup/*/payment/confirmation",
+    // Booking a table (KAN-303) by a guest or a signed-in customer, behind Turnstile, and opening
+    // or cancelling the booking by its private link. All rate limited.
+    "/api/v1/locations/*/reservations",
+    "/api/v1/reservations/links/*",
+    "/api/v1/reservations/links/*/cancellation",
+    "/api/v1/locations/*/catering-inquiries"
   };
 
   /**
@@ -259,10 +265,15 @@ public class SecurityConfiguration {
     "/api/v1/client-config",
     "/api/v1/locations",
     "/api/v1/locations/*",
+    "/api/v1/locations/*/order-times",
+    "/api/v1/locations/*/catering",
+    "/api/v1/locations/*/catering-menu",
     "/api/v1/locations/*/announcements",
     "/api/v1/locations/*/reviews",
     "/api/v1/locations/*/menu",
     "/api/v1/locations/*/menu/items",
+    "/api/v1/locations/*/reservation-options",
+    "/api/v1/locations/*/reservation-times",
     "/api/v1/loyalty/program",
     "/api/v1/location-categories"
   };
@@ -279,9 +290,12 @@ public class SecurityConfiguration {
   };
 
   /**
-   * Placing an order: open to guests, while a signed-in caller needs a verified email (KAN-241).
+   * Placing an order or booking a table: open to guests, while a signed-in caller needs a verified
+   * email (KAN-241).
    */
-  private static final String PLACE_ORDER_PATH = "/api/v1/locations/*/orders";
+  private static final String[] GUEST_CHECKOUT_PATHS = {
+    "/api/v1/locations/*/orders", "/api/v1/locations/*/reservations"
+  };
 
   /** Administration that creates what only an owner may: a new location. */
   private static final String[] OWNER_ONLY_CREATES = {"/api/v1/admin/locations"};
@@ -400,9 +414,9 @@ public class SecurityConfiguration {
                         requiredFactors(
                             FactorGrantedAuthority.PASSWORD_AUTHORITY,
                             AccessTokenConfiguration.TOTP_AUTHORITY)))
-                // Before the public paths, which also hold this one: a guest needs no account, but
+                // Before the public paths, which also hold these: a guest needs no account, but
                 // a signed-in caller must have verified their email (KAN-241).
-                .requestMatchers(HttpMethod.POST, PLACE_ORDER_PATH)
+                .requestMatchers(HttpMethod.POST, GUEST_CHECKOUT_PATHS)
                 .access(guestOrVerifiedEmail())
                 .requestMatchers(PUBLIC_API_PATHS)
                 .permitAll()

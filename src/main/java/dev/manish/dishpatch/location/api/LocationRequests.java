@@ -111,12 +111,15 @@ final class LocationRequests {
    * @param acceptingOrders false to pause online ordering
    * @param autoAcceptOrders whether new orders are accepted without staff, card orders once paid;
    *     leave it out to keep the current choice
+   * @param cateringInquiries whether customers may send catering inquiries; leave it out to keep
+   *     the current choice
    * @param paymentMethods how customers may pay
    * @param tips the tip options
    * @param socialLinks the location's pages elsewhere
    * @param sendOrderEmails whether customers get order emails
    * @param termsOfService the terms in plain text, or null
    * @param privacyPolicy the privacy policy in plain text, or null
+   * @param scheduledOrders whether guests may order for a later time; off when left out
    */
   @Schema(name = "UpdateLocationRequest")
   record UpdateLocationRequest(
@@ -150,12 +153,18 @@ final class LocationRequests {
                   "Accept new orders without staff, card orders once paid. Left out, the current"
                       + " choice stays.")
           Boolean autoAcceptOrders,
+      @Schema(
+              description =
+                  "Let customers send catering inquiries. Off to start with; left out, the current"
+                      + " choice stays.")
+          Boolean cateringInquiries,
       @NotNull LocationSettings.PaymentMethods paymentMethods,
       @NotNull @Valid TipsRequest tips,
       @NotNull @Valid SocialLinksRequest socialLinks,
       boolean sendOrderEmails,
       @Size(max = 100000) String termsOfService,
-      @Size(max = 100000) String privacyPolicy) {
+      @Size(max = 100000) String privacyPolicy,
+      @Valid ScheduledOrdersRequest scheduledOrders) {
 
     LocationDetails toDetails() {
       return new LocationDetails(
@@ -186,11 +195,34 @@ final class LocationRequests {
                   socialLinks.facebook(),
                   socialLinks.instagram(),
                   socialLinks.x()),
-              sendOrderEmails),
+              sendOrderEmails,
+              scheduledOrders == null
+                  ? LocationSettings.ScheduledOrders.OFF
+                  : scheduledOrders.settings()),
           acceptingOrders,
           autoAcceptOrders,
+          cateringInquiries,
           termsOfService,
           privacyPolicy);
+    }
+  }
+
+  /**
+   * Orders for a later time.
+   *
+   * @param enabled whether guests may ask for a later time
+   * @param daysAhead how many days after today the last date they may ask for is, 1 to 30; 14 when
+   *     left out
+   */
+  @Schema(name = "ScheduledOrdersRequest")
+  record ScheduledOrdersRequest(
+      boolean enabled,
+      @Min(1) @Max(LocationSettings.ScheduledOrders.MAX_DAYS_AHEAD) Integer daysAhead) {
+
+    LocationSettings.ScheduledOrders settings() {
+      return new LocationSettings.ScheduledOrders(
+          enabled,
+          Objects.requireNonNullElse(daysAhead, LocationSettings.ScheduledOrders.OFF.daysAhead()));
     }
   }
 

@@ -275,6 +275,28 @@ class AuthorizationMatrixIT {
        "maxPartySize": 8, "guestLimit": 40, "minNoticeMinutes": 60, "maxDaysAhead": 14}
       """;
 
+  /** A guest's booking that passes validation. */
+  private static final String RESERVATION =
+      """
+      {"startsAt": "2099-12-25T18:00:00Z", "partySize": 4, "name": "Ana",
+       "email": "%s", "phone": "+12175550123"}
+      """
+          .formatted(TestData.email());
+
+  /** A catering inquiry that passes validation. */
+  private static final String CATERING_INQUIRY =
+      """
+      {"name": "Ana", "email": "%s", "phone": "+12175550123", "time": "2099-12-25T18:00:00",
+       "guests": 80, "handover": "PICKUP", "message": "Lunch for a team."}
+      """
+          .formatted(TestData.email());
+
+  /** A phone booking that passes validation. */
+  private static final String PHONE_RESERVATION =
+      """
+      {"time": "2099-12-25T18:00:00", "partySize": 4, "name": "Ana", "phone": "+12175550123"}
+      """;
+
   /** Time to block for reservations that passes validation. */
   private static final String RESERVATION_BLOCK =
       json("from", "2099-01-01T00:00:00", "to", "2099-01-02T00:00:00");
@@ -308,7 +330,8 @@ class AuthorizationMatrixIT {
        "acceptsPickup": true, "acceptsDelivery": true, "acceptingOrders": true,
        "paymentMethods": {"online": true, "cashOnDelivery": false, "cashOnPickup": true},
        "tips": {"enabled": true, "percentages": [12, 18]}, "socialLinks": {},
-       "sendOrderEmails": true, "autoAcceptOrders": true}
+       "sendOrderEmails": true, "scheduledOrders": {"enabled": true, "daysAhead": 14},
+       "autoAcceptOrders": true}
       """;
 
   /** A radius delivery zone that passes validation. */
@@ -695,6 +718,63 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/reservation-blocks", MANAGERS),
           new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/reservation-options", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservation-times",
+              PUBLIC,
+              "?date=2099-12-25&partySize=4"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/reservations",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
+              RESERVATION),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservations",
+              STAFF_AND_ABOVE,
+              "?date=2099-12-25"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/phone-reservations",
+              STAFF_AND_ABOVE,
+              PHONE_RESERVATION),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}",
+              STAFF_AND_ABOVE,
+              "{\"time\":\"2099-12-25T18:00:00\",\"partySize\":4}"),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}/status",
+              STAFF_AND_ABOVE,
+              json("status", "SEATED")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/catering-inquiries",
+              PUBLIC,
+              CATERING_INQUIRY),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/catering-inquiries",
+              STAFF_AND_ABOVE,
+              "?status=NEW"),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/catering-inquiries/{inquiryId}",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/locations/{locationId}/catering-inquiries/{inquiryId}/status",
+              STAFF_AND_ABOVE,
+              json("status", "CONTACTED")),
+          new Endpoint(HttpMethod.GET, "/api/v1/reservations/links/{token}", PUBLIC),
+          new Endpoint(HttpMethod.POST, "/api/v1/reservations/links/{token}/cancellation", PUBLIC),
+          new Endpoint(
               HttpMethod.POST,
               "/api/v1/admin/locations/{locationId}/reservation-blocks",
               MANAGERS,
@@ -704,6 +784,11 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/reservation-blocks/{blockId}",
               MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/order-times",
+              PUBLIC,
+              "?fulfillment=PICKUP"),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/email-settings",
@@ -774,6 +859,12 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/upcoming", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/orders/{orderId}/requested-time",
+              STAFF_AND_ABOVE,
+              "{\"requestedTime\":\"2027-01-01T18:00:00Z\"}"),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/status",
@@ -832,6 +923,16 @@ class AuthorizationMatrixIT {
               "/api/v1/menu/items/{itemId}/availability",
               MENU_EDITORS,
               json("availability", "AVAILABLE")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/catering",
+              MENU_EDITORS,
+              json("offeredFor", "BOTH")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/categories/{categoryId}/catering",
+              MENU_EDITORS,
+              json("offeredFor", "BOTH")),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/archive", MENU_EDITORS),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/restore", MENU_EDITORS),
           new Endpoint(
@@ -899,6 +1000,20 @@ class AuthorizationMatrixIT {
               MENU_EDITORS),
           new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/catering", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/catering-menu", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/catering-settings", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/catering-settings",
+              MANAGERS,
+              """
+              {"enabled": true,
+               "hours": [{"day": "MONDAY", "opensAt": "11:00:00", "closesAt": "22:00:00"}],
+               "minNoticeDays": 1, "daysAhead": 14, "preparationMinutes": 120,
+               "minOrderAmount": "100.00"}
+              """),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/menu/items", PUBLIC, "?q=dal"),
           new Endpoint(

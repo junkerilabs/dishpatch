@@ -3,6 +3,8 @@ package dev.manish.dishpatch.menu.domain;
 import dev.manish.dishpatch.shared.persistence.TenantOwnedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
@@ -32,6 +34,10 @@ public class MenuCategory extends TenantOwnedEntity {
   private String description;
 
   private Integer sortOrder;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private OfferedFor offeredFor = OfferedFor.EVERYDAY;
 
   private Instant archivedAt;
 
@@ -91,6 +97,15 @@ public class MenuCategory extends TenantOwnedEntity {
   public void rename(String name, String description) {
     this.name = MenuRules.name(name, NAME_MAX);
     this.description = MenuRules.optionalText(description, DESCRIPTION_MAX);
+  }
+
+  /**
+   * Chooses the menus the category's items are on, unless an item chooses its own (KAN-302).
+   *
+   * @param offeredFor the menus
+   */
+  public void offerFor(OfferedFor offeredFor) {
+    this.offeredFor = Objects.requireNonNull(offeredFor, "offeredFor");
   }
 
   /**
@@ -161,6 +176,15 @@ public class MenuCategory extends TenantOwnedEntity {
    */
   public Optional<Integer> getSortOrder() {
     return Optional.ofNullable(sortOrder);
+  }
+
+  /**
+   * The menus the category's items are on.
+   *
+   * @return the menus
+   */
+  public OfferedFor getOfferedFor() {
+    return offeredFor;
   }
 
   /**

@@ -312,4 +312,11 @@ class CustomerReceiptTest {
 
     assertThat(lines.get(lines.indexOf("#1042") + 1)).startsWith("====");
   }
+
+  @Test
+  void lines_cateringOrder_saysSoAboveTheFulfillment() {
+    assertThat(print(with(delivery(), b -> b.catering()), ReceiptOptions.DEFAULT))
+        .extracting(ReceiptLine::text)
+        .containsSubsequence("CATERING", "** DELIVERY **");
+  }
 }

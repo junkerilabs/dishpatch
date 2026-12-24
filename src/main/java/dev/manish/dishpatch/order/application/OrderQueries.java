@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.order.domain.Order;
+import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderSearch;
@@ -11,12 +12,14 @@ import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +34,9 @@ public class OrderQueries {
 
   /** The most status changes one order shows; an order moves through a handful. */
   static final int MAX_HISTORY = 50;
+
+  /** Before every order, where the first page of upcoming orders starts. */
+  private static final Position START = new Position(Instant.EPOCH, new UUID(0, 0));
 
   private final OrderRepository orders;
   private final OrderStatusChangeRepository history;
@@ -86,13 +92,45 @@ public class OrderQueries {
             filter.placedFrom().orElse(null),
             filter.placedTo().orElse(null),
             filter.orderNumber().orElse(null),
-            after.map(Position::placedAt).orElse(null),
+            after.map(Position::at).orElse(null),
             after.map(Position::id).orElse(null));
-    List<Order> found = orders.search(search, Limit.of(size + 1));
+    return page(orders.search(search, Limit.of(size + 1)), size, Summary::placedAt);
+  }
+
+  /**
+   * One page of the orders for a later time that the kitchen has not started (KAN-301), the one
+   * wanted soonest first. An online order still waiting for its payment is left out, since staff
+   * can do nothing with it yet (BR-023).
+   *
+   * @param staff who is asking and where they work
+   * @param locationId only this location, or empty for every location they work at
+   * @param after the last order of the previous page, or empty for the first page
+   * @param size the most orders on the page
+   * @return the page, with where the next one starts when there may be more
+   * @throws DomainException with {@link
+   *     dev.manish.dishpatch.shared.security.LocationScopeErrorCode#LOCATION_NOT_ASSIGNED} when
+   *     staff ask for a location they do not work at
+   */
+  @Transactional(readOnly = true)
+  public OrderPage upcoming(
+      StaffMember staff, Optional<UUID> locationId, Optional<Position> after, int size) {
+    locationId.ifPresent(staff::requireWorksAt);
+    Position start = after.orElse(START);
+    List<Order> found =
+        orders.findUpcoming(
+            locationId.isEmpty() && staff.everyLocation(),
+            locationId.map(Set::of).orElseGet(staff::locationIds),
+            start.at(),
+            start.id(),
+            Limit.of(size + 1));
+    return page(found, size, order -> order.requestedTime().orElseThrow());
+  }
+
+  private static OrderPage page(List<Order> found, int size, Function<Summary, Instant> sortedBy) {
     List<Summary> page = found.stream().limit(size).map(OrderQueries::summary).toList();
     Optional<Position> next =
         found.size() > size
-            ? Optional.of(new Position(page.getLast().placedAt(), page.getLast().id()))
+            ? Optional.of(new Position(sortedBy.apply(page.getLast()), page.getLast().id()))
             : Optional.empty();
     return new OrderPage(page, next);
   }
@@ -140,18 +178,25 @@ public class OrderQueries {
     return new DomainException(OrderErrorCode.ORDER_NOT_FOUND, "No such order");
   }
 
+  /** Reads only the order's own columns: its lines would cost a query for every order on a page. */
   private static Summary summary(Order order) {
-    OrderView view = OrderViews.view(order);
+    Optional<String> guestName =
+        order.getCustomer() instanceof OrderCustomer.Guest guest
+            ? Optional.of(guest.name())
+            : Optional.empty();
     return new Summary(
         order.getId(),
         order.getLocationId(),
         order.getOrderNumber(),
         order.getStatus(),
         order.getFulfillment(),
-        view.payment(),
+        OrderViews.payment(order),
         order.getTotal(),
-        view.guest().map(OrderView.Guest::name),
-        order.getPlacedAt());
+        guestName,
+        order.getPlacedAt(),
+        order.getRequestedTime(),
+        order.getKitchenAt(),
+        order.getCateringDate().isPresent());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -195,14 +240,15 @@ public class OrderQueries {
   /**
    * Where a page ends: the last order it showed.
    *
-   * @param placedAt when that order was placed
+   * @param at the time the list is sorted by: when that order was placed, or for upcoming orders
+   *     when it is wanted
    * @param id its id
    */
-  public record Position(Instant placedAt, UUID id) {
+  public record Position(Instant at, UUID id) {
 
     /** Checks the parts are present. */
     public Position {
-      Objects.requireNonNull(placedAt, "placedAt");
+      Objects.requireNonNull(at, "at");
       Objects.requireNonNull(id, "id");
     }
   }
@@ -210,7 +256,7 @@ public class OrderQueries {
   /**
    * One page of orders.
    *
-   * @param orders the orders, newest first
+   * @param orders the orders, in the list's order
    * @param next where the next page starts, or empty when this is the last
    */
   public record OrderPage(List<Summary> orders, Optional<Position> next) {}
@@ -227,6 +273,9 @@ public class OrderQueries {
    * @param total what the customer pays
    * @param guestName the guest's name, empty for a signed-in customer
    * @param placedAt when it was placed
+   * @param requestedTime the later time the customer asked for, empty for as soon as possible
+   * @param kitchenAt when the kitchen starts it, empty for as soon as possible
+   * @param catering whether it is a catering order (KAN-304)
    */
   public record Summary(
       UUID id,
@@ -237,7 +286,10 @@ public class OrderQueries {
       OrderView.Payment payment,
       Money total,
       Optional<String> guestName,
-      Instant placedAt) {}
+      Instant placedAt,
+      Optional<Instant> requestedTime,
+      Optional<Instant> kitchenAt,
+      boolean catering) {}
 
   /**
    * One order in full.

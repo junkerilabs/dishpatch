@@ -27,7 +27,7 @@ public interface SpecialHoursRepository extends Repository<SpecialHours, UUID> {
    * @param to the last date, inclusive
    * @return the rows in the range
    */
-  @BoundedResult("one row per date at most, and callers ask for a range of weeks, not years")
+  @BoundedResult("one row per date at most, and no caller asks for much more than a year")
   List<SpecialHours> findByLocationIdAndDateBetweenOrderByDate(
       UUID locationId, LocalDate from, LocalDate to);
 

@@ -2,6 +2,7 @@ package dev.manish.dishpatch.menu.application;
 
 import dev.manish.dishpatch.menu.MenuChanged;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
+import dev.manish.dishpatch.menu.domain.OfferedFor;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -104,6 +105,26 @@ public class MenuCategories {
     category.rename(
         name.orElse(category.getName()),
         description.orElseGet(() -> category.getDescription().orElse("")));
+    return save(category);
+  }
+
+  /**
+   * Chooses whether a category's items are for everyday orders, catering or both (KAN-302). An item
+   * that chose for itself keeps its choice.
+   *
+   * @param staff the signed-in owner or manager
+   * @param categoryId the category
+   * @param precondition the version the caller last read
+   * @param offeredFor the menus
+   * @return the changed category
+   */
+  @Transactional
+  public MenuCategory offerFor(
+      StaffMember staff, UUID categoryId, IfMatch precondition, OfferedFor offeredFor) {
+    MenuCategory category = editable(staff, categoryId, precondition);
+    access.lock(category.getLocationId().orElse(null));
+    category.offerFor(offeredFor);
+    access.auditCatering(staff, "menu_category", categoryId);
     return save(category);
   }
 
