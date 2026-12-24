@@ -39,11 +39,18 @@ public class ItemModifierGroup extends TenantOwnedEntity {
    *
    * @param item the item
    * @param groupId the modifier group
-   * @param sortOrder its position among the item's groups
    */
-  ItemModifierGroup(MenuItem item, UUID groupId, int sortOrder) {
+  ItemModifierGroup(MenuItem item, UUID groupId) {
     this.item = item;
     this.groupId = groupId;
+  }
+
+  /**
+   * Places the group among the item's groups.
+   *
+   * @param sortOrder its position
+   */
+  void moveTo(int sortOrder) {
     this.sortOrder = sortOrder;
   }
 

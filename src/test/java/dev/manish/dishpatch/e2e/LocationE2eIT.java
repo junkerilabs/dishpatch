@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -149,6 +150,76 @@ class LocationE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.openNow")
         .isEqualTo(false);
+  }
+
+  @Test
+  void manager_savesHoursAgain_keepingChangingRemovingAndAddingWindows() {
+    Tenant tenant = newTenant();
+    String email = newEmail();
+    UUID managerId = saveUser(tenant, email, Role.MANAGER).getId();
+    UUID location = saveLocation(tenant);
+    TestStaff.assign(JdbcClient.create(dataSource), tenant.getId(), managerId, location);
+    ApiSession manager = browser(tenant);
+    manager.signIn(email, PASSWORD);
+    Map<String, String> monday = window("MONDAY", "11:00:00", "14:00:00");
+    Map<String, String> friday = window("FRIDAY", "17:00:00", "22:00:00");
+
+    String saved = saveHours(manager, location, "*", List.of(monday, friday));
+    String again = saveHours(manager, location, saved, List.of(monday, friday));
+    Map<String, String> fridayLater = window("FRIDAY", "17:00:00", "23:00:00");
+    String later = saveHours(manager, location, again, List.of(monday, fridayLater));
+    // Another manager who read the hours before the closing time moved may not overwrite it.
+    manager
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/hours".formatted(location),
+            Map.of("windows", List.of(monday, friday)),
+            headers -> headers.set(HttpHeaders.IF_MATCH, again))
+        .expectStatus()
+        .isEqualTo(HttpStatus.PRECONDITION_FAILED);
+    Map<String, String> sunday = window("SUNDAY", "10:00:00", "15:00:00");
+    saveHours(manager, location, later, List.of(sunday, fridayLater));
+    manager
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/hours".formatted(location),
+            Map.of("windows", List.of(friday, fridayLater)),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .isBadRequest();
+
+    browser(tenant)
+        .get("/api/v1/locations/%s".formatted(location))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.weeklyHours.length()")
+        .isEqualTo(2)
+        .jsonPath("$.weeklyHours[0].day")
+        .isEqualTo("FRIDAY")
+        .jsonPath("$.weeklyHours[0].closesAt")
+        .isEqualTo("23:00:00")
+        .jsonPath("$.weeklyHours[1].day")
+        .isEqualTo("SUNDAY");
+  }
+
+  private static Map<String, String> window(String day, String opensAt, String closesAt) {
+    return Map.of("day", day, "opensAt", opensAt, "closesAt", closesAt);
+  }
+
+  private static String saveHours(
+      ApiSession session, UUID location, String version, List<Map<String, String>> windows) {
+    return session
+        .send(
+            HttpMethod.PUT,
+            "/api/v1/admin/locations/%s/hours".formatted(location),
+            Map.of("windows", windows),
+            headers -> headers.set(HttpHeaders.IF_MATCH, version))
+        .expectStatus()
+        .isOk()
+        .returnResult(Void.class)
+        .getResponseHeaders()
+        .getETag();
   }
 
   @Test
