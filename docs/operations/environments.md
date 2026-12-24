@@ -236,6 +236,10 @@ fake those headers.
   that domain over https: the first of its domains to be verified (KAN-297). The full URL is the
   fallback, used while a restaurant has no verified domain yet. Every restaurant's web app needs
   these pages at the same paths.
+- `OPERATOR_INVITATION_URL` is the operator console's page where a new operator chooses a password
+  (KAN-321), such as `https://console.example.com/accept-invite`. Leave it empty until the console
+  is deployed: adding an operator then answers 503 `OPERATOR_INVITATIONS_NOT_CONFIGURED`, and the
+  [setup command](../../README.md#first-platform-operator) still works.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
   allows any address. `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without
   them address lookups answer 503.

@@ -70,3 +70,7 @@ dishpatch:
     enabled: false
   processing-fees:
     enabled: false
+  # The console page an invited operator's link opens; production has no default for it.
+  identity:
+    operator-invitations:
+      url: http://localhost:3000/accept-invite

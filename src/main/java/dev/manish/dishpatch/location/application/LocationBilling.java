@@ -14,6 +14,7 @@ import dev.manish.dishpatch.platform.PlanCatalog.PlanSummary;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -119,12 +120,29 @@ public class LocationBilling {
     events.save(new SubscriptionEvent(locationId, before, after, operatorId));
     audit.publishEvent(
         new AuditEvent(
-            "LOCATION_BILLING_CHANGED",
-            AuditEvent.Outcome.SUCCESS,
-            operatorId,
-            "location",
-            locationId.toString()));
+                "LOCATION_BILLING_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                operatorId,
+                "location",
+                locationId.toString())
+            .withDetail(changes(before, after, plan)));
     return view(locationId, saved);
+  }
+
+  /** The change as the audit log names it. The operator's note stays in the billing history. */
+  private String changes(
+      LocationSubscription.Billing before, LocationSubscription.Billing after, PlanSummary plan) {
+    ChangeSummary changes = new ChangeSummary();
+    if (before == null) {
+      changes.add("Plan", null, plan.name()).add("Status", null, after.status());
+    } else {
+      changes
+          .add("Plan", plans.find(before.planId()).map(PlanSummary::name).orElse(null), plan.name())
+          .add("Status", before.status(), after.status())
+          .add("Trial ends", before.trialEndsAt(), after.trialEndsAt())
+          .add("Paid through", before.paidThrough(), after.paidThrough());
+    }
+    return changes.text();
   }
 
   /**

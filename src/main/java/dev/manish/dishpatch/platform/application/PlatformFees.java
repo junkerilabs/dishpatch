@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.platform.application;
 
+import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.platform.FeeSchedules;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTier;
 import dev.manish.dishpatch.platform.FeeSchedules.FeeTiers;
@@ -18,10 +19,12 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.Currency;
 import java.util.List;
@@ -40,8 +43,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * pricing reads the ones in effect. A row in effect is never changed; every change is audited.
  *
  * <p>The security audit log keeps one tenant's events, so a change to a location's own rate is
- * recorded under its tenant. Platform-wide rows have no tenant: each keeps the operator who added
- * it, and the audit log notes the published event without storing it.
+ * recorded under its tenant, and a platform-wide one in the platform's log. A row that starts later
+ * is recorded again, as the system's, when its time comes (KAN-163).
  */
 @Service
 public class PlatformFees implements FeeSchedules {
@@ -49,8 +52,8 @@ public class PlatformFees implements FeeSchedules {
   /** Most rows a list returns; operators keep a handful per currency. */
   static final int MAX_LISTED = 500;
 
-  private static final String TIER = "platform_fee_tier";
-  private static final String RATE = "processing_rate";
+  static final String TIER = "platform_fee_tier";
+  static final String RATE = "processing_rate";
   // Both foreign keys from a location's rate to its tenant and location start with this name.
   private static final String LOCATION_KEY = "fk_processing_rates_tenant_id";
 
@@ -62,6 +65,7 @@ public class PlatformFees implements FeeSchedules {
   private final ApplicationEventPublisher events;
   private final LocationCurrencies currencies;
   private final TransactionTemplate transactions;
+  private final SchedulerClient scheduler;
   private final Clock clock;
 
   /**
@@ -72,6 +76,7 @@ public class PlatformFees implements FeeSchedules {
    * @param events publishes audit events
    * @param currencies reads the currency a location charges in
    * @param transactions runs a location's rate changes once its tenant is bound
+   * @param scheduler records a later start when its time comes
    * @param clock the current time
    */
   public PlatformFees(
@@ -80,12 +85,14 @@ public class PlatformFees implements FeeSchedules {
       ApplicationEventPublisher events,
       LocationCurrencies currencies,
       TransactionTemplate transactions,
+      SchedulerClient scheduler,
       Clock clock) {
     this.tiers = tiers;
     this.rates = rates;
     this.events = events;
     this.currencies = currencies;
     this.transactions = transactions;
+    this.scheduler = scheduler;
     this.clock = clock;
   }
 
@@ -126,6 +133,8 @@ public class PlatformFees implements FeeSchedules {
   @Transactional
   public PlatformFeeTier addTier(TierChange change, UUID operatorId) {
     Instant now = clock.instant();
+    // Read first: a tier that starts now would otherwise count as the fee it replaces.
+    Money before = feeNow(change.foodSubtotalFrom(), now);
     PlatformFeeTier tier =
         tiers.saveAndFlush(
             new PlatformFeeTier(
@@ -135,7 +144,19 @@ public class PlatformFees implements FeeSchedules {
                 change.effectiveFrom().orElse(now),
                 operatorId,
                 now));
-    audit("PLATFORM_FEE_TIER_ADDED", operatorId, TIER, tier.getId());
+    new FeeStart(FeeStart.Kind.TIER, tier.getId(), tier.getEffectiveFrom())
+        .schedule(scheduler, now);
+    audit(
+        "PLATFORM_FEE_TIER_ADDED",
+        operatorId,
+        TIER,
+        tier.getId(),
+        new ChangeSummary()
+            .add(
+                feeOnOrdersFrom(change.foodSubtotalFrom()),
+                before,
+                change.dishpatchFee().orElse(null))
+            .note(starts(tier)));
     return tier;
   }
 
@@ -157,10 +178,15 @@ public class PlatformFees implements FeeSchedules {
             .orElseThrow(() -> notFound("fee tier", id));
     ifMatch.check(tier.getVersion());
     Instant now = clock.instant();
+    ChangeSummary changes =
+        new ChangeSummary()
+            .add("Orders from", tier.getFoodSubtotalFrom(), change.foodSubtotalFrom())
+            .add("Fee", tier.getDishpatchFee().orElse(null), change.dishpatchFee().orElse(null));
     tier.change(
         change.foodSubtotalFrom(), change.dishpatchFee(), change.effectiveFrom().orElse(now), now);
     PlatformFeeTier saved = tiers.saveAndFlush(tier);
-    audit("PLATFORM_FEE_TIER_CHANGED", operatorId, TIER, id);
+    new FeeStart(FeeStart.Kind.TIER, id, saved.getEffectiveFrom()).schedule(scheduler, now);
+    audit("PLATFORM_FEE_TIER_CHANGED", operatorId, TIER, id, changes.note(starts(saved)));
     return saved;
   }
 
@@ -213,6 +239,7 @@ public class PlatformFees implements FeeSchedules {
             tiers.delete(row);
           });
           tiers.flush();
+          List<FeeTier> before = ownTable(location, currency, now);
           List<FeeTier> rows =
               table.isEmpty()
                   ? List.of(new FeeTier(Money.zero(currency), null))
@@ -231,7 +258,19 @@ public class PlatformFees implements FeeSchedules {
                       new DomainException(
                           PlatformFeeErrorCode.FEE_ROW_INVALID,
                           "The tenant has no such location."));
-          audit("LOCATION_FEE_TIERS_SET", operatorId, "location_fee_tiers", location.locationId());
+          PlatformFeeTier first = saved.getFirst();
+          new FeeStart(FeeStart.Kind.TIER, first.getId(), start).schedule(scheduler, now);
+          audit(
+              "LOCATION_FEE_TIERS_SET",
+              operatorId,
+              "location_fee_tiers",
+              location.locationId(),
+              new ChangeSummary()
+                  .add(
+                      "Dishpatch fee",
+                      FeeText.table(before),
+                      FeeText.table(saved.stream().flatMap(PlatformFees::asFeeTier).toList()))
+                  .note(starts(first)));
           return saved;
         });
   }
@@ -294,7 +333,19 @@ public class PlatformFees implements FeeSchedules {
                       new DomainException(
                           PlatformFeeErrorCode.FEE_ROW_INVALID,
                           "The tenant has no such location."));
-          audit("PROCESSING_RATE_ADDED", operatorId, RATE, rate.getId());
+          new FeeStart(FeeStart.Kind.PROCESSING_RATE, rate.getId(), rate.getEffectiveFrom())
+              .schedule(scheduler, now);
+          audit(
+              "PROCESSING_RATE_ADDED",
+              operatorId,
+              RATE,
+              rate.getId(),
+              new ChangeSummary()
+                  .add(
+                      appliesTo(rate),
+                      rateNow(rate, now).map(FeeText::processing).orElse(null),
+                      FeeText.processing(rate.getFee()))
+                  .note(starts(rate)));
           return rate;
         });
   }
@@ -326,9 +377,19 @@ public class PlatformFees implements FeeSchedules {
                   .orElseThrow(() -> notFound("processing rate", id));
           ifMatch.check(rate.getVersion());
           Instant now = clock.instant();
+          String before = FeeText.processing(rate.getFee());
           rate.change(change.fee(), change.effectiveFrom().orElse(now), now);
           ProcessingRate saved = rates.saveAndFlush(rate);
-          audit("PROCESSING_RATE_CHANGED", operatorId, RATE, id);
+          new FeeStart(FeeStart.Kind.PROCESSING_RATE, id, saved.getEffectiveFrom())
+              .schedule(scheduler, now);
+          audit(
+              "PROCESSING_RATE_CHANGED",
+              operatorId,
+              RATE,
+              id,
+              new ChangeSummary()
+                  .add(appliesTo(saved), before, FeeText.processing(saved.getFee()))
+                  .note(starts(saved)));
           return saved;
         });
   }
@@ -433,7 +494,49 @@ public class PlatformFees implements FeeSchedules {
     return fee;
   }
 
-  private static Stream<FeeTier> asFeeTier(PlatformFeeTier tier) {
+  /** The platform's fee on an order of this size now, or {@code null} while none has started. */
+  private Money feeNow(Money foodSubtotal, Instant now) {
+    String code = foodSubtotal.currency().getCurrencyCode();
+    return tiers.findPlatformScheduleRow(code, now, Limit.of(1)).isEmpty()
+        ? null
+        : covering(platformSchedule(foodSubtotal.currency(), now), foodSubtotal);
+  }
+
+  /** The location's own table now; empty while the platform's fees apply. */
+  private List<FeeTier> ownTable(LocationRef location, Currency currency, Instant now) {
+    FeeTiers current = dishpatchFeeTiers(location.tenantId(), location.locationId(), currency, now);
+    return current.locationOwn() ? current.tiers() : List.of();
+  }
+
+  /** The rate a new one replaces: the newest in effect for the same location and method. */
+  private Optional<ProcessingFee> rateNow(ProcessingRate added, Instant now) {
+    return rates
+        .findByCurrencyOrderByEffectiveFromDesc(added.getCurrency(), Limit.of(MAX_LISTED))
+        .stream()
+        .filter(rate -> !rate.getId().equals(added.getId()) && rate.isInEffect(now))
+        .filter(rate -> rate.getLocation().equals(added.getLocation()))
+        .filter(rate -> rate.getPaymentMethod().equals(added.getPaymentMethod()))
+        .findFirst()
+        .map(ProcessingRate::getFee);
+  }
+
+  private static String feeOnOrdersFrom(Money foodSubtotal) {
+    return "Fee on orders from %s %s"
+        .formatted(foodSubtotal.amount().toPlainString(), foodSubtotal.currency());
+  }
+
+  /** Which payments a rate is for, as an audit detail names them. */
+  static String appliesTo(ProcessingRate rate) {
+    return rate.getPaymentMethod()
+        .map("Processing of %s payments"::formatted)
+        .orElse("Processing of every payment");
+  }
+
+  private static String starts(EffectiveDatedRow row) {
+    return "Starts %s".formatted(row.getEffectiveFrom().truncatedTo(ChronoUnit.SECONDS));
+  }
+
+  static Stream<FeeTier> asFeeTier(PlatformFeeTier tier) {
     return tier.getDishpatchFee().map(fee -> new FeeTier(tier.getFoodSubtotalFrom(), fee)).stream();
   }
 
@@ -450,14 +553,12 @@ public class PlatformFees implements FeeSchedules {
         .orElseThrow(() -> notConfigured(currency.getCurrencyCode()));
   }
 
-  /**
-   * The error for a row the database refused: an unknown location when the location's foreign key
-   * refused it, otherwise the database's own error, so another cause is never hidden.
-   */
-  private void audit(String action, UUID operatorId, String targetType, UUID targetId) {
+  private void audit(
+      String action, UUID operatorId, String targetType, UUID targetId, ChangeSummary changes) {
     events.publishEvent(
         new AuditEvent(
-            action, AuditEvent.Outcome.SUCCESS, operatorId, targetType, targetId.toString()));
+                action, AuditEvent.Outcome.SUCCESS, operatorId, targetType, targetId.toString())
+            .withDetail(changes.text()));
   }
 
   private static DomainException notFound(String what, UUID id) {
