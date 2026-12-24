@@ -1,9 +1,12 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.OperatorRefreshToken;
+import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -90,4 +93,22 @@ public interface OperatorRefreshTokenRepository extends Repository<OperatorRefre
       where t.operatorId = :operatorId and t.revokedAt is null
       """)
   int revokeAllForOperator(UUID operatorId, Instant now);
+
+  /**
+   * Which of some operators have a live session (KAN-321): one whose newest refresh token was
+   * neither used, revoked nor expired.
+   *
+   * @param operatorIds the operators
+   * @param now the time sessions are checked against
+   * @return those signed in
+   */
+  @BoundedResult("at most the operators asked for, one page of them")
+  @Query(
+      """
+      select distinct t.operatorId from OperatorRefreshToken t
+      where t.operatorId in :operatorIds and t.secondStepPassed = true
+        and t.usedAt is null and t.revokedAt is null and t.expiresAt > :now
+        and (t.familyExpiresAt is null or t.familyExpiresAt > :now)
+      """)
+  Set<UUID> findSignedInOperatorIds(Collection<UUID> operatorIds, Instant now);
 }
