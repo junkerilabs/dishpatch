@@ -135,6 +135,22 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void quote_saysWhatCreditAdds_besideTheTotal() {
+    Map<String, Object> body = new HashMap<>(cart());
+    body.put("paymentMethod", "ONLINE");
+
+    customer
+        .post("/api/v1/locations/%s/order-quotes".formatted(location), body)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.creditCardSurcharge.amount")
+        .isEqualTo("0.62")
+        .jsonPath("$.creditCardSurcharge.disclosure")
+        .value(words -> assertThat(words.toString()).startsWith("A 2.9% surcharge"));
+  }
+
+  @Test
   void creditCard_paysTheSurcharge_beforeThePaymentIsConfirmed() {
     JsonNode order = place("credit-1");
     BigDecimal placed = new BigDecimal(order.get("totals").get("total").asString());

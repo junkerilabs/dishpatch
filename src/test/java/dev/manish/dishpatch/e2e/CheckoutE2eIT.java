@@ -218,6 +218,174 @@ class CheckoutE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void aQuote_isWhatTheOrderThenCosts_forPickupAndDelivery_andSpendsNoCouponUse() {
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    owner
+        .post(
+            "/api/v1/coupons",
+            Map.of(
+                "code", "TAKE2",
+                "type", "FIXED_AMOUNT",
+                "amountOff", "2.00",
+                "maxUses", 1,
+                "validFrom", "2026-01-01T00:00:00Z"))
+        .expectStatus()
+        .isCreated();
+    ApiSession guest = browser(tenant);
+    Map<String, Object> pickup = new HashMap<>(guestOrder(TestData.email()));
+    pickup.put("couponCode", "TAKE2");
+    // A guest sees the price before giving their details.
+    Map<String, Object> anonymous = new HashMap<>(pickup);
+    anonymous.remove("guest");
+
+    quote(guest, anonymous);
+    JsonNode quoted = quote(guest, anonymous);
+    // 21.50 less 2.00; tax 8% of 19.50; fees 1.00 and 1.00; tip 2.40.
+    assertThat(quoted.get("currency").asString()).isEqualTo("USD");
+    assertThat(quoted.get("discount").asString()).isEqualTo("2.00");
+    assertThat(quoted.get("tax").asString()).isEqualTo("1.56");
+    assertThat(quoted.get("total").asString()).isEqualTo("25.46");
+    assertThat(quoted.has("creditCardSurcharge")).isFalse();
+    // The coupon's only use is still there for the order.
+    assertSamePrice(quoted, place(guest, "quoted-1", pickup));
+    guest
+        .post(quotesPath(), anonymous)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_NOT_VALID");
+
+    owner
+        .post(
+            "/api/v1/admin/locations/%s/delivery-zones".formatted(location),
+            Map.of(
+                "name",
+                "Downtown",
+                "kind",
+                "AREA",
+                "deliveryFee",
+                "2.50",
+                "boundary",
+                List.of(
+                    Map.of("latitude", 40.69, "longitude", -74.01),
+                    Map.of("latitude", 40.69, "longitude", -73.99),
+                    Map.of("latitude", 40.71, "longitude", -73.99),
+                    Map.of("latitude", 40.71, "longitude", -74.01))))
+        .expectStatus()
+        .isCreated();
+    Map<String, Object> delivery = new HashMap<>(guestOrder(TestData.email()));
+    delivery.put("fulfillment", "DELIVERY");
+    delivery.put(
+        "delivery",
+        Map.of(
+            "address",
+            Map.of(
+                "line1", "5 Elm St",
+                "city", "New York",
+                "region", "NY",
+                "postalCode", "10002",
+                "countryCode", "US"),
+            "latitude",
+            40.7,
+            "longitude",
+            -74.0));
+    JsonNode delivered = quote(guest, delivery);
+    assertThat(delivered.get("deliveryFee").asString()).isEqualTo("2.50");
+    assertSamePrice(delivered, place(guest, "quoted-2", delivery));
+  }
+
+  @Test
+  void quotes_areRefusedAsTheOrderWouldBe_andOnlyForGuestsAndCustomers() {
+    Map<String, Object> order = guestOrder(TestData.email());
+    Map<String, Object> cash = new HashMap<>(order);
+    cash.put("paymentMethod", "CASH_ON_PICKUP");
+    browser(tenant)
+        .post(quotesPath(), cash)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("PAYMENT_METHOD_NOT_ACCEPTED");
+    Map<String, Object> unknownCode = new HashMap<>(order);
+    unknownCode.put("couponCode", "NOSUCHCODE");
+    browser(tenant)
+        .post(quotesPath(), unknownCode)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_NOT_FOUND");
+    // A code that depends on who the guest is says so at once, before they type an email.
+    Map<String, Object> firstOrderCode = new HashMap<>(order);
+    firstOrderCode.remove("guest");
+    firstOrderCode.put("couponCode", firstOrderCoupon());
+    browser(tenant)
+        .post(quotesPath(), firstOrderCode)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_SIGN_IN_REQUIRED");
+    browser(newTenant()).post(quotesPath(), order).expectStatus().isNotFound();
+    String email = newEmail();
+    saveUser(tenant, email, Role.STAFF);
+    ApiSession staff = browser(tenant);
+    staff.signIn(email, PASSWORD);
+    staff.post(quotesPath(), order).expectStatus().isForbidden();
+  }
+
+  private String firstOrderCoupon() {
+    String email = newEmail();
+    saveUser(tenant, email, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(email, PASSWORD);
+    owner
+        .post(
+            "/api/v1/coupons",
+            Map.of(
+                "code", "FIRST5",
+                "type", "FIXED_AMOUNT",
+                "amountOff", "5.00",
+                "firstOrderOnly", true,
+                "validFrom", "2026-01-01T00:00:00Z"))
+        .expectStatus()
+        .isCreated();
+    return "FIRST5";
+  }
+
+  private JsonNode quote(ApiSession session, Map<String, Object> body) {
+    return JsonMapper.shared()
+        .readTree(
+            session
+                .post(quotesPath(), body)
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody());
+  }
+
+  private String quotesPath() {
+    return "/api/v1/locations/%s/order-quotes".formatted(location);
+  }
+
+  /** Every amount of the quote is the placed order's amount of the same name. */
+  private static void assertSamePrice(JsonNode quote, ResponseSpec placed) {
+    JsonNode totals =
+        JsonMapper.shared()
+            .readTree(
+                placed.expectStatus().isCreated().expectBody().returnResult().getResponseBody())
+            .get("totals");
+    for (Map.Entry<String, JsonNode> amount : quote.properties()) {
+      assertThat(totals.get(amount.getKey())).as(amount.getKey()).isEqualTo(amount.getValue());
+    }
+  }
+
+  @Test
   void customer_placesOrder_andFindsItInTheirList() {
     String email = newEmail();
     saveUser(tenant, email, Role.CUSTOMER);

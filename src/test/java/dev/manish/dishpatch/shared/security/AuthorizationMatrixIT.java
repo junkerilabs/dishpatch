@@ -933,6 +933,11 @@ class AuthorizationMatrixIT {
               HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
           new Endpoint(
               HttpMethod.POST,
+              "/api/v1/locations/{locationId}/order-quotes",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER),
+              SAMPLE_ORDER),
+          new Endpoint(
+              HttpMethod.POST,
               "/api/v1/locations/{locationId}/orders",
               EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
               SAMPLE_ORDER),
