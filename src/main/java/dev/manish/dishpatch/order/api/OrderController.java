@@ -282,7 +282,8 @@ public class OrderController {
               schema = @Schema(implementation = ProblemSchema.class)))
   @ApiResponse(
       responseCode = "409",
-      description = "The location paused online ordering",
+      description =
+          "The location paused online ordering, or takes no more catering orders that day",
       content =
           @Content(
               mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,

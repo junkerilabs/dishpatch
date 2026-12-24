@@ -93,6 +93,33 @@ class OrderListPlansIT {
     assertThat(String.join("\n", plan)).contains("ix_orders_tenant_id_requested_time");
   }
 
+  @Test
+  void cateringOrdersOfOneDay_areCountedFromTheirOwnIndex() {
+    // The count runs while other catering orders at the location wait (KAN-304).
+    List<String> plan =
+        asBusyRestaurant((sql, tenant, location) -> {
+          sql.update(
+              """
+              UPDATE orders
+                 SET requested_time = placed_at + interval '2 days',
+                     catering_date = cast(placed_at + interval '2 days' AS date)
+               WHERE tenant_id = ? AND mod(cast(substr(order_number, 4) AS integer), 50) = 0
+              """,
+              tenant);
+          sql.execute("ANALYZE orders");
+          return sql.queryForList(
+              """
+              EXPLAIN SELECT count(*) FROM orders o
+               WHERE o.tenant_id = '%s' AND o.location_id = '%s'
+                 AND o.catering_date = '2027-01-05' AND o.status <> 'CANCELLED'
+              """
+                  .formatted(tenant, location),
+              String.class);
+        });
+
+    assertThat(String.join("\n", plan)).contains("ix_orders_tenant_id_location_id_catering_date");
+  }
+
   /**
    * The analytics queries have no order to match an index by, so on an empty table every index
    * costs the same and the planner's pick says nothing. This check fills a rolled-back transaction

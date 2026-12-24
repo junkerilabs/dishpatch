@@ -5439,6 +5439,7 @@
             "format" : "date"
           }
         }, {
+          "description" : "True for the times of a catering order",
           "in" : "query",
           "name" : "catering",
           "required" : false,
@@ -5456,7 +5457,7 @@
                 }
               }
             },
-            "description" : "OK; no times when the location takes no scheduled orders that day"
+            "description" : "OK; no times when the location takes no scheduled orders that day, or no catering orders when those are asked for"
           },
           "400" : {
             "content" : {
@@ -5499,7 +5500,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "List the times a scheduled order can be placed for on one date",
+        "summary" : "List the times a scheduled or catering order can be placed for on one date",
         "tags" : [ "order-times-controller" ]
       }
     },
@@ -14216,7 +14217,7 @@
                 }
               }
             },
-            "description" : "The location paused online ordering"
+            "description" : "The location paused online ordering, or takes no more catering orders that day"
           },
           "412" : {
             "content" : {
