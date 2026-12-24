@@ -56,10 +56,11 @@ import org.springframework.transaction.annotation.Transactional;
  * Turns a cart into an order exactly once (KAN-193). In one transaction it checks the cart, prices
  * it with the shared calculator, takes the next order number, writes the order with its price
  * snapshots and first status, reserves the coupon within its database-enforced limits, spends the
- * customer's loyalty points or reward (taken off before tax, like the coupon), and publishes {@code
+ * customer's loyalty points or reward (taken off before tax, like the coupon), publishes {@code
  * OrderPlaced}, whose listeners schedule the confirmation email, printing and the rest in the same
- * transaction. Any failure rolls all of it back. A retry with the same {@code Idempotency-Key} gets
- * the first order back instead of a second one.
+ * transaction, and accepts a cash order at a location that accepts orders automatically (KAN-306).
+ * Any failure rolls all of it back. A retry with the same {@code Idempotency-Key} gets the first
+ * order back instead of a second one.
  */
 @Service
 public class Checkout {
@@ -75,6 +76,7 @@ public class Checkout {
   private final LoyaltyOrders loyalty;
   private final OrderNumbers numbers;
   private final OrderPlacement placement;
+  private final OrderStatuses statuses;
   private final OrderRepository orders;
   private final OrderQueries queries;
   private final IdempotentRequests idempotentRequests;
@@ -94,6 +96,7 @@ public class Checkout {
    * @param loyalty spends the customer's points or reward and records what the order will earn
    * @param numbers hands out order numbers
    * @param placement writes the order and publishes it
+   * @param statuses accepts an order that needs no online payment, when its location does so itself
    * @param orders tells whether a customer ordered before
    * @param queries reads the order back
    * @param idempotentRequests runs each request once per key
@@ -111,6 +114,7 @@ public class Checkout {
       LoyaltyOrders loyalty,
       OrderNumbers numbers,
       OrderPlacement placement,
+      OrderStatuses statuses,
       OrderRepository orders,
       OrderQueries queries,
       IdempotentRequests idempotentRequests,
@@ -126,6 +130,7 @@ public class Checkout {
     this.loyalty = loyalty;
     this.numbers = numbers;
     this.placement = placement;
+    this.statuses = statuses;
     this.orders = orders;
     this.queries = queries;
     this.idempotentRequests = idempotentRequests;
@@ -238,6 +243,7 @@ public class Checkout {
                 lines(checked, priced),
                 coupon.map(quote -> new NewOrder.AppliedCoupon(quote.couponId(), quote.code())),
                 request.specialInstructions(),
+                charges.autoAcceptsOrders(),
                 now));
     if (request.paymentMethod() == PaymentMethod.ONLINE) {
       // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
@@ -263,6 +269,9 @@ public class Checkout {
           OrderErrorCode.LOYALTY_DISCOUNT_CHANGED,
           "Your rewards changed while you checked out. Check your order and try again.");
     }
+    // A cash order is accepted here, so the customer reads its final version; a card order waits
+    // for its payment (AutoAcceptance).
+    statuses.acceptAutomatically(order.getId());
     return new PlacedOrder(order.getId());
   }
 

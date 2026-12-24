@@ -39,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Paying for an order by card over real HTTP (KAN-111, KAN-119), with Stripe's API stubbed: the
@@ -620,6 +621,78 @@ class PaymentE2eIT extends ApiE2eTest {
     ApiSession stranger = browser(otherRestaurant);
     stranger.signIn(otherEmail, PASSWORD);
     stranger.post(path(order), Map.of()).expectStatus().isNotFound();
+  }
+
+  @Test
+  void autoAcceptedOrders_waitWhileUnpaidOrUncertain_andAreAcceptedOnceWhenPaid() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    String email = newEmail();
+    UUID customer = saveUser(tenant, email, Role.CUSTOMER).getId();
+    UUID paidOrder = saveOrder(tenant, cola -> autoAccepted(location, customer, cola, "MS-1"));
+    UUID shortOrder = saveOrder(tenant, cola -> autoAccepted(location, customer, cola, "MS-2"));
+    UUID leftToStaff =
+        saveOrder(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-3"));
+    ApiSession ana = browser(tenant);
+    ana.signIn(email, PASSWORD);
+    String paidIntent = startPayment(ana, paidOrder);
+    String shortIntent = startPayment(ana, shortOrder);
+    String staffIntent = startPayment(ana, leftToStaff);
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+
+    // A failed payment and one that does not match the order accept nothing (BR-023).
+    StripeStub.deliverFrom(ana, location, failed(paidIntent)).expectStatus().isOk();
+    StripeStub.deliverFrom(ana, location, succeeded(tenant, location, shortOrder, shortIntent, 249))
+        .expectStatus()
+        .isOk();
+    await().atMost(Duration.ofSeconds(60)).until(() -> waitingEvents(jdbc, tenant) == 0);
+    assertThat(flag(jdbc, shortIntent)).contains("amount paid differs");
+    assertThat(orderStatus(ana, paidOrder)).isEqualTo("PENDING");
+    assertThat(orderStatus(ana, shortOrder)).isEqualTo("PENDING");
+
+    // The same payment reported by two separate events, each delivered twice.
+    String first = succeeded(tenant, location, paidOrder, paidIntent, 250);
+    String second = succeeded(tenant, location, paidOrder, paidIntent, 250);
+    String staff = succeeded(tenant, location, leftToStaff, staffIntent, 250);
+    for (String event : new String[] {first, first, second, second, staff}) {
+      StripeStub.deliverFrom(ana, location, event).expectStatus().isOk();
+    }
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() -> {
+          assertThat(waitingEvents(jdbc, tenant)).isZero();
+          assertThat(paymentStatus(jdbc, paidOrder)).isEqualTo("PAID");
+          assertThat(paymentStatus(jdbc, leftToStaff)).isEqualTo("PAID");
+        });
+    assertThat(orderStatus(ana, paidOrder)).isEqualTo("CONFIRMED");
+    assertThat(orderStatus(ana, leftToStaff)).isEqualTo("PENDING");
+    assertThat(
+            jdbc.sql("select count(*) from order_status_history where order_id = ?")
+                .param(paidOrder)
+                .query(Long.class)
+                .single())
+        .isEqualTo(1);
+  }
+
+  private static NewOrder autoAccepted(UUID location, UUID customer, UUID cola, String number) {
+    return OrderFixtures.autoAccepted(
+        OrderFixtures.customerPickupPaidOnline(location, customer, cola, number));
+  }
+
+  private static String orderStatus(ApiSession session, UUID order) {
+    return JsonMapper.shared()
+        .readTree(
+            session
+                .get("/api/v1/orders/%s".formatted(order))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody())
+        .get("status")
+        .asString();
   }
 
   private String startPayment(ApiSession session, UUID order) {

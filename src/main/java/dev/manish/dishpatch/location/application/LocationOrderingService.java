@@ -119,6 +119,7 @@ public class LocationOrderingService implements LocationOrdering {
         location.getOrderPrefix(),
         payments.online(),
         payments.cashOnPickup(),
-        payments.cashOnDelivery());
+        payments.cashOnDelivery(),
+        location.isAutoAcceptOrders());
   }
 }
