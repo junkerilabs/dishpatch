@@ -5,12 +5,15 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.filter.ShallowEtagHeaderFilter;
 
-/** Adds an {@code ETag} to the client configuration, so a repeat request can get 304. */
+/**
+ * Adds an {@code ETag} to what every storefront visit reads, the client configuration and the
+ * website design, so a repeat request can get 304.
+ */
 @Configuration(proxyBeanMethods = false)
 class ClientConfigCachingConfiguration {
 
   /**
-   * Registers the filter on the client configuration path only.
+   * Registers the filter on those two paths only.
    *
    * @return the registration
    */
@@ -18,7 +21,7 @@ class ClientConfigCachingConfiguration {
   FilterRegistrationBean<ShallowEtagHeaderFilter> clientConfigEtags() {
     FilterRegistrationBean<ShallowEtagHeaderFilter> registration =
         new FilterRegistrationBean<>(new ShallowEtagHeaderFilter());
-    registration.addUrlPatterns(ClientConfigController.PATH);
+    registration.addUrlPatterns(ClientConfigController.PATH, SiteDesignController.PATH);
     registration.setName("clientConfigEtags");
     return registration;
   }

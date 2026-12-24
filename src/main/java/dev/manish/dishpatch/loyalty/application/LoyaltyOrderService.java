@@ -7,7 +7,6 @@ import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Quote;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes.QuoteRequest;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes.RewardOption;
 import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Selection;
-import dev.manish.dishpatch.loyalty.LoyaltyQuotes.Unavailable;
 import dev.manish.dishpatch.loyalty.domain.EarnBreakdown;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry;
 import dev.manish.dishpatch.loyalty.domain.LedgerEntry.Source;
@@ -429,32 +428,8 @@ public class LoyaltyOrderService implements LoyaltyOrders {
       return;
     }
     throw new DomainException(
-        code(selection.error()),
+        selection.error().errorCode(),
         "The loyalty choice on order %s cannot be used: %s"
             .formatted(request.orderId(), selection.error()));
-  }
-
-  private static LoyaltyErrorCode code(Unavailable why) {
-    return switch (why) {
-      case PROGRAM_OFF -> LoyaltyErrorCode.LOYALTY_PROGRAM_OFF;
-      case SIGN_IN_REQUIRED -> LoyaltyErrorCode.LOYALTY_SIGN_IN_REQUIRED;
-      case MEMBERSHIP_LEFT -> LoyaltyErrorCode.LOYALTY_MEMBERSHIP_LEFT;
-      case REWARD_AND_POINTS -> LoyaltyErrorCode.LOYALTY_REWARD_AND_POINTS;
-      case NOT_ENOUGH_POINTS -> LoyaltyErrorCode.LOYALTY_INSUFFICIENT_POINTS;
-      case POINTS_DISABLED -> LoyaltyErrorCode.LOYALTY_POINTS_DISABLED;
-      case POINTS_NOT_POSITIVE -> LoyaltyErrorCode.LOYALTY_POINTS_NOT_POSITIVE;
-      case POINTS_NOT_IN_BLOCKS -> LoyaltyErrorCode.LOYALTY_POINTS_NOT_IN_BLOCKS;
-      case POINTS_BELOW_MINIMUM -> LoyaltyErrorCode.LOYALTY_POINTS_BELOW_MINIMUM;
-      case POINTS_OVER_LIMIT -> LoyaltyErrorCode.LOYALTY_POINTS_OVER_LIMIT;
-      case REWARD_UNKNOWN,
-          NOT_AVAILABLE,
-          WRONG_LOCATION,
-          SOLD_OUT,
-          TIER_REQUIRED,
-          MEMBER_LIMIT,
-          BELOW_MIN_SUBTOTAL,
-          NOTHING_TO_DISCOUNT ->
-          LoyaltyErrorCode.LOYALTY_REWARD_UNAVAILABLE;
-    };
   }
 }

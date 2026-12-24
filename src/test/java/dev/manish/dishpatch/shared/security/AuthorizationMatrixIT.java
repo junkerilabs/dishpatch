@@ -127,6 +127,9 @@ class AuthorizationMatrixIT {
           .formatted(UUID.randomUUID());
 
   /** A pickup cart that passes validation, for an item no tenant has. */
+  private static final String SAMPLE_LOOK =
+      json("theme", "SMOKE", "header", "CENTERED", "top", "SILENT_VIDEO", "footer", "COLUMNS");
+
   private static final String SAMPLE_CART =
       """
       {"fulfillment":"PICKUP","lines":[{"itemId":"%s","quantity":1}]}\
@@ -481,6 +484,23 @@ class AuthorizationMatrixIT {
           new Endpoint(HttpMethod.GET, "/api/v1/audit-events", EnumSet.of(Caller.OWNER)),
           new Endpoint(HttpMethod.GET, "/api/v1/client-config", PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/branding", MANAGERS),
+          new Endpoint(HttpMethod.GET, "/api/v1/site-design", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/site-design/previews/{token}", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/site-design", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/site-design/draft",
+              OWNERS,
+              """
+              {"top": {"heading": "Fresh momos"},
+               "sections": [{"type": "STORY", "enabled": true, "text": "Since 1998"}]}
+              """),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/site-design/publish", OWNERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/site-design/image-uploads", OWNERS, PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/site-design/images", OWNERS, UPLOADED_PICTURE),
+          new Endpoint(HttpMethod.POST, "/api/v1/admin/site-design/preview-links", MANAGERS),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/branding",
@@ -613,6 +633,18 @@ class AuthorizationMatrixIT {
               STEPPED_UP_ADMINS,
               json("reason", "Matrix test")),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/branding", OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/site-design", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/site-design/preview-links",
+              OPERATORS,
+              SAMPLE_LOOK),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/site-design/look",
+              ADMIN_OPERATORS,
+              SAMPLE_LOOK),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/members", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
@@ -1113,6 +1145,11 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/locations/{locationId}/menu/items", PUBLIC, "?q=dal"),
           new Endpoint(
               HttpMethod.POST, "/api/v1/locations/{locationId}/cart-check", PUBLIC, SAMPLE_CART),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/order-quotes",
+              EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER, Caller.UNVERIFIED_CUSTOMER),
+              SAMPLE_ORDER),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/orders",

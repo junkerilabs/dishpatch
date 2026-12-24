@@ -105,16 +105,22 @@ public record OrderView(
   /**
    * One line of the order.
    *
+   * @param id the order line, which a refund of chosen items names
+   * @param itemId the menu item that was sold, to order it again
    * @param itemName the item's name when it was sold
    * @param quantity how many
+   * @param refundedQuantity how many of them item refunds have given back so far
    * @param unitPrice one item with its choices
    * @param lineTotal the unit price times the quantity
    * @param modifiers the chosen options
    * @param specialInstructions the customer's note for this line; empty when there is none
    */
   public record Line(
+      UUID id,
+      UUID itemId,
       String itemName,
       int quantity,
+      int refundedQuantity,
       BigDecimal unitPrice,
       BigDecimal lineTotal,
       List<Modifier> modifiers,
@@ -129,11 +135,13 @@ public record OrderView(
   /**
    * One chosen option on a line.
    *
+   * @param choiceId the menu choice that was picked, to order it again
    * @param groupName the option group, such as {@code Extras}
    * @param choiceName the choice, such as {@code Cheese}
    * @param priceDelta what it adds to one item
    */
-  public record Modifier(String groupName, String choiceName, BigDecimal priceDelta) {}
+  public record Modifier(
+      UUID choiceId, String groupName, String choiceName, BigDecimal priceDelta) {}
 
   /**
    * The order's money parts as stored.
