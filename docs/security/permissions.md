@@ -53,7 +53,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
 | `GET /api/v1/admin/site-design`, `POST .../preview-links` | no | yes | yes |
-| `PUT /api/v1/admin/site-design/draft`, `POST .../publish` | no | no | yes |
+| `PUT /api/v1/admin/site-design/draft`, `POST .../publish`, `POST .../image-uploads`, `POST .../images` | no | no | yes |
 
 The website's theme, header, home page top and footer are Dishpatch's to set: any operator reads
 and previews them at `/api/v1/platform/tenants/{id}/site-design`, and an operator administrator
