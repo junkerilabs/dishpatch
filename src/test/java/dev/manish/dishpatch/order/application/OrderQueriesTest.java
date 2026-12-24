@@ -6,8 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,7 +43,7 @@ class OrderQueriesTest {
   private static final Filter NONE =
       new Filter(
           Optional.empty(),
-          Optional.empty(),
+          Set.of(),
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
@@ -75,7 +73,7 @@ class OrderQueriesTest {
     Filter filter =
         new Filter(
             Optional.of(location),
-            Optional.of(OrderStatus.CONFIRMED),
+            Set.of(OrderStatus.CONFIRMED, OrderStatus.PREPARING),
             Optional.of(Fulfillment.DELIVERY),
             Optional.of(from),
             Optional.of(to),
@@ -88,7 +86,8 @@ class OrderQueriesTest {
     assertThat(search.locationIds()).containsExactly(location);
     assertThat(search.customerId()).isNull();
     assertThat(search.locationId()).isEqualTo(location);
-    assertThat(search.status()).isEqualTo(OrderStatus.CONFIRMED);
+    assertThat(search.statuses())
+        .containsExactlyInAnyOrder(OrderStatus.CONFIRMED, OrderStatus.PREPARING);
     assertThat(search.fulfillment()).isEqualTo(Fulfillment.DELIVERY);
     assertThat(search.placedFrom()).isEqualTo(from);
     assertThat(search.placedTo()).isEqualTo(to);
@@ -118,7 +117,7 @@ class OrderQueriesTest {
     Filter elsewhere =
         new Filter(
             Optional.of(UUID.randomUUID()),
-            Optional.empty(),
+            Set.of(),
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
@@ -197,20 +196,15 @@ class OrderQueriesTest {
   }
 
   @Test
-  void lists_neverReadTheOrdersLines_whichCostOneQueryEach() {
+  void lists_showEachOrdersItemsAndNotes() {
     Order guest =
-        spy(
-            saved(
-                Order.place(
-                    OrderFixtures.scheduled(
-                        OrderFixtures.guestPickup(
-                            location,
-                            UUID.randomUUID(),
-                            UUID.randomUUID(),
-                            UUID.randomUUID(),
-                            "MS-4"),
-                        OrderFixtures.PLACED_AT.plus(Duration.ofDays(2)),
-                        OrderFixtures.PLACED_AT.plus(Duration.ofDays(1))))));
+        saved(
+            Order.place(
+                OrderFixtures.scheduled(
+                    OrderFixtures.guestPickup(
+                        location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-4"),
+                    OrderFixtures.PLACED_AT.plus(Duration.ofDays(2)),
+                    OrderFixtures.PLACED_AT.plus(Duration.ofDays(1)))));
     when(orders.findUpcoming(anyBoolean(), any(), any(), any(), any())).thenReturn(List.of(guest));
     when(orders.search(any(), any())).thenReturn(List.of(guest));
     StaffMember staff = StaffMember.at(UUID.randomUUID(), Set.of(location));
@@ -219,8 +213,15 @@ class OrderQueriesTest {
         .extracting(OrderQueries.Summary::guestName)
         .containsExactly(Optional.of("Ana"));
     assertThat(queries.list(new OrderViewer.Staff(staff), NONE, Optional.empty(), 20).orders())
-        .hasSize(1);
-    verify(guest, never()).getLines();
+        .singleElement()
+        .satisfies(row -> {
+          assertThat(row.lines()).isEqualTo(OrderViews.view(guest).lines()).hasSize(2);
+          assertThat(row.lines().getFirst().specialInstructions()).isEqualTo("<no onions>");
+          assertThat(row.lines().getFirst().modifiers())
+              .extracting(OrderView.Modifier::choiceName)
+              .containsExactly("Cheese");
+          assertThat(row.specialInstructions()).isEqualTo("Ring the bell");
+        });
   }
 
   private void assertNotFound(OrderViewer viewer, UUID orderId) {
