@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
+import org.springframework.util.StringUtils;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
@@ -74,7 +75,7 @@ class S3ImageStore implements ImageStore, AutoCloseable {
                 S3Configuration.builder().pathStyleAccessEnabled(settings.pathStyle()).build())
             .build();
     this.bucket = settings.name();
-    this.publicUrl = settings.publicUrl().replaceAll("/+$", "");
+    this.publicUrl = StringUtils.trimTrailingCharacter(settings.publicUrl(), '/');
     this.maxBytes = Math.toIntExact(properties.maxSize().toBytes());
   }
 

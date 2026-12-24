@@ -42,7 +42,7 @@ public class Tenant extends AuditedEntity {
   @Embedded
   @AttributeOverride(name = "url", column = @Column(name = "logo_url"))
   @AttributeOverride(name = "publicId", column = @Column(name = "logo_public_id"))
-  private ShownImage logo = ShownImage.NONE;
+  private ShownImage logo = ShownImage.none();
 
   private String brandColor;
 
@@ -191,6 +191,6 @@ public class Tenant extends AuditedEntity {
 
   /** The logo; Hibernate loads one with no column set as {@code null}. */
   private ShownImage logo() {
-    return logo == null ? ShownImage.NONE : logo;
+    return logo == null ? ShownImage.none() : logo;
   }
 }

@@ -64,7 +64,7 @@ public class MenuItem extends TenantOwnedEntity {
   @Embedded
   @AttributeOverride(name = "url", column = @Column(name = "image_url"))
   @AttributeOverride(name = "publicId", column = @Column(name = "image_public_id"))
-  private ShownImage image = ShownImage.NONE;
+  private ShownImage image = ShownImage.none();
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
@@ -221,7 +221,7 @@ public class MenuItem extends TenantOwnedEntity {
 
   /** The picture; Hibernate loads one with no column set as {@code null}. */
   private ShownImage image() {
-    return image == null ? ShownImage.NONE : image;
+    return image == null ? ShownImage.none() : image;
   }
 
   /**

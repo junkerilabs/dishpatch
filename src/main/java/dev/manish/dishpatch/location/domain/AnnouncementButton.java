@@ -17,7 +17,7 @@ public record AnnouncementButton(String label, String path) {
    */
   public static final String LOCAL_PATH = "/(?![/\\\\])[^\\s\\\\]*";
 
-  private static final Pattern PATH = Pattern.compile(LOCAL_PATH);
+  private static final Pattern SAME_SITE = Pattern.compile(LOCAL_PATH);
 
   /**
    * Checks the path.
@@ -26,7 +26,7 @@ public record AnnouncementButton(String label, String path) {
    */
   public AnnouncementButton {
     Objects.requireNonNull(label, "label");
-    if (path == null || !PATH.matcher(path).matches()) {
+    if (path == null || !SAME_SITE.matcher(path).matches()) {
       throw new IllegalArgumentException("A button opens a page of the same site, such as /menu");
     }
   }
