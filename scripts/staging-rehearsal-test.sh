@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests the guards of scripts/staging-rehearsal.sh in throwaway deploy directories, with a fake
-# docker command that only records how it was called. Nothing real is started or deleted.
+# docker command that only records how it was called, and the operator's first sign-in against a
+# fake curl that answers as the API does. Nothing real is started, deleted or called.
 #
 # Usage, from the repository root: scripts/staging-rehearsal-test.sh
 set -euo pipefail
@@ -101,5 +102,64 @@ fail_unless "no-deploy-directory runs no docker" no_docker
 unset NO_COMPOSE
 run_case bad-cpu-id 2 "$STAGING" location Prn123
 fail_unless "bad-cpu-id runs no docker" no_docker
+
+# The operator's first sign-in, through the location step in a terminal (script(1)). The fake curl
+# answers like the API: starting the authenticator set-up spends the password step's token and
+# returns a new one, and the confirmation is refused unless it carries that new token. Creating the
+# restaurant then fails on purpose, which ends the step after the sign-in.
+cat > "$work/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+auth="" body="" headers="" url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -H) if [[ "$2" == @* ]]; then auth="$(cat "${2#@}")"; fi; shift ;;
+    -o) body=$2; shift ;;
+    -D) headers=$2; shift ;;
+    -c | -b | -X | -w | --max-time | --data-binary) shift ;;
+    http*) url=$1 ;;
+  esac
+  shift
+done
+cat > /dev/null
+: > "$headers"
+echo "/${url#http://*/} ${auth#Authorization: }" >> "$CURL_CALLS"
+answer() { printf '%s' "$2" > "$body"; printf '%s' "$1"; }
+case "$url" in
+  */platform/auth/csrf) answer 204 "" ;;
+  */platform/auth/login) answer 200 '{"accessToken":"password-step","nextStep":"SET_UP_AUTHENTICATOR"}' ;;
+  */totp/enrolment/confirm)
+    if [ "$auth" = "Authorization: Bearer enrolment-step" ]; then
+      answer 200 '{"accessToken":"signed-in","recoveryCodes":["aaaa-bbbb"]}'
+    else
+      answer 401 '{"detail":"Sign in again to continue."}'
+    fi ;;
+  */totp/enrolment)
+    if [ "$auth" = "Authorization: Bearer password-step" ]; then
+      answer 200 '{"accessToken":"enrolment-step","secret":"JBSWY3DPEHPK3PXP","otpauthUri":"otpauth://totp/x"}'
+    else
+      answer 401 '{"detail":"Sign in again to continue."}'
+    fi ;;
+  *) answer 500 '{"detail":"stop here"}' ;;
+esac
+EOF
+chmod +x "$work/bin/curl"
+dir="$work/operator-first-sign-in"
+mkdir -p "$dir"
+touch "$dir/compose.yaml"
+printf '%b\n' "$STAGING" > "$dir/.env"
+echo "OPERATOR_EMAIL=ops@example.com" > "$dir/.rehearsal-state"
+before=$failures
+printf 'operator-password\n123456\n' | (cd "$dir" && PATH="$work/bin:$PATH" \
+  DOCKER_CALLS="$dir/docker-calls" CURL_CALLS="$dir/curl-calls" \
+  script -qec "$SCRIPT location" /dev/null > "$dir/out" 2>&1) || true
+fail_unless "operator-first-sign-in confirms the authenticator with the set-up's token" \
+  grep -qx '/api/v1/platform/auth/totp/enrolment/confirm Bearer enrolment-step' "$dir/curl-calls"
+fail_unless "operator-first-sign-in goes on to create the restaurant, signed in" \
+  grep -qx '/api/v1/platform/tenants Bearer signed-in' "$dir/curl-calls"
+if [ "$failures" -eq "$before" ]; then
+  echo "ok   operator-first-sign-in"
+else
+  sed 's/^/     /' "$dir/out" "$dir/curl-calls"
+fi
 
 [ "$failures" -eq 0 ]
