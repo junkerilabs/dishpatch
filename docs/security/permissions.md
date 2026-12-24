@@ -48,6 +48,7 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
+| Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes | yes |
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff or manager | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/role` | no | yes, up to manager | yes, any staff role |

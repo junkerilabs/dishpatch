@@ -108,6 +108,53 @@ record StagingSettings(
     return settings;
   }
 
+  /**
+   * What the security scan of staging needs to sign in as the rehearsal restaurant's owner and as
+   * the platform operator (KAN-198).
+   *
+   * @param baseUrl the API
+   * @param tenantSlug the rehearsal restaurant
+   * @param ownerEmail its owner
+   * @param ownerPassword the owner's password
+   * @param operatorEmail a platform operator who has set up the authenticator
+   * @param operatorPassword the operator's password
+   * @param operatorTotpKey the base32 key of the operator's authenticator
+   */
+  record Scan(
+      URI baseUrl,
+      String tenantSlug,
+      String ownerEmail,
+      String ownerPassword,
+      String operatorEmail,
+      String operatorPassword,
+      String operatorTotpKey) {}
+
+  /**
+   * Reads the settings the security scan needs, which are a part of the staging check's.
+   *
+   * @param env the environment
+   * @return the settings
+   * @throws IllegalStateException naming every variable that is missing or wrong, never a value
+   */
+  static Scan scan(Map<String, String> env) {
+    List<String> problems = new ArrayList<>();
+    Reader read = new Reader(env, problems);
+    Scan scan =
+        new Scan(
+            read.uri(URL_KEY, null),
+            read.required(TENANT_SLUG_KEY),
+            read.required(OWNER_EMAIL_KEY),
+            read.required(OWNER_PASSWORD_KEY),
+            read.required(OPERATOR_EMAIL_KEY),
+            read.required(OPERATOR_PASSWORD_KEY),
+            read.required(OPERATOR_TOTP_KEY));
+    if (!problems.isEmpty()) {
+      throw new IllegalStateException(
+          "The security scan can't sign in: %s".formatted(String.join("; ", problems)));
+    }
+    return scan;
+  }
+
   /** Reads variables, collecting what is wrong instead of failing at the first. */
   private record Reader(Map<String, String> env, List<String> problems) {
 
