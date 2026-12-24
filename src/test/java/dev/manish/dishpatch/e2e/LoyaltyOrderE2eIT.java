@@ -134,6 +134,39 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void aQuote_takesThePointsOff_withoutSpendingThem_andRefusesWhatTheOrderWouldRefuse() {
+    String quotes = "/api/v1/locations/%s/order-quotes".formatted(location);
+
+    customer
+        .post(quotes, order("ONLINE", 100))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.discount")
+        .isEqualTo("5.00")
+        .jsonPath("$.tax")
+        .isEqualTo("1.32")
+        .jsonPath("$.total")
+        .isEqualTo("22.22");
+    customer
+        .post(quotes, order("ONLINE", 1_000))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_INSUFFICIENT_POINTS");
+    browser(tenant)
+        .post(quotes, order("ONLINE", 100))
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("LOYALTY_SIGN_IN_REQUIRED");
+
+    assertThat(balance()).isEqualTo(200);
+  }
+
+  @Test
   void cashOrder_earnsWhenPickedUp_andCancelGivesSpentPointsBack() {
     String cash = placed(place(customer, "cash-1", order("CASH_ON_PICKUP", 0)));
     assertThat(balance()).isEqualTo(200);
@@ -292,7 +325,8 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
             new LocationSettings.PaymentMethods(true, false, true),
             defaults.tips(),
             defaults.socialLinks(),
-            defaults.sendOrderEmails()));
+            defaults.sendOrderEmails(),
+            null));
     return location;
   }
 }

@@ -238,6 +238,9 @@ public class SecurityConfiguration {
     "/api/v1/locations/*/delivery-check",
     // The storefront's cart check before checkout (KAN-95), open to visitors and rate limited.
     "/api/v1/locations/*/cart-check",
+    // An order's full price before it is placed (KAN-309); the handler lets in only guests and
+    // signed-in customers. Rate limited.
+    "/api/v1/locations/*/order-quotes",
     // Placing an order (KAN-193): guests order without an account; the handler lets in only
     // guests and signed-in customers, and every request is rate limited and idempotent.
     "/api/v1/locations/*/orders",
@@ -263,6 +266,7 @@ public class SecurityConfiguration {
     "/api/v1/site-design/previews/*",
     "/api/v1/locations",
     "/api/v1/locations/*",
+    "/api/v1/locations/*/order-times",
     "/api/v1/locations/*/announcements",
     "/api/v1/locations/*/reviews",
     "/api/v1/locations/*/menu",

@@ -151,7 +151,8 @@ public class OrderQueries {
         view.payment(),
         order.getTotal(),
         view.guest().map(OrderView.Guest::name),
-        order.getPlacedAt());
+        order.getPlacedAt(),
+        order.getRequestedTime());
   }
 
   private static StatusChange change(OrderStatusChange change) {
@@ -227,6 +228,7 @@ public class OrderQueries {
    * @param total what the customer pays
    * @param guestName the guest's name, empty for a signed-in customer
    * @param placedAt when it was placed
+   * @param requestedTime the later time the customer asked for, empty for as soon as possible
    */
   public record Summary(
       UUID id,
@@ -237,7 +239,8 @@ public class OrderQueries {
       OrderView.Payment payment,
       Money total,
       Optional<String> guestName,
-      Instant placedAt) {}
+      Instant placedAt,
+      Optional<Instant> requestedTime) {}
 
   /**
    * One order in full.

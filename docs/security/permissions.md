@@ -21,6 +21,7 @@ When a card adds an endpoint, it adds a row here and an entry to `AuthorizationM
 | `GET /api/v1/site-design/previews/{token}` | whoever holds a preview link less than an hour old |
 | `POST /api/v1/locations/{id}/delivery-check` | anyone, rate limited |
 | Sign-up, sign-in, refresh, logout, password forgot and reset, email confirm and verify | anyone |
+| `POST /api/v1/locations/{id}/order-quotes` | a guest or a customer, rate limited |
 | `POST /api/v1/locations/{id}/orders` | a guest, or a customer with a confirmed email |
 
 ## Customers

@@ -1,9 +1,10 @@
 Hi [(${name})],
 
-[# th:switch="${update}"][# th:case="'CONFIRMED'"][(${locationName})] accepted your order [(${orderNumber})] and is getting it ready.[/][# th:case="'READY'"]Your order [(${orderNumber})] is ready to pick up at [(${locationName})].[/][# th:case="'OUT_FOR_DELIVERY'"]Your order [(${orderNumber})] from [(${locationName})] is on its way.[/][# th:case="'CANCELLED'"][(${locationName})] cancelled your order [(${orderNumber})].[/][/]
+[# th:switch="${update}"][# th:case="'CONFIRMED'"][(${locationName})] accepted your order [(${orderNumber})][(${#strings.isEmpty(requestedTime)} ? ' and is getting it ready.' : '.')][/][# th:case="'READY'"]Your order [(${orderNumber})] is ready to pick up at [(${locationName})].[/][# th:case="'OUT_FOR_DELIVERY'"]Your order [(${orderNumber})] from [(${locationName})] is on its way.[/][# th:case="'CANCELLED'"][(${locationName})] cancelled your order [(${orderNumber})].[/][/]
 
 Placed [(${placedAt})]
-[# th:if="${!#strings.isEmpty(link)}"]
+[# th:if="${!#strings.isEmpty(requestedTime)}"]Scheduled for [(${requestedTime})]
+[/][# th:if="${!#strings.isEmpty(link)}"]
 Check your order: [(${link})]
 [/]
 [(${brandName})]

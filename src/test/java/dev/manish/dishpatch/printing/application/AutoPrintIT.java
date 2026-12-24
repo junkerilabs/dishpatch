@@ -169,11 +169,20 @@ class AutoPrintIT {
         OrderStatus.CONFIRMED,
         Instant.parse("2026-12-20T01:00:00Z"),
         Optional.empty(),
+        Optional.empty(),
         Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),
         Optional.empty(),
         List.of(
             new OrderView.Line(
-                "Pad Thai", 1, new BigDecimal("13.50"), new BigDecimal("13.50"), List.of(), "")),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Pad Thai",
+                1,
+                0,
+                new BigDecimal("13.50"),
+                new BigDecimal("13.50"),
+                List.of(),
+                "")),
         new OrderView.Totals(
             money("13.50"),
             money("0.00"),

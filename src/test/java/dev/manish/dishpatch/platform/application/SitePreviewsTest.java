@@ -72,7 +72,9 @@ class SitePreviewsTest {
           .extracting(Section::type)
           .containsExactly(SectionType.STORY);
       String trial = at(NOW).create(Optional.of(SMOKE)).token();
+      // Saving a look leaves the draft unpublished, so its trial shows the published content.
       assertThat(at(NOW).open(trial).look()).isEqualTo(SMOKE);
+      assertThat(at(NOW).open(trial).content()).isEqualTo(SiteContent.NONE);
     }
   }
 

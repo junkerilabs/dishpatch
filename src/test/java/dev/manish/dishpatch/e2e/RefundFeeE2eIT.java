@@ -5,6 +5,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -27,6 +28,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Refunds of an order with an online ordering fee, over real HTTP (KAN-226), on the $40.00 example:
@@ -41,7 +44,6 @@ class RefundFeeE2eIT extends ApiE2eTest {
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private StripeStub.Orders stripeOrders;
   @Autowired private DataSource dataSource;
-  private UUID lastOrder;
 
   @AfterEach
   void resetStripe() {
@@ -51,11 +53,11 @@ class RefundFeeE2eIT extends ApiE2eTest {
   @Test
   void aTenDollarItem_givesBackItsShareOfTheFee_andStripeReturnsTheApplicationFee() {
     Paid paid = paidOrder(newTenant());
-    stubRefund();
+    stubRefund("pending");
     ApiSession owner = signedIn(paid.tenant(), Role.OWNER);
 
     owner
-        .post(quotePath(paid.order()), itemBody(1))
+        .post(quotePath(paid.order()), itemBody(owner, paid.order(), 1))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -63,7 +65,7 @@ class RefundFeeE2eIT extends ApiE2eTest {
         .isEqualTo("10.25")
         .jsonPath("$.feeShare")
         .isEqualTo("0.25");
-    refund(owner, paid.order(), itemBody(1)).expectStatus().isAccepted();
+    refund(owner, paid.order(), itemBody(owner, paid.order(), 1)).expectStatus().isAccepted();
 
     await()
         .atMost(Duration.ofSeconds(30))
@@ -76,9 +78,29 @@ class RefundFeeE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void oneOfTwoUnitsRefunded_showsOnTheOrdersLine() {
+    Paid paid = paidOrder(newTenant(), 2);
+    stubRefund("succeeded");
+    ApiSession owner = signedIn(paid.tenant(), Role.OWNER);
+    assertThat(line(owner, paid.order()).get("refundedQuantity").asInt()).isZero();
+
+    refund(owner, paid.order(), itemBody(owner, paid.order(), 1)).expectStatus().isAccepted();
+
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .untilAsserted(() ->
+            assertThat(line(owner, paid.order()).get("refundedQuantity").asInt()).isEqualTo(1));
+    assertThat(line(owner, paid.order()).get("quantity").asInt()).isEqualTo(2);
+    owner
+        .post(quotePath(paid.order()), itemBody(owner, paid.order(), 2))
+        .expectStatus()
+        .is4xxClientError();
+  }
+
+  @Test
   void aFullRefund_givesBackEverything_feeIncluded() {
     Paid paid = paidOrder(newTenant());
-    stubRefund();
+    stubRefund("pending");
     ApiSession owner = signedIn(paid.tenant(), Role.OWNER);
 
     owner
@@ -114,7 +136,7 @@ class RefundFeeE2eIT extends ApiE2eTest {
     ApiSession owner = signedIn(paid.tenant(), Role.OWNER);
 
     owner
-        .post(quotePath(paid.order()), itemBody(1))
+        .post(quotePath(paid.order()), itemBody(owner, paid.order(), 1))
         .expectStatus()
         .isOk()
         .expectBody()
@@ -130,25 +152,32 @@ class RefundFeeE2eIT extends ApiE2eTest {
     stripeApi.verify(0, postRequestedFor(urlPathEqualTo("/v1/refunds")));
   }
 
-  private Map<String, Object> itemBody(int units) {
+  private static Map<String, Object> itemBody(ApiSession owner, UUID order, int units) {
     return Map.of(
         "kind",
         "ITEMS",
         "reason",
         "Missing items",
         "items",
-        List.of(Map.of("lineId", lineId(), "units", units)));
+        List.of(Map.of("lineId", line(owner, order).get("lineId").asString(), "units", units)));
   }
 
-  private UUID lineId() {
-    return JdbcClient.create(dataSource)
-        .sql("select id from order_items where order_id = ?")
-        .param(lastOrder)
-        .query(UUID.class)
-        .single();
+  /** The order's one line, as the order itself shows it (what a refund screen has). */
+  private static JsonNode line(ApiSession owner, UUID order) {
+    return JsonMapper.shared()
+        .readTree(
+            owner
+                .get("/api/v1/orders/%s".formatted(order))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody())
+        .get("lines")
+        .get(0);
   }
 
-  private void stubRefund() {
+  private void stubRefund(String status) {
     stripeApi.stubFor(
         post(urlPathEqualTo("/v1/refunds"))
             .willReturn(
@@ -156,12 +185,16 @@ class RefundFeeE2eIT extends ApiE2eTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(
                         """
-                        {"id":"re_%s","object":"refund","status":"pending"}\
+                        {"id":"re_%s","object":"refund","status":"%s"}\
                         """
-                            .formatted(TestData.hex(24)))));
+                            .formatted(TestData.hex(24), status))));
   }
 
   private Paid paidOrder(Tenant tenant) {
+    return paidOrder(tenant, 4);
+  }
+
+  private Paid paidOrder(Tenant tenant, int units) {
     UUID location = stripeAccounts.saveLocation(tenant);
     UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     UUID order =
@@ -170,12 +203,11 @@ class RefundFeeE2eIT extends ApiE2eTest {
             cola ->
                 OrderFixtures.withFees(
                     OrderFixtures.customerPickupPaidOnline(
-                        location, customer, cola, "MS-1", Money.of("10.00", "USD"), 4),
+                        location, customer, cola, "MS-1", Money.of("10.00", "USD"), units),
                     FeePayer.CUSTOMER_PLATFORM_FEE,
                     DishpatchFee.of(Money.of("1.00", "USD")),
                     Optional.empty()));
     stripeOrders.paid(tenant, order, "pi_%s".formatted(TestData.hex(24)));
-    lastOrder = order;
     return new Paid(tenant, location, order);
   }
 

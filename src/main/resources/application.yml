@@ -293,6 +293,12 @@ dishpatch:
         path: /api/v1/locations/*/cart-check
         capacity: ${RATE_LIMIT_CART_CHECK:60}
         period: 1m
+      # Checkout asks for the full price as the customer changes the tip, code or points (KAN-309).
+      - name: order-quote
+        method: POST
+        path: /api/v1/locations/*/order-quotes
+        capacity: ${RATE_LIMIT_ORDER_QUOTE:60}
+        period: 1m
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
         method: POST

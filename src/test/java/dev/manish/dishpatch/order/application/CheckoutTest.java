@@ -11,6 +11,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.manish.dishpatch.cart.Cart;
@@ -31,6 +32,7 @@ import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
 import dev.manish.dishpatch.order.application.Checkout.Placed;
+import dev.manish.dishpatch.order.application.CheckoutPricing.OrderQuote;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
@@ -67,6 +69,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
@@ -101,16 +104,13 @@ class CheckoutTest {
   private final IdempotentRequests idempotentRequests = mock();
   private final LoyaltyQuotes loyaltyQuotes = mock();
   private final LoyaltyOrders loyalty = mock();
+  private final CheckoutPricing pricing =
+      new CheckoutPricing(
+          carts, locations, profiles, fees, coupons, new OrderPricing(), loyaltyQuotes, orders);
   private final Checkout checkout =
       new Checkout(
-          carts,
-          locations,
-          profiles,
-          fees,
-          coupons,
+          pricing,
           couponUsage,
-          new OrderPricing(),
-          loyaltyQuotes,
           loyalty,
           numbers,
           placement,
@@ -196,6 +196,28 @@ class CheckoutTest {
     assertThat(key.getValue().caller()).isEqualTo("guest:%s".formatted(GUEST_EMAIL));
     assertThat(key.getValue().key()).isEqualTo("k1");
     verify(couponUsage, never()).reserve(any(), any(), any(), any());
+  }
+
+  @Test
+  void laterTime_isWrittenOnTheOrder() {
+    Instant later = NOW.plusSeconds(86_400);
+    PlaceOrder soon = order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null);
+    Cart cart = soon.cart();
+
+    checkout.place(
+        new PlaceOrder(
+            new Cart(LOCATION, Fulfillment.PICKUP, null, cart.lines(), later),
+            soon.paymentMethod(),
+            soon.tip(),
+            soon.couponCode(),
+            soon.specialInstructions(),
+            soon.deliveryInstructions(),
+            soon.rewardId(),
+            soon.redeemPoints()),
+        GUEST,
+        "k-later");
+
+    assertThat(written().requestedTime()).contains(later);
   }
 
   @Test
@@ -345,6 +367,65 @@ class CheckoutTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @Test
+  void quote_isThePriceTheOrderIsWrittenWith_andUsesNothingUp() {
+    when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
+    when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
+
+    OrderQuote quote = pricing.quote(withPoints(100, "SAVE2"), Optional.of(CUSTOMER));
+
+    verifyNoInteractions(couponUsage, loyalty, numbers, placement);
+    // 20.00 less 7.00, tax 1.04, restaurant fee 1.00 and the 1.00 service fee.
+    assertThat(quote.breakdown().discount()).isEqualTo(usd("7.00"));
+    assertThat(quote.serviceFee()).isEqualTo(usd("1.00"));
+    assertThat(quote.total()).isEqualTo(usd("16.04"));
+    assertThat(quote.creditCardSurcharge()).isEmpty();
+    doReturn(new LoyaltyOrders.Placed(usd("5.00"), 100, null, new LoyaltyQuotes.Earn(0, List.of())))
+        .when(loyalty)
+        .place(any());
+    checkout.place(withPoints(100, "SAVE2"), new OrderCustomer.SignedIn(CUSTOMER), "k30");
+    assertThat(written().breakdown()).isEqualTo(quote.breakdown());
+    assertThat(written().fees().charge()).isEqualTo(quote.total());
+  }
+
+  @Test
+  void quote_saysWhatCreditAdds_onTheFoodAfterDiscounts_andNothingForCash() {
+    when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
+    when(fees.creditCardSurchargeRate(LOCATION)).thenReturn(Optional.of(new BigDecimal("0.029")));
+
+    OrderQuote online =
+        pricing.quote(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"), Optional.empty());
+    OrderQuote cash =
+        pricing.quote(
+            order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, "SAVE2"), Optional.empty());
+
+    // 2.9% of 18.00, rounded half up.
+    assertThat(online.creditCardSurcharge())
+        .hasValueSatisfying(surcharge -> {
+          assertThat(surcharge.amount()).isEqualTo(usd("0.52"));
+          assertThat(surcharge.rate()).isEqualByComparingTo("0.029");
+        });
+    assertThat(online.total()).isEqualTo(online.breakdown().total().plus(online.serviceFee()));
+    assertThat(cash.creditCardSurcharge()).isEmpty();
+    assertThat(cash.serviceFee()).isEqualTo(usd("0.00"));
+  }
+
+  @ParameterizedTest
+  @EnumSource(LoyaltyQuotes.Unavailable.class)
+  void quote_withLoyaltyThatCannotBeUsed_isRefusedWithTheOrdersCode(LoyaltyQuotes.Unavailable why) {
+    when(loyaltyQuotes.quote(any()))
+        .thenReturn(
+            new LoyaltyQuotes.Quote(
+                true,
+                null,
+                List.of(),
+                null,
+                new LoyaltyQuotes.Selection(null, 100, usd("0.00"), why),
+                new LoyaltyQuotes.Earn(0, List.of())));
+
+    assertCode(() -> pricing.quote(withPoints(100, null), Optional.of(CUSTOMER)), why.errorCode());
+  }
+
   private static LoyaltyQuotes.Quote quoteTakingOff(Money discount) {
     return new LoyaltyQuotes.Quote(
         true,
@@ -420,10 +501,11 @@ class CheckoutTest {
                 LOCATION,
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(null, 40.7, -74.0),
-                List.of(new Cart.Line(ITEM, 2, List.of(), ""))),
+                List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+                null),
             PaymentMethod.ONLINE,
             BigDecimal.ZERO,
-            Optional.empty(),
+            Optional.of("SAVE2"),
             "",
             null,
             null,
@@ -431,6 +513,9 @@ class CheckoutTest {
 
     assertCode(
         () -> checkout.place(pointOnly, GUEST, "k7"), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+    assertCode(
+        () -> pricing.quote(pointOnly, Optional.empty()), OrderErrorCode.DELIVERY_ADDRESS_MISSING);
+    verify(coupons, never()).check(any());
   }
 
   @Test
@@ -478,7 +563,8 @@ class CheckoutTest {
                 LOCATION,
                 Fulfillment.DELIVERY,
                 new Cart.Delivery(ADDRESS, null, null),
-                List.of(new Cart.Line(ITEM, 2, List.of(), "")));
+                List.of(new Cart.Line(ITEM, 2, List.of(), "")),
+                null);
     return new PlaceOrder(
         cart,
         method,
@@ -508,7 +594,7 @@ class CheckoutTest {
 
   private static Cart pickupCart() {
     return new Cart(
-        LOCATION, Fulfillment.PICKUP, null, List.of(new Cart.Line(ITEM, 2, List.of(), "")));
+        LOCATION, Fulfillment.PICKUP, null, List.of(new Cart.Line(ITEM, 2, List.of(), "")), null);
   }
 
   private static CheckedCart checked(Cart cart) {

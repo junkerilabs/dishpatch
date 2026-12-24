@@ -23,11 +23,16 @@ import java.util.UUID;
 @Schema(description = "What the owner puts on the home page. Text is plain, never HTML.")
 public record SiteContent(@Valid Top top, @Size(max = 20) List<@NotNull @Valid Section> sections) {
 
+  /** A character that may stand in an address: no white space, no control characters. */
+  private static final String URL_CHARACTER = "[^\\s\\x00-\\x1F\\x7F-\\x9F]";
+
   /** An address of a picture or a video, 2048 characters at most. */
-  static final String HTTPS_URL = "https://[^\\s/?#]\\S{0,2039}";
+  static final String HTTPS_URL =
+      "https://[^\\s/?#\\x00-\\x1F\\x7F-\\x9F]" + URL_CHARACTER + "{0,2039}";
 
   /** An address on another site, or a page of the restaurant's own such as {@code /menu}. */
-  static final String LINK = "https://[^\\s/?#]\\S{0,2039}|/([^\\s/\\\\]\\S{0,2046})?";
+  static final String LINK =
+      HTTPS_URL + "|/([^\\s/\\\\\\x00-\\x1F\\x7F-\\x9F]" + URL_CHARACTER + "{0,2046})?";
 
   /** Nothing yet: the storefront shows the restaurant's name and its menu. */
   public static final SiteContent NONE = new SiteContent(null, null);

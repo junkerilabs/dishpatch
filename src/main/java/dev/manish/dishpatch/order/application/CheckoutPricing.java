@@ -1,0 +1,324 @@
+package dev.manish.dishpatch.order.application;
+
+import dev.manish.dishpatch.cart.Cart;
+import dev.manish.dishpatch.cart.CartChecks;
+import dev.manish.dishpatch.cart.CheckedCart;
+import dev.manish.dishpatch.coupon.CouponCheck;
+import dev.manish.dishpatch.coupon.CouponChecks;
+import dev.manish.dishpatch.coupon.CouponLine;
+import dev.manish.dishpatch.coupon.CouponQuote;
+import dev.manish.dishpatch.location.LocationOrderFees;
+import dev.manish.dishpatch.location.LocationOrderFees.OrderFees;
+import dev.manish.dishpatch.location.LocationOrdering;
+import dev.manish.dishpatch.location.LocationOrdering.Charges;
+import dev.manish.dishpatch.location.LocationProfiles;
+import dev.manish.dishpatch.loyalty.LoyaltyQuotes;
+import dev.manish.dishpatch.order.OrderErrorCode;
+import dev.manish.dishpatch.order.application.Checkout.PlaceOrder;
+import dev.manish.dishpatch.order.domain.DeliveryAddress;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.infrastructure.OrderRepository;
+import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.pricing.CreditCardSurcharge;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.pricing.LocationCharges;
+import dev.manish.dishpatch.pricing.OrderPricing;
+import dev.manish.dishpatch.pricing.PriceBreakdown;
+import dev.manish.dishpatch.pricing.PricedOrder;
+import dev.manish.dishpatch.pricing.PricingRequest;
+import dev.manish.dishpatch.shared.Money;
+import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import java.math.BigDecimal;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+/**
+ * Checks a cart and works out everything the customer would pay for it: the coupon and loyalty
+ * discount, tax, fees and tip (KAN-309). {@link Checkout} prices the order it writes here and a
+ * quote is answered from here, so the price shown before checkout is the price charged. It reads
+ * only: it takes no order number, coupon use or points.
+ *
+ * <p>Not transactional itself, because checking a delivery address can call the geocoder; placing
+ * an order runs it inside the order's transaction.
+ */
+@Service
+public class CheckoutPricing {
+
+  private final CartChecks carts;
+  private final LocationOrdering locations;
+  private final LocationProfiles profiles;
+  private final LocationOrderFees fees;
+  private final CouponChecks coupons;
+  private final OrderPricing pricing;
+  private final LoyaltyQuotes loyaltyQuotes;
+  private final OrderRepository orders;
+
+  /**
+   * Creates the service.
+   *
+   * @param carts checks the cart
+   * @param locations the location's charges and accepted payment methods
+   * @param profiles the location's time zone
+   * @param fees the order's online fees and credit card surcharge rate
+   * @param coupons works out a coupon's discount
+   * @param pricing the shared calculator
+   * @param loyaltyQuotes works out what the customer's loyalty choice takes off
+   * @param orders tells whether a customer ordered before
+   */
+  CheckoutPricing(
+      CartChecks carts,
+      LocationOrdering locations,
+      LocationProfiles profiles,
+      LocationOrderFees fees,
+      CouponChecks coupons,
+      OrderPricing pricing,
+      LoyaltyQuotes loyaltyQuotes,
+      OrderRepository orders) {
+    this.carts = carts;
+    this.locations = locations;
+    this.profiles = profiles;
+    this.fees = fees;
+    this.coupons = coupons;
+    this.pricing = pricing;
+    this.loyaltyQuotes = loyaltyQuotes;
+    this.orders = orders;
+  }
+
+  /**
+   * What an order would cost if it were placed now.
+   *
+   * @param request the order
+   * @param customerId the signed-in customer, or empty for a guest
+   * @return the price
+   * @throws DomainException with the code placing the order would be refused with
+   */
+  public OrderQuote quote(PlaceOrder request, Optional<UUID> customerId) {
+    PricedCheckout priced = price(request, customerId);
+    priced
+        .loyaltyRefusal()
+        .ifPresent(why -> {
+          throw new DomainException(
+              why.errorCode(), "The loyalty choice cannot be used: %s".formatted(why));
+        });
+    PriceBreakdown breakdown = priced.order().breakdown();
+    return new OrderQuote(
+        breakdown,
+        priced.fees().breakdown().serviceFee(),
+        priced.fees().breakdown().charge(),
+        priced
+            .creditCardSurchargeRate()
+            .map(rate ->
+                CreditCardSurcharge.on(
+                    CardFunding.CREDIT,
+                    breakdown.subtotal().minus(breakdown.discount()),
+                    List.of(rate))));
+  }
+
+  /**
+   * Checks and prices an order. A loyalty choice that cannot be used takes nothing off and is
+   * reported in the result, because placing the order refuses it under the member's lock.
+   *
+   * @param request the order
+   * @param customerId the signed-in customer, or empty for a guest
+   * @return the price and what it was worked out from
+   * @throws DomainException with the cart's, coupon's, pricing's or this module's codes for a cart
+   *     that cannot be ordered
+   */
+  PricedCheckout price(PlaceOrder request, Optional<UUID> customerId) {
+    Cart cart = request.cart();
+    UUID locationId = cart.locationId();
+    CheckedCart checked = carts.check(cart);
+    Charges charges = locations.charges(locationId);
+    requireAccepted(request.paymentMethod(), cart.fulfillment(), charges);
+    Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
+    var currency = checked.subtotal().currency();
+    Money tip = pricing.tip(request.tip(), currency);
+    boolean firstOrder = customerId.map(id -> !orders.existsByCustomerId(id)).orElse(false);
+    Optional<CouponQuote> coupon =
+        request
+            .couponCode()
+            .map(code ->
+                coupons.check(
+                    new CouponCheck(
+                        code,
+                        locationId,
+                        customerId,
+                        firstOrder,
+                        checked.lines().stream().map(CheckoutPricing::couponLine).toList())));
+    ZoneId timeZone =
+        profiles
+            .find(locationId)
+            .orElseThrow(() -> new DomainException(PlatformErrorCode.NOT_FOUND, "No such location"))
+            .timeZone();
+    Money couponDiscount = coupon.map(CouponQuote::discount).orElse(Money.zero(currency));
+    List<LoyaltyQuotes.PricedLine> loyaltyLines =
+        checked.lines().stream().map(CheckoutPricing::loyaltyLine).toList();
+    Money subtotalAfterCoupon = checked.subtotal().minus(couponDiscount);
+    Optional<LoyaltyQuotes.Selection> choice =
+        loyaltyChoice(
+            new LoyaltyQuotes.QuoteRequest(
+                customerId.orElse(null),
+                locationId,
+                timeZone,
+                loyaltyLines,
+                subtotalAfterCoupon,
+                request.rewardId(),
+                request.redeemPoints(),
+                firstOrder));
+    Optional<LoyaltyQuotes.Unavailable> refusal = choice.map(LoyaltyQuotes.Selection::error);
+    Money loyaltyDiscount =
+        choice
+            .filter(selection -> selection.error() == null)
+            .map(LoyaltyQuotes.Selection::discount)
+            .orElse(Money.zero(currency));
+    PricedOrder priced =
+        pricing.price(
+            new PricingRequest(
+                checked.priceLines(),
+                cart.fulfillment(),
+                new LocationCharges(
+                    charges.taxRate(),
+                    charges.restaurantFee(),
+                    cart.fulfillment() == Fulfillment.DELIVERY,
+                    checked.deliveryFee()),
+                // Loyalty's discount comes off before tax, like the coupon's (ADR 0018).
+                couponDiscount.plus(loyaltyDiscount),
+                tip));
+    PriceBreakdown breakdown = priced.breakdown();
+    boolean card = request.paymentMethod() == PaymentMethod.ONLINE;
+    OrderFees orderFees =
+        fees.fees(
+            locationId, breakdown.subtotal().minus(breakdown.discount()), breakdown.total(), card);
+    return new PricedCheckout(
+        checked,
+        address,
+        charges,
+        timeZone,
+        coupon,
+        loyaltyLines,
+        subtotalAfterCoupon,
+        loyaltyDiscount,
+        refusal,
+        priced,
+        orderFees,
+        card ? fees.creditCardSurchargeRate(locationId) : Optional.empty());
+  }
+
+  /** What the customer's reward or points take off, or empty when they chose neither. */
+  private Optional<LoyaltyQuotes.Selection> loyaltyChoice(LoyaltyQuotes.QuoteRequest request) {
+    if (request.rewardId() == null && request.redeemPoints() == 0) {
+      return Optional.empty();
+    }
+    return Optional.ofNullable(loyaltyQuotes.quote(request).selection());
+  }
+
+  /**
+   * Refuses a method the location does not take or that does not fit how the order is fulfilled.
+   */
+  private static void requireAccepted(
+      PaymentMethod method, Fulfillment fulfillment, Charges charges) {
+    boolean accepted =
+        switch (method) {
+          case ONLINE -> charges.acceptsOnline();
+          case CASH_ON_PICKUP -> fulfillment == Fulfillment.PICKUP && charges.acceptsCashOnPickup();
+          case CASH_ON_DELIVERY ->
+              fulfillment == Fulfillment.DELIVERY && charges.acceptsCashOnDelivery();
+        };
+    if (!accepted) {
+      throw new DomainException(
+          OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED,
+          "This location does not take %s for %s orders"
+              .formatted(
+                  method.name().toLowerCase(Locale.ROOT).replace('_', ' '),
+                  fulfillment.name().toLowerCase(Locale.ROOT)));
+    }
+  }
+
+  private static Optional<DeliveryAddress> deliveryAddress(
+      PlaceOrder request, Fulfillment fulfillment) {
+    if (fulfillment == Fulfillment.PICKUP) {
+      return Optional.empty();
+    }
+    Cart.Delivery place = request.cart().delivery();
+    if (place == null || place.address() == null) {
+      throw new DomainException(
+          OrderErrorCode.DELIVERY_ADDRESS_MISSING, "Give the street address to deliver to");
+    }
+    var given = place.address();
+    return Optional.of(
+        new DeliveryAddress(
+            given.line1(),
+            given.line2().isEmpty() ? null : given.line2(),
+            given.city(),
+            given.region(),
+            given.postalCode(),
+            given.countryCode(),
+            request.deliveryInstructions()));
+  }
+
+  private static LoyaltyQuotes.PricedLine loyaltyLine(CheckedCart.Line line) {
+    return new LoyaltyQuotes.PricedLine(
+        line.itemId(), line.quantity(), line.itemPrice(), line.priceLine().lineTotal());
+  }
+
+  private static CouponLine couponLine(CheckedCart.Line line) {
+    return new CouponLine(
+        line.itemId(), line.categoryId(), line.itemPrice(), line.priceLine().lineTotal());
+  }
+
+  /**
+   * What an order would cost.
+   *
+   * @param breakdown the money parts before the service fee
+   * @param serviceFee the Dishpatch fee the customer pays on top; zero when there is none
+   * @param total what the customer pays, the service fee included and the credit card surcharge not
+   * @param creditCardSurcharge what a credit card would add to the total, or empty when the order
+   *     carries no surcharge
+   */
+  public record OrderQuote(
+      PriceBreakdown breakdown,
+      Money serviceFee,
+      Money total,
+      Optional<CreditCardSurcharge> creditCardSurcharge) {}
+
+  /**
+   * A checked cart with its price and what the price was worked out from.
+   *
+   * @param cart the cart with today's names and prices
+   * @param deliveryAddress where to deliver, or empty for pickup
+   * @param charges the location's charges
+   * @param timeZone the location's time zone
+   * @param coupon the coupon and its discount, when one was given
+   * @param loyaltyLines the lines as loyalty reads them
+   * @param subtotalAfterCoupon the subtotal less the coupon
+   * @param loyaltyDiscount what the reward or points take off; zero for none
+   * @param loyaltyRefusal why the reward or points cannot be used, when they cannot
+   * @param order the priced order
+   * @param fees the online fees
+   * @param creditCardSurchargeRate the rate a credit card pays, when the order carries one
+   */
+  record PricedCheckout(
+      CheckedCart cart,
+      Optional<DeliveryAddress> deliveryAddress,
+      Charges charges,
+      ZoneId timeZone,
+      Optional<CouponQuote> coupon,
+      List<LoyaltyQuotes.PricedLine> loyaltyLines,
+      Money subtotalAfterCoupon,
+      Money loyaltyDiscount,
+      Optional<LoyaltyQuotes.Unavailable> loyaltyRefusal,
+      PricedOrder order,
+      OrderFees fees,
+      Optional<BigDecimal> creditCardSurchargeRate) {
+
+    /** Copies the lines. */
+    PricedCheckout {
+      loyaltyLines = List.copyOf(loyaltyLines);
+    }
+  }
+}

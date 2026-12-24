@@ -8,7 +8,9 @@ import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.domain.ScheduledTimes;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -59,6 +61,21 @@ public class LocationOrderingService implements LocationOrdering {
             hours.takesOrdersAt(at),
             hours.nextOpening(at).orElse(null),
             hours.nextClosing(at).orElse(null)));
+  }
+
+  @Override
+  public ScheduleCheck checkSchedule(
+      UUID locationId, Fulfillment fulfillment, Instant requested, Instant now) {
+    PublicLocation location = locations.get(locationId);
+    ScheduledTimes times = location.scheduledTimes(fulfillment, now);
+    ScheduleRefusal refusal =
+        location.acceptingOrders()
+            ? times
+                .refusal(requested)
+                .map(reason -> ScheduleRefusal.valueOf(reason.name()))
+                .orElse(null)
+            : ScheduleRefusal.ORDERING_PAUSED;
+    return new ScheduleCheck(refusal, times.first().orElse(null), times.lastDate());
   }
 
   @Override
