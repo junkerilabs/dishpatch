@@ -31,9 +31,7 @@ class ApiResponseHeadersTest {
         for (var response : operation.getValue().path("responses").properties()) {
           for (var header : response.getValue().path("headers").properties()) {
             headers++;
-            if (!header.getValue().has("schema")
-                && !header.getValue().has("content")
-                && !header.getValue().has("$ref")) {
+            if (!isTyped(header.getValue())) {
               untyped.add(
                   "%s %s %s %s"
                       .formatted(
@@ -46,5 +44,11 @@ class ApiResponseHeadersTest {
 
     assertThat(headers).as("response headers in %s", CONTRACT).isPositive();
     assertThat(untyped).as("response headers with no type in %s", CONTRACT).isEmpty();
+  }
+
+  /** A schema without a type, such as one that only describes, says as little as no schema. */
+  private static boolean isTyped(JsonNode header) {
+    JsonNode schema = header.path("schema");
+    return schema.has("type") || schema.has("$ref") || header.has("content") || header.has("$ref");
   }
 }

@@ -10,7 +10,6 @@ import io.swagger.v3.oas.models.Paths;
 import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.IntegerSchema;
-import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.junit.jupiter.api.Test;
@@ -26,7 +25,7 @@ class ApiDocsConfigurationTest {
 
     customizer.customise(documentWith(new ApiResponse().addHeaderObject("ETag", etag)));
 
-    assertThat(etag.getSchema()).isInstanceOf(StringSchema.class);
+    assertThat(etag.getSchema().getType()).isEqualTo("string");
     assertThat(etag.getDescription()).isEqualTo("Send it back in If-Match");
   }
 
