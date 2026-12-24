@@ -28,4 +28,13 @@ final class TenantRequests {
    * @param name the name people read
    */
   record TenantUpdateRequest(@NotBlank @Size(max = 200) String name) {}
+
+  /**
+   * Why a tenant is suspended or archived (KAN-163). The console always sends it; a caller without
+   * a body still works, and its event has no reason.
+   *
+   * @param reason the reason operators read in the activity log
+   */
+  record StatusReasonRequest(
+      @Schema(example = "The owner asked to close") @NotBlank @Size(max = 300) String reason) {}
 }

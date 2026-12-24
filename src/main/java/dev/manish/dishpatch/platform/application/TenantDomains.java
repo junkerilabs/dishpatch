@@ -103,7 +103,7 @@ public class TenantDomains {
             () ->
                 new DomainException(
                     TenantErrorCode.TENANT_DOMAIN_TAKEN, "%s is already used".formatted(host)));
-    audit("TENANT_DOMAIN_ADDED", saved);
+    audit("TENANT_DOMAIN_ADDED", tenantId, saved);
     return saved;
   }
 
@@ -136,7 +136,7 @@ public class TenantDomains {
       }
       current.markVerified(clock.instant());
       TenantDomain saved = domains.saveAndFlush(current);
-      audit("TENANT_DOMAIN_VERIFIED", saved);
+      audit("TENANT_DOMAIN_VERIFIED", tenantId, saved);
       return saved;
     });
   }
@@ -151,7 +151,7 @@ public class TenantDomains {
   public void remove(UUID tenantId, UUID domainId) {
     TenantDomain domain = load(tenantId, domainId);
     domains.delete(domain);
-    audit("TENANT_DOMAIN_REMOVED", domain);
+    audit("TENANT_DOMAIN_REMOVED", tenantId, domain);
   }
 
   private TenantDomain load(UUID tenantId, UUID domainId) {
@@ -161,9 +161,15 @@ public class TenantDomains {
             new DomainException(PlatformErrorCode.NOT_FOUND, "No domain %s".formatted(domainId)));
   }
 
-  private void audit(String action, TenantDomain domain) {
+  private void audit(String action, UUID tenantId, TenantDomain domain) {
     events.publishEvent(
         new AuditEvent(
-            action, AuditEvent.Outcome.SUCCESS, null, TARGET, domain.getId().toString()));
+            action,
+            AuditEvent.Outcome.SUCCESS,
+            null,
+            TARGET,
+            domain.getId().toString(),
+            tenantId,
+            domain.getDomain()));
   }
 }

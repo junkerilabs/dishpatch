@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Design request</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:text="|${sentBy} at ${restaurant} asked for a design change:|">A restaurant asked for a design change:</p>
+    <p style="white-space: pre-line" th:text="${note}">What they asked for.</p>
+    <p>Mark it done in the operator console once it is on their site.</p>
+  </main>
+</body>
+</html>

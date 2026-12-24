@@ -17,6 +17,7 @@ import java.util.List;
  * @param guestLimit the most guests booked at the same time; 0 until it is set
  * @param minNoticeMinutes how long before its time a booking must be made
  * @param maxDaysAhead how many days ahead guests may book
+ * @param bookingEmails whether the location is emailed when a guest books or cancels online
  */
 record ReservationSettingsResponse(
     boolean enabled,
@@ -28,7 +29,8 @@ record ReservationSettingsResponse(
     int maxPartySize,
     int guestLimit,
     int minNoticeMinutes,
-    int maxDaysAhead) {
+    int maxDaysAhead,
+    boolean bookingEmails) {
 
   static ReservationSettingsResponse of(Versioned settings) {
     BookingRules rules = settings.rules();
@@ -42,6 +44,7 @@ record ReservationSettingsResponse(
         rules.maxPartySize(),
         rules.guestLimit(),
         rules.minNoticeMinutes(),
-        rules.maxDaysAhead());
+        rules.maxDaysAhead(),
+        settings.bookingEmails());
   }
 }

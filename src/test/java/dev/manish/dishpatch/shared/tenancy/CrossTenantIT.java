@@ -20,7 +20,9 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
@@ -122,6 +124,22 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/reservation-settings"),
         new CrossTenantCase(
+            "reservation options of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/reservation-options"),
+        new CrossTenantCase(
+            "reservations of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/reservations?date=2099-01-01"),
+        new CrossTenantCase(
+            "contact messages of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/contact-messages"),
+        new CrossTenantCase(
+            "catering inquiries of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/catering-inquiries"),
+        new CrossTenantCase(
             "blocked reservation times of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/reservation-blocks"),
@@ -176,6 +194,31 @@ class CrossTenantIT {
              "minOrderAmount": "15.00"}
             """),
         new CrossTenantWrite(
+            "write to a location",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/contact-messages",
+            """
+            {"name": "Ana", "email": "%s", "subject": "QUESTION", "message": "Is there parking?"}
+            """
+                .formatted(TestData.email())),
+        new CrossTenantWrite(
+            "send a catering inquiry",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/catering-inquiries",
+            """
+            {"name": "Ana", "email": "%s", "phone": "+12175550123", "time": "%s", "guests": 80,
+             "handover": "PICKUP", "message": "Lunch for a team."}
+            """
+                .formatted(TestData.email(), LocalDate.now(ZoneOffset.UTC).atTime(12, 0))),
+        new CrossTenantWrite(
+            "add a phone reservation",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/phone-reservations",
+            """
+            {"time": "%s", "partySize": 2, "name": "Ana", "phone": "+12175550123"}
+            """
+                .formatted(LocalDate.now(ZoneOffset.UTC).plusDays(7).atTime(18, 0))),
+        new CrossTenantWrite(
             "block a reservation time",
             HttpMethod.POST,
             "/api/v1/admin/locations/{id}/reservation-blocks",
@@ -193,7 +236,9 @@ class CrossTenantIT {
             "start an image upload",
             HttpMethod.POST,
             "/api/v1/admin/locations/{id}/image-uploads",
-            null),
+            """
+            {"contentType": "image/jpeg", "bytes": 1000}
+            """),
         new CrossTenantWrite(
             "attach an uploaded image",
             HttpMethod.PUT,

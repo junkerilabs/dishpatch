@@ -180,6 +180,10 @@ mounted to skip the prompt.
 It refuses when an operator already exists; set `DISHPATCH_OPERATOR_SETUP_FORCE=true` to add
 another. The new account is recorded in the platform audit log.
 
+Once an administrator can sign in, they add everyone else through
+`POST /api/v1/platform/operators` (KAN-321): the new operator gets a one-time link by email and
+chooses their own password, so nobody else knows it. It needs `OPERATOR_INVITATION_URL`.
+
 Operators have one of three roles (KAN-242): `SUPPORT` reads tenants, members and billing
 settings; `BILLING` also changes plans, fees and processing rates; `ADMIN` also manages tenants,
 owner invitations, members' roles and other operators' authenticators. The first operator is

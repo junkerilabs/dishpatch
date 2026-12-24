@@ -79,7 +79,7 @@ public class ReservationSettingsService {
     return settings
         .findByLocationId(locationId)
         .map(stored -> versioned(stored, zone))
-        .orElse(new Versioned(BookingRules.DEFAULT, List.of(), zone, 0));
+        .orElse(new Versioned(BookingRules.DEFAULT, List.of(), true, zone, 0));
   }
 
   /**
@@ -90,6 +90,7 @@ public class ReservationSettingsService {
    * @param precondition the version the caller last read
    * @param rules what the location accepts
    * @param hours when it seats booked parties
+   * @param bookingEmails whether it is emailed when a guest books or cancels online
    * @return the settings with their new version
    * @throws DomainException as {@link #read} does, or with {@link
    *     PlatformErrorCode#PRECONDITION_FAILED} when the settings changed since the caller read them
@@ -100,12 +101,13 @@ public class ReservationSettingsService {
       UUID locationId,
       IfMatch precondition,
       BookingRules rules,
-      List<SeatingHours> hours) {
+      List<SeatingHours> hours,
+      boolean bookingEmails) {
     final ZoneId zone = requireLocation(staff, locationId);
     Optional<ReservationSettings> stored = settings.findByLocationId(locationId);
     precondition.check(stored.map(ReservationSettingsService::tagVersion).orElse(0L));
     ReservationSettings changed = stored.orElseGet(() -> new ReservationSettings(locationId));
-    changed.change(rules, hours);
+    changed.change(rules, hours, bookingEmails);
     // Two first writes at once both find no row; the unique constraint lets one win.
     ReservationSettings saved =
         UniqueConstraints.save(
@@ -204,7 +206,12 @@ public class ReservationSettingsService {
   }
 
   private static Versioned versioned(ReservationSettings stored, ZoneId zone) {
-    return new Versioned(stored.getRules(), stored.getHours(), zone, tagVersion(stored));
+    return new Versioned(
+        stored.getRules(),
+        stored.getHours(),
+        stored.sendsBookingEmails(),
+        zone,
+        tagVersion(stored));
   }
 
   private void audit(String action, String targetType, UUID targetId) {
@@ -217,11 +224,16 @@ public class ReservationSettingsService {
    *
    * @param rules what the location accepts
    * @param hours when it seats booked parties
+   * @param bookingEmails whether it is emailed when a guest books or cancels online
    * @param zone the zone the hours are in
    * @param version the version, for a conditional change
    */
   public record Versioned(
-      BookingRules rules, List<SeatingHours> hours, ZoneId zone, long version) {}
+      BookingRules rules,
+      List<SeatingHours> hours,
+      boolean bookingEmails,
+      ZoneId zone,
+      long version) {}
 
   /**
    * A block in the location's own time.

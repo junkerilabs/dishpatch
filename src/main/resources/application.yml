@@ -22,8 +22,8 @@ spring:
   http:
     clients:
       imperative:
-        # Keep the JDK client for our HTTP service clients; Cloudinary's SDK brings Apache
-        # HttpClient, which Spring would otherwise pick.
+        # Keep the JDK client for our HTTP service clients, whichever other client a library
+        # brings, which Spring would otherwise pick.
         factory: jdk
     serviceclient:
       # Cloudflare Turnstile's siteverify call (TurnstileClient). Cloudflare suggests about 10s in
@@ -128,12 +128,21 @@ spring:
 
 dishpatch:
   media:
-    # Direct image uploads to Cloudinary (KAN-82). The URL holds the API secret; without it image
-    # uploads answer 503.
-    cloudinary-url: ${CLOUDINARY_URL:}
-    max-size: ${MEDIA_MAX_SIZE:5MB}
-    max-dimension: ${MEDIA_MAX_DIMENSION:6000}
-    cloudinary-timeout: ${MEDIA_CLOUDINARY_TIMEOUT:10s}
+    # Pictures live in a bucket at any S3-compatible provider (KAN-317). Set all of its settings, or
+    # none: without them picture uploads answer 503.
+    bucket:
+      endpoint: ${MEDIA_BUCKET_ENDPOINT:}
+      region: ${MEDIA_BUCKET_REGION:}
+      name: ${MEDIA_BUCKET_NAME:}
+      access-key-id: ${MEDIA_BUCKET_ACCESS_KEY_ID:}
+      secret-access-key: ${MEDIA_BUCKET_SECRET_ACCESS_KEY:}
+      path-style: ${MEDIA_BUCKET_PATH_STYLE:false}
+      # Where visitors load the pictures from: the bucket's public address or a CDN in front of it.
+      public-url: ${MEDIA_PUBLIC_URL:}
+    # Large enough for photos straight from current phones.
+    max-size: ${MEDIA_MAX_SIZE:10MB}
+    max-dimension: ${MEDIA_MAX_DIMENSION:10000}
+    timeout: ${MEDIA_TIMEOUT:10s}
   location:
     maps:
       # Google Maps keys. The server key geocodes addresses and never leaves the server; without
@@ -240,6 +249,13 @@ dishpatch:
       max-resends-per-hour: ${INVITATION_MAX_RESENDS_PER_HOUR:3}
       # How long an invitation link works (1h to 14d).
       token-time-to-live: ${INVITATION_TTL:7d}
+    operator-invitations:
+      # The console page where a new platform operator chooses a password (KAN-321); the email links
+      # to it with ?token=... and the page sends the token to POST /api/v1/platform/auth/invitation.
+      # Unset or empty, nobody can be invited.
+      url: ${OPERATOR_INVITATION_URL:}
+      # How long the link works (1h to 7d).
+      token-time-to-live: ${OPERATOR_INVITATION_TTL:24h}
     email-verification:
       # The web app page that confirms a new customer's email address; the email links to it with
       # ?token=... and the page sends the token to POST /api/v1/auth/email/verify.
@@ -283,6 +299,12 @@ dishpatch:
         method: POST
         path: /api/v1/locations/*/cart-check
         capacity: ${RATE_LIMIT_CART_CHECK:60}
+        period: 1m
+      # Checkout asks for the full price as the customer changes the tip, code or points (KAN-309).
+      - name: order-quote
+        method: POST
+        path: /api/v1/locations/*/order-quotes
+        capacity: ${RATE_LIMIT_ORDER_QUOTE:60}
         period: 1m
       # Placing an order, for guests and customers alike; retries with the same key count too.
       - name: order-create
@@ -331,6 +353,40 @@ dishpatch:
         path: /api/v1/orders/lookup/*/payment/confirmation
         capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
         period: 1m
+      # Finding a time and booking a table (KAN-303), for guests and customers alike, and a guest
+      # opening or cancelling the booking by its private link.
+      - name: reservation-times
+        method: GET
+        path: /api/v1/locations/*/reservation-times
+        capacity: ${RATE_LIMIT_RESERVATION_TIMES:60}
+        period: 1m
+      - name: reservation-create
+        method: POST
+        path: /api/v1/locations/*/reservations
+        capacity: ${RATE_LIMIT_RESERVATION_CREATE:10}
+        period: 1m
+      - name: reservation-link
+        method: GET
+        path: /api/v1/reservations/links/*
+        capacity: ${RATE_LIMIT_RESERVATION_LINK:30}
+        period: 1m
+      - name: reservation-cancellation
+        method: POST
+        path: /api/v1/reservations/links/*/cancellation
+        capacity: ${RATE_LIMIT_RESERVATION_LINK:30}
+        period: 1m
+      # Asking a location to cater an event (KAN-300). Each one sends two emails.
+      - name: catering-inquiry
+        method: POST
+        path: /api/v1/locations/*/catering-inquiries
+        capacity: ${RATE_LIMIT_CATERING_INQUIRY:5}
+        period: 1m
+      # Writing to a location (KAN-314). Each message sends two emails.
+      - name: contact-message
+        method: POST
+        path: /api/v1/locations/*/contact-messages
+        capacity: ${RATE_LIMIT_CONTACT_MESSAGE:5}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
@@ -373,6 +429,11 @@ dishpatch:
         method: POST
         path: /api/v1/platform/operators/me/recovery-codes
         capacity: ${RATE_LIMIT_OPERATOR_RECOVERY_CODES:5}
+        period: 15m
+      - name: operator-invitation
+        method: POST
+        path: /api/v1/platform/auth/invitation
+        capacity: ${RATE_LIMIT_OPERATOR_INVITATION:10}
         period: 15m
       - name: password-change
         method: POST
@@ -430,6 +491,10 @@ dishpatch:
     batch-size: 100
     interval: 1h
     enabled: true
+
+  contact-messages:
+    # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
+    retention: ${CONTACT_MESSAGE_RETENTION:90d}
 
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.loyalty.domain.MemberListing;
 import dev.manish.dishpatch.loyalty.domain.MemberSort;
 import dev.manish.dishpatch.loyalty.domain.TierChange;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import dev.manish.dishpatch.shared.persistence.SqlFilters;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -125,7 +126,7 @@ public class MemberDirectory {
    */
   @BoundedResult("at most one row per user asked for")
   public List<MemberListing> current(Collection<UUID> userIds, boolean tiersEnabled, Instant now) {
-    Filters filters = new Filters();
+    SqlFilters filters = new SqlFilters();
     filters.add("x.user_id IN (:userIds) AND x.left_at IS NULL", Map.of("userIds", userIds));
     MemberSearch everyone =
         new MemberSearch(null, null, false, null, tiersEnabled, now, MemberSort.JOINED, true);
@@ -189,7 +190,7 @@ public class MemberDirectory {
 
   /** The member query with the filters, the keyset and the order bound. */
   JdbcClient.StatementSpec members(MemberSearch search, Keyset after, int limit) {
-    Filters filters = new Filters();
+    SqlFilters filters = new SqlFilters();
     filters.add(
         search.pattern(),
         "(x.sort_name LIKE :pattern ESCAPE '\\' OR x.email LIKE :pattern ESCAPE '\\')",
@@ -216,7 +217,7 @@ public class MemberDirectory {
     return listing(search, filters, limit);
   }
 
-  private JdbcClient.StatementSpec listing(MemberSearch search, Filters filters, int limit) {
+  private JdbcClient.StatementSpec listing(MemberSearch search, SqlFilters filters, int limit) {
     String column = SORT_COLUMNS.get(search.sort());
     String direction = search.descending() ? DESCENDING : ASCENDING;
     // The inner query works out the tier in force and the sort values once, so the outer filters,

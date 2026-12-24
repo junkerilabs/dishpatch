@@ -105,11 +105,20 @@ public class LocationCategoryAssignments {
         .forEach(id -> assignments.save(new LocationCategoryAssignment(locationId, id)));
     events.publishEvent(
         new AuditEvent(
-            "LOCATION_CATEGORIES_CHANGED",
-            AuditEvent.Outcome.SUCCESS,
-            null,
-            "location",
-            locationId.toString()));
+                "LOCATION_CATEGORIES_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                null,
+                "location",
+                locationId.toString())
+            .withDetail(
+                wanted.isEmpty()
+                    ? "Now in none"
+                    : "Now in %s"
+                        .formatted(
+                            wanted.stream()
+                                .map(LocationCategory::getName)
+                                .sorted()
+                                .collect(Collectors.joining(", ")))));
     return sorted(wanted);
   }
 

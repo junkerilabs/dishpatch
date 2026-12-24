@@ -126,8 +126,11 @@ class OrderViews implements OrderLookup, OrderReferences {
    */
   static OrderView.Line line(OrderLine line) {
     return new OrderView.Line(
+        line.getId(),
+        line.getMenuItemId(),
         line.getItemName(),
         line.getQuantity(),
+        line.getRefundedQuantity(),
         line.getUnitPrice(),
         line.getLineTotal(),
         line.getModifiers().stream().map(OrderViews::modifier).toList(),
@@ -136,6 +139,9 @@ class OrderViews implements OrderLookup, OrderReferences {
 
   private static OrderView.Modifier modifier(OrderLineModifier modifier) {
     return new OrderView.Modifier(
-        modifier.getGroupName(), modifier.getChoiceName(), modifier.getPriceDelta());
+        modifier.getModifierChoiceId(),
+        modifier.getGroupName(),
+        modifier.getChoiceName(),
+        modifier.getPriceDelta());
   }
 }

@@ -48,6 +48,7 @@ class CsvExportTest {
       assertThat(table.add(at, "Smith, Ana", -40)).isTrue();
       assertThat(table.add(at, "=HYPERLINK(\"x\")", 15)).isTrue();
       assertThat(table.add(at, "One too many", 1)).isFalse();
+      table.note("Cut off: more rows exist");
     }
 
     assertThat(out.toString(StandardCharsets.UTF_8))
@@ -56,6 +57,7 @@ class CsvExportTest {
             Date,Member,Points\r
             2026-12-21T05:30:00Z,"Smith, Ana",-40\r
             2026-12-21T05:30:00Z,"'=HYPERLINK(""x"")",15\r
+            Cut off: more rows exist\r
             """);
   }
 }

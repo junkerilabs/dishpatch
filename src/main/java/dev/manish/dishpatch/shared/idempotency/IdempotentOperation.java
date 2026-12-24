@@ -14,5 +14,8 @@ public enum IdempotentOperation {
   CREATE_PAYMENT,
 
   /** Asking for a refund of an order. */
-  REFUND_ORDER
+  REFUND_ORDER,
+
+  /** Booking a table for a party. */
+  CREATE_RESERVATION
 }

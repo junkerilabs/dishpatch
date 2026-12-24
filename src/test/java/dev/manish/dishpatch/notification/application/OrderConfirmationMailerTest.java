@@ -299,11 +299,15 @@ class OrderConfirmationMailerTest {
         Optional.empty(),
         List.of(
             new OrderView.Line(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
                 "Burger",
                 2,
+                0,
                 new BigDecimal("10.50"),
                 new BigDecimal("21.00"),
-                List.of(new OrderView.Modifier("Extras", "Cheese", BigDecimal.ONE)),
+                List.of(
+                    new OrderView.Modifier(UUID.randomUUID(), "Extras", "Cheese", BigDecimal.ONE)),
                 "No onions")),
         new OrderView.Totals(
             usd("21.00"),

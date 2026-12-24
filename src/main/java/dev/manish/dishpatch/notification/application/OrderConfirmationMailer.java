@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.LinkedHashMap;
@@ -37,8 +36,6 @@ public class OrderConfirmationMailer {
   private static final Logger LOG = LoggerFactory.getLogger(OrderConfirmationMailer.class);
   private static final Locale LOCALE = Locale.US;
   private static final ZoneId UTC = ZoneId.of("UTC");
-  private static final DateTimeFormatter DATE_AND_TIME =
-      DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a z", LOCALE);
 
   private final OrderLookup orders;
   private final LocationProfiles locations;
@@ -156,7 +153,7 @@ public class OrderConfirmationMailer {
   }
 
   private static String localTime(Instant time, Optional<LocationProfile> location) {
-    return DATE_AND_TIME.format(time.atZone(location.map(LocationProfile::timeZone).orElse(UTC)));
+    return EmailTimes.format(time, location.map(LocationProfile::timeZone).orElse(UTC));
   }
 
   private static List<Map<String, Object>> lines(OrderView order) {

@@ -3,6 +3,7 @@ package dev.manish.dishpatch.menu.api;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import dev.manish.dishpatch.menu.application.MenuItemImages;
 import dev.manish.dishpatch.menu.application.MenuItems;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemChanges;
 import dev.manish.dishpatch.menu.application.MenuItems.ItemDraft;
@@ -11,9 +12,15 @@ import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.domain.MenuItem;
 import dev.manish.dishpatch.menu.domain.MenuItemLocationOverride;
 import dev.manish.dishpatch.menu.domain.OfferedFor;
+import dev.manish.dishpatch.shared.media.AttachUploadResponses;
+import dev.manish.dishpatch.shared.media.ImageRequest;
+import dev.manish.dishpatch.shared.media.ImageUploadRequest;
+import dev.manish.dishpatch.shared.media.SignUploadResponses;
+import dev.manish.dishpatch.shared.media.UploadTicket;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -69,6 +76,7 @@ public class MenuItemController {
   private static final String ETAG_DESCRIPTION = "Send it back in If-Match";
 
   private final MenuItems items;
+  private final MenuItemImages images;
   private final ManagedLocations managedLocations;
   private final Clock clock;
 
@@ -76,11 +84,14 @@ public class MenuItemController {
    * Creates the controller.
    *
    * @param items reads and changes items
+   * @param images signs and attaches uploaded pictures
    * @param managedLocations reads a manager's locations
    * @param clock the time a sold-out item is checked against
    */
-  public MenuItemController(MenuItems items, ManagedLocations managedLocations, Clock clock) {
+  public MenuItemController(
+      MenuItems items, MenuItemImages images, ManagedLocations managedLocations, Clock clock) {
     this.items = items;
+    this.images = images;
     this.managedLocations = managedLocations;
     this.clock = clock;
   }
@@ -203,6 +214,48 @@ public class MenuItemController {
             IfMatch.require(ifMatch),
             request.availability(),
             request.soldOutUntil()));
+  }
+
+  /**
+   * Signs one picture upload for an item.
+   *
+   * @param accessToken the caller's access token
+   * @param itemId the item
+   * @param file the file's type and size
+   * @return where to send the file
+   */
+  @PostMapping("/{itemId}/image-uploads")
+  @Operation(operationId = "signMenuItemImageUpload", summary = "Sign a picture upload for an item")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @SignUploadResponses
+  public UploadTicket signMenuItemImageUpload(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID itemId,
+      @Valid @RequestBody ImageUploadRequest file) {
+    return images.ticket(staff(accessToken), itemId, file);
+  }
+
+  /**
+   * Shows an uploaded picture on an item. Changing the item's {@code imageUrl} to {@code null}
+   * removes it again.
+   *
+   * @param accessToken the caller's access token
+   * @param itemId the item
+   * @param ifMatch the {@code ETag} from the caller's last read
+   * @param request the upload's id
+   * @return the changed item, with its new {@code ETag}
+   */
+  @PutMapping("/{itemId}/image")
+  @Operation(operationId = "setMenuItemImage", summary = "Show an uploaded picture on an item")
+  @IfMatchResponses
+  @AttachUploadResponses
+  public ResponseEntity<ItemResponse> setMenuItemImage(
+      @AuthenticationPrincipal Jwt accessToken,
+      @PathVariable UUID itemId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody ImageRequest request) {
+    return respond(
+        images.attach(staff(accessToken), itemId, IfMatch.require(ifMatch), request.publicId()));
   }
 
   /**

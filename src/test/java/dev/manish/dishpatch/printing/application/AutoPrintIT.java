@@ -176,7 +176,15 @@ class AutoPrintIT {
         Optional.empty(),
         List.of(
             new OrderView.Line(
-                "Pad Thai", 1, new BigDecimal("13.50"), new BigDecimal("13.50"), List.of(), "")),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Pad Thai",
+                1,
+                0,
+                new BigDecimal("13.50"),
+                new BigDecimal("13.50"),
+                List.of(),
+                "")),
         new OrderView.Totals(
             money("13.50"),
             money("0.00"),

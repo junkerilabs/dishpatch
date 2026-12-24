@@ -7,6 +7,8 @@ import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.platform.domain.Tenant;
+import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
+import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -41,6 +43,7 @@ class CartCheckE2eIT extends ApiE2eTest {
 
   private Tenant tenant;
   private UUID location;
+  private ApiSession owner;
   private String curry;
   private String hot;
   private String spice;
@@ -53,7 +56,7 @@ class CartCheckE2eIT extends ApiE2eTest {
     location = saveOpenLocation(tenant);
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
-    ApiSession owner = browser(tenant);
+    owner = browser(tenant);
     owner.signIn(email, PASSWORD);
     JsonNode group =
         created(
@@ -190,6 +193,66 @@ class CartCheckE2eIT extends ApiE2eTest {
         .post(path(location), pickup(line(lassi, 3, List.of())))
         .expectStatus()
         .isNotFound();
+  }
+
+  @Test
+  void aPlacedOrdersIds_fillTheSameCartAgain_andTheOrderStaysReadableOnceItsItemIsGone() {
+    Map<String, Object> order = new HashMap<>(pickup(line(curry, 2, List.of(hot))));
+    order.put("paymentMethod", "ONLINE");
+    order.put(
+        "guest",
+        Map.of("name", TestData.fullName(), "email", TestData.email(), "phone", "+12125550123"));
+    JsonNode placed =
+        JsonMapper.shared()
+            .readTree(
+                browser(tenant)
+                    .send(
+                        HttpMethod.POST,
+                        "/api/v1/locations/%s/orders".formatted(location),
+                        order,
+                        headers -> headers.set(IdempotentRequest.HEADER, "again-1"))
+                    .expectStatus()
+                    .isCreated()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody());
+    JsonNode bought = placed.get("lines").get(0);
+    Map<String, Object> again =
+        pickup(
+            line(
+                bought.get("itemId").asString(),
+                bought.get("quantity").asInt(),
+                List.of(bought.get("modifiers").get(0).get("choiceId").asString())));
+
+    check(again)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.lines[0].itemName")
+        .isEqualTo("Curry")
+        .jsonPath("$.lines[0].choices[0].choiceName")
+        .isEqualTo("Hot")
+        .jsonPath("$.subtotal.amount")
+        .isEqualTo("20.00");
+
+    owner
+        .send(
+            HttpMethod.POST,
+            "%s/%s/archive".formatted(ITEMS, curry),
+            Map.of(),
+            headers -> headers.set(HttpHeaders.IF_MATCH, "*"))
+        .expectStatus()
+        .is2xxSuccessful();
+    refused(again, 422, "ITEM_NOT_ON_MENU");
+    owner
+        .get("/api/v1/orders/%s".formatted(placed.get("id").asString()))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.lines[0].itemId")
+        .isEqualTo(curry)
+        .jsonPath("$.lines[0].itemName")
+        .isEqualTo("Curry");
   }
 
   private RestTestClient.BodyContentSpec refused(Map<String, ?> body, int status, String code) {
