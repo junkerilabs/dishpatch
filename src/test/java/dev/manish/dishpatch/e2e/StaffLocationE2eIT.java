@@ -82,12 +82,15 @@ class StaffLocationE2eIT extends ApiE2eTest {
   void staffList_staysInNameOrder_whateverSortIsAskedFor() {
     Tenant tenant = newTenant();
     UUID location = saveLocation(tenant);
-    UUID staff = saveUser(tenant, newEmail(), Role.STAFF).getId();
     String email = newEmail();
     saveUser(tenant, email, Role.OWNER);
     ApiSession owner = browser(tenant);
     owner.signIn(email, PASSWORD);
-    send(owner, HttpMethod.PUT, staffPath(location, staff)).expectStatus().isNoContent();
+    // Both have the same name, so the older account comes first.
+    UUID first = saveUser(tenant, newEmail(), Role.STAFF).getId();
+    UUID second = saveUser(tenant, newEmail(), Role.STAFF).getId();
+    send(owner, HttpMethod.PUT, staffPath(location, second)).expectStatus().isNoContent();
+    send(owner, HttpMethod.PUT, staffPath(location, first)).expectStatus().isNoContent();
 
     for (String sort : List.of("userId,desc", "nonsense", "passwordHash", "id nulls first")) {
       owner
@@ -96,7 +99,9 @@ class StaffLocationE2eIT extends ApiE2eTest {
           .isOk()
           .expectBody()
           .jsonPath("$.content[0].userId")
-          .isEqualTo(staff.toString());
+          .isEqualTo(first.toString())
+          .jsonPath("$.content[1].userId")
+          .isEqualTo(second.toString());
     }
   }
 
