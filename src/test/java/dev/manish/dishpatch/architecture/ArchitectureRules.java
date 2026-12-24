@@ -99,6 +99,7 @@ final class ArchitectureRules {
         GeneralCodingRules.NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS,
         settingsDoNotUseValueInjection(),
         settingsClassesAreValidated(),
+        controllersAreNotValidatedProxies(),
         accessTokensNameTheTokenVersion());
   }
 
@@ -150,6 +151,21 @@ final class ArchitectureRules {
         .beAnnotatedWith(Validated.class)
         .allowEmptyShould(true)
         .because("a missing or malformed setting must stop the application at startup");
+  }
+
+  /**
+   * Spring MVC validates controller parameters itself and answers a bad one with a 400. {@code
+   * Validated} on a controller adds a validation proxy instead, whose exception the error handler
+   * answers with a 500.
+   */
+  static ArchRule controllersAreNotValidatedProxies() {
+    return noClasses()
+        .that()
+        .areAnnotatedWith(RestController.class)
+        .should()
+        .beAnnotatedWith(Validated.class)
+        .because("a bad parameter must answer 400, which Spring MVC's own validation does")
+        .allowEmptyShould(true);
   }
 
   static ArchRule topLevelPackagesAreApprovedModules(String root) {

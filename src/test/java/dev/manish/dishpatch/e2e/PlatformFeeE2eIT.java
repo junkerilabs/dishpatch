@@ -157,6 +157,18 @@ class PlatformFeeE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void malformedCurrency_isRefusedAsInvalid_notServerError() {
+    // The staging security scan sent this: an expression-language probe in the currency.
+    operator(List.of("OPERATOR"))
+        .get(RATES + "?currency=zj%7B1123*6968%7Dzj")
+        .expectStatus()
+        .isBadRequest()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("VALIDATION_FAILED");
+  }
+
+  @Test
   void rate_ofZeroIsAccepted_andOneOrMoreIsRefused() {
     operator(List.of("OPERATOR", "OPERATOR_ADMIN"))
         .post(RATES, rate("zero_rate", "0", "0.00"))

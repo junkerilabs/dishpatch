@@ -500,6 +500,13 @@ class LoyaltyMemberAdminIT {
   }
 
   @Test
+  void pending_pageSizeOutOfRange_isRefusedAsInvalid() throws Exception {
+    owner(get(PENDING).param("size", "0"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+  }
+
+  @Test
   void pending_ownerApprovesOnce_whichPostsThePointsAsTheOwner_orDeclines() throws Exception {
     UUID user = member(0);
     UUID approved = request(user, 800, "Big apology");
