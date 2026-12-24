@@ -296,7 +296,8 @@ class AuthorizationMatrixIT {
        "acceptsPickup": true, "acceptsDelivery": true, "acceptingOrders": true,
        "paymentMethods": {"online": true, "cashOnDelivery": false, "cashOnPickup": true},
        "tips": {"enabled": true, "percentages": [12, 18]}, "socialLinks": {},
-       "sendOrderEmails": true, "scheduledOrders": {"enabled": true, "daysAhead": 14}}
+       "sendOrderEmails": true, "scheduledOrders": {"enabled": true, "daysAhead": 14},
+       "autoAcceptOrders": true}
       """;
 
   /** A radius delivery zone that passes validation. */

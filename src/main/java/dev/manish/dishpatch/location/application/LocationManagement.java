@@ -158,6 +158,9 @@ public class LocationManagement {
     location.changeOrderingRules(details.rules());
     location.changeSettings(details.settings());
     location.acceptOrders(details.acceptingOrders());
+    if (details.autoAcceptOrders() != null) {
+      location.acceptOrdersAutomatically(details.autoAcceptOrders());
+    }
     location.changeLegalText(details.termsOfService(), details.privacyPolicy());
     Location saved = save(location);
     audit("LOCATION_UPDATED", id);

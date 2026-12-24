@@ -28,6 +28,8 @@ import java.util.UUID;
  * @param coupon the coupon used; empty for none
  * @param specialInstructions the customer's note for the whole order, saved as typed (BR-012);
  *     empty for none
+ * @param autoAccept whether the location accepts the order without staff, as it was set when the
+ *     order was placed (KAN-306)
  * @param placedAt when the order was placed, from the application clock
  * @param requestedTime the later time the customer asked for (KAN-298); empty for as soon as
  *     possible
@@ -46,6 +48,7 @@ public record NewOrder(
     List<NewOrderLine> lines,
     Optional<AppliedCoupon> coupon,
     String specialInstructions,
+    boolean autoAccept,
     Instant placedAt,
     Optional<Instant> requestedTime) {
 

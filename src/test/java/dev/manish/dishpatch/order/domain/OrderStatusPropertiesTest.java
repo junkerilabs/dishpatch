@@ -149,6 +149,7 @@ class OrderStatusPropertiesTest {
             placed.lines(),
             placed.coupon(),
             placed.specialInstructions(),
+            placed.autoAccept(),
             placed.placedAt(),
             placed.requestedTime()));
   }

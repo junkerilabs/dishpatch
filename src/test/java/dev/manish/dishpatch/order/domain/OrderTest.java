@@ -154,6 +154,7 @@ class OrderTest {
                 List.of(),
                 Optional.empty(),
                 "",
+                false,
                 Instant.now(),
                 Optional.empty()));
   }
@@ -246,6 +247,7 @@ class OrderTest {
         order.lines(),
         order.coupon(),
         order.specialInstructions(),
+        order.autoAccept(),
         order.placedAt(),
         order.requestedTime());
   }
@@ -284,6 +286,42 @@ class OrderTest {
     assertThat(confirmed.getReason()).isEmpty();
     assertThat(cancelled.getReason()).contains("Payment never arrived");
     assertThat(cancelled.getFromStatus()).contains(OrderStatus.PENDING);
+  }
+
+  @Test
+  void autoAccept_isDueForPendingCashOrdersAtOnce_andForCardOrdersOncePaid() {
+    Order cash = Order.place(OrderFixtures.autoAccepted(cashDelivery()));
+    Order card = Order.place(OrderFixtures.autoAccepted(cardPickup()));
+
+    assertThat(cash.isDueForAutoAccept()).isTrue();
+    assertThat(card.isDueForAutoAccept()).isFalse();
+    card.recordPaymentReceived();
+    assertThat(card.isDueForAutoAccept()).isTrue();
+    assertThat(Order.place(cashDelivery()).isDueForAutoAccept()).isFalse();
+  }
+
+  @Test
+  void autoAccept_isNotDueOnceTheOrderMovedOrItsMoneyWentBack() {
+    Order accepted = Order.place(OrderFixtures.autoAccepted(cashDelivery()));
+    accepted.moveTo(OrderStatus.CONFIRMED);
+    Order cancelled = Order.place(OrderFixtures.autoAccepted(cashDelivery()));
+    cancelled.moveTo(OrderStatus.CANCELLED);
+    Order refunded = Order.place(OrderFixtures.autoAccepted(cardPickup()));
+    refunded.recordPaymentReceived();
+    refunded.recordRefund(refunded.getTotal(), Map.of());
+
+    assertThat(accepted.isDueForAutoAccept()).isFalse();
+    assertThat(cancelled.isDueForAutoAccept()).isFalse();
+    assertThat(refunded.isDueForAutoAccept()).isFalse();
+  }
+
+  private static NewOrder cashDelivery() {
+    return OrderFixtures.customerDelivery(LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-1");
+  }
+
+  private static NewOrder cardPickup() {
+    return OrderFixtures.customerPickupPaidOnline(
+        LOCATION, UUID.randomUUID(), UUID.randomUUID(), "MS-2");
   }
 
   @Test
@@ -374,6 +412,7 @@ class OrderTest {
         order.lines(),
         order.coupon(),
         order.specialInstructions(),
+        order.autoAccept(),
         order.placedAt(),
         order.requestedTime());
   }

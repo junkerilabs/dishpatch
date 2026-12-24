@@ -32,8 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class PrintRequests {
 
   /**
-   * Where an order goes when the location takes it on: accepted by staff, or straight to the
-   * kitchen when a late card payment is recovered (KAN-108).
+   * Where an order goes when the location takes it on: accepted by staff or automatically
+   * (KAN-306), or straight to the kitchen when a late card payment is recovered (KAN-108).
    */
   private static final Set<OrderStatus> ACCEPTED =
       EnumSet.of(OrderStatus.CONFIRMED, OrderStatus.PREPARING);
