@@ -40,6 +40,9 @@ public class MenuItem extends TenantOwnedEntity {
   private static final int TAGS_MAX = 20;
   private static final int TAG_MAX = 50;
 
+  /** The largest quantity one catering order line may ask for. */
+  public static final int MAX_CATERING_QUANTITY = 500;
+
   @Column(nullable = false)
   private UUID categoryId;
 
@@ -64,6 +67,13 @@ public class MenuItem extends TenantOwnedEntity {
   private Availability availability;
 
   private Instant soldOutUntil;
+
+  @Enumerated(EnumType.STRING)
+  private OfferedFor offeredFor;
+
+  private Integer cateringMinQuantity;
+
+  private Integer cateringMaxQuantity;
 
   private Integer sortOrder;
 
@@ -225,6 +235,27 @@ public class MenuItem extends TenantOwnedEntity {
   }
 
   /**
+   * Chooses the menus the item is on and how many of it a catering order may ask for (KAN-302).
+   *
+   * @param offeredFor the menus, or null to follow the item's category
+   * @param minQuantity the fewest in a catering order, or null for one
+   * @param maxQuantity the most in a catering order, or null for {@link #MAX_CATERING_QUANTITY}
+   * @throws IllegalArgumentException if a quantity is out of range or the largest is below the
+   *     smallest
+   */
+  public void cater(OfferedFor offeredFor, Integer minQuantity, Integer maxQuantity) {
+    int fewest = Objects.requireNonNullElse(minQuantity, 1);
+    int most = Objects.requireNonNullElse(maxQuantity, MAX_CATERING_QUANTITY);
+    if (fewest < 1 || most < fewest || most > MAX_CATERING_QUANTITY) {
+      throw new IllegalArgumentException(
+          "A catering order takes 1 to %d of an item".formatted(MAX_CATERING_QUANTITY));
+    }
+    this.offeredFor = offeredFor;
+    this.cateringMinQuantity = minQuantity;
+    this.cateringMaxQuantity = maxQuantity;
+  }
+
+  /**
    * The availability customers see at a moment: sold out until a time that has passed counts as
    * available.
    *
@@ -288,6 +319,33 @@ public class MenuItem extends TenantOwnedEntity {
     for (int i = 0; i < groupIds.size(); i++) {
       modifierGroups.add(new ItemModifierGroup(this, groupIds.get(i), i));
     }
+  }
+
+  /**
+   * The menus the item is on.
+   *
+   * @return the item's own choice, or empty when it follows its category
+   */
+  public Optional<OfferedFor> getOfferedFor() {
+    return Optional.ofNullable(offeredFor);
+  }
+
+  /**
+   * The fewest of the item in a catering order.
+   *
+   * @return the quantity, or empty for one
+   */
+  public Optional<Integer> getCateringMinQuantity() {
+    return Optional.ofNullable(cateringMinQuantity);
+  }
+
+  /**
+   * The most of the item in a catering order.
+   *
+   * @return the quantity, or empty for {@link #MAX_CATERING_QUANTITY}
+   */
+  public Optional<Integer> getCateringMaxQuantity() {
+    return Optional.ofNullable(cateringMaxQuantity);
   }
 
   /**

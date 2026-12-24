@@ -811,6 +811,16 @@ class AuthorizationMatrixIT {
               "/api/v1/menu/items/{itemId}/availability",
               MENU_EDITORS,
               json("availability", "AVAILABLE")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/items/{itemId}/catering",
+              MENU_EDITORS,
+              json("offeredFor", "BOTH")),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/menu/categories/{categoryId}/catering",
+              MENU_EDITORS,
+              json("offeredFor", "BOTH")),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/archive", MENU_EDITORS),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/restore", MENU_EDITORS),
           new Endpoint(
@@ -878,6 +888,20 @@ class AuthorizationMatrixIT {
               MENU_EDITORS),
           new Endpoint(HttpMethod.GET, REVIEWS, PUBLIC),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/menu", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/catering", PUBLIC),
+          new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}/catering-menu", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/catering-settings", MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/catering-settings",
+              MANAGERS,
+              """
+              {"enabled": true,
+               "hours": [{"day": "MONDAY", "opensAt": "11:00:00", "closesAt": "22:00:00"}],
+               "minNoticeDays": 1, "daysAhead": 14, "preparationMinutes": 120,
+               "minOrderAmount": "100.00"}
+              """),
           new Endpoint(
               HttpMethod.GET, "/api/v1/locations/{locationId}/menu/items", PUBLIC, "?q=dal"),
           new Endpoint(
