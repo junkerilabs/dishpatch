@@ -172,7 +172,7 @@ class CateringOrderE2eIT extends ApiE2eTest {
     refused(
         order(TestData.email(), at(day.minusDays(4), "12:00"), 5), 422, "REQUESTED_TIME_TOO_SOON");
     refused(
-        order(TestData.email(), at(day.plusDays(21), "12:00"), 5),
+        order(TestData.email(), at(day.plusDays(28), "12:00"), 5),
         422,
         "REQUESTED_TIME_TOO_FAR_AHEAD");
     refused(order(TestData.email(), at(day, "18:00"), 5), 422, "REQUESTED_TIME_NOT_AVAILABLE");
