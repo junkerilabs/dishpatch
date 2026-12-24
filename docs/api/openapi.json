@@ -2155,6 +2155,255 @@
         "tags" : [ "location-management-controller" ]
       }
     },
+    "/api/v1/admin/site-design" : {
+      "get" : {
+        "operationId" : "getManagedSiteDesign",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get the website design, with the draft and what is published",
+        "tags" : [ "admin-site-design-controller" ]
+      }
+    },
+    "/api/v1/admin/site-design/draft" : {
+      "put" : {
+        "operationId" : "saveSiteDesignDraft",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SiteContent"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Save the home page content as a draft, which visitors do not see",
+        "tags" : [ "admin-site-design-controller" ]
+      }
+    },
+    "/api/v1/admin/site-design/preview-links" : {
+      "post" : {
+        "operationId" : "createSitePreviewLink",
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SitePreviewLinkResponse"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Make a private link to the draft that stops working after an hour",
+        "tags" : [ "admin-site-design-controller" ]
+      }
+    },
+    "/api/v1/admin/site-design/publish" : {
+      "post" : {
+        "operationId" : "publishSiteDesign",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Show the draft to visitors",
+        "tags" : [ "admin-site-design-controller" ]
+      }
+    },
     "/api/v1/admin/users" : {
       "get" : {
         "operationId" : "listUsers",
@@ -17821,6 +18070,214 @@
         "tags" : [ "platform-tenant-controller" ]
       }
     },
+    "/api/v1/platform/tenants/{tenantId}/site-design" : {
+      "get" : {
+        "operationId" : "getTenantSiteDesign",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get a tenant's website design",
+        "tags" : [ "platform-site-design-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/site-design/look" : {
+      "put" : {
+        "operationId" : "updateTenantSiteLook",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SiteLook"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManagedSiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Pick a tenant's theme and layout, live at once",
+        "tags" : [ "platform-site-design-controller" ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenantId}/site-design/preview-links" : {
+      "post" : {
+        "operationId" : "createTenantSitePreviewLink",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "tenantId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SiteLook"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SitePreviewLinkResponse"
+                }
+              }
+            },
+            "description" : "Created"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Make a private link that shows a look on a tenant's site without saving it",
+        "tags" : [ "platform-site-design-controller" ]
+      }
+    },
     "/api/v1/platform/tenants/{tenantId}/suspend" : {
       "post" : {
         "operationId" : "suspendTenant",
@@ -17913,6 +18370,114 @@
         },
         "summary" : "Suspend a tenant",
         "tags" : [ "platform-tenant-controller" ]
+      }
+    },
+    "/api/v1/site-design" : {
+      "get" : {
+        "operationId" : "getSiteDesign",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-None-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "304" : {
+            "description" : "Not modified since the ETag in If-None-Match"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get the website's published design",
+        "tags" : [ "site-design-controller" ]
+      }
+    },
+    "/api/v1/site-design/previews/{token}" : {
+      "get" : {
+        "operationId" : "previewSiteDesign",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SiteDesignResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The link ran out, is wrong or belongs to another restaurant"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Get a design that is not live yet, by its private preview link",
+        "tags" : [ "site-design-controller" ]
       }
     },
     "/api/v1/users/{userId}/locations" : {
@@ -20424,6 +20989,21 @@
           }
         }
       },
+      "LastChange" : {
+        "type" : "object",
+        "properties" : {
+          "at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "byOperator" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        }
+      },
       "LedgerLine" : {
         "type" : "object",
         "properties" : {
@@ -20890,6 +21470,30 @@
           }
         },
         "required" : [ "email", "password" ]
+      },
+      "ManagedSiteDesignResponse" : {
+        "type" : "object",
+        "properties" : {
+          "draft" : {
+            "$ref" : "#/components/schemas/SiteContent"
+          },
+          "lastChange" : {
+            "$ref" : "#/components/schemas/LastChange"
+          },
+          "look" : {
+            "$ref" : "#/components/schemas/SiteLook"
+          },
+          "published" : {
+            "$ref" : "#/components/schemas/SiteContent"
+          },
+          "publishedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "unpublishedChanges" : {
+            "type" : "boolean"
+          }
+        }
       },
       "MapsConfigResponse" : {
         "type" : "object",
@@ -23841,6 +24445,190 @@
             "format" : "int64"
           }
         }
+      },
+      "SiteContent" : {
+        "type" : "object",
+        "description" : "What the owner puts on the home page. Text is plain, never HTML.",
+        "properties" : {
+          "sections" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SiteSection"
+            },
+            "maxItems" : 20,
+            "minItems" : 0
+          },
+          "top" : {
+            "$ref" : "#/components/schemas/SiteContentTop"
+          }
+        }
+      },
+      "SiteContentTop" : {
+        "type" : "object",
+        "properties" : {
+          "heading" : {
+            "type" : "string",
+            "maxLength" : 120,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "imageUrls" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+            },
+            "maxItems" : 10,
+            "minItems" : 0
+          },
+          "text" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "videoUrl" : {
+            "type" : "string",
+            "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+          }
+        }
+      },
+      "SiteDesignResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "$ref" : "#/components/schemas/SiteContent"
+          },
+          "look" : {
+            "$ref" : "#/components/schemas/SiteLook"
+          },
+          "publishedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "SiteFooter" : {
+        "type" : "string",
+        "enum" : [ "SIMPLE", "COLUMNS", "BIG_NAME", "ORDER_BUTTON" ]
+      },
+      "SiteHeader" : {
+        "type" : "string",
+        "enum" : [ "CLASSIC", "CENTERED", "INFO_STRIP", "MINIMAL", "FLOATING", "OVER_PHOTO" ]
+      },
+      "SiteLook" : {
+        "type" : "object",
+        "description" : "How a restaurant's website looks, one name from each fixed list",
+        "properties" : {
+          "footer" : {
+            "$ref" : "#/components/schemas/SiteFooter"
+          },
+          "header" : {
+            "$ref" : "#/components/schemas/SiteHeader"
+          },
+          "theme" : {
+            "$ref" : "#/components/schemas/SiteTheme"
+          },
+          "top" : {
+            "$ref" : "#/components/schemas/SiteTop"
+          }
+        },
+        "required" : [ "footer", "header", "theme", "top" ]
+      },
+      "SitePreviewLinkResponse" : {
+        "type" : "object",
+        "properties" : {
+          "expiresAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "token" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SiteSection" : {
+        "type" : "object",
+        "properties" : {
+          "couponCode" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "heading" : {
+            "type" : "string",
+            "maxLength" : 120,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "imageUrl" : {
+            "type" : "string",
+            "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+          },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SiteSectionItem"
+            },
+            "maxItems" : 30,
+            "minItems" : 0
+          },
+          "text" : {
+            "type" : "string",
+            "maxLength" : 4000,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "type" : {
+            "$ref" : "#/components/schemas/SiteSectionType"
+          }
+        },
+        "required" : [ "enabled", "type" ]
+      },
+      "SiteSectionItem" : {
+        "type" : "object",
+        "properties" : {
+          "imageUrl" : {
+            "type" : "string",
+            "pattern" : "https://[^\\s/?#]\\S{0,2039}"
+          },
+          "linkUrl" : {
+            "type" : "string",
+            "pattern" : "https://[^\\s/?#]\\S{0,2039}|/([^\\s/\\\\]\\S{0,2046})?"
+          },
+          "menuItemId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "text" : {
+            "type" : "string",
+            "maxLength" : 2000,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "title" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          }
+        }
+      },
+      "SiteSectionType" : {
+        "type" : "string",
+        "enum" : [ "FEATURED_DISHES", "DISH_SPOTLIGHTS", "OFFER", "MOVING_STRIP", "STORY", "GALLERY", "REWARDS", "REVIEWS", "FEATURING", "QUESTIONS", "LOCATIONS", "CATERING" ]
+      },
+      "SiteTheme" : {
+        "type" : "string",
+        "enum" : [ "HIMAL", "CORNER", "TABLE", "MARQUEE", "STACK", "SMOKE", "FORNO", "COMAL", "SAIGON", "KAITO", "TAMARIND", "LANTERN", "PANTRY", "BAKEHOUSE", "SPROUT", "DETOUR", "OLEA" ]
+      },
+      "SiteTop" : {
+        "type" : "string",
+        "enum" : [ "STILL_PHOTO", "CHANGING_PHOTOS", "SILENT_VIDEO" ]
       },
       "SocialLinks" : {
         "type" : "object",
