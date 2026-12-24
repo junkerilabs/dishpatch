@@ -353,6 +353,12 @@ dishpatch:
         path: /api/v1/reservations/links/*/cancellation
         capacity: ${RATE_LIMIT_RESERVATION_LINK:30}
         period: 1m
+      # Asking a location to cater an event (KAN-300). Each one sends two emails.
+      - name: catering-inquiry
+        method: POST
+        path: /api/v1/locations/*/catering-inquiries
+        capacity: ${RATE_LIMIT_CATERING_INQUIRY:5}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
