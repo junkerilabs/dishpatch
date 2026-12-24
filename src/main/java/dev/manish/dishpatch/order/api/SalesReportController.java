@@ -1,0 +1,377 @@
+package dev.manish.dishpatch.order.api;
+
+import dev.manish.dishpatch.order.application.SalesReports;
+import dev.manish.dishpatch.order.application.SalesReports.BestSeller;
+import dev.manish.dishpatch.order.application.SalesReports.CurrencyReport;
+import dev.manish.dishpatch.order.application.SalesReports.FulfillmentSales;
+import dev.manish.dishpatch.order.application.SalesReports.HourSales;
+import dev.manish.dishpatch.order.application.SalesReports.PaymentMethodSales;
+import dev.manish.dishpatch.order.application.SalesReports.SalesReport;
+import dev.manish.dishpatch.order.application.SalesReports.Slice;
+import dev.manish.dishpatch.order.application.SalesReports.Totals;
+import dev.manish.dishpatch.order.application.SalesReports.WeekdayHourSales;
+import dev.manish.dishpatch.order.application.SalesReports.WeekdaySales;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import dev.manish.dishpatch.shared.web.ProblemSchema;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * When the caller's locations sell, what sells and who comes back (KAN-316), for owners and
+ * managers.
+ */
+@RestController
+public class SalesReportController {
+
+  private final SalesReports reports;
+  private final ManagedLocations managedLocations;
+
+  /**
+   * Creates the controller.
+   *
+   * @param reports works out the figures
+   * @param managedLocations the locations a manager manages
+   */
+  public SalesReportController(SalesReports reports, ManagedLocations managedLocations) {
+    this.reports = reports;
+    this.managedLocations = managedLocations;
+  }
+
+  /**
+   * The sales of a range of days, against the period before.
+   *
+   * @param from the first day, or 30 days up to the last
+   * @param to the last day, at most 366 days after the first, or today
+   * @param locationId only this location
+   * @param accessToken the signed-in owner or manager
+   * @return the report
+   */
+  @GetMapping("/api/v1/orders/analytics/summary")
+  @PreAuthorize("hasAnyRole('MANAGER', 'OWNER')")
+  @Operation(
+      operationId = "getSalesReport",
+      summary = "Report sales by hour and weekday, best sellers and returning guests",
+      description =
+          "Covers the caller's locations, each in its own time zone. It is compared with as many"
+              + " days just before, or for one day with the same weekday a week before; while the"
+              + " range is not over, both stop at the current time of day.")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @ApiResponse(
+      responseCode = "400",
+      description = "The range ends before it starts or is longer than 366 days",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "403",
+      description = "The caller is not an owner, or not a manager of the location",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public SalesReportResponse getSalesReport(
+      @Parameter(
+              description =
+                  "The first day, in each location's own time zone; 30 days up to the last if"
+                      + " left out")
+          @RequestParam(required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate from,
+      @Parameter(description = "The last day, at most 366 days after the first; today if left out")
+          @RequestParam(required = false)
+          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate to,
+      @Parameter(description = "Only this location") @RequestParam(required = false)
+          UUID locationId,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return SalesReportResponse.of(
+        reports.report(
+            StaffMember.signedIn(accessToken, managedLocations),
+            Optional.ofNullable(from),
+            Optional.ofNullable(to),
+            Optional.ofNullable(locationId)));
+  }
+
+  /**
+   * The report.
+   *
+   * @param from the first day
+   * @param to the last day
+   * @param previousFrom the first day of the period it is compared with
+   * @param previousTo the last day of that period
+   * @param currencies the figures, one per currency that had orders in either period
+   */
+  public record SalesReportResponse(
+      LocalDate from,
+      LocalDate to,
+      LocalDate previousFrom,
+      LocalDate previousTo,
+      List<SalesCurrencyResponse> currencies) {
+
+    static SalesReportResponse of(SalesReport report) {
+      return new SalesReportResponse(
+          report.from(),
+          report.to(),
+          report.previousFrom(),
+          report.previousTo(),
+          report.currencies().stream().map(SalesCurrencyResponse::of).toList());
+    }
+  }
+
+  /**
+   * The figures in one currency.
+   *
+   * @param currency the currency of the amounts
+   * @param totals the whole range
+   * @param previous the whole period before
+   * @param byHour all 24 hours of the day
+   * @param byWeekday Monday to Sunday
+   * @param byWeekdayAndHour the hours of each weekday that had orders
+   * @param byFulfillment pickup and delivery
+   * @param byPaymentMethod each way to pay
+   * @param topByQuantity the ten items sold most often
+   * @param topBySales the ten items that brought in most
+   */
+  public record SalesCurrencyResponse(
+      String currency,
+      SalesTotalsResponse totals,
+      SalesTotalsResponse previous,
+      List<SalesHourResponse> byHour,
+      List<SalesWeekdayResponse> byWeekday,
+      List<SalesWeekdayHourResponse> byWeekdayAndHour,
+      List<SalesFulfillmentResponse> byFulfillment,
+      List<SalesPaymentMethodResponse> byPaymentMethod,
+      List<BestSellerResponse> topByQuantity,
+      List<BestSellerResponse> topBySales) {
+
+    static SalesCurrencyResponse of(CurrencyReport report) {
+      return new SalesCurrencyResponse(
+          report.currency(),
+          SalesTotalsResponse.of(report.totals()),
+          SalesTotalsResponse.of(report.previous()),
+          report.byHour().stream().map(SalesHourResponse::of).toList(),
+          report.byWeekday().stream().map(SalesWeekdayResponse::of).toList(),
+          report.byWeekdayAndHour().stream().map(SalesWeekdayHourResponse::of).toList(),
+          report.byFulfillment().stream().map(SalesFulfillmentResponse::of).toList(),
+          report.byPaymentMethod().stream().map(SalesPaymentMethodResponse::of).toList(),
+          report.topByQuantity().stream().map(BestSellerResponse::of).toList(),
+          report.topBySales().stream().map(BestSellerResponse::of).toList());
+    }
+  }
+
+  /**
+   * What a period came to.
+   *
+   * @param orders orders that count as sales: not cancelled, and paid if paid by card
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   * @param returningGuestOrders orders from guests who had ordered there before
+   * @param newGuests guests who ordered there for the first time
+   * @param promoCodeOrders orders with a promo code
+   * @param cancelledOrders cancelled orders
+   * @param cancelledAmount what the cancelled orders came to
+   * @param refunded money given back on the period's orders
+   * @param averageMinutesToReady from a new order to ready; left out when none was made ready
+   */
+  public record SalesTotalsResponse(
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder,
+      int returningGuestOrders,
+      int newGuests,
+      int promoCodeOrders,
+      int cancelledOrders,
+      BigDecimal cancelledAmount,
+      BigDecimal refunded,
+      Integer averageMinutesToReady) {
+
+    static SalesTotalsResponse of(Totals totals) {
+      return new SalesTotalsResponse(
+          totals.orders(),
+          totals.sales(),
+          totals.foodSales(),
+          totals.averageOrder(),
+          totals.returningGuestOrders(),
+          totals.newGuests(),
+          totals.promoCodeOrders(),
+          totals.cancelledOrders(),
+          totals.cancelledAmount(),
+          totals.refunded(),
+          totals.averageMinutesToReady().orElse(null));
+    }
+  }
+
+  /**
+   * One hour of the day.
+   *
+   * @param hour the local hour, from 0
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   */
+  public record SalesHourResponse(
+      int hour, int orders, BigDecimal sales, BigDecimal foodSales, BigDecimal averageOrder) {
+
+    static SalesHourResponse of(HourSales hour) {
+      Slice sales = hour.sales();
+      return new SalesHourResponse(
+          hour.hour(), sales.orders(), sales.sales(), sales.foodSales(), sales.averageOrder());
+    }
+  }
+
+  /**
+   * One day of the week.
+   *
+   * @param weekday the local weekday
+   * @param days how many of them the range has had so far, to work out an average day
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   */
+  public record SalesWeekdayResponse(
+      DayOfWeek weekday,
+      int days,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder) {
+
+    static SalesWeekdayResponse of(WeekdaySales day) {
+      Slice sales = day.sales();
+      return new SalesWeekdayResponse(
+          day.weekday(),
+          day.days(),
+          sales.orders(),
+          sales.sales(),
+          sales.foodSales(),
+          sales.averageOrder());
+    }
+  }
+
+  /**
+   * One hour of one day of the week.
+   *
+   * @param weekday the local weekday
+   * @param hour the local hour, from 0
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   */
+  public record SalesWeekdayHourResponse(
+      DayOfWeek weekday,
+      int hour,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder) {
+
+    static SalesWeekdayHourResponse of(WeekdayHourSales hour) {
+      Slice sales = hour.sales();
+      return new SalesWeekdayHourResponse(
+          hour.weekday(),
+          hour.hour(),
+          sales.orders(),
+          sales.sales(),
+          sales.foodSales(),
+          sales.averageOrder());
+    }
+  }
+
+  /**
+   * Pickup or delivery.
+   *
+   * @param fulfillment which
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   */
+  public record SalesFulfillmentResponse(
+      Fulfillment fulfillment,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder) {
+
+    static SalesFulfillmentResponse of(FulfillmentSales part) {
+      Slice sales = part.sales();
+      return new SalesFulfillmentResponse(
+          part.fulfillment(),
+          sales.orders(),
+          sales.sales(),
+          sales.foodSales(),
+          sales.averageOrder());
+    }
+  }
+
+  /**
+   * One way to pay.
+   *
+   * @param paymentMethod which
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   */
+  public record SalesPaymentMethodResponse(
+      PaymentMethod paymentMethod,
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder) {
+
+    static SalesPaymentMethodResponse of(PaymentMethodSales part) {
+      Slice sales = part.sales();
+      return new SalesPaymentMethodResponse(
+          part.paymentMethod(),
+          sales.orders(),
+          sales.sales(),
+          sales.foodSales(),
+          sales.averageOrder());
+    }
+  }
+
+  /**
+   * An item that sold well.
+   *
+   * @param menuItemId the item
+   * @param name its newest name on the orders
+   * @param sold how many
+   * @param foodSales what they came to after discounts, before tax
+   * @param shareOfSales their part of all food and drink sold, from 0 to 1
+   */
+  public record BestSellerResponse(
+      UUID menuItemId, String name, int sold, BigDecimal foodSales, BigDecimal shareOfSales) {
+
+    static BestSellerResponse of(BestSeller item) {
+      return new BestSellerResponse(
+          item.menuItemId(), item.name(), item.sold(), item.foodSales(), item.shareOfSales());
+    }
+  }
+}

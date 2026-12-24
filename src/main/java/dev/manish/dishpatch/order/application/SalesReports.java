@@ -1,0 +1,410 @@
+package dev.manish.dishpatch.order.application;
+
+import dev.manish.dishpatch.order.application.ReportRanges.ReportRange;
+import dev.manish.dishpatch.order.domain.PaymentMethod;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Cell;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.ItemRow;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Sums;
+import dev.manish.dishpatch.order.infrastructure.SalesReportQueries.Window;
+import dev.manish.dishpatch.pricing.Fulfillment;
+import dev.manish.dishpatch.shared.security.StaffMember;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.SequencedCollection;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * When the caller's locations sell, what sells and who comes back (KAN-316), against the period
+ * before. Every figure is in the location's own time zone, and an order counts as a sale by the
+ * same rule as {@link OrderAnalytics}.
+ */
+@Service
+public class SalesReports {
+
+  /** How many items each list of best sellers holds. */
+  static final int BEST_SELLERS = 10;
+
+  private static final int DAYS_IN_WEEK = 7;
+  private static final int HOURS_IN_DAY = 24;
+  private static final int SHARE_SCALE = 4;
+
+  private final SalesReportQueries queries;
+  private final ReportRanges ranges;
+  private final Clock clock;
+
+  /**
+   * Creates the service.
+   *
+   * @param queries sums the orders
+   * @param ranges works out the days and locations
+   * @param clock decides how much of today has passed
+   */
+  SalesReports(SalesReportQueries queries, ReportRanges ranges, Clock clock) {
+    this.queries = queries;
+    this.ranges = ranges;
+    this.clock = clock;
+  }
+
+  /**
+   * The report for a range of days, with the totals of the period before. That period is the same
+   * number of days just before the range; for one day it is the same weekday a week before. While
+   * the range is not over, the period before stops at the same time of day too.
+   *
+   * @param staff the signed-in owner or manager
+   * @param firstDay the first day, or empty for {@value ReportRanges#DEFAULT_DAYS} days up to the
+   *     last
+   * @param lastDay the last day, or empty for the latest today among the locations reported
+   * @param locationId only this location, or empty for all the caller's locations
+   * @return the report
+   * @throws dev.manish.dishpatch.shared.error.DomainException as {@link OrderAnalytics#daily} does
+   */
+  @Transactional(readOnly = true)
+  public SalesReport report(
+      StaffMember staff,
+      Optional<LocalDate> firstDay,
+      Optional<LocalDate> lastDay,
+      Optional<UUID> locationId) {
+    ReportRange range = ranges.resolve(staff, firstDay, lastDay, locationId, ReportRanges.MAX_DAYS);
+    int length = Math.toIntExact(ChronoUnit.DAYS.between(range.from(), range.to())) + 1;
+    int daysBack = length == 1 ? DAYS_IN_WEEK : length;
+    Instant now = clock.instant();
+    Collection<UUID> everyLocation = range.zones().keySet();
+    List<Cell> cells = new ArrayList<>();
+    List<Cell> cellsBefore = new ArrayList<>();
+    List<ItemRow> items = new ArrayList<>();
+    Map<ZoneId, List<UUID>> locationsByZone =
+        everyLocation.stream().collect(Collectors.groupingBy(range.zones()::get));
+    locationsByZone.forEach((zone, locationIds) -> {
+      Window window = window(locationIds, zone, range, 0, now);
+      cells.addAll(queries.cells(window, zone, everyLocation));
+      items.addAll(queries.items(window));
+      cellsBefore.addAll(
+          queries.cells(window(locationIds, zone, range, daysBack, now), zone, everyLocation));
+    });
+    Map<DayOfWeek, Long> weekdays =
+        range
+            .from()
+            .datesUntil(range.to().plusDays(1))
+            .filter(day -> started(day, range, now))
+            .collect(Collectors.groupingBy(LocalDate::getDayOfWeek, Collectors.counting()));
+    return new SalesReport(
+        range.from(),
+        range.to(),
+        range.from().minusDays(daysBack),
+        range.to().minusDays(daysBack),
+        Stream.of(cells, cellsBefore)
+            .flatMap(List::stream)
+            .map(Cell::currency)
+            .collect(Collectors.toCollection(TreeSet::new))
+            .stream()
+            .map(currency -> currencyReport(currency, cells, cellsBefore, items, weekdays))
+            .toList());
+  }
+
+  /** The range moved back some days, up to now moved back as far. */
+  private static Window window(
+      Collection<UUID> locationIds, ZoneId zone, ReportRange range, int daysBack, Instant now) {
+    Instant start = range.from().minusDays(daysBack).atStartOfDay(zone).toInstant();
+    Instant end = range.to().plusDays(1).atStartOfDay(zone).toInstant();
+    return new Window(
+        locationIds,
+        start,
+        now.isBefore(end)
+            ? now.atZone(zone).minusDays(daysBack).toInstant()
+            : range.to().plusDays(1L - daysBack).atStartOfDay(zone).toInstant());
+  }
+
+  private static boolean started(LocalDate day, ReportRange range, Instant now) {
+    return range.zones().values().stream()
+        .anyMatch(zone -> !day.atStartOfDay(zone).toInstant().isAfter(now));
+  }
+
+  private static CurrencyReport currencyReport(
+      String currency,
+      List<Cell> cells,
+      List<Cell> cellsBefore,
+      List<ItemRow> items,
+      Map<DayOfWeek, Long> weekdays) {
+    List<Cell> mine = cells.stream().filter(cell -> cell.currency().equals(currency)).toList();
+    Totals totals = Totals.of(sum(mine, cell -> true));
+    List<Item> sold = merged(items.stream().filter(item -> item.currency().equals(currency)));
+    return new CurrencyReport(
+        currency,
+        totals,
+        Totals.of(sum(cellsBefore, cell -> cell.currency().equals(currency))),
+        IntStream.range(0, HOURS_IN_DAY)
+            .mapToObj(hour -> new HourSales(hour, slice(mine, cell -> cell.hour() == hour)))
+            .toList(),
+        Arrays.stream(DayOfWeek.values())
+            .map(day ->
+                new WeekdaySales(
+                    day,
+                    Math.toIntExact(weekdays.getOrDefault(day, 0L)),
+                    slice(mine, cell -> cell.weekday() == day)))
+            .toList(),
+        weekdayHours(mine),
+        Arrays.stream(Fulfillment.values())
+            .map(fulfillment ->
+                new FulfillmentSales(
+                    fulfillment, slice(mine, cell -> cell.fulfillment() == fulfillment)))
+            .toList(),
+        Arrays.stream(PaymentMethod.values())
+            .map(method ->
+                new PaymentMethodSales(method, slice(mine, cell -> cell.paymentMethod() == method)))
+            .toList(),
+        best(sold, totals, Comparator.comparingInt(Item::sold).thenComparing(Item::foodSales)),
+        best(sold, totals, Comparator.comparing(Item::foodSales).thenComparingInt(Item::sold)));
+  }
+
+  private static List<WeekdayHourSales> weekdayHours(List<Cell> cells) {
+    return Arrays.stream(DayOfWeek.values())
+        .flatMap(day ->
+            IntStream.range(0, HOURS_IN_DAY)
+                .mapToObj(hour ->
+                    new WeekdayHourSales(
+                        day,
+                        hour,
+                        slice(cells, cell -> cell.weekday() == day && cell.hour() == hour))))
+        .filter(cell -> cell.sales().orders() > 0)
+        .toList();
+  }
+
+  private static Sums sum(List<Cell> cells, Predicate<Cell> which) {
+    return cells.stream().filter(which).map(Cell::sums).reduce(Sums.NONE, Sums::plus);
+  }
+
+  private static Slice slice(List<Cell> cells, Predicate<Cell> which) {
+    return Slice.of(sum(cells, which));
+  }
+
+  /** One entry per menu item, under the newest name it was sold as. */
+  private static List<Item> merged(Stream<ItemRow> rows) {
+    return rows
+        .sorted(Comparator.comparing(ItemRow::lastSold))
+        .collect(
+            Collectors.groupingBy(ItemRow::menuItemId, Collectors.toCollection(ArrayList::new)))
+        .values()
+        .stream()
+        .map(Item::of)
+        .toList();
+  }
+
+  private static List<BestSeller> best(List<Item> items, Totals totals, Comparator<Item> by) {
+    return items.stream()
+        .sorted(by.reversed().thenComparing(Item::name))
+        .limit(BEST_SELLERS)
+        .map(item ->
+            new BestSeller(
+                item.menuItemId(),
+                item.name(),
+                item.sold(),
+                item.foodSales(),
+                totals.foodSales().signum() == 0
+                    ? BigDecimal.ZERO
+                    : item.foodSales()
+                        .divide(totals.foodSales(), SHARE_SCALE, RoundingMode.HALF_UP)))
+        .toList();
+  }
+
+  private static BigDecimal average(BigDecimal sum, int count, int scale) {
+    return count == 0
+        ? BigDecimal.ZERO
+        : sum.divide(BigDecimal.valueOf(count), scale, RoundingMode.HALF_UP);
+  }
+
+  /** What was sold of one item. */
+  private record Item(UUID menuItemId, String name, int sold, BigDecimal foodSales) {
+
+    static Item of(SequencedCollection<ItemRow> rows) {
+      ItemRow newest = rows.getLast();
+      return new Item(
+          newest.menuItemId(),
+          newest.name(),
+          rows.stream().mapToInt(ItemRow::sold).sum(),
+          rows.stream().map(ItemRow::foodSales).reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+  }
+
+  /**
+   * A sales report.
+   *
+   * @param from the first day
+   * @param to the last day
+   * @param previousFrom the first day of the period it is compared with
+   * @param previousTo the last day of that period
+   * @param currencies the figures, one per currency that had orders in either period
+   */
+  public record SalesReport(
+      LocalDate from,
+      LocalDate to,
+      LocalDate previousFrom,
+      LocalDate previousTo,
+      List<CurrencyReport> currencies) {}
+
+  /**
+   * The figures in one currency.
+   *
+   * @param currency the currency code
+   * @param totals the whole range
+   * @param previous the whole period before
+   * @param byHour all 24 hours of the day
+   * @param byWeekday Monday to Sunday
+   * @param byWeekdayAndHour the hours of each weekday that had orders
+   * @param byFulfillment pickup and delivery
+   * @param byPaymentMethod each way to pay
+   * @param topByQuantity the items sold most often
+   * @param topBySales the items that brought in most
+   */
+  public record CurrencyReport(
+      String currency,
+      Totals totals,
+      Totals previous,
+      List<HourSales> byHour,
+      List<WeekdaySales> byWeekday,
+      List<WeekdayHourSales> byWeekdayAndHour,
+      List<FulfillmentSales> byFulfillment,
+      List<PaymentMethodSales> byPaymentMethod,
+      List<BestSeller> topByQuantity,
+      List<BestSeller> topBySales) {}
+
+  /**
+   * What a period came to.
+   *
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   * @param returningGuestOrders orders from guests who had ordered there before
+   * @param newGuests guests who ordered there for the first time
+   * @param promoCodeOrders orders with a promo code
+   * @param cancelledOrders cancelled orders
+   * @param cancelledAmount what the cancelled orders came to
+   * @param refunded money given back on the period's orders
+   * @param averageMinutesToReady from a new order to ready, or empty when none was made ready
+   */
+  public record Totals(
+      int orders,
+      BigDecimal sales,
+      BigDecimal foodSales,
+      BigDecimal averageOrder,
+      int returningGuestOrders,
+      int newGuests,
+      int promoCodeOrders,
+      int cancelledOrders,
+      BigDecimal cancelledAmount,
+      BigDecimal refunded,
+      Optional<Integer> averageMinutesToReady) {
+
+    static Totals of(Sums sums) {
+      return new Totals(
+          sums.orders(),
+          sums.sales(),
+          sums.foodSales(),
+          average(sums.foodSales(), sums.orders(), 2),
+          sums.returningOrders(),
+          // A guest's first order is the only one that is not from a returning guest.
+          sums.orders() - sums.returningOrders(),
+          sums.promoOrders(),
+          sums.cancelledOrders(),
+          sums.cancelledAmount(),
+          sums.refunded(),
+          sums.readyOrders() == 0
+              ? Optional.empty()
+              : Optional.of(average(sums.readyMinutes(), sums.readyOrders(), 0).intValueExact()));
+    }
+  }
+
+  /**
+   * The sales of a part of the orders.
+   *
+   * @param orders orders that count as sales
+   * @param sales their totals, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
+   * @param averageOrder {@code foodSales} for each order
+   */
+  public record Slice(int orders, BigDecimal sales, BigDecimal foodSales, BigDecimal averageOrder) {
+
+    static Slice of(Sums sums) {
+      return new Slice(
+          sums.orders(),
+          sums.sales(),
+          sums.foodSales(),
+          average(sums.foodSales(), sums.orders(), 2));
+    }
+  }
+
+  /**
+   * One hour of the day.
+   *
+   * @param hour the local hour, from 0
+   * @param sales what was ordered in it
+   */
+  public record HourSales(int hour, Slice sales) {}
+
+  /**
+   * One day of the week.
+   *
+   * @param weekday the local weekday
+   * @param days how many of them the range has had so far
+   * @param sales what was ordered on them
+   */
+  public record WeekdaySales(DayOfWeek weekday, int days, Slice sales) {}
+
+  /**
+   * One hour of one day of the week.
+   *
+   * @param weekday the local weekday
+   * @param hour the local hour, from 0
+   * @param sales what was ordered in it
+   */
+  public record WeekdayHourSales(DayOfWeek weekday, int hour, Slice sales) {}
+
+  /**
+   * Pickup or delivery.
+   *
+   * @param fulfillment which
+   * @param sales its orders
+   */
+  public record FulfillmentSales(Fulfillment fulfillment, Slice sales) {}
+
+  /**
+   * One way to pay.
+   *
+   * @param paymentMethod which
+   * @param sales the orders paid that way
+   */
+  public record PaymentMethodSales(PaymentMethod paymentMethod, Slice sales) {}
+
+  /**
+   * An item that sold well.
+   *
+   * @param menuItemId the item
+   * @param name its newest name on the orders
+   * @param sold how many
+   * @param foodSales what they came to after discounts, before tax
+   * @param shareOfSales their part of all food and drink sold, from 0 to 1
+   */
+  public record BestSeller(
+      UUID menuItemId, String name, int sold, BigDecimal foodSales, BigDecimal shareOfSales) {}
+}

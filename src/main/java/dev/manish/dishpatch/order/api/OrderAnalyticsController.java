@@ -95,6 +95,7 @@ public class OrderAnalyticsController {
    * @param currency the currency of the amounts
    * @param orders orders that count as sales: not cancelled, and paid if paid by card
    * @param sales what those orders came to, before refunds
+   * @param foodSales their food and drink after discounts, before tax, tips and fees
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on the day's orders
@@ -106,6 +107,7 @@ public class OrderAnalyticsController {
       String currency,
       int orders,
       BigDecimal sales,
+      BigDecimal foodSales,
       int cancelledOrders,
       BigDecimal cancelledAmount,
       BigDecimal refunded) {
@@ -118,6 +120,7 @@ public class OrderAnalyticsController {
           day.currency(),
           day.orders(),
           day.sales(),
+          day.foodSales(),
           day.cancelledOrders(),
           day.cancelledAmount(),
           day.refunded());
