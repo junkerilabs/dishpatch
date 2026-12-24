@@ -5,12 +5,15 @@ import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.notification.application.OrderRecipients.Recipient;
 import dev.manish.dishpatch.notification.domain.LocationEmailSettings.Choice;
 import dev.manish.dishpatch.notification.domain.StatusEmail;
+import dev.manish.dishpatch.notification.domain.TimeEmail;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderView;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,7 +22,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Emails a customer when their order is accepted, ready to pick up, out for delivery or cancelled
  * (KAN-106), when its location sends that update. A signed-in customer who turned order updates off
  * still hears about a cancellation, because it changes what they pay. Each email shows when the
- * order was placed, in the location's time zone.
+ * order was placed, in the location's time zone. An order for a later time also gets an email when
+ * staff move it, and a reminder (KAN-301).
  */
 @Service
 public class OrderStatusMailer {
@@ -30,6 +34,15 @@ public class OrderStatusMailer {
           StatusEmail.READY, "Your order %s is ready to pick up",
           StatusEmail.OUT_FOR_DELIVERY, "Your order %s is on its way",
           StatusEmail.CANCELLED, "Your order %s is cancelled");
+
+  private static final Map<TimeEmail, String> TIME_SUBJECTS =
+      Map.of(
+          TimeEmail.MOVED, "Your order %s has a new time",
+          TimeEmail.REMINDER, "Your order %s is coming up");
+
+  /** The statuses in which an order's time still matters to its customer. */
+  private static final Set<OrderStatus> UNDER_WAY =
+      EnumSet.of(OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PREPARING);
 
   private final OrderLookup orders;
   private final LocationProfiles locations;
@@ -77,6 +90,36 @@ public class OrderStatusMailer {
         .ifPresent(mailer::send);
   }
 
+  /**
+   * Sends an email about the time of an order for later, in the bound tenant. Nothing is sent once
+   * the order has another time, is over or is still unpaid.
+   *
+   * @param task the order, the email and the time it is about
+   */
+  public void sendTime(OrderTimeEmailTask task) {
+    Objects.requireNonNullElse(
+            transactions.execute(tx -> prepareTime(task)), Optional.<MailMessage>empty())
+        .ifPresent(mailer::send);
+  }
+
+  private Optional<MailMessage> prepareTime(OrderTimeEmailTask task) {
+    Optional<OrderView> found =
+        orders
+            .find(task.orderId())
+            .filter(order -> order.requestedTime().filter(task.requestedTime()::equals).isPresent())
+            .filter(order -> UNDER_WAY.contains(order.status()))
+            .filter(order -> order.payment() != OrderView.Payment.AWAITING_CARD_PAYMENT);
+    if (found.isEmpty()) {
+      return Optional.empty();
+    }
+    return message(
+        found.get(),
+        task.email().name(),
+        TIME_SUBJECTS.get(task.email()),
+        task.email() == TimeEmail.REMINDER,
+        settings.forLocation(found.get().locationId()));
+  }
+
   private Optional<MailMessage> prepare(UUID orderId, OrderStatus status) {
     Optional<OrderView> found = orders.find(orderId);
     if (found.isEmpty()) {
@@ -93,18 +136,25 @@ public class OrderStatusMailer {
     if (email.get().optional() && order.status() == OrderStatus.CANCELLED) {
       return Optional.empty();
     }
+    return message(
+        order, email.get().name(), SUBJECTS.get(email.get()), email.get().optional(), choice);
+  }
+
+  /** The email, or empty when an optional one is turned off or the customer cannot be reached. */
+  private Optional<MailMessage> message(
+      OrderView order, String update, String subject, boolean optional, Choice choice) {
     Optional<LocationProfile> location = locations.find(order.locationId());
-    if (email.get().optional() && !location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
+    if (optional && !location.map(LocationProfile::sendsOrderEmails).orElse(true)) {
       return Optional.empty();
     }
     Optional<Recipient> recipient = recipients.of(order);
-    if (recipient.isEmpty() || turnedOff(recipient.get(), email.get())) {
+    if (recipient.isEmpty() || (optional && turnedOff(recipient.get()))) {
       return Optional.empty();
     }
     return Optional.of(
         new MailMessage(
             recipient.get().email(),
-            SUBJECTS.get(email.get()).formatted(order.orderNumber()),
+            subject.formatted(order.orderNumber()),
             "order-status",
             Map.of(
                 "name", recipient.get().name(),
@@ -112,13 +162,12 @@ public class OrderStatusMailer {
                 "locationName", location.map(LocationProfile::name).orElse(""),
                 "placedAt", OrderConfirmationMailer.placedAt(order, location),
                 "requestedTime", OrderConfirmationMailer.requestedTime(order, location),
-                "update", email.get().name(),
+                "update", update,
                 "link", recipient.get().link().orElse("")),
             choice.replyTo().orElse(null)));
   }
 
-  private boolean turnedOff(Recipient recipient, StatusEmail email) {
-    return email.optional()
-        && recipient.customerId().map(id -> !settings.wantsOrderUpdates(id)).orElse(false);
+  private boolean turnedOff(Recipient recipient) {
+    return recipient.customerId().map(id -> !settings.wantsOrderUpdates(id)).orElse(false);
   }
 }

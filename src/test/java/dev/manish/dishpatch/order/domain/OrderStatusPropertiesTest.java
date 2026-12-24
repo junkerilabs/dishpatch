@@ -150,6 +150,6 @@ class OrderStatusPropertiesTest {
             placed.coupon(),
             placed.specialInstructions(),
             placed.placedAt(),
-            placed.requestedTime()));
+            placed.schedule()));
   }
 }

@@ -652,6 +652,7 @@ class OrderPrinterTest {
         NOW,
         requestedTime,
         Optional.empty(),
+        Optional.empty(),
         Optional.of(new OrderView.Guest("Ana Silva", "ana@example.com", "+12175550123")),
         Optional.empty(),
         List.copyOf(lines),

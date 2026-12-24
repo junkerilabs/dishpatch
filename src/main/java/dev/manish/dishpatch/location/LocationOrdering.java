@@ -3,6 +3,7 @@ package dev.manish.dishpatch.location;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -44,8 +45,10 @@ public interface LocationOrdering {
    * @param refusal why the time is refused, or null when it is taken
    * @param earliest the first time that would be taken, or null when there is none
    * @param lastDate the last date that can be asked for, in the location's time zone
+   * @param preparation how long before the requested time the kitchen starts
    */
-  record ScheduleCheck(ScheduleRefusal refusal, Instant earliest, LocalDate lastDate) {}
+  record ScheduleCheck(
+      ScheduleRefusal refusal, Instant earliest, LocalDate lastDate, Duration preparation) {}
 
   /** Why an order cannot be scheduled for a time. */
   enum ScheduleRefusal {

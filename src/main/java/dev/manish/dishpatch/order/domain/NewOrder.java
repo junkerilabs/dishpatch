@@ -29,8 +29,7 @@ import java.util.UUID;
  * @param specialInstructions the customer's note for the whole order, saved as typed (BR-012);
  *     empty for none
  * @param placedAt when the order was placed, from the application clock
- * @param requestedTime the later time the customer asked for (KAN-298); empty for as soon as
- *     possible
+ * @param schedule the later time the customer asked for (KAN-298); empty for as soon as possible
  */
 public record NewOrder(
     UUID locationId,
@@ -47,7 +46,7 @@ public record NewOrder(
     Optional<AppliedCoupon> coupon,
     String specialInstructions,
     Instant placedAt,
-    Optional<Instant> requestedTime) {
+    Optional<Schedule> schedule) {
 
   /**
    * Checks the parts and copies the lines.
@@ -79,8 +78,8 @@ public record NewOrder(
     Objects.requireNonNull(coupon, "coupon");
     Objects.requireNonNull(specialInstructions, "specialInstructions");
     Objects.requireNonNull(placedAt, "placedAt");
-    Objects.requireNonNull(requestedTime, "requestedTime");
-    if (requestedTime.filter(time -> !time.isAfter(placedAt)).isPresent()) {
+    Objects.requireNonNull(schedule, "schedule");
+    if (schedule.filter(later -> !later.requestedTime().isAfter(placedAt)).isPresent()) {
       throw new IllegalArgumentException("A requested time is after the order is placed");
     }
     if (lines.isEmpty()) {
@@ -103,6 +102,28 @@ public record NewOrder(
     public AppliedCoupon {
       Objects.requireNonNull(couponId, "couponId");
       Objects.requireNonNull(code, "code");
+    }
+  }
+
+  /**
+   * An order for a later time.
+   *
+   * @param requestedTime when the customer wants it
+   * @param kitchenAt when the kitchen has to start it (KAN-301), which is when its ticket prints
+   */
+  public record Schedule(Instant requestedTime, Instant kitchenAt) {
+
+    /**
+     * Checks the parts.
+     *
+     * @throws IllegalArgumentException if the kitchen would start after the requested time
+     */
+    public Schedule {
+      Objects.requireNonNull(requestedTime, "requestedTime");
+      Objects.requireNonNull(kitchenAt, "kitchenAt");
+      if (kitchenAt.isAfter(requestedTime)) {
+        throw new IllegalArgumentException("The kitchen starts before the requested time");
+      }
     }
   }
 }

@@ -247,7 +247,7 @@ class OrderTest {
         order.coupon(),
         order.specialInstructions(),
         order.placedAt(),
-        order.requestedTime());
+        order.schedule());
   }
 
   @Test
@@ -375,7 +375,7 @@ class OrderTest {
         order.coupon(),
         order.specialInstructions(),
         order.placedAt(),
-        order.requestedTime());
+        order.schedule());
   }
 
   @Test

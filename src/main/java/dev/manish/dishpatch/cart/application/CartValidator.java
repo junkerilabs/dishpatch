@@ -67,10 +67,11 @@ class CartValidator implements CartChecks {
       throw new DomainException(CartErrorCode.CART_EMPTY, "Add an item to the cart");
     }
     UUID locationId = cart.locationId();
+    Instant kitchenAt = null;
     if (cart.requestedTime() == null) {
       requireTakingOrders(locationId);
     } else {
-      requireTimeOffered(cart);
+      kitchenAt = checkTime(locationId, cart.fulfillment(), cart.requestedTime());
     }
     Terms terms = terms(cart);
     Map<UUID, Item> items = menu.items(locationId);
@@ -91,7 +92,13 @@ class CartValidator implements CartChecks {
       throw below;
     }
     return new CheckedCart(
-        locationId, cart.fulfillment(), lines, subtotal, terms.deliveryFee(), terms.zoneId());
+        locationId,
+        cart.fulfillment(),
+        lines,
+        subtotal,
+        terms.deliveryFee(),
+        terms.zoneId(),
+        kitchenAt);
   }
 
   /** Refuses an order for as soon as possible while the location takes none. */
@@ -110,13 +117,13 @@ class CartValidator implements CartChecks {
     }
   }
 
-  /** Refuses a later time the location does not offer (KAN-298); it may be closed now. */
-  private void requireTimeOffered(Cart cart) {
-    Instant requested = cart.requestedTime();
+  /** The location may be closed now; what counts is the time asked for. */
+  @Override
+  public Instant checkTime(UUID locationId, Fulfillment fulfillment, Instant requested) {
     ScheduleCheck check =
-        locations.checkSchedule(cart.locationId(), cart.fulfillment(), requested, clock.instant());
+        locations.checkSchedule(locationId, fulfillment, requested, clock.instant());
     if (check.refusal() == null) {
-      return;
+      return requested.minus(check.preparation());
     }
     DomainException refusal =
         switch (check.refusal()) {

@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.domain.Order;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -77,6 +78,37 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
       order by o.placedAt, o.id
       """)
   List<Order> findAwaitingPaymentPlacedBefore(Instant placedBefore, Instant now, Limit limit);
+
+  /**
+   * Orders for a later time that the kitchen has not started, the one wanted soonest first
+   * (KAN-301), without online orders still waiting for their payment.
+   *
+   * @param everyLocation whether orders at every location are in scope, as for an owner
+   * @param locationIds the locations in scope when not every one
+   * @param afterTime start after orders wanted at this time
+   * @param afterId with {@code afterTime}, the id of the last order the previous page showed
+   * @param limit the most to return
+   * @return the orders, without their lines
+   */
+  @Query(
+      """
+      select o from CustomerOrder o
+      where o.requestedTime is not null
+        and o.status in (
+          dev.manish.dishpatch.order.OrderStatus.PENDING,
+          dev.manish.dishpatch.order.OrderStatus.CONFIRMED)
+        and not (
+          o.paymentMethod = dev.manish.dishpatch.order.domain.PaymentMethod.ONLINE
+          and o.paymentStatus in (
+            dev.manish.dishpatch.order.domain.PaymentStatus.PENDING,
+            dev.manish.dishpatch.order.domain.PaymentStatus.FAILED))
+        and (:everyLocation = true or o.locationId in :locationIds)
+        and (o.requestedTime > :afterTime
+          or (o.requestedTime = :afterTime and o.id > :afterId))
+      order by o.requestedTime, o.id
+      """)
+  List<Order> findUpcoming(
+      boolean everyLocation, Set<UUID> locationIds, Instant afterTime, UUID afterId, Limit limit);
 
   /**
    * Finds a guest's newest order with a number (KAN-208). Numbers repeat across locations, so the

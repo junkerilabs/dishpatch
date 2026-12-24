@@ -524,7 +524,8 @@ class CheckoutTest {
         List.of(line),
         usd("20.00"),
         delivery ? usd("4.00") : usd("0.00"),
-        delivery ? UUID.randomUUID() : null);
+        delivery ? UUID.randomUUID() : null,
+        null);
   }
 
   /** Option 2 at $1.00 on a card order, as the location's fees would answer; none for cash. */

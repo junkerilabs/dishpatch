@@ -165,6 +165,9 @@ public class OrderStatuses {
    * @return the saved order, with its new version
    */
   private Order record(Order order, OrderStatusChange change) {
+    if (change.getToStatus() == OrderStatus.PREPARING) {
+      order.startInKitchen(change.getChangedAt());
+    }
     Order saved = orders.saveAndFlush(order);
     history.save(change);
     updateLoyalty(saved, change.getToStatus());

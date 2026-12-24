@@ -6,6 +6,7 @@ import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
+import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -104,6 +105,9 @@ public class PrintRequests {
    * repeated event or a recovered payment arriving twice add nothing, because there is one task per
    * order and the runner skips an order that already printed automatically.
    *
+   * <p>An order for a later time prints when the kitchen has to start it, or as soon as staff start
+   * preparing it (KAN-301). Cancelling it needs nothing here: the runner skips a cancelled order.
+   *
    * @param event the status change
    */
   @EventListener
@@ -111,6 +115,19 @@ public class PrintRequests {
     if (event.from() == OrderStatus.PENDING && ACCEPTED.contains(event.to())) {
       printAutomatically(event.locationId(), event.orderId(), AutoPrint.ON_ACCEPTED);
     }
+    if (event.to() == OrderStatus.PREPARING) {
+      moveTicket(event.locationId(), event.orderId());
+    }
+  }
+
+  /**
+   * Moves the ticket still to print when staff move its order to another time (KAN-301).
+   *
+   * @param event the order's new time
+   */
+  @EventListener
+  public void onOrderTimeChanged(OrderTimeChanged event) {
+    moveTicket(event.locationId(), event.orderId());
   }
 
   /**
@@ -209,9 +226,28 @@ public class PrintRequests {
   private void printAutomatically(UUID locationId, UUID orderId, AutoPrint when) {
     if (settings.current(locationId).autoPrint() == when) {
       // One task per order: a repeated event finds the task already there and adds nothing.
-      Instant now = clock.instant();
-      schedule("auto:%s".formatted(orderId), PrintTask.automatic(locationId, orderId, now), now);
+      Instant at = kitchenTime(orderId);
+      schedule(automaticId(orderId), PrintTask.automatic(locationId, orderId, at), at);
     }
+  }
+
+  /** Moves an order's planned ticket to its kitchen time; one that printed or never will stays. */
+  private void moveTicket(UUID locationId, UUID orderId) {
+    Instant at = kitchenTime(orderId);
+    scheduler.tryReschedule(
+        PrintTask.TASK.instanceId(automaticId(orderId)),
+        at,
+        PrintTask.automatic(locationId, orderId, at));
+  }
+
+  /** When an order's ticket prints: when the kitchen has to start a later order, otherwise now. */
+  private Instant kitchenTime(UUID orderId) {
+    Instant now = clock.instant();
+    return orders.find(orderId).flatMap(OrderView::kitchenAt).filter(now::isBefore).orElse(now);
+  }
+
+  private static String automaticId(UUID orderId) {
+    return "auto:%s".formatted(orderId);
   }
 
   private void schedule(String instanceId, PrintTask task, Instant at) {

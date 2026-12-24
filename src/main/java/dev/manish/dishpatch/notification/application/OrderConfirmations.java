@@ -2,12 +2,17 @@ package dev.manish.dishpatch.notification.application;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import dev.manish.dishpatch.notification.domain.StatusEmail;
+import dev.manish.dishpatch.notification.domain.TimeEmail;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
 import dev.manish.dishpatch.order.OrderStatusChanged;
+import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -19,10 +24,16 @@ import org.springframework.stereotype.Component;
  * confirmed only once its payment arrives ({@link OrderPaid}); its placement schedules nothing, so
  * a placement task that is already running can never stand in for the paid one. A cash order is
  * confirmed when it is placed. Status updates (KAN-106) are scheduled the same way, one task per
- * order and status.
+ * order and status, and so are the emails about an order for a later time (KAN-301).
  */
 @Component
 class OrderConfirmations {
+
+  /** How long before its time the customer is reminded of an order, as Toast does. */
+  static final Duration REMINDER_LEAD = Duration.ofHours(24);
+
+  /** Only an order placed more than this ahead gets a reminder. */
+  static final Duration REMINDER_MIN_AHEAD = Duration.ofHours(48);
 
   private final SchedulerClient scheduler;
   private final OrderLookup orders;
@@ -48,13 +59,14 @@ class OrderConfirmations {
    */
   @EventListener
   void onOrderPlaced(OrderPlaced event) {
+    Optional<OrderView> order = orders.find(event.orderId());
     boolean awaitingCard =
-        orders
-            .find(event.orderId())
-            .map(order -> order.payment() == OrderView.Payment.AWAITING_CARD_PAYMENT)
+        order
+            .map(placed -> placed.payment() == OrderView.Payment.AWAITING_CARD_PAYMENT)
             .orElse(false);
     if (!awaitingCard) {
       schedule(event.orderId());
+      order.ifPresent(this::scheduleReminder);
     }
   }
 
@@ -66,6 +78,19 @@ class OrderConfirmations {
   @EventListener
   void onOrderPaid(OrderPaid event) {
     schedule(event.orderId());
+    orders.find(event.orderId()).ifPresent(this::scheduleReminder);
+  }
+
+  /**
+   * Tells the customer their order's new time, and reminds them of it when it is far enough ahead.
+   * The reminder of the old time drops itself.
+   *
+   * @param event the new time
+   */
+  @EventListener
+  void onOrderTimeChanged(OrderTimeChanged event) {
+    schedule(event.orderId(), TimeEmail.MOVED, event.requestedTime(), clock.instant());
+    orders.find(event.orderId()).ifPresent(this::scheduleReminder);
   }
 
   /**
@@ -83,6 +108,24 @@ class OrderConfirmations {
               .data(OrderStatusEmailTask.of(event.orderId(), event.to()))
               .scheduledTo(clock.instant()));
     }
+  }
+
+  /** Plans the reminder of an order wanted long after it was placed, unless its time has passed. */
+  private void scheduleReminder(OrderView order) {
+    order
+        .requestedTime()
+        .filter(time -> time.isAfter(order.placedAt().plus(REMINDER_MIN_AHEAD)))
+        .filter(time -> time.minus(REMINDER_LEAD).isAfter(clock.instant()))
+        .ifPresent(
+            time -> schedule(order.id(), TimeEmail.REMINDER, time, time.minus(REMINDER_LEAD)));
+  }
+
+  private void schedule(UUID orderId, TimeEmail email, Instant requestedTime, Instant at) {
+    scheduler.scheduleIfNotExists(
+        OrderTimeEmailTask.TASK
+            .instance("%s-%s-%s".formatted(orderId, email, requestedTime))
+            .data(OrderTimeEmailTask.of(orderId, email, requestedTime))
+            .scheduledTo(at));
   }
 
   private void schedule(UUID orderId) {

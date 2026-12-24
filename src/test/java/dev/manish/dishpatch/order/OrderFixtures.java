@@ -90,7 +90,7 @@ public final class OrderFixtures {
         order.coupon(),
         order.specialInstructions(),
         order.placedAt(),
-        order.requestedTime());
+        order.schedule());
   }
 
   /**

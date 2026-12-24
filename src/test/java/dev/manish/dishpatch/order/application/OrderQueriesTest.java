@@ -89,7 +89,7 @@ class OrderQueriesTest {
     assertThat(search.placedFrom()).isEqualTo(from);
     assertThat(search.placedTo()).isEqualTo(to);
     assertThat(search.orderNumber()).isEqualTo("MS-9");
-    assertThat(search.afterPlacedAt()).isEqualTo(after.placedAt());
+    assertThat(search.afterPlacedAt()).isEqualTo(after.at());
     assertThat(search.afterId()).isEqualTo(after.id());
   }
 

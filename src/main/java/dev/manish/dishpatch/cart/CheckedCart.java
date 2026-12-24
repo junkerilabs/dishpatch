@@ -3,6 +3,7 @@ package dev.manish.dishpatch.cart;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.PriceLine;
 import dev.manish.dishpatch.shared.Money;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -16,6 +17,8 @@ import java.util.UUID;
  * @param subtotal the lines' total, before tax, fees, tip and coupon
  * @param deliveryFee the delivery fee where the order goes; zero for pickup
  * @param deliveryZoneId the delivery zone the place is in, or {@code null} for pickup
+ * @param kitchenAt when the kitchen has to start an order for a later time, or {@code null} for as
+ *     soon as possible
  */
 public record CheckedCart(
     UUID locationId,
@@ -23,7 +26,8 @@ public record CheckedCart(
     List<Line> lines,
     Money subtotal,
     Money deliveryFee,
-    UUID deliveryZoneId) {
+    UUID deliveryZoneId,
+    Instant kitchenAt) {
 
   /** Copies the lines. */
   public CheckedCart {

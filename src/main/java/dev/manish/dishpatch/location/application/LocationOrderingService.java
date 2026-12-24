@@ -75,7 +75,11 @@ public class LocationOrderingService implements LocationOrdering {
                 .map(reason -> ScheduleRefusal.valueOf(reason.name()))
                 .orElse(null)
             : ScheduleRefusal.ORDERING_PAUSED;
-    return new ScheduleCheck(refusal, times.first().orElse(null), times.lastDate());
+    return new ScheduleCheck(
+        refusal,
+        times.first().orElse(null),
+        times.lastDate(),
+        location.rules().preparation(fulfillment));
   }
 
   @Override

@@ -19,7 +19,9 @@ import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.pricing.RefundableOrder;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,7 +38,10 @@ class PayableOrderAccessTest {
   private final OrderRepository orders = mock(OrderRepository.class);
   private final OrderStatuses statuses = mock(OrderStatuses.class);
   private final OrderStatusChangeRepository history = mock(OrderStatusChangeRepository.class);
-  private final PayableOrderAccess reader = new PayableOrderAccess(orders, statuses, history);
+  private static final Instant NOW = Instant.parse("2027-03-15T12:00:00Z");
+
+  private final PayableOrderAccess reader =
+      new PayableOrderAccess(orders, statuses, history, Clock.fixed(NOW, ZoneOffset.UTC));
 
   @Test
   void signedInCardOrder_isPayableOnlineByItsCustomer() {

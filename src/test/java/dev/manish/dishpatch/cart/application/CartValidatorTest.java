@@ -29,6 +29,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -149,7 +150,9 @@ class CartValidatorTest {
 
   private void schedule(ScheduleRefusal refusal) {
     when(locations.checkSchedule(LOCATION, Fulfillment.PICKUP, NOW.plusSeconds(7200), NOW))
-        .thenReturn(new ScheduleCheck(refusal, NOW.plusSeconds(1800), LocalDate.of(2027, 1, 2)));
+        .thenReturn(
+            new ScheduleCheck(
+                refusal, NOW.plusSeconds(1800), LocalDate.of(2027, 1, 2), Duration.ofMinutes(30)));
   }
 
   private static Cart later() {

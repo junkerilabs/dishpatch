@@ -4,6 +4,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.application.OrderQueries;
 import dev.manish.dishpatch.order.application.OrderQueries.Detail;
 import dev.manish.dishpatch.order.application.OrderQueries.Filter;
+import dev.manish.dishpatch.order.application.OrderSchedule;
 import dev.manish.dishpatch.order.application.OrderStatuses;
 import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.pricing.Fulfillment;
@@ -43,9 +44,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Order lists and details (KAN-97), and staff moving an order through its statuses (KAN-296).
- * Customers see their own orders; staff, managers and owners see and move the orders at the
- * locations they work at (BR-007).
+ * Order lists and details (KAN-97), staff moving an order through its statuses (KAN-296), and the
+ * orders for a later time (KAN-301). Customers see their own orders; staff, managers and owners see
+ * and move the orders at the locations they work at (BR-007).
  */
 @RestController
 @RequestMapping(OrderController.PATH)
@@ -60,6 +61,7 @@ public class OrderController {
 
   private final OrderQueries queries;
   private final OrderStatuses statuses;
+  private final OrderSchedule schedule;
   private final ManagedLocations managedLocations;
 
   /**
@@ -67,12 +69,17 @@ public class OrderController {
    *
    * @param queries reads orders
    * @param statuses moves orders through their statuses
+   * @param schedule moves orders to another time
    * @param managedLocations which locations each staff member works at
    */
   public OrderController(
-      OrderQueries queries, OrderStatuses statuses, ManagedLocations managedLocations) {
+      OrderQueries queries,
+      OrderStatuses statuses,
+      OrderSchedule schedule,
+      ManagedLocations managedLocations) {
     this.queries = queries;
     this.statuses = statuses;
+    this.schedule = schedule;
     this.managedLocations = managedLocations;
   }
 
@@ -128,9 +135,44 @@ public class OrderController {
     OrderQueries.OrderPage page =
         queries.list(
             viewer(accessToken), filter, Optional.ofNullable(cursor).map(OrderCursor::read), size);
-    return new OrderPageResponse(
-        page.orders().stream().map(OrderSummaryResponse::of).toList(),
-        page.next().map(OrderCursor::write).orElse(null));
+    return response(page);
+  }
+
+  /**
+   * Pages the orders for a later time that the kitchen has not started, the one wanted soonest
+   * first.
+   *
+   * @param locationId only this location
+   * @param cursor the previous page's {@code nextCursor}, for the next page
+   * @param size the most orders on the page
+   * @param accessToken the signed-in staff member
+   * @return one page
+   */
+  @GetMapping("/upcoming")
+  @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'OWNER')")
+  @Operation(
+      operationId = "listUpcomingOrders",
+      summary = "Page the scheduled orders the kitchen has not started, soonest first",
+      description =
+          "Orders for a later time that are pending or accepted. An order's ticket prints at its"
+              + " kitchenAt; move the order to PREPARING to send it to the kitchen now. An online"
+              + " order is listed once its payment arrives.")
+  public OrderPageResponse listUpcomingOrders(
+      @Parameter(description = "Only this location") @RequestParam(required = false)
+          UUID locationId,
+      @Parameter(description = "The previous page's nextCursor")
+          @RequestParam(required = false)
+          @Size(max = 200) String cursor,
+      @Parameter(description = "The most orders on the page")
+          @RequestParam(defaultValue = DEFAULT_SIZE)
+          @Min(1) @Max(MAX_SIZE) int size,
+      @AuthenticationPrincipal Jwt accessToken) {
+    return response(
+        queries.upcoming(
+            StaffMember.signedIn(accessToken, managedLocations),
+            Optional.ofNullable(locationId),
+            Optional.ofNullable(cursor).map(OrderCursor::read),
+            size));
   }
 
   /**
@@ -161,7 +203,8 @@ public class OrderController {
   /**
    * Moves an order to another status for a staff member, such as accepting it, starting it or
    * marking it ready. The order's state machine decides which moves are allowed; an online order
-   * whose payment has not arrived can only be cancelled (BR-023).
+   * whose payment has not arrived can only be cancelled (BR-023). Moving an order for a later time
+   * to {@code PREPARING} sends it to the kitchen now, ahead of its planned time (KAN-301).
    *
    * @param orderId the order
    * @param ifMatch the {@code ETag} from the caller's last read of the order
@@ -203,10 +246,77 @@ public class OrderController {
     StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
     statuses.changeByStaff(
         orderId, request.status(), IfMatch.require(ifMatch), request.reasonOrBlank(), staff);
+    return changed(orderId, staff);
+  }
+
+  /**
+   * Moves an order for a later time to another time the location offers. The customer is emailed,
+   * and the kitchen ticket prints for the new time.
+   *
+   * @param orderId the order
+   * @param ifMatch the {@code ETag} from the caller's last read of the order
+   * @param request the new time
+   * @param accessToken the signed-in staff member
+   * @return the order after the change, with its new version as the {@code ETag}
+   */
+  @PatchMapping("/{orderId}/requested-time")
+  @PreAuthorize("hasAnyRole('STAFF', 'MANAGER', 'OWNER')")
+  @Operation(
+      operationId = "changeOrderTime",
+      summary = "Move a scheduled order to another time and email the customer",
+      description =
+          "Possible until the kitchen starts the order. A ticket that already printed does not"
+              + " print again by itself; reprint it to show the new time.")
+  @IfMatchResponses
+  @ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      headers = @Header(name = HttpHeaders.ETAG, description = "The order's new version"),
+      content = @Content(schema = @Schema(implementation = OrderResponse.class)))
+  @ApiResponse(
+      responseCode = "404",
+      description = "No such order at a location the caller works at",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "409",
+      description = "The location paused online ordering",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description =
+          "The order is not scheduled, has started or is not paid yet, or the location does not"
+              + " offer that time",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
+  public ResponseEntity<OrderResponse> changeOrderTime(
+      @PathVariable UUID orderId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody OrderTimeRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    StaffMember staff = StaffMember.signedIn(accessToken, managedLocations);
+    schedule.move(orderId, request.requestedTime(), IfMatch.require(ifMatch), staff);
+    return changed(orderId, staff);
+  }
+
+  private ResponseEntity<OrderResponse> changed(UUID orderId, StaffMember staff) {
     Detail detail = queries.detail(new OrderViewer.Staff(staff), orderId);
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(detail.version()).formattedTag())
         .body(OrderResponse.of(detail));
+  }
+
+  private static OrderPageResponse response(OrderQueries.OrderPage page) {
+    return new OrderPageResponse(
+        page.orders().stream().map(OrderSummaryResponse::of).toList(),
+        page.next().map(OrderCursor::write).orElse(null));
   }
 
   private OrderViewer viewer(Jwt accessToken) {
