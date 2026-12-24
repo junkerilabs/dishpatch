@@ -60,6 +60,35 @@ class StagingSettingsTest {
         .hasMessageNotContaining(liveKey);
   }
 
+  @Test
+  void scanSettings_needOnlyTheSignInVariables() {
+    Map<String, String> env = complete(UUID.randomUUID());
+    env.remove(StagingSettings.STRIPE_API_KEY);
+    env.remove(StagingSettings.PRINTER_PASSWORD_KEY);
+    env.remove(StagingSettings.LOCATION_ID_KEY);
+
+    StagingSettings.Scan scan = StagingSettings.scan(env);
+
+    assertThat(scan.baseUrl()).hasToString("http://127.0.0.1:8080");
+    assertThat(scan.tenantSlug()).isEqualTo("rehearsal-20261223");
+    assertThat(scan.ownerPassword()).isEqualTo(ownerPassword);
+    assertThat(scan.operatorTotpKey()).isEqualTo("JBSWY3DPEHPK3PXP");
+  }
+
+  @Test
+  void missingScanSettings_areNamed_withoutShowingAnyValue() {
+    Map<String, String> env = complete(UUID.randomUUID());
+    env.remove(StagingSettings.OPERATOR_TOTP_KEY);
+    env.remove(StagingSettings.OWNER_EMAIL_KEY);
+
+    assertThatThrownBy(() -> StagingSettings.scan(env))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("The security scan can't sign in")
+        .hasMessageContaining("STAGING_OPERATOR_TOTP_KEY is not set")
+        .hasMessageContaining("STAGING_OWNER_EMAIL is not set")
+        .hasMessageNotContaining(ownerPassword);
+  }
+
   private Map<String, String> complete(UUID location) {
     Map<String, String> env = new HashMap<>();
     env.put(StagingSettings.URL_KEY, "http://127.0.0.1:8080/");

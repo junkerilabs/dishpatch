@@ -5,7 +5,7 @@ import java.util.Optional;
 
 /** The order status changes customers can be emailed about (KAN-106). */
 public enum StatusEmail {
-  /** Staff accepted the order. */
+  /** The order was accepted, by staff or automatically. */
   CONFIRMED,
   /** The order is ready to pick up, or ready to hand to the driver. */
   READY,
