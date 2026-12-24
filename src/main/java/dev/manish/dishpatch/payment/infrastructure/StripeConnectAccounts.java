@@ -28,12 +28,6 @@ public class StripeConnectAccounts {
 
   private static final Logger LOG = LoggerFactory.getLogger(StripeConnectAccounts.class);
 
-  /** The configuration a restaurant needs to take its own customers' card payments. */
-  private static final String MERCHANT_CONFIGURATION = "merchant";
-
-  /** The Account Link parameter that names the configurations onboarding collects for. */
-  private static final String CONFIGURATIONS_PARAM = "configurations";
-
   /** Metadata keys that tie an account back to its location. */
   static final String TENANT_ID_KEY = "tenant_id";
 
@@ -130,8 +124,6 @@ public class StripeConnectAccounts {
                         AccountLinkCreateParams.UseCase.AccountOnboarding.builder()
                             .setReturnUrl(returnUrl.toString())
                             .setRefreshUrl(refreshUrl.toString())
-                            // The SDK has no setter for this list yet; Stripe requires it.
-                            .putExtraParam(CONFIGURATIONS_PARAM, List.of(MERCHANT_CONFIGURATION))
                             .build())
                     .build())
             .build();

@@ -27,6 +27,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The Connect calls as they go over HTTP to an in-process stub of Stripe's API (KAN-214). */
 class StripeConnectAccountsTest {
@@ -35,6 +36,7 @@ class StripeConnectAccountsTest {
       new WireMockServer(WireMockConfiguration.options().dynamicPort());
   private static final String SECRET_KEY = TestData.secret("sk_test_", 24);
   private static final String ACCOUNT_ID = TestData.secret("acct_", 16);
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private final UUID tenantId = UUID.randomUUID();
   private final UUID location = UUID.randomUUID();
@@ -98,7 +100,7 @@ class StripeConnectAccountsTest {
   }
 
   @Test
-  void onboardingLink_asksForTheMerchantConfiguration_withBothPages() {
+  void onboardingLink_sendsOnlyTheFieldsStripeAccepts_withBothPages() {
     STRIPE.stubFor(
         post(urlPathEqualTo("/v2/core/account_links"))
             .willReturn(
@@ -124,15 +126,21 @@ class StripeConnectAccountsTest {
             .withRequestBody(matchingJsonPath("$.use_case.type", equalTo("account_onboarding")))
             .withRequestBody(
                 matchingJsonPath(
-                    "$.use_case.account_onboarding.configurations[0]", equalTo("merchant")))
-            .withRequestBody(
-                matchingJsonPath(
                     "$.use_case.account_onboarding.return_url",
                     equalTo("https://admin.example/payments?location=1")))
             .withRequestBody(
                 matchingJsonPath(
                     "$.use_case.account_onboarding.refresh_url",
                     equalTo("https://admin.example/payments/refresh?location=1"))));
+    // Stripe refuses any field it doesn't know (staging, Dec 24: "configurations"), so the
+    // onboarding part holds exactly the two pages.
+    String body =
+        STRIPE
+            .findAll(postRequestedFor(urlPathEqualTo("/v2/core/account_links")))
+            .getFirst()
+            .getBodyAsString();
+    assertThat(JSON.readTree(body).path("use_case").path("account_onboarding").propertyNames())
+        .containsExactlyInAnyOrder("return_url", "refresh_url");
   }
 
   @Test
