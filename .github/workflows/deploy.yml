@@ -174,7 +174,8 @@ jobs:
 
       - name: Run the staging check
         env:
-          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+          # The same default as the deploy action, which keeps .env and .rehearsal-state in deploy/.
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/dishpatch' }}
           STAGING_OPERATOR_EMAIL: ${{ secrets.STAGING_OPERATOR_EMAIL }}
           STAGING_OPERATOR_PASSWORD: ${{ secrets.STAGING_OPERATOR_PASSWORD }}
           STAGING_OPERATOR_TOTP_KEY: ${{ secrets.STAGING_OPERATOR_TOTP_KEY }}
@@ -186,12 +187,21 @@ jobs:
           set -eu
           # Settings that are not secrets come from the deploy directory: ports and the broker's
           # name from .env, the rehearsal restaurant from .rehearsal-state (launch-rehearsal.md).
+          # Both sit in its deploy/ folder, where the deploy action and staging-rehearsal.sh keep them.
+          env_file="$DEPLOY_DIR/deploy/.env"
+          state_file="$DEPLOY_DIR/deploy/.rehearsal-state"
+          for file in "$env_file" "$state_file"; do
+            [ -r "$file" ] || {
+              echo "::error::No readable $file on this host; see docs/operations/staging-check.md"
+              exit 1
+            }
+          done
           env_value() {
-            sed -n "s/^$1=//p" "$DEPLOY_DIR/.env" | tail -n 1 | tr -d '\r' \
+            sed -n "s/^$1=//p" "$env_file" | tail -n 1 | tr -d '\r' \
               | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
           }
           state_value() {
-            sed -n "s/^$1=//p" "$DEPLOY_DIR/.rehearsal-state" | tail -n 1
+            sed -n "s/^$1=//p" "$state_file" | tail -n 1
           }
           app_port="$(env_value APP_PORT || true)"
           export STAGING_URL="http://127.0.0.1:${app_port:-8080}"
