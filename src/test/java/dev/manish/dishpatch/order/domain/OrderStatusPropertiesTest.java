@@ -151,6 +151,6 @@ class OrderStatusPropertiesTest {
             placed.specialInstructions(),
             placed.autoAccept(),
             placed.placedAt(),
-            placed.requestedTime()));
+            placed.schedule()));
   }
 }

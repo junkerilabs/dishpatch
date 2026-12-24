@@ -15,21 +15,30 @@ import dev.manish.dishpatch.menu.infrastructure.ModifierGroupRepository;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.order.OrderMenu;
 import dev.manish.dishpatch.order.OrderStatus;
+import dev.manish.dishpatch.order.application.OrderQueries;
+import dev.manish.dishpatch.order.application.OrderViewer;
 import dev.manish.dishpatch.order.domain.NewOrder;
 import dev.manish.dishpatch.order.domain.Order;
 import dev.manish.dishpatch.order.domain.OrderCustomer;
 import dev.manish.dishpatch.order.domain.OrderStatusChange;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import jakarta.persistence.EntityManagerFactory;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +78,8 @@ class OrderRepositoriesIT {
           "locations");
 
   @Autowired private OrderRepository orders;
+  @Autowired private OrderQueries queries;
+  @Autowired private EntityManagerFactory entityManagerFactory;
   @Autowired private OrderStatusChangeRepository history;
   @Autowired private LocationRepository locations;
   @Autowired private MenuCategoryRepository categories;
@@ -115,6 +126,103 @@ class OrderRepositoriesIT {
           .update();
     }
     schemaOwner.jdbc().sql("delete from tenants where id in (:ids)").param("ids", ids).update();
+  }
+
+  @Test
+  void upcomingOrders_areTheOnesTheKitchenHasNotStarted_soonestFirst() {
+    UUID customer =
+        inOwner(() -> users.save(new User(TestData.email(), HASH, "Ana", Role.CUSTOMER)).getId());
+    Instant wanted = OrderFixtures.PLACED_AT.plusSeconds(86_400);
+    final UUID later = cash(customer, "UP-1", wanted.plusSeconds(3600), OrderStatus.PENDING);
+    final UUID sooner = cash(customer, "UP-2", wanted, OrderStatus.CONFIRMED);
+    cash(customer, "UP-3", wanted, OrderStatus.PREPARING);
+    cash(customer, "UP-4", wanted, OrderStatus.CANCELLED);
+    inOwner(() ->
+        orders.save(
+            Order.place(
+                OrderFixtures.scheduled(
+                    OrderFixtures.customerPickupPaidOnline(locationId, customer, colaId, "UP-5"),
+                    wanted,
+                    wanted))));
+    inOwner(() ->
+        orders.save(
+            Order.place(OrderFixtures.customerDelivery(locationId, customer, colaId, "UP-6"))));
+
+    assertThat(upcoming(true, Set.of(), Instant.EPOCH, new UUID(0, 0)))
+        .containsExactly(sooner, later);
+    assertThat(upcoming(false, Set.of(locationId), wanted, sooner)).containsExactly(later);
+    assertThat(upcoming(false, Set.of(UUID.randomUUID()), Instant.EPOCH, new UUID(0, 0))).isEmpty();
+    assertThat(upcoming(false, Set.of(), Instant.EPOCH, new UUID(0, 0))).isEmpty();
+  }
+
+  private List<UUID> upcoming(boolean everyLocation, Set<UUID> at, Instant after, UUID afterId) {
+    return inOwner(() ->
+        orders.findUpcoming(everyLocation, at, after, afterId, Limit.of(10)).stream()
+            .map(Order::getId)
+            .toList());
+  }
+
+  private UUID cash(UUID customer, String number, Instant wanted, OrderStatus status) {
+    return inOwner(() -> {
+      Order order =
+          Order.place(
+              OrderFixtures.scheduled(
+                  OrderFixtures.customerDelivery(locationId, customer, colaId, number),
+                  wanted,
+                  wanted.minusSeconds(1800)));
+      if (status != OrderStatus.PENDING) {
+        order.moveTo(status);
+      }
+      return orders.save(order).getId();
+    });
+  }
+
+  @Test
+  void list_readsEveryOrdersItems_withoutOneQueryPerOrder() {
+    int placed = 5;
+    inOwner(() -> {
+      for (int i = 1; i <= placed; i++) {
+        orders.save(
+            Order.place(
+                OrderFixtures.guestPickup(
+                    locationId, burgerId, colaId, cheeseId, "MS-%d".formatted(i), couponId)));
+      }
+      return null;
+    });
+    Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+    statistics.setStatisticsEnabled(true);
+    statistics.clear();
+
+    OrderQueries.OrderPage page;
+    long statements;
+    try {
+      page =
+          inOwner(() ->
+              queries.list(
+                  new OrderViewer.Staff(StaffMember.owner(UUID.randomUUID())),
+                  new OrderQueries.Filter(
+                      Optional.empty(),
+                      Set.of(OrderStatus.PENDING, OrderStatus.CONFIRMED),
+                      Optional.empty(),
+                      Optional.empty(),
+                      Optional.empty(),
+                      Optional.empty()),
+                  Optional.empty(),
+                  20));
+      statements = statistics.getPrepareStatementCount();
+    } finally {
+      statistics.setStatisticsEnabled(false);
+    }
+
+    // One query for the orders, one for their lines and one for the lines' modifiers. Reading each
+    // order and line on its own would take 16; the slack is for scheduled jobs of the same context.
+    assertThat(statements).isBetween(3L, 9L);
+    assertThat(page.orders())
+        .hasSize(placed)
+        .allSatisfy(order -> {
+          assertThat(order.lines()).hasSize(2);
+          assertThat(order.lines().getFirst().modifiers()).hasSize(1);
+        });
   }
 
   @Test

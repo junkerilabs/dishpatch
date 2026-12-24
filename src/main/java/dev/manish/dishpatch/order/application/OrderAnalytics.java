@@ -77,7 +77,9 @@ public class OrderAnalytics {
                 row.foodSales(),
                 row.cancelledOrders(),
                 row.cancelledAmount(),
-                row.refunded()));
+                row.refunded(),
+                row.cateringOrders(),
+                row.cateringSales()));
       }
     }
     days.sort(
@@ -100,6 +102,8 @@ public class OrderAnalytics {
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on the day's orders
+   * @param cateringOrders how many of {@code orders} were for catering (KAN-304)
+   * @param cateringSales how much of {@code sales} was catering
    */
   public record LocationDay(
       UUID locationId,
@@ -111,5 +115,7 @@ public class OrderAnalytics {
       BigDecimal foodSales,
       int cancelledOrders,
       BigDecimal cancelledAmount,
-      BigDecimal refunded) {}
+      BigDecimal refunded,
+      int cateringOrders,
+      BigDecimal cateringSales) {}
 }

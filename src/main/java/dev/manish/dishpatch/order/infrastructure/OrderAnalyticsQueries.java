@@ -36,7 +36,11 @@ public class OrderAnalyticsQueries {
              COALESCE(SUM(CASE WHEN counted = 1 THEN subtotal - discount END), 0) AS food_sales,
              SUM(CASE WHEN cancelled = 1 THEN 1 ELSE 0 END) AS cancelled_orders,
              COALESCE(SUM(CASE WHEN cancelled = 1 THEN total END), 0) AS cancelled_amount,
-             COALESCE(SUM(refunded_amount), 0) AS refunded
+             COALESCE(SUM(refunded_amount), 0) AS refunded,
+             SUM(CASE WHEN counted = 1 AND catering_date IS NOT NULL THEN 1 ELSE 0 END)
+                 AS catering_orders,
+             COALESCE(SUM(CASE WHEN counted = 1 AND catering_date IS NOT NULL THEN total END), 0)
+                 AS catering_sales
         FROM (SELECT CAST(o.placed_at AT TIME ZONE :zone AS DATE) AS day,
                      o.fulfillment,
                      o.currency,
@@ -44,6 +48,7 @@ public class OrderAnalyticsQueries {
                      o.subtotal,
                      o.discount,
                      o.refunded_amount,
+                     o.catering_date,
                      CASE WHEN o.status = 'CANCELLED' THEN 1 ELSE 0 END AS cancelled,
                      CASE WHEN o.status <> 'CANCELLED'
                            AND NOT (o.payment_method = 'ONLINE'
@@ -103,7 +108,9 @@ public class OrderAnalyticsQueries {
                 rs.getBigDecimal("food_sales"),
                 rs.getInt("cancelled_orders"),
                 rs.getBigDecimal("cancelled_amount"),
-                rs.getBigDecimal("refunded")))
+                rs.getBigDecimal("refunded"),
+                rs.getInt("catering_orders"),
+                rs.getBigDecimal("catering_sales")))
         .list();
   }
 
@@ -135,6 +142,8 @@ public class OrderAnalyticsQueries {
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on that day's orders
+   * @param cateringOrders how many of {@code orders} were for catering (KAN-304)
+   * @param cateringSales how much of {@code sales} was catering
    */
   public record DayRow(
       LocalDate day,
@@ -145,5 +154,7 @@ public class OrderAnalyticsQueries {
       BigDecimal foodSales,
       int cancelledOrders,
       BigDecimal cancelledAmount,
-      BigDecimal refunded) {}
+      BigDecimal refunded,
+      int cateringOrders,
+      BigDecimal cateringSales) {}
 }

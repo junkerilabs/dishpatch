@@ -41,4 +41,17 @@ class OrderEmailConfiguration {
         .execute((instance, context) ->
             mailer.send(instance.getData().orderId(), instance.getData().status()));
   }
+
+  /**
+   * Sends an email about the time of an order for later, retried with backoff.
+   *
+   * @param mailer builds and sends it
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<OrderTimeEmailTask> orderTimeEmailTask(OrderStatusMailer mailer) {
+    return Tasks.oneTime(OrderTimeEmailTask.TASK)
+        .onFailure(SideEffectRetries.<OrderTimeEmailTask>retryThenKeep())
+        .execute((instance, context) -> mailer.sendTime(instance.getData()));
+  }
 }

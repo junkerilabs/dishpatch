@@ -3,6 +3,7 @@ package dev.manish.dishpatch.order.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -26,6 +27,7 @@ import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -41,7 +43,7 @@ class OrderQueriesTest {
   private static final Filter NONE =
       new Filter(
           Optional.empty(),
-          Optional.empty(),
+          Set.of(),
           Optional.empty(),
           Optional.empty(),
           Optional.empty(),
@@ -71,7 +73,7 @@ class OrderQueriesTest {
     Filter filter =
         new Filter(
             Optional.of(location),
-            Optional.of(OrderStatus.CONFIRMED),
+            Set.of(OrderStatus.CONFIRMED, OrderStatus.PREPARING),
             Optional.of(Fulfillment.DELIVERY),
             Optional.of(from),
             Optional.of(to),
@@ -84,12 +86,13 @@ class OrderQueriesTest {
     assertThat(search.locationIds()).containsExactly(location);
     assertThat(search.customerId()).isNull();
     assertThat(search.locationId()).isEqualTo(location);
-    assertThat(search.status()).isEqualTo(OrderStatus.CONFIRMED);
+    assertThat(search.statuses())
+        .containsExactlyInAnyOrder(OrderStatus.CONFIRMED, OrderStatus.PREPARING);
     assertThat(search.fulfillment()).isEqualTo(Fulfillment.DELIVERY);
     assertThat(search.placedFrom()).isEqualTo(from);
     assertThat(search.placedTo()).isEqualTo(to);
     assertThat(search.orderNumber()).isEqualTo("MS-9");
-    assertThat(search.afterPlacedAt()).isEqualTo(after.placedAt());
+    assertThat(search.afterPlacedAt()).isEqualTo(after.at());
     assertThat(search.afterId()).isEqualTo(after.id());
   }
 
@@ -114,7 +117,7 @@ class OrderQueriesTest {
     Filter elsewhere =
         new Filter(
             Optional.of(UUID.randomUUID()),
-            Optional.empty(),
+            Set.of(),
             Optional.empty(),
             Optional.empty(),
             Optional.empty(),
@@ -190,6 +193,35 @@ class OrderQueriesTest {
     when(orders.findById(guest.getId())).thenReturn(Optional.of(guest));
 
     assertNotFound(new OrderViewer.Customer(customer), guest.getId());
+  }
+
+  @Test
+  void lists_showEachOrdersItemsAndNotes() {
+    Order guest =
+        saved(
+            Order.place(
+                OrderFixtures.scheduled(
+                    OrderFixtures.guestPickup(
+                        location, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "MS-4"),
+                    OrderFixtures.PLACED_AT.plus(Duration.ofDays(2)),
+                    OrderFixtures.PLACED_AT.plus(Duration.ofDays(1)))));
+    when(orders.findUpcoming(anyBoolean(), any(), any(), any(), any())).thenReturn(List.of(guest));
+    when(orders.search(any(), any())).thenReturn(List.of(guest));
+    StaffMember staff = StaffMember.at(UUID.randomUUID(), Set.of(location));
+
+    assertThat(queries.upcoming(staff, Optional.empty(), Optional.empty(), 20).orders())
+        .extracting(OrderQueries.Summary::guestName)
+        .containsExactly(Optional.of("Ana"));
+    assertThat(queries.list(new OrderViewer.Staff(staff), NONE, Optional.empty(), 20).orders())
+        .singleElement()
+        .satisfies(row -> {
+          assertThat(row.lines()).isEqualTo(OrderViews.view(guest).lines()).hasSize(2);
+          assertThat(row.lines().getFirst().specialInstructions()).isEqualTo("<no onions>");
+          assertThat(row.lines().getFirst().modifiers())
+              .extracting(OrderView.Modifier::choiceName)
+              .containsExactly("Cheese");
+          assertThat(row.specialInstructions()).isEqualTo("Ring the bell");
+        });
   }
 
   private void assertNotFound(OrderViewer viewer, UUID orderId) {

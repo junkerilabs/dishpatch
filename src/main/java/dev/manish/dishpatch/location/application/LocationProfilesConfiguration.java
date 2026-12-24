@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.infrastructure.CateringSettingsRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,11 +26,17 @@ class LocationProfilesConfiguration {
    * @param locations the cached public location data
    * @param zones the delivery-zone checks
    * @param locationRows the locations themselves
+   * @param catering when and what the locations cater
+   * @param cateringSettings the locations' catering settings
    * @return the read API
    */
   @Bean
   LocationOrderingService locationOrdering(
-      PublicLocationCache locations, DeliveryZones zones, LocationRepository locationRows) {
-    return new LocationOrderingService(locations, zones, locationRows);
+      PublicLocationCache locations,
+      DeliveryZones zones,
+      LocationRepository locationRows,
+      CateringSchedule catering,
+      CateringSettingsRepository cateringSettings) {
+    return new LocationOrderingService(locations, zones, locationRows, catering, cateringSettings);
   }
 }
