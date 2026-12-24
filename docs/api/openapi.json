@@ -19693,7 +19693,7 @@
           },
           "actorType" : {
             "type" : "string",
-            "enum" : [ "USER", "OPERATOR", "SYSTEM" ]
+            "enum" : [ "USER", "OPERATOR" ]
           },
           "clientIp" : {
             "type" : "string"
