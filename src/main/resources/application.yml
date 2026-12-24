@@ -359,6 +359,12 @@ dishpatch:
         path: /api/v1/locations/*/catering-inquiries
         capacity: ${RATE_LIMIT_CATERING_INQUIRY:5}
         period: 1m
+      # Writing to a location (KAN-314). Each message sends two emails.
+      - name: contact-message
+        method: POST
+        path: /api/v1/locations/*/contact-messages
+        capacity: ${RATE_LIMIT_CONTACT_MESSAGE:5}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
@@ -458,6 +464,10 @@ dishpatch:
     batch-size: 100
     interval: 1h
     enabled: true
+
+  contact-messages:
+    # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
+    retention: ${CONTACT_MESSAGE_RETENTION:90d}
 
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.

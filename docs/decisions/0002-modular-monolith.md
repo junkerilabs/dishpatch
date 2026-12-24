@@ -36,7 +36,7 @@ of these modules, and nothing else:
 | `delivery` | DoorDash Drive quotes, dispatch and status |
 | `review` | review sync and replies |
 | `reservation` | bookings by party size, reservation hours, guest limit and blocked times |
-| `inquiry` | requests to cater an event, which staff follow up |
+| `inquiry` | requests to cater an event, which staff follow up, and messages from the contact page |
 | `notification` | email and live events (SSE) |
 | `shared` | money, time, errors, tenancy, outbox, security, observability building blocks |
 

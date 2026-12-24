@@ -132,6 +132,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/reservations?date=2099-01-01"),
         new CrossTenantCase(
+            "contact messages of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/contact-messages"),
+        new CrossTenantCase(
             "catering inquiries of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/catering-inquiries"),
@@ -189,6 +193,14 @@ class CrossTenantIT {
             {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
              "minOrderAmount": "15.00"}
             """),
+        new CrossTenantWrite(
+            "write to a location",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/contact-messages",
+            """
+            {"name": "Ana", "email": "%s", "subject": "QUESTION", "message": "Is there parking?"}
+            """
+                .formatted(TestData.email())),
         new CrossTenantWrite(
             "send a catering inquiry",
             HttpMethod.POST,

@@ -1,0 +1,12 @@
+[(${name})] wrote to [(${locationName})].
+
+[(${subject})]
+
+[(${message})]
+
+Email: [(${email})]
+[# th:if="${phone}"]Phone: [(${phone})]
+[/]
+Reply to this email to answer them.
+
+[(${brandName})]

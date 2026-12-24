@@ -283,6 +283,14 @@ class AuthorizationMatrixIT {
       """
           .formatted(TestData.email());
 
+  /** A message to a location that passes validation. */
+  private static final String CONTACT_MESSAGE =
+      json(
+          "name", "Ana",
+          "email", TestData.email(),
+          "subject", "QUESTION",
+          "message", "Do you have parking?");
+
   /** A catering inquiry that passes validation. */
   private static final String CATERING_INQUIRY =
       """
@@ -752,6 +760,13 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/reservations/{reservationId}/status",
               STAFF_AND_ABOVE,
               json("status", "SEATED")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/contact-messages",
+              PUBLIC,
+              CONTACT_MESSAGE),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/locations/{locationId}/contact-messages", STAFF_AND_ABOVE),
           new Endpoint(
               HttpMethod.POST,
               "/api/v1/locations/{locationId}/catering-inquiries",
