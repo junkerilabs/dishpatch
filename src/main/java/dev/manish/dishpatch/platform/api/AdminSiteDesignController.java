@@ -2,8 +2,14 @@ package dev.manish.dishpatch.platform.api;
 
 import dev.manish.dishpatch.platform.application.SiteDesigns;
 import dev.manish.dishpatch.platform.application.SiteDesigns.DesignView;
+import dev.manish.dishpatch.platform.application.SitePictures;
 import dev.manish.dishpatch.platform.application.SitePreviews;
 import dev.manish.dishpatch.platform.domain.SiteContent;
+import dev.manish.dishpatch.shared.media.AttachUploadResponses;
+import dev.manish.dishpatch.shared.media.ImageRequest;
+import dev.manish.dishpatch.shared.media.ImageUploadRequest;
+import dev.manish.dishpatch.shared.media.SignUploadResponses;
+import dev.manish.dishpatch.shared.media.UploadTicket;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,16 +46,20 @@ public class AdminSiteDesignController {
 
   private final SiteDesigns designs;
   private final SitePreviews previews;
+  private final SitePictures pictures;
 
   /**
    * Creates the controller.
    *
    * @param designs the design
    * @param previews makes preview links
+   * @param pictures signs and checks picture uploads
    */
-  public AdminSiteDesignController(SiteDesigns designs, SitePreviews previews) {
+  public AdminSiteDesignController(
+      SiteDesigns designs, SitePreviews previews, SitePictures pictures) {
     this.designs = designs;
     this.previews = previews;
+    this.pictures = pictures;
   }
 
   /**
@@ -122,6 +132,38 @@ public class AdminSiteDesignController {
       summary = "Make a private link to the draft that stops working after an hour")
   public SitePreviewLinkResponse createSitePreviewLink() {
     return SitePreviewLinkResponse.of(previews.create(Optional.empty()));
+  }
+
+  /**
+   * Signs one picture upload for the home page.
+   *
+   * @param file the file's type and size
+   * @return where to send the file
+   */
+  @PostMapping("/image-uploads")
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(operationId = "signSitePictureUpload", summary = "Sign a home page picture upload")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @SignUploadResponses
+  public UploadTicket signSitePictureUpload(@Valid @RequestBody ImageUploadRequest file) {
+    return pictures.ticket(file);
+  }
+
+  /**
+   * Checks an uploaded picture, before it goes into the draft.
+   *
+   * @param request the upload's id
+   * @return the address to put in the draft
+   */
+  @PostMapping("/images")
+  @PreAuthorize("hasRole('OWNER')")
+  @Operation(
+      operationId = "checkSitePicture",
+      summary = "Check an uploaded home page picture and get its address for the draft")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @AttachUploadResponses
+  public SitePictureResponse checkSitePicture(@Valid @RequestBody ImageRequest request) {
+    return new SitePictureResponse(pictures.confirm(request.publicId()));
   }
 
   private static UUID accountId(Jwt accessToken) {

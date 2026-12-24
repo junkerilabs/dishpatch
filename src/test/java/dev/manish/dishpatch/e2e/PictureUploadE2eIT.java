@@ -12,6 +12,7 @@ import dev.manish.dishpatch.support.FakeImageStore;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestLocations;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -116,6 +117,31 @@ class PictureUploadE2eIT extends ApiE2eTest {
 
     assertThat(logoSeenBy(tenant)).isEqualTo(FakeImageStore.urlOf(operatorsLogo));
     awaitDeleted(ownersLogo);
+  }
+
+  @Test
+  void sitePicture_goesIntoTheDraftByItsAddress_andOnlyOnItsOwnSite() {
+    Tenant tenant = newTenant();
+    ApiSession owner = signIn(tenant, Role.OWNER);
+    String design = "/api/v1/admin/site-design";
+    String picture = upload(owner, design, "image");
+    assertThat(picture).startsWith("dishpatch/%s/site-design/".formatted(tenant.getId()));
+    Map<String, String> uploaded = Map.of("publicId", picture);
+
+    String url =
+        json(owner.post("%s/images".formatted(design), uploaded)).get("imageUrl").asString();
+
+    assertThat(url).isEqualTo(FakeImageStore.urlOf(picture));
+    json(
+        owner.send(
+            HttpMethod.PUT,
+            "%s/draft".formatted(design),
+            Map.of("top", Map.of("imageUrls", List.of(url))),
+            headers -> headers.setIfMatch("\"0\"")));
+    expectCode(
+        signIn(newTenant(), Role.OWNER).post("%s/images".formatted(design), uploaded),
+        422,
+        "IMAGE_NOT_FOUND");
   }
 
   @Test

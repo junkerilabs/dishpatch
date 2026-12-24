@@ -496,6 +496,10 @@ class AuthorizationMatrixIT {
                "sections": [{"type": "STORY", "enabled": true, "text": "Since 1998"}]}
               """),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/site-design/publish", OWNERS),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/site-design/image-uploads", OWNERS, PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/site-design/images", OWNERS, UPLOADED_PICTURE),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/site-design/preview-links", MANAGERS),
           new Endpoint(
               HttpMethod.PUT,
