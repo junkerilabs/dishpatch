@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
@@ -14,6 +15,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -97,7 +99,18 @@ class StaffReservationE2eIT extends ApiE2eTest {
         Mailbox.text(mailbox().await("Your reservation at Downtown has changed", email));
     assertThat(changed).contains("5 guests").contains("7:00 PM");
     String link = "/api/v1/reservations/links/%s".formatted(Mailbox.find(TOKEN_PARAM, changed));
-    browser(tenant).get(link).expectStatus().isOk();
+    status(staff, path, version(staff, path), "NO_SHOW", false).expectStatus().isOk();
+    // The guest is not shown what staff marked, but can no longer cancel online.
+    browser(tenant)
+        .get(link)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("BOOKED")
+        .jsonPath("$.cancellable")
+        .isEqualTo(false);
+    status(staff, path, version(staff, path), "BOOKED", false).expectStatus().isOk();
 
     status(staff, path, version(staff, path), "CANCELLED", false)
         .expectStatus()
@@ -114,7 +127,12 @@ class StaffReservationE2eIT extends ApiE2eTest {
         .jsonPath("$.code")
         .isEqualTo("RESERVATION_STATUS_NOT_ALLOWED");
     assertThat(audited(tenant))
-        .containsExactly("RESERVATION_ADDED", "RESERVATION_CHANGED", "RESERVATION_CANCELLED");
+        .containsExactly(
+            "RESERVATION_ADDED",
+            "RESERVATION_CHANGED",
+            "RESERVATION_NO_SHOW",
+            "RESERVATION_BOOKED",
+            "RESERVATION_CANCELLED");
   }
 
   @Test
@@ -164,15 +182,17 @@ class StaffReservationE2eIT extends ApiE2eTest {
     UUID quiet = locationTaking(tenant, 10, false);
     String inbox = contactEmail(loud);
     final String quietInbox = contactEmail(quiet);
+    List<String> bookings = new ArrayList<>();
 
     for (UUID location : List.of(quiet, loud)) {
       ApiSession guest = browser(tenant);
-      String token =
-          body(book(guest, location, freeTimes(tenant, location, 2).getFirst())
+      JsonNode booked =
+          body(
+              book(guest, location, freeTimes(tenant, location, 2).getFirst())
                   .expectStatus()
-                  .isCreated())
-              .get("linkToken")
-              .asString();
+                  .isCreated());
+      bookings.add(booked.get("reservation").get("id").asString());
+      String token = booked.get("linkToken").asString();
       guest
           .post("/api/v1/reservations/links/%s/cancellation".formatted(token), Map.of())
           .expectStatus()
@@ -182,6 +202,8 @@ class StaffReservationE2eIT extends ApiE2eTest {
     assertThat(Mailbox.text(mailbox().await("Reservation cancelled at Downtown", inbox)))
         .contains("Ana cancelled their reservation")
         .contains("Phone: +12175550199");
+    // Only once every email that is due has gone does silence mean that none was sent.
+    await().until(() -> bookings.stream().allMatch(id -> dueEmails(id) == 0));
     assertThat(smtp.getReceivedMessages())
         .noneMatch(message -> quietInbox.equals(Mailbox.to(message)));
   }
@@ -290,6 +312,20 @@ class StaffReservationE2eIT extends ApiE2eTest {
         .query(OffsetDateTime.class)
         .single()
         .toInstant();
+  }
+
+  private long dueEmails(String reservationId) {
+    return jdbc()
+        .sql(
+            """
+            select count(*) from scheduled_tasks
+            where task_name = 'notification-reservation-email'
+                and task_instance like :id || '-%'
+                and task_instance not like '%-REMINDER-%'
+            """)
+        .param("id", reservationId)
+        .query(Long.class)
+        .single();
   }
 
   private List<String> audited(Tenant tenant) {
