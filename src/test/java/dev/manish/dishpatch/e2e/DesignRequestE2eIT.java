@@ -148,7 +148,7 @@ class DesignRequestE2eIT extends ApiE2eTest {
   void aNoteAndTheNumberOfOpenRequests_areLimited() {
     Tenant tenant = newTenant();
     ApiSession owner = owner(tenant);
-    owner.post(OWNER_PATH, Map.of("note", " ")).expectStatus().isBadRequest();
+    owner.post(OWNER_PATH, Map.of("note", " \u2003")).expectStatus().isBadRequest();
     owner
         .post(OWNER_PATH, Map.of("note", "x".repeat(DesignRequest.MAX_NOTE_LENGTH + 1)))
         .expectStatus()

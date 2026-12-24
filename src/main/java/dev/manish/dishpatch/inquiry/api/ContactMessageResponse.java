@@ -37,4 +37,10 @@ record ContactMessageResponse(
         sender.email(),
         sender.phone());
   }
+
+  /** Leaves the contact details and the message out, which are personal data. */
+  @Override
+  public String toString() {
+    return "ContactMessageResponse[id=%s, subject=%s]".formatted(id, subject);
+  }
 }

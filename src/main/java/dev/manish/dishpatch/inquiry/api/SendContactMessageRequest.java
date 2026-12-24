@@ -26,6 +26,12 @@ record SendContactMessageRequest(
     @NotNull ContactSubject subject,
     @NotBlank @Size(max = 2000) @Pattern(regexp = PlainText.LINES) String message) {
 
+  /** Trims first, so that a name or message of nothing but spaces of any kind is refused. */
+  SendContactMessageRequest {
+    name = name == null ? null : name.strip();
+    message = message == null ? null : message.strip();
+  }
+
   Sender sender() {
     return new Sender(name, email, phone);
   }

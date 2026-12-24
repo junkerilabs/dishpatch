@@ -90,5 +90,11 @@ public class DesignRequestController {
    */
   record NewDesignRequest(
       @Schema(example = "Please put our new logo at the top of the home page.")
-          @NotBlank @Size(max = DesignRequest.MAX_NOTE_LENGTH) String note) {}
+          @NotBlank @Size(max = DesignRequest.MAX_NOTE_LENGTH) String note) {
+
+    /** Trims first, so that a note of nothing but spaces of any kind is refused as blank. */
+    NewDesignRequest {
+      note = note == null ? null : note.strip();
+    }
+  }
 }

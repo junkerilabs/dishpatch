@@ -93,7 +93,7 @@ class ContactMessageE2eIT extends ApiE2eTest {
 
     // 5: another restaurant's guests cannot reach this location. 6 uses the limit up.
     browser(newTenant()).post(path(location), message(email)).expectStatus().isNotFound();
-    refused(guest, location, "message", " ", email);
+    refused(guest, location, "message", " \u2003", email);
     guest
         .post(path(location), message(email))
         .expectStatus()
