@@ -22,7 +22,7 @@ class ReservationSettingsRequestTest {
   @Test
   void validate_completeSettings_passes_andKeepsEveryValue() {
     ReservationSettingsRequest request =
-        new ReservationSettingsRequest(true, HOURS, 30, 90, 2, 8, 40, 60, 14);
+        new ReservationSettingsRequest(true, HOURS, 30, 90, 2, 8, 40, 60, 14, null);
 
     assertThat(VALIDATOR.validate(request)).isEmpty();
     assertThat(request.rules()).isEqualTo(new BookingRules(true, 30, 90, 2, 8, 40, 60, 14));
@@ -37,15 +37,20 @@ class ReservationSettingsRequestTest {
   void validate_valuesThatDoNotFitTogether_areRefused(
       int slot, int min, int max, int limit, String rule) {
     assertThat(
-            refused(new ReservationSettingsRequest(true, HOURS, slot, 90, min, max, limit, 0, 1)))
+            refused(
+                new ReservationSettingsRequest(true, HOURS, slot, 90, min, max, limit, 0, 1, null)))
         .containsExactly(rule);
   }
 
   @Test
   void validate_turningOnWithoutHours_isRefused_butStayingOffIsFine() {
-    assertThat(refused(new ReservationSettingsRequest(true, List.of(), 30, 90, 1, 8, 40, 60, 14)))
+    assertThat(
+            refused(
+                new ReservationSettingsRequest(true, List.of(), 30, 90, 1, 8, 40, 60, 14, null)))
         .containsExactly("readyWhenEnabled");
-    assertThat(refused(new ReservationSettingsRequest(false, List.of(), 30, 90, 1, 8, 0, 60, 14)))
+    assertThat(
+            refused(
+                new ReservationSettingsRequest(false, List.of(), 30, 90, 1, 8, 0, 60, 14, null)))
         .isEmpty();
   }
 
@@ -54,7 +59,7 @@ class ReservationSettingsRequestTest {
     assertThat(
             refused(
                 new ReservationSettingsRequest(
-                    null, null, null, null, null, null, null, null, null)))
+                    null, null, null, null, null, null, null, null, null, null)))
         .containsExactlyInAnyOrder(
             "enabled",
             "hours",

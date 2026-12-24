@@ -27,6 +27,7 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -52,6 +53,7 @@ public class Checkout {
   private final CheckoutPricing pricing;
   private final CouponUsage couponUsage;
   private final LoyaltyOrders loyalty;
+  private final CateringDays cateringDays;
   private final OrderNumbers numbers;
   private final OrderPlacement placement;
   private final OrderStatuses statuses;
@@ -66,6 +68,7 @@ public class Checkout {
    * @param pricing checks the cart and prices the order, as a quote does
    * @param couponUsage reserves the coupon's use
    * @param loyalty spends the customer's points or reward and records what the order will earn
+   * @param cateringDays keeps a location to its number of catering orders a day
    * @param numbers hands out order numbers
    * @param placement writes the order and publishes it
    * @param statuses accepts an order that needs no online payment, when its location does so itself
@@ -78,6 +81,7 @@ public class Checkout {
       CheckoutPricing pricing,
       CouponUsage couponUsage,
       LoyaltyOrders loyalty,
+      CateringDays cateringDays,
       OrderNumbers numbers,
       OrderPlacement placement,
       OrderStatuses statuses,
@@ -88,6 +92,7 @@ public class Checkout {
     this.pricing = pricing;
     this.couponUsage = couponUsage;
     this.loyalty = loyalty;
+    this.cateringDays = cateringDays;
     this.numbers = numbers;
     this.placement = placement;
     this.statuses = statuses;
@@ -127,6 +132,8 @@ public class Checkout {
     Charges charges = priced.charges();
     OrderFees orderFees = priced.fees();
     Optional<CouponQuote> coupon = priced.coupon();
+    Optional<LocalDate> cateringDate = Optional.ofNullable(priced.cart().cateringDate());
+    cateringDate.ifPresent(date -> cateringDays.requirePlace(locationId, date));
     Instant now = clock.instant();
     String orderNumber =
         numbers.next(
@@ -153,7 +160,9 @@ public class Checkout {
                 request.specialInstructions(),
                 charges.autoAcceptsOrders(),
                 now,
-                Optional.ofNullable(cart.requestedTime())));
+                Optional.ofNullable(cart.requestedTime())
+                    .map(time ->
+                        new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate))));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
     coupon.ifPresent(quote ->

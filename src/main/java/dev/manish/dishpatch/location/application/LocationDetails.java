@@ -18,6 +18,8 @@ import dev.manish.dishpatch.location.domain.PostalAddress;
  * @param acceptingOrders false to pause online ordering
  * @param autoAcceptOrders whether new orders are accepted without staff, or null to keep the
  *     current choice
+ * @param cateringInquiries whether customers may send catering inquiries, or null to keep the
+ *     current choice
  * @param termsOfService the terms in plain text, or null
  * @param privacyPolicy the privacy policy in plain text, or null
  */
@@ -32,5 +34,6 @@ public record LocationDetails(
     LocationSettings settings,
     boolean acceptingOrders,
     Boolean autoAcceptOrders,
+    Boolean cateringInquiries,
     String termsOfService,
     String privacyPolicy) {}

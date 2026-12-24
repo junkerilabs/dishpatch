@@ -5,6 +5,7 @@ import dev.manish.dishpatch.cart.CartChecks;
 import dev.manish.dishpatch.cart.CartErrorCode;
 import dev.manish.dishpatch.cart.CheckedCart;
 import dev.manish.dishpatch.location.LocationOrdering;
+import dev.manish.dishpatch.location.LocationOrdering.CateringCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryCheck;
 import dev.manish.dishpatch.location.LocationOrdering.DeliveryRefusal;
 import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
@@ -28,6 +29,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -36,8 +38,9 @@ import org.springframework.stereotype.Service;
  * Checks a cart rule by rule and refuses it at the first rule it breaks, cheapest first: the
  * location takes orders now, or for the time asked for, it offers the fulfillment (and delivers to
  * the place), every item and choice is on its menu and available, each group's limits are met, and
- * the subtotal reaches the minimum. The menu comes from the storefront's cached copy, so the number
- * of statements does not grow with the cart.
+ * the subtotal reaches the minimum. A catering order is held to the location's catering menu, hours
+ * and limits instead (KAN-304). The menu comes from the storefront's cached copy, so the number of
+ * statements does not grow with the cart.
  */
 @Service
 class CartValidator implements CartChecks {
@@ -67,13 +70,23 @@ class CartValidator implements CartChecks {
       throw new DomainException(CartErrorCode.CART_EMPTY, "Add an item to the cart");
     }
     UUID locationId = cart.locationId();
-    if (cart.requestedTime() == null) {
+    CateringCheck catering = null;
+    Instant kitchenAt = null;
+    if (cart.catering()) {
+      catering = catering(locationId, cart.requestedTime());
+      kitchenAt = cart.requestedTime().minus(catering.time().preparation());
+    } else if (cart.requestedTime() == null) {
       requireTakingOrders(locationId);
     } else {
-      requireTimeOffered(cart);
+      kitchenAt = checkTime(locationId, cart.fulfillment(), cart.requestedTime());
     }
     Terms terms = terms(cart);
-    Map<UUID, Item> items = menu.items(locationId);
+    if (catering != null) {
+      // Catering has its own smallest order in place of the pickup or delivery one.
+      terms = new Terms(catering.minOrderAmount(), terms.deliveryFee(), terms.zoneId());
+    }
+    Map<UUID, Item> items =
+        cart.catering() ? menu.cateringItems(locationId) : menu.items(locationId);
     Currency currency = terms.minimum().currency();
     List<CheckedCart.Line> lines = new ArrayList<>();
     Money subtotal = Money.zero(currency);
@@ -81,6 +94,9 @@ class CartValidator implements CartChecks {
       CheckedCart.Line checked = line(line, items, currency);
       lines.add(checked);
       subtotal = subtotal.plus(checked.priceLine().lineTotal());
+    }
+    if (catering != null) {
+      requireCateringLimits(cart, items, subtotal, catering.maxOrderAmount());
     }
     if (terms.minimum().isGreaterThan(subtotal)) {
       DomainException below =
@@ -91,7 +107,50 @@ class CartValidator implements CartChecks {
       throw below;
     }
     return new CheckedCart(
-        locationId, cart.fulfillment(), lines, subtotal, terms.deliveryFee(), terms.zoneId());
+        locationId,
+        cart.fulfillment(),
+        lines,
+        subtotal,
+        terms.deliveryFee(),
+        terms.zoneId(),
+        kitchenAt,
+        catering == null ? null : catering.date());
+  }
+
+  /** Refuses too few or too many of an item, across the lines it is on, or too large an order. */
+  private static void requireCateringLimits(
+      Cart cart, Map<UUID, Item> items, Money subtotal, Money maximum) {
+    Map<UUID, Integer> quantities = new LinkedHashMap<>();
+    for (Cart.Line line : cart.lines()) {
+      quantities.merge(line.itemId(), line.quantity(), Integer::sum);
+    }
+    quantities.forEach((itemId, quantity) -> {
+      Item item = Objects.requireNonNull(items.get(itemId), "a checked line's item");
+      boolean tooFew = item.minQuantity() != null && quantity < item.minQuantity();
+      if (tooFew || (item.maxQuantity() != null && quantity > item.maxQuantity())) {
+        Map<String, Object> where = new LinkedHashMap<>();
+        where.put(ITEM_ID, itemId);
+        if (item.minQuantity() != null) {
+          where.put("minQuantity", item.minQuantity());
+        }
+        if (item.maxQuantity() != null) {
+          where.put("maxQuantity", item.maxQuantity());
+        }
+        throw refused(
+            CartErrorCode.CATERING_QUANTITY_INVALID,
+            tooFew
+                ? "Order at least %d of %s".formatted(item.minQuantity(), item.name())
+                : "Order at most %d of %s".formatted(item.maxQuantity(), item.name()),
+            where);
+      }
+    });
+    if (maximum != null && subtotal.isGreaterThan(maximum)) {
+      String amount = maximum.amount().toPlainString();
+      throw refused(
+          CartErrorCode.ABOVE_MAXIMUM_ORDER,
+          "The largest catering order is %s".formatted(amount),
+          Map.of("maxOrderAmount", amount));
+    }
   }
 
   /** Refuses an order for as soon as possible while the location takes none. */
@@ -110,20 +169,44 @@ class CartValidator implements CartChecks {
     }
   }
 
-  /** Refuses a later time the location does not offer (KAN-298); it may be closed now. */
-  private void requireTimeOffered(Cart cart) {
-    Instant requested = cart.requestedTime();
+  /** The location may be closed now; what counts is the time asked for. */
+  @Override
+  public Instant checkTime(UUID locationId, Fulfillment fulfillment, Instant requested) {
     ScheduleCheck check =
-        locations.checkSchedule(cart.locationId(), cart.fulfillment(), requested, clock.instant());
+        locations.checkSchedule(locationId, fulfillment, requested, clock.instant());
+    requireOffered(
+        check,
+        CartErrorCode.SCHEDULED_ORDERS_NOT_OFFERED,
+        "The location takes orders for as soon as possible only");
+    return requested.minus(check.preparation());
+  }
+
+  @Override
+  public CateringTime checkCateringTime(UUID locationId, Instant requested) {
+    CateringCheck check = catering(locationId, requested);
+    return new CateringTime(requested.minus(check.time().preparation()), check.date());
+  }
+
+  /** The location's catering terms for a time, or the refusal when it does not cater then. */
+  private CateringCheck catering(UUID locationId, Instant requested) {
+    if (requested == null) {
+      throw new DomainException(
+          CartErrorCode.CATERING_TIME_MISSING, "Say when you want the catering order");
+    }
+    CateringCheck check = locations.checkCatering(locationId, requested, clock.instant());
+    requireOffered(
+        check.time(), CartErrorCode.CATERING_NOT_OFFERED, "The location takes no catering orders");
+    return check;
+  }
+
+  /** Refuses a time the location does not offer, naming the first one it does. */
+  private static void requireOffered(ScheduleCheck check, CartErrorCode off, String offDetail) {
     if (check.refusal() == null) {
       return;
     }
     DomainException refusal =
         switch (check.refusal()) {
-          case SCHEDULING_OFF ->
-              new DomainException(
-                  CartErrorCode.SCHEDULED_ORDERS_NOT_OFFERED,
-                  "The location takes orders for as soon as possible only");
+          case SCHEDULING_OFF -> new DomainException(off, offDetail);
           case ORDERING_PAUSED -> closed();
           case TOO_SOON ->
               new DomainException(
@@ -132,7 +215,7 @@ class CartValidator implements CartChecks {
           case TOO_FAR_AHEAD ->
               new DomainException(
                   CartErrorCode.REQUESTED_TIME_TOO_FAR_AHEAD,
-                  "Orders can be scheduled up to %s".formatted(check.lastDate()));
+                  "Orders can be placed for dates up to %s".formatted(check.lastDate()));
           case NOT_AVAILABLE ->
               new DomainException(
                   CartErrorCode.REQUESTED_TIME_NOT_AVAILABLE,

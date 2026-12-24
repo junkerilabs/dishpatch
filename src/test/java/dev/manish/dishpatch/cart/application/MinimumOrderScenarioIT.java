@@ -111,7 +111,8 @@ class MinimumOrderScenarioIT {
                     null, CartFixtures.INSIDE.latitude(), CartFixtures.INSIDE.longitude())
                 : null,
             List.of(new Cart.Line(ids[1], 1, List.of(), "")),
-            null);
+            null,
+            false);
 
     if ("ACCEPTED".equals(columns.get(row, "outcome"))) {
       assertThat(inOwner(() -> carts.check(cart)).subtotal().amount())

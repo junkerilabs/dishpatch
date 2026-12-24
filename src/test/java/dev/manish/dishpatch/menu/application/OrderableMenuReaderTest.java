@@ -72,6 +72,8 @@ class OrderableMenuReaderTest {
         null,
         available,
         available ? null : Instant.parse("2027-03-15T12:00:00Z"),
-        groupIds);
+        groupIds,
+        null,
+        null);
   }
 }

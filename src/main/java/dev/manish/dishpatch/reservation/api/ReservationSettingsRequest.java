@@ -22,6 +22,8 @@ import java.util.List;
  * @param guestLimit the most guests booked at the same time
  * @param minNoticeMinutes how long before its time a booking must be made
  * @param maxDaysAhead how many days ahead guests may book
+ * @param bookingEmails whether the location is emailed when a guest books or cancels online; true
+ *     when left out
  */
 record ReservationSettingsRequest(
     @NotNull Boolean enabled,
@@ -32,7 +34,9 @@ record ReservationSettingsRequest(
     @NotNull @Min(1) @Max(100) Integer maxPartySize,
     @NotNull @Min(0) @Max(5000) Integer guestLimit,
     @NotNull @Min(0) @Max(20160) Integer minNoticeMinutes,
-    @NotNull @Min(0) @Max(365) Integer maxDaysAhead) {
+    @NotNull @Min(0) @Max(365) Integer maxDaysAhead,
+    @Schema(description = "Email the location when a guest books or cancels online; on by default")
+        Boolean bookingEmails) {
 
   /** Times fall on a quarter, half or whole hour. */
   @JsonIgnore
@@ -60,6 +64,10 @@ record ReservationSettingsRequest(
     }
     return !hours.isEmpty()
         && (guestLimit == null || maxPartySize == null || guestLimit >= maxPartySize);
+  }
+
+  boolean sendsBookingEmails() {
+    return bookingEmails == null || bookingEmails;
   }
 
   BookingRules rules() {
