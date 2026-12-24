@@ -93,6 +93,7 @@ class HttpEdgeE2eIT extends ApiE2eTest {
             cookie ->
                 assertThat(cookie)
                     .startsWith("XSRF-TOKEN=")
+                    .contains("Secure")
                     .contains("SameSite=Strict")
                     .doesNotContain("HttpOnly"));
   }

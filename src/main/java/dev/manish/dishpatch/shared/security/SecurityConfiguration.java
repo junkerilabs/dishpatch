@@ -63,8 +63,8 @@ import tools.jackson.databind.json.JsonMapper;
  * readable {@code XSRF-TOKEN} cookie and comes back in the {@code X-XSRF-TOKEN} header. Spring's
  * resource-server support skips the check for requests that carry a bearer token, because a browser
  * never adds one by itself. Every other unsafe request needs the token, sign-up and sign-in
- * included, so another site cannot sign a browser in to an account it chose. The cookie is
- * SameSite=Strict, like the refresh cookie it travels with.
+ * included, so another site cannot sign a browser in to an account it chose. The cookie is Secure
+ * and SameSite=Strict, like the refresh cookie it travels with.
  *
  * <p>Every response carries the security headers: HSTS on HTTPS requests, no content sniffing, no
  * framing, no referrer, a same-origin Cross-Origin-Resource-Policy, so another site cannot embed a
@@ -564,9 +564,23 @@ public class SecurityConfiguration {
   // Stripe's webhooks are proved by Stripe's signature over the raw body, not by a session.
   @SuppressWarnings("java:S4502")
   private static void csrfExceptStripeWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
+    csrf.spa()
+        .csrfTokenRepository(readableCsrfCookie())
+        .ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
+  }
+
+  /**
+   * The XSRF-TOKEN cookie: Secure and SameSite=Strict like the refresh cookie, but readable by page
+   * scripts, which copy it into the X-XSRF-TOKEN header.
+   */
+  // Accepted risk (KAN-198): the single-page-app CSRF pattern needs scripts to read this cookie,
+  // as Spring Security's and OWASP's guidance describe. The token is no credential: it only shows
+  // the request came from a page on the API's own site. The refresh token stays HttpOnly.
+  @SuppressWarnings("java:S3330")
+  private static CookieCsrfTokenRepository readableCsrfCookie() {
     CookieCsrfTokenRepository cookies = CookieCsrfTokenRepository.withHttpOnlyFalse();
-    cookies.setCookieCustomizer(cookie -> cookie.sameSite("Strict"));
-    csrf.spa().csrfTokenRepository(cookies).ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
+    cookies.setCookieCustomizer(cookie -> cookie.secure(true).sameSite("Strict"));
+    return cookies;
   }
 
   /**
