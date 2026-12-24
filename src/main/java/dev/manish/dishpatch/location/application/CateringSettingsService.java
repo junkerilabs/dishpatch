@@ -91,7 +91,8 @@ public class CateringSettingsService {
    * @param hours when it hands catering orders over
    * @return the settings with their new version
    * @throws DomainException as {@link #read(StaffMember, UUID)} does, or with {@link
-   *     PlatformErrorCode#PRECONDITION_FAILED} when the settings changed since the caller read them
+   *     PlatformErrorCode#PRECONDITION_FAILED} when the settings changed since the caller read
+   *     them, or {@link PlatformErrorCode#STALE_VERSION} when another request saves them right now
    */
   @Transactional
   public Versioned change(

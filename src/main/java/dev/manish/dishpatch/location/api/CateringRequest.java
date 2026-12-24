@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 /**
@@ -72,8 +73,8 @@ record CateringRequest(
         minNoticeDays,
         daysAhead,
         preparationMinutes,
-        minOrderAmount.setScale(2),
-        maxOrderAmount == null ? null : maxOrderAmount.setScale(2),
+        minOrderAmount.setScale(2, RoundingMode.UNNECESSARY),
+        maxOrderAmount == null ? null : maxOrderAmount.setScale(2, RoundingMode.UNNECESSARY),
         maxOrdersPerDay);
   }
 }
