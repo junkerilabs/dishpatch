@@ -1,13 +1,17 @@
 package dev.manish.dishpatch.identity.infrastructure;
 
 import dev.manish.dishpatch.identity.domain.Operator;
+import dev.manish.dishpatch.identity.domain.OperatorProfile;
 import dev.manish.dishpatch.identity.domain.OperatorRole;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -89,4 +93,35 @@ public interface OperatorRepository extends Repository<Operator, UUID> {
       where o.id = :id and o.status = dev.manish.dishpatch.identity.domain.UserStatus.ACTIVE\
       """)
   Optional<Long> findActiveTokenVersion(@Param("id") UUID id);
+
+  /**
+   * Pages operators with whether each is locked, has an authenticator and has a live session
+   * (KAN-321), all in one query. A live session is one whose newest refresh token was neither used,
+   * revoked nor expired.
+   *
+   * @param id only this operator, or {@code null} for all
+   * @param now the time locks and sessions are checked against
+   * @param pageable the page, with its order
+   * @return one page of operators
+   */
+  @Query(
+      value =
+          """
+          select new dev.manish.dishpatch.identity.domain.OperatorProfile(
+            o,
+            case when o.lockedUntil > :now then o.lockedUntil end,
+            case when exists (
+              select 1 from OperatorTotpEnrolment e
+              where e.operatorId = o.id and e.confirmedAt is not null) then true else false end,
+            case when exists (
+              select 1 from OperatorRefreshToken t
+              where t.operatorId = o.id and t.secondStepPassed = true
+                and t.usedAt is null and t.revokedAt is null and t.expiresAt > :now
+                and (t.familyExpiresAt is null or t.familyExpiresAt > :now))
+              then true else false end)
+          from Operator o
+          where (:id is null or o.id = :id)
+          """,
+      countQuery = "select count(o) from Operator o where (:id is null or o.id = :id)")
+  Page<OperatorProfile> findProfiles(UUID id, Instant now, Pageable pageable);
 }

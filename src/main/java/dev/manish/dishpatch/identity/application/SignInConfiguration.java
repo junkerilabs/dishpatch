@@ -224,6 +224,17 @@ public class SignInConfiguration {
   }
 
   /**
+   * Reads the platform's operators for the console (KAN-321).
+   *
+   * @param operators the operator table
+   * @return the reader
+   */
+  @Bean
+  OperatorDirectory operatorDirectory(OperatorRepository operators) {
+    return new OperatorDirectory(operators, CLOCK);
+  }
+
+  /**
    * Operators' authenticator apps and recovery codes (KAN-199).
    *
    * @param enrolments the authenticator table
