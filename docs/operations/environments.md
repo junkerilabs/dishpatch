@@ -19,7 +19,7 @@ The frontend is hosted separately on Vercel.
 staging (see "Deploy runner"):
 
 - **app:** the container image built and scanned in CI (`docs/operations/container-image.md`),
-  running the API and worker roles in one process. Limited to 512 MB and half a CPU, non-root,
+  running the API and worker roles in one process. Limited by default to 512 MB and one CPU (`APP_MEMORY_LIMIT`, `APP_CPUS`), non-root,
   read-only file system, no Linux capabilities. Published on the host's loopback interface only.
 - **postgres:** PostgreSQL 18 with PostGIS, preloading `pg_stat_statements`. Not published at
   all: only the app container can reach it. Data lives in a named Docker volume. Runs only where
