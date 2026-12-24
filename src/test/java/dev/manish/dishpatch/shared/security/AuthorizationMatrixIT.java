@@ -488,6 +488,19 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.POST, "/api/v1/admin/branding/logo-uploads", OWNERS, PICTURE_FILE),
           new Endpoint(HttpMethod.PUT, "/api/v1/admin/branding/logo", OWNERS, UPLOADED_PICTURE),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/design-requests", OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/design-requests",
+              OWNERS,
+              json("note", "A bigger logo, please.")),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/design-requests", OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/design-requests", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/design-requests/{requestId}/done",
+              OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
           new Endpoint(

@@ -42,6 +42,7 @@ final class Modules {
               "notification",
               Set.of(
                   "identity",
+                  "platform",
                   "location",
                   "order",
                   "payment",

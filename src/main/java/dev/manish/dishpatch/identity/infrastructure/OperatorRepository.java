@@ -70,6 +70,15 @@ public interface OperatorRepository extends Repository<Operator, UUID> {
   List<Operator> findByStatusAndRole(UserStatus status, OperatorRole role);
 
   /**
+   * Finds the operators with a status, such as the active ones an email goes to.
+   *
+   * @param status the status
+   * @return the operators, in no particular order
+   */
+  @BoundedResult("the platform has a handful of operators")
+  List<Operator> findByStatus(UserStatus status);
+
+  /**
    * Whether any operator exists, for setting up the first one.
    *
    * @return {@code true} when there is at least one
