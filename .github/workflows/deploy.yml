@@ -185,37 +185,7 @@ jobs:
           STAGING_PRINTER_PASSWORD: ${{ secrets.STAGING_PRINTER_PASSWORD }}
         run: |
           set -eu
-          # Settings that are not secrets come from the deploy directory: ports and the broker's
-          # name from .env, the rehearsal restaurant from .rehearsal-state (launch-rehearsal.md).
-          # Both sit in its deploy/ folder, where the deploy action and staging-rehearsal.sh keep them.
-          env_file="$DEPLOY_DIR/deploy/.env"
-          state_file="$DEPLOY_DIR/deploy/.rehearsal-state"
-          for file in "$env_file" "$state_file"; do
-            [ -r "$file" ] || {
-              echo "::error::No readable $file on this host; see docs/operations/staging-check.md"
-              exit 1
-            }
-          done
-          env_value() {
-            sed -n "s/^$1=//p" "$env_file" | tail -n 1 | tr -d '\r' \
-              | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
-          }
-          state_value() {
-            sed -n "s/^$1=//p" "$state_file" | tail -n 1
-          }
-          app_port="$(env_value APP_PORT || true)"
-          export STAGING_URL="http://127.0.0.1:${app_port:-8080}"
-          mail_port="$(env_value MAIL_UI_PORT || true)"
-          export STAGING_MAILPIT_URL="http://127.0.0.1:${mail_port:-8025}"
-          export STAGING_MQTT_HOST="$(env_value MQTT_HOST)"
-          mqtt_port="$(env_value MQTT_PUBLIC_PORT || true)"
-          export STAGING_MQTT_PORT="${mqtt_port:-8883}"
-          export STAGING_TENANT_SLUG="$(state_value TENANT_SLUG)"
-          export STAGING_LOCATION_ID="$(state_value LOCATION_ID)"
-          export STAGING_OWNER_EMAIL="$(state_value OWNER_EMAIL)"
-          STAGING_OWNER_PASSWORD="$(state_value OWNER_PASSWORD)"
-          echo "::add-mask::$STAGING_OWNER_PASSWORD"
-          export STAGING_OWNER_PASSWORD
+          . scripts/staging-env.sh
           ./mvnw -B -ntp test-compile surefire:test -Dtest=StagingApiCheck \
             -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true \
             -Dcheckstyle.skip=true -Dspotless.check.skip=true
@@ -228,12 +198,78 @@ jobs:
           path: target/surefire-reports
           retention-days: 14
 
+  staging-scan:
+    name: Scan staging for security problems
+    needs: [publish, staging]
+    # KAN-198: OWASP ZAP's API scan of the just-deployed staging API, signed in as the rehearsal
+    # restaurant's owner and as the platform operator (docs/operations/security-scanning.md). Fails
+    # on any high-risk alert. Off until STAGING_ZAP is true in the repository's variables, once the
+    # operator has set up the authenticator and STAGING_OPERATOR_TOTP_KEY is stored.
+    if: needs.publish.outputs.current == 'true' && vars.STAGING_ZAP == 'true'
+    runs-on: [self-hosted, dishpatch-staging]
+    environment: staging
+    timeout-minutes: 45
+    # The same group as the deploy, so the next deploy waits for the scan instead of replacing the
+    # app under it.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/dishpatch' }}
+      STAGING_OPERATOR_EMAIL: ${{ secrets.STAGING_OPERATOR_EMAIL }}
+      STAGING_OPERATOR_PASSWORD: ${{ secrets.STAGING_OPERATOR_PASSWORD }}
+      STAGING_OPERATOR_TOTP_KEY: ${{ secrets.STAGING_OPERATOR_TOTP_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.publish.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Scan as the owner, then as the operator
+        run: |
+          set -eu
+          . scripts/staging-env.sh
+          ./mvnw -B -ntp -q test-compile -Djacoco.skip=true -Dcheckstyle.skip=true \
+            -Dspotless.check.skip=true
+          token_file="$RUNNER_TEMP/scan-token"
+          trap 'rm -f "$token_file"' EXIT
+          for who in owner operator; do
+            # A fresh token for each scan, since an access token lasts 15 minutes.
+            STAGING_SCAN_AS="$who" STAGING_SCAN_TOKEN_FILE="$token_file" \
+              ./mvnw -B -ntp -q surefire:test -Dtest=StagingScanTokens \
+              -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+            ACCESS_TOKEN="$(cat "$token_file")"
+            rm -f "$token_file"
+            echo "::add-mask::$ACCESS_TOKEN"
+            ACCESS_TOKEN="$ACCESS_TOKEN" scripts/staging-zap-scan.sh scan "$who" zap-reports
+          done
+          scripts/staging-zap-scan.sh verdict zap-reports
+
+      - name: Keep the scan's reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-zap-reports
+          path: |
+            zap-reports/zap-*
+            target/surefire-reports
+          if-no-files-found: ignore
+          retention-days: 30
+
   production:
     name: Deploy to production
-    needs: [publish, staging, staging-check]
+    needs: [publish, staging, staging-check, staging-scan]
     # Off until the launch is approved and a production host has its own runner. Waits for the
-    # staging check when it runs; while STAGING_CHECK is off the check is skipped, which doesn't
-    # hold production back.
+    # staging check and the security scan when they run; while STAGING_CHECK or STAGING_ZAP is off
+    # that job is skipped, which doesn't hold production back.
     if: >-
       !failure() && !cancelled()
       && vars.PRODUCTION_DEPLOYS == 'true'
