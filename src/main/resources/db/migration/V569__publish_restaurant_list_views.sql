@@ -13,13 +13,14 @@ SELECT l.id AS location_id,
   LEFT JOIN location_subscriptions s ON s.tenant_id = l.tenant_id AND s.location_id = l.id
  WHERE l.archived_at IS NULL;
 
--- The payment module's: whether a location's bank details let it be paid out. A location that
--- never connected an account has no row.
+-- The payment module's: whether a location's bank details let it be paid out, and since when it
+-- has been connected or, once it disconnected, without them. A location that never connected an
+-- account has no row.
 CREATE VIEW payment_payout_directory AS
 SELECT location_id,
        tenant_id,
        CASE WHEN payouts_enabled AND disconnected_at IS NULL THEN TRUE ELSE FALSE END AS payouts_on,
-       created_at AS connected_at
+       COALESCE(disconnected_at, created_at) AS since
   FROM payment_accounts;
 
 -- The order module's: the orders its own reports count, so not cancelled ones, nor online ones

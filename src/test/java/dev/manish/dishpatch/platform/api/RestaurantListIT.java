@@ -163,7 +163,8 @@ class RestaurantListIT {
     account(downtown, false, false);
     String host = "wait-%s.example.com".formatted(marker);
     domain(host, false);
-    Instant longAgo = Instant.now().minus(Duration.ofDays(9000)).truncatedTo(ChronoUnit.SECONDS);
+    Instant longAgo =
+        Instant.now().minus(Duration.ofDays(9000)).truncatedTo(ChronoUnit.SECONDS).plusMillis(125);
     schemaOwner
         .jdbc()
         .sql("update tenant_domains set created_at = :at where domain = :host")

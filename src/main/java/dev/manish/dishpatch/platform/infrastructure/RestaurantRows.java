@@ -66,7 +66,7 @@ public class RestaurantRows {
                 FROM tenant_domains d
                WHERE d.verified_at IS NULL
               UNION ALL
-              SELECT l.tenant_id, 'BANK_DETAILS_MISSING', COALESCE(p.connected_at, l.opened_at),
+              SELECT l.tenant_id, 'BANK_DETAILS_MISSING', COALESCE(p.since, l.opened_at),
                      l.name
                 FROM location_directory l
                 LEFT JOIN payment_payout_directory p
