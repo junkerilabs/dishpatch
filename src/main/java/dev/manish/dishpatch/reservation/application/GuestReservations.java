@@ -32,6 +32,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -203,7 +204,7 @@ public class GuestReservations implements Reservations {
    */
   @Transactional(readOnly = true)
   public Detail byLink(String token) {
-    return detail(live(token));
+    return detail(live(token, reservations::findById));
   }
 
   /**
@@ -216,7 +217,7 @@ public class GuestReservations implements Reservations {
    */
   @Transactional
   public Detail cancelByLink(String token) {
-    Reservation reservation = live(token);
+    Reservation reservation = live(token, reservations::findLockedById);
     if (reservation.getStatus() != ReservationStatus.CANCELLED) {
       if (!cancellable(reservation)) {
         throw new DomainException(
@@ -251,10 +252,10 @@ public class GuestReservations implements Reservations {
     return token;
   }
 
-  private Reservation live(String token) {
+  private Reservation live(String token, Function<UUID, Optional<Reservation>> read) {
     return links
         .findByTokenHash(OpaqueTokens.hash(token))
-        .flatMap(link -> reservations.findById(link.getReservationId()))
+        .flatMap(link -> read.apply(link.getReservationId()))
         .filter(found -> found.getStay().to().plus(LINK_VALIDITY).isAfter(clock.instant()))
         .orElseThrow(GuestReservations::notFound);
   }
