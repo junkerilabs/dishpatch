@@ -245,7 +245,8 @@ public class CustomerQueries {
   }
 
   /**
-   * The location with the most orders, and the currency of most of them.
+   * The location with the most orders in one currency, and that currency. A location sells in one
+   * currency at a time, so it has a second one only if that was ever changed.
    *
    * @param locationIds the locations to look at, at least one
    * @return the location, or empty when none had an order

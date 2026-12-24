@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
@@ -142,6 +143,8 @@ class SalesReportE2eIT extends ApiE2eTest {
     JsonNode usd = read(signedIn(tenant, Role.OWNER), today, today).get("currencies").get(0);
 
     assertThat(usd.get("totals").get("orders").asInt()).isEqualTo(1);
+    // At midnight in between, the day asked for is over and the whole day a week before counts.
+    assumeThat(LocalDate.now(NEW_YORK)).hasToString(today);
     assertThat(usd.get("previous").get("orders").asInt()).as("later that day").isZero();
   }
 
