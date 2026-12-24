@@ -84,7 +84,11 @@ class HttpEdgeE2eIT extends ApiE2eTest {
         .expectHeader()
         .valueEquals("Referrer-Policy", "no-referrer")
         .expectHeader()
-        .exists("Content-Security-Policy");
+        .valueEquals("Cross-Origin-Resource-Policy", "same-origin")
+        .expectHeader()
+        .exists("Content-Security-Policy")
+        .expectHeader()
+        .valueMatches(HttpHeaders.SET_COOKIE, "XSRF-TOKEN=.*; SameSite=Strict(;.*)?");
   }
 
   @Test
