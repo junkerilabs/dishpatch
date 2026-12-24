@@ -193,7 +193,8 @@ public class SalesReportController {
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on the period's orders
-   * @param averageMinutesToReady from a new order to ready; left out when none was made ready
+   * @param averageMinutesToReady from a new order to ready, without orders for a later time; left
+   *     out when none was made ready
    */
   public record SalesTotalsResponse(
       int orders,

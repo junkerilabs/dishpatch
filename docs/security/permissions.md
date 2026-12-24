@@ -50,6 +50,11 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `PUT /api/v1/admin/users/{id}/role` | no | yes, up to manager | yes, any staff role |
 | `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
+| `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
+| `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
+| `GET /api/v1/refunds` | no | yes, own locations | yes |
+| `GET /api/v1/admin/customers`, `GET /api/v1/admin/customers/{id}` | no | yes, own locations; email and phone masked, no address | yes |
+| `GET /api/v1/admin/customers/export` | no | no | yes, audited |
 
 Managers act on every location until per-location assignments come back with KAN-77.
 

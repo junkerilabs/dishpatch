@@ -74,6 +74,14 @@ class SalesReportE2eIT extends ApiE2eTest {
     ready(tenant, late, "2026-03-15T05:50:00Z");
     ready(
         tenant, delivery(tenant, location, second, "2026-03-15T15:00:00Z"), "2026-03-15T15:10:00Z");
+    // Ready two hours after a guest asked for it two hours ahead is not two hours of cooking.
+    UUID forLater = delivery(tenant, location, second, "2026-03-15T15:30:00Z");
+    update(
+        "update orders set requested_time = :time where id = :id",
+        forLater,
+        "time",
+        Timestamp.from(Instant.parse("2026-03-15T17:30:00Z")));
+    ready(tenant, forLater, "2026-03-15T17:30:00Z");
     UUID cancelled = delivery(tenant, location, second, "2026-03-15T16:00:00Z");
     update("update orders set status = :status where id = :id", cancelled, "status", "CANCELLED");
     UUID third = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
@@ -87,12 +95,12 @@ class SalesReportE2eIT extends ApiE2eTest {
     assertThat(report.get("currencies")).hasSize(1);
     JsonNode usd = report.get("currencies").get(0);
     JsonNode totals = usd.get("totals");
-    assertThat(totals.get("orders").asInt()).isEqualTo(4);
+    assertThat(totals.get("orders").asInt()).isEqualTo(5);
     assertThat(totals.get("sales").isString()).as("amounts are JSON strings").isTrue();
-    assertAmount(totals.get("sales"), "22.00");
-    assertAmount(totals.get("foodSales"), "10.00");
+    assertAmount(totals.get("sales"), "28.50");
+    assertAmount(totals.get("foodSales"), "12.50");
     assertAmount(totals.get("averageOrder"), "2.50");
-    assertThat(totals.get("returningGuestOrders").asInt()).isEqualTo(2);
+    assertThat(totals.get("returningGuestOrders").asInt()).isEqualTo(3);
     assertThat(totals.get("newGuests").asInt()).isEqualTo(2);
     assertThat(totals.get("promoCodeOrders").asInt()).isEqualTo(1);
     assertThat(totals.get("cancelledOrders").asInt()).isEqualTo(1);
@@ -109,10 +117,10 @@ class SalesReportE2eIT extends ApiE2eTest {
     assertThat(usd.get("byPaymentMethod").get(0).get("paymentMethod").asString())
         .isEqualTo("ONLINE");
     assertThat(usd.get("byPaymentMethod").get(0).get("orders").asInt()).isEqualTo(1);
-    assertThat(usd.get("byFulfillment").get(1).get("orders").asInt()).isEqualTo(3);
+    assertThat(usd.get("byFulfillment").get(1).get("orders").asInt()).isEqualTo(4);
     JsonNode cola = usd.get("topByQuantity").get(0);
     assertThat(cola.get("name").asString()).isEqualTo("Cola");
-    assertThat(cola.get("sold").asInt()).isEqualTo(4);
+    assertThat(cola.get("sold").asInt()).isEqualTo(5);
     assertAmount(cola.get("shareOfSales"), "1");
     assertThat(
             read(signedIn(newTenant(), Role.OWNER), "2026-03-14", "2026-03-15").get("currencies"))

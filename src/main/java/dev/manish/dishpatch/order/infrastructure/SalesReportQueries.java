@@ -50,7 +50,7 @@ public class SalesReportQueries {
                           + EXTRACT(MINUTE FROM time_to_ready)
                           + EXTRACT(SECOND FROM time_to_ready) / 60), 0) AS ready_minutes
         FROM (SELECT o.*,
-                     CASE WHEN o.counted = 1
+                     CASE WHEN o.counted = 1 AND o.requested_time IS NULL
                           THEN (SELECT MIN(h.changed_at)
                                   FROM order_status_history h
                                  WHERE h.tenant_id = o.tenant_id
@@ -84,6 +84,7 @@ public class SalesReportQueries {
                 FROM (SELECT o.id,
                              o.tenant_id,
                              o.placed_at,
+                             o.requested_time,
                              o.currency,
                              o.fulfillment,
                              o.payment_method,
@@ -243,7 +244,7 @@ public class SalesReportQueries {
    * @param cancelledOrders cancelled orders
    * @param cancelledAmount what the cancelled orders came to
    * @param refunded money given back on any of the orders
-   * @param readyOrders how many orders were made ready
+   * @param readyOrders how many orders for right away were made ready
    * @param readyMinutes the minutes those took from being placed, added up
    */
   public record Sums(
