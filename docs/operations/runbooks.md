@@ -6,8 +6,7 @@ the parts in depth rather than repeating them. No secret or credential belongs o
 any page it links to.
 
 Paths and commands assume the deploy directory on the host (`/opt/dishpatch/deploy` by default,
-`/Users/manish/dishpatch-staging/deploy` on the staging Mac Studio; see
-[environments](environments.md)) and `docker compose -f compose.yaml`, shortened below to `dc`.
+also on staging; see [environments](environments.md)) and `docker compose -f compose.yaml`, shortened below to `dc`.
 
 | Runbook | Start here when |
 |---|---|
