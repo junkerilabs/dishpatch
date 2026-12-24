@@ -31,6 +31,8 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.header.writers.CrossOriginResourcePolicyHeaderWriter.CrossOriginResourcePolicy;
 import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
@@ -61,12 +63,14 @@ import tools.jackson.databind.json.JsonMapper;
  * readable {@code XSRF-TOKEN} cookie and comes back in the {@code X-XSRF-TOKEN} header. Spring's
  * resource-server support skips the check for requests that carry a bearer token, because a browser
  * never adds one by itself. Every other unsafe request needs the token, sign-up and sign-in
- * included, so another site cannot sign a browser in to an account it chose.
+ * included, so another site cannot sign a browser in to an account it chose. The cookie is Secure
+ * and SameSite=Strict, like the refresh cookie it travels with.
  *
  * <p>Every response carries the security headers: HSTS on HTTPS requests, no content sniffing, no
- * framing, no referrer and a Content-Security-Policy that lets a JSON response load nothing. The
- * browser UI for the API documentation gets a policy that allows only its own files. Cross-origin
- * browser calls are allowed only from the exact origins in {@link CorsProperties}.
+ * framing, no referrer, a same-origin Cross-Origin-Resource-Policy, so another site cannot embed a
+ * response, and a Content-Security-Policy that lets a JSON response load nothing. The browser UI
+ * for the API documentation gets a policy that allows only its own files. Cross-origin browser
+ * calls are allowed only from the exact origins in {@link CorsProperties}.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({
@@ -371,6 +375,8 @@ public class SecurityConfiguration {
                     hsts -> hsts.maxAgeInSeconds(HSTS_MAX_AGE.toSeconds()).includeSubDomains(true))
                 .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
                 .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+                .crossOriginResourcePolicy(
+                    resource -> resource.policy(CrossOriginResourcePolicy.SAME_ORIGIN))
                 .addHeaderWriter(contentSecurityPolicy(docs, DOCS_CONTENT_SECURITY_POLICY))
                 .addHeaderWriter(
                     contentSecurityPolicy(
@@ -558,7 +564,23 @@ public class SecurityConfiguration {
   // Stripe's webhooks are proved by Stripe's signature over the raw body, not by a session.
   @SuppressWarnings("java:S4502")
   private static void csrfExceptStripeWebhooks(CsrfConfigurer<HttpSecurity> csrf) {
-    csrf.spa().ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
+    csrf.spa()
+        .csrfTokenRepository(readableCsrfCookie())
+        .ignoringRequestMatchers(STRIPE_WEBHOOK_PATHS);
+  }
+
+  /**
+   * The XSRF-TOKEN cookie: Secure and SameSite=Strict like the refresh cookie, but readable by page
+   * scripts, which copy it into the X-XSRF-TOKEN header.
+   */
+  // Accepted risk (KAN-198): the single-page-app CSRF pattern needs scripts to read this cookie,
+  // as Spring Security's and OWASP's guidance describe. The token is no credential: it only shows
+  // the request came from a page on the API's own site. The refresh token stays HttpOnly.
+  @SuppressWarnings("java:S3330")
+  private static CookieCsrfTokenRepository readableCsrfCookie() {
+    CookieCsrfTokenRepository cookies = CookieCsrfTokenRepository.withHttpOnlyFalse();
+    cookies.setCookieCustomizer(cookie -> cookie.secure(true).sameSite("Strict"));
+    return cookies;
   }
 
   /**
