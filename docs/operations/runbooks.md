@@ -443,9 +443,19 @@ until then.
 
 When a customer disputes a payment with their bank, the app flags the payment
 (`payments.flag_reason`, `flagged_at`) and records `PAYMENT_DISPUTED` in the audit log. The
-restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows. The
-app doesn't follow the dispute after that yet (later dispute events are marked `IGNORED`), and no
-Dishpatch fee is taken on payments yet, so there is no fee to return.
+restaurant answers the dispute in its own Stripe Dashboard before the deadline Stripe shows.
+
+The app follows the dispute from Stripe's `charge.dispute.updated` and `charge.dispute.closed`
+events (KAN-223), recording `DISPUTE_UPDATED`. Staff see each order's disputes at
+`GET /api/v1/orders/{orderId}/disputes`, with what was returned of the fee.
+
+- **Lost:** Dishpatch returns what is left of its fee to the restaurant, its fee less what refunds
+  already returned, so the restaurant never gets it twice, and records `DISPUTE_FEE_RETURNED`.
+  It happens once, however often Stripe reports the close.
+- **Won:** Dishpatch keeps its fee. A closed inquiry changes nothing.
+- **The fee return failed** (for example Stripe was unreachable): the event's processing fails and
+  is tried again like any other Stripe event ([Stripe webhook failures and replays](#stripe-webhook-failures-and-replays)).
+  Don't return the fee by hand in the Dashboard as well, or the restaurant gets it twice.
 
 Managers and owners see open flags in the flagged-payments queue (`GET
 /api/v1/payments/flagged`, managers only for their own locations) and close one with `POST
