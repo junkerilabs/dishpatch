@@ -60,7 +60,7 @@ public class OrderAnalytics {
       Optional<LocalDate> firstDay,
       Optional<LocalDate> lastDay,
       Optional<UUID> locationId) {
-    ReportRange range = ranges.resolve(staff, firstDay, lastDay, locationId, 0);
+    ReportRange range = ranges.resolve(staff, firstDay, lastDay, locationId, false);
     List<LocationDay> days = new ArrayList<>();
     for (Map.Entry<UUID, ZoneId> entry : range.zones().entrySet()) {
       UUID location = entry.getKey();

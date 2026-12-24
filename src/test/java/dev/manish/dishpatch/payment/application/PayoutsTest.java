@@ -141,6 +141,16 @@ class PayoutsTest {
   }
 
   @Test
+  void detail_withoutEntriesYet_givesNoPartsRatherThanZeros() {
+    when(stripe.get(location, "po_1"))
+        .thenReturn(payout("po_1", "9.00", PayoutStatus.PENDING, true));
+    when(stripe.entries(location, "po_1", Payouts.MAX_ENTRIES))
+        .thenReturn(new Entries(List.of(), false));
+
+    assertThat(payouts.detail(location, "po_1").summary().parts()).isEmpty();
+  }
+
+  @Test
   void detail_withMoreEntriesThanAreRead_givesNoPartsRatherThanWrongOnes() {
     when(stripe.get(location, "po_1")).thenReturn(payout("po_1", "9.00", PayoutStatus.PAID, true));
     when(stripe.entries(location, "po_1", Payouts.MAX_ENTRIES))
@@ -194,6 +204,7 @@ class PayoutsTest {
                 arriving("po_1", "1.50", PayoutStatus.PAID, "2027-02-25"),
                 arriving("po_0", "7.00", PayoutStatus.FAILED, "2027-02-24"),
                 arriving("po_late", "6.00", PayoutStatus.IN_TRANSIT, "2027-01-29"),
+                arriving("po_march", "8.00", PayoutStatus.PAID, "2027-03-01"),
                 arriving("po_january", "9.00", PayoutStatus.PAID, "2027-01-28")));
     when(stripe.balance(location))
         .thenReturn(new AccountBalance(List.of(usd("12.00")), List.of(usd("0.00"))));

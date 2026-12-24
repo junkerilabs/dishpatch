@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -214,6 +215,13 @@ class SalesReportsTest {
 
     assertThat(report.currencies()).isEmpty();
     verify(queries, never()).cells(any(), any(), any());
+  }
+
+  @Test
+  void aGuestOfAnotherLocation_isNotNew_whenOneLocationIsAskedFor() {
+    reports.report(owner, Optional.of(TODAY), Optional.of(TODAY), Optional.of(east));
+
+    verify(queries, times(2)).cells(any(), eq(NEW_YORK), eq(Set.of(east, west)));
   }
 
   private void verifyWindow(UUID location, ZoneId zone, String start, String end) {

@@ -67,8 +67,10 @@ class CustomersTest {
   private final LocationProfiles locations = mock(LocationProfiles.class);
   private final LoyaltyMembers loyalty = mock(LoyaltyMembers.class);
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+  private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final Customers customers =
-      new Customers(queries, orders, locations, loyalty, events, Clock.fixed(NOW, ZoneOffset.UTC));
+      new Customers(
+          queries, new ReportRanges(orders, locations, clock), locations, loyalty, events, clock);
 
   @BeforeEach
   void saveLocation() {

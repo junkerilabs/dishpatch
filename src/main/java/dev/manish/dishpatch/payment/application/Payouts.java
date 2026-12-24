@@ -21,6 +21,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -133,7 +134,7 @@ public class Payouts {
     List<Money> paid =
         payouts.stream()
             .filter(payout -> payout.status() == PayoutStatus.PAID)
-            .filter(payout -> !payout.arrivalDate().isBefore(firstDay))
+            .filter(payout -> YearMonth.from(payout.arrivalDate()).equals(YearMonth.from(firstDay)))
             .map(Payout::amount)
             .filter(amount -> amount.currency().equals(location.currency()))
             .toList();
@@ -180,7 +181,7 @@ public class Payouts {
   }
 
   private static Optional<PayoutParts> parts(Payout payout, Entries read) {
-    return payout.automatic() && !read.hasMore()
+    return payout.automatic() && !read.hasMore() && !read.entries().isEmpty()
         ? Optional.of(PayoutParts.of(read.entries(), payout.amount()))
         : Optional.empty();
   }

@@ -15,6 +15,9 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.order.OrderFixtures;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.support.TestData;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -129,15 +132,16 @@ class PayoutE2eIT extends ApiE2eTest {
         .jsonPath("$.entries[0].orderNumber")
         .isEqualTo("MS-1");
 
-    stub(
-        "/v1/payouts",
+    String thisMonth =
         """
         {"object":"list","has_more":false,"data":[
          {"id":"po_new","object":"payout","amount":214,"currency":"usd","status":"in_transit",
           "arrival_date":4070908800,"automatic":true},
          {"id":"po_paid","object":"payout","amount":700,"currency":"usd","status":"paid",
-          "arrival_date":4070822400,"automatic":true}]}
-        """);
+          "arrival_date":%d,"automatic":true}]}
+        """;
+    LocalDate firstDay = LocalDate.now(ZoneId.of("America/New_York")).withDayOfMonth(1);
+    stub("/v1/payouts", thisMonth.formatted(firstDay.atStartOfDay(ZoneOffset.UTC).toEpochSecond()));
     owner
         .get("%s/overview".formatted(path(location)))
         .expectStatus()

@@ -110,7 +110,9 @@ public class PayoutController {
     PayoutList page = payouts.list(locationId, Optional.ofNullable(cursor), size);
     return new PayoutPageResponse(
         page.payouts().stream().map(PayoutSummaryResponse::of).toList(),
-        page.hasMore() ? page.payouts().getLast().payout().id() : null);
+        page.hasMore() && !page.payouts().isEmpty()
+            ? page.payouts().getLast().payout().id()
+            : null);
   }
 
   /**
@@ -158,7 +160,7 @@ public class PayoutController {
    *
    * @param payout the payout
    * @param parts what adds up to it; absent for a payout made by hand in Stripe, and for one with
-   *     more than 1,000 entries
+   *     more entries than are read: 300 in the list, 1,000 for one payout
    */
   public record PayoutSummaryResponse(PayoutResponse payout, PayoutPartsResponse parts) {
 

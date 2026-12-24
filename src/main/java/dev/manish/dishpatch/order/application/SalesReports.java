@@ -16,15 +16,16 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.SequencedCollection;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -45,7 +46,6 @@ public class SalesReports {
   /** How many items each list of best sellers holds. */
   static final int BEST_SELLERS = 10;
 
-  private static final int DAYS_IN_WEEK = 7;
   private static final int HOURS_IN_DAY = 24;
   private static final int SHARE_SCALE = 4;
 
@@ -85,22 +85,23 @@ public class SalesReports {
       Optional<LocalDate> firstDay,
       Optional<LocalDate> lastDay,
       Optional<UUID> locationId) {
-    ReportRange range = ranges.resolve(staff, firstDay, lastDay, locationId, ReportRanges.MAX_DAYS);
-    int length = Math.toIntExact(ChronoUnit.DAYS.between(range.from(), range.to())) + 1;
-    int daysBack = length == 1 ? DAYS_IN_WEEK : length;
+    ReportRange range = ranges.resolve(staff, firstDay, lastDay, locationId, true);
+    long daysBack = ReportRanges.daysBack(range.from(), range.to());
     Instant now = clock.instant();
-    Collection<UUID> everyLocation = range.zones().keySet();
+    // Someone who ordered at another of the caller's locations is not new either.
+    Set<UUID> guestLocations = new HashSet<>(range.zones().keySet());
+    guestLocations.addAll(ranges.everyLocationOf(staff));
     List<Cell> cells = new ArrayList<>();
     List<Cell> cellsBefore = new ArrayList<>();
     List<ItemRow> items = new ArrayList<>();
     Map<ZoneId, List<UUID>> locationsByZone =
-        everyLocation.stream().collect(Collectors.groupingBy(range.zones()::get));
+        range.zones().keySet().stream().collect(Collectors.groupingBy(range.zones()::get));
     locationsByZone.forEach((zone, locationIds) -> {
       Window window = window(locationIds, zone, range, 0, now);
-      cells.addAll(queries.cells(window, zone, everyLocation));
+      cells.addAll(queries.cells(window, zone, guestLocations));
       items.addAll(queries.items(window));
       cellsBefore.addAll(
-          queries.cells(window(locationIds, zone, range, daysBack, now), zone, everyLocation));
+          queries.cells(window(locationIds, zone, range, daysBack, now), zone, guestLocations));
     });
     Map<DayOfWeek, Long> weekdays =
         range
@@ -124,7 +125,7 @@ public class SalesReports {
 
   /** The range moved back some days, up to now moved back as far. */
   private static Window window(
-      Collection<UUID> locationIds, ZoneId zone, ReportRange range, int daysBack, Instant now) {
+      Collection<UUID> locationIds, ZoneId zone, ReportRange range, long daysBack, Instant now) {
     Instant start = range.from().minusDays(daysBack).atStartOfDay(zone).toInstant();
     Instant end = range.to().plusDays(1).atStartOfDay(zone).toInstant();
     return new Window(
@@ -132,7 +133,7 @@ public class SalesReports {
         start,
         now.isBefore(end)
             ? now.atZone(zone).minusDays(daysBack).toInstant()
-            : range.to().plusDays(1L - daysBack).atStartOfDay(zone).toInstant());
+            : range.to().plusDays(1 - daysBack).atStartOfDay(zone).toInstant());
   }
 
   private static boolean started(LocalDate day, ReportRange range, Instant now) {

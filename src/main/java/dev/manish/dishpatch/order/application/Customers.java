@@ -13,7 +13,6 @@ import dev.manish.dishpatch.order.infrastructure.CustomerQueries;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.BusiestLocation;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.CustomerSearch;
 import dev.manish.dishpatch.order.infrastructure.CustomerQueries.Scope;
-import dev.manish.dishpatch.order.infrastructure.OrderAnalyticsQueries;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
@@ -62,7 +61,7 @@ public class Customers {
   private static final int MIN_PHONE_DIGITS = 3;
 
   private final CustomerQueries queries;
-  private final OrderAnalyticsQueries orders;
+  private final ReportRanges ranges;
   private final LocationProfiles locations;
   private final LoyaltyMembers loyalty;
   private final ApplicationEventPublisher events;
@@ -72,7 +71,7 @@ public class Customers {
    * Creates the service.
    *
    * @param queries reads customers from the orders
-   * @param orders finds the locations that had orders
+   * @param ranges knows whose orders the caller may see
    * @param locations reads a location's time zone
    * @param loyalty reads customers' points and tiers
    * @param events records exports in the audit log
@@ -80,13 +79,13 @@ public class Customers {
    */
   Customers(
       CustomerQueries queries,
-      OrderAnalyticsQueries orders,
+      ReportRanges ranges,
       LocationProfiles locations,
       LoyaltyMembers loyalty,
       ApplicationEventPublisher events,
       Clock clock) {
     this.queries = queries;
-    this.orders = orders;
+    this.ranges = ranges;
     this.locations = locations;
     this.loyalty = loyalty;
     this.events = events;
@@ -235,9 +234,7 @@ public class Customers {
       staff.requireWorksAt(locationId.get());
       return List.of(locationId.get());
     }
-    return staff.everyLocation()
-        ? orders.locationsWithOrders(Instant.EPOCH, clock.instant())
-        : staff.locationIds();
+    return ranges.everyLocationOf(staff);
   }
 
   private ZoneId zoneOf(UUID locationId) {

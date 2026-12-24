@@ -34,6 +34,8 @@ class ReportRanges {
   /** How many days a report covers when the caller gives no start. */
   static final int DEFAULT_DAYS = 30;
 
+  private static final int DAYS_IN_WEEK = 7;
+
   /** The zone for a location whose own zone is unknown, such as an archived one (BR-008). */
   static final ZoneId DEFAULT_ZONE = ZoneId.of("America/New_York");
 
@@ -64,7 +66,8 @@ class ReportRanges {
    * @param firstDay the first day, or empty for {@value #DEFAULT_DAYS} days up to the last
    * @param lastDay the last day, or empty for the latest today among the locations reported
    * @param locationId only this location, or empty for all the caller's locations
-   * @param daysBefore how many days before the first an owner's locations are looked for too
+   * @param withPeriodBefore whether an owner's locations that only had orders in the period before
+   *     count too
    * @return the range, with each location's zone
    * @throws DomainException with {@link OrderErrorCode#REPORT_RANGE_INVALID} for a range that ends
    *     before it starts or is longer than {@value #MAX_DAYS} days, or with {@link
@@ -76,14 +79,15 @@ class ReportRanges {
       Optional<LocalDate> firstDay,
       Optional<LocalDate> lastDay,
       Optional<UUID> locationId,
-      int daysBefore) {
+      boolean withPeriodBefore) {
     if (firstDay.isPresent() && lastDay.isPresent()) {
       checkRange(firstDay.get(), lastDay.get());
     }
     locationId.ifPresent(staff::requireWorksAt);
     // No local today is later than the one at UTC+14, so this window holds every location's.
     LocalDate latest = lastDay.orElseGet(() -> LocalDate.now(clock.withZone(LATEST_ZONE)));
-    LocalDate earliest = firstDay.orElse(latest.minusDays(DEFAULT_DAYS)).minusDays(daysBefore);
+    LocalDate first = firstDay.orElse(latest.minusDays(DEFAULT_DAYS));
+    LocalDate earliest = withPeriodBefore ? first.minusDays(daysBack(first, latest)) : first;
     Map<UUID, ZoneId> zones = new LinkedHashMap<>();
     for (UUID location : locationsFor(staff, earliest, latest, locationId)) {
       zones.put(
@@ -93,6 +97,30 @@ class ReportRanges {
     LocalDate from = firstDay.orElse(to.minusDays(DEFAULT_DAYS - 1L));
     checkRange(from, to);
     return new ReportRange(from, to, zones);
+  }
+
+  /**
+   * How far back the period starts that a range is compared with: as many days as the range has, so
+   * that it ends just before it, or a week for a single day, so that it is the same weekday.
+   *
+   * @param from the first day
+   * @param to the last day
+   * @return the days
+   */
+  static long daysBack(LocalDate from, LocalDate to) {
+    return from.equals(to) ? DAYS_IN_WEEK : ChronoUnit.DAYS.between(from, to) + 1;
+  }
+
+  /**
+   * Every location whose orders the caller may see.
+   *
+   * @param staff the signed-in owner or manager
+   * @return a manager's locations, or all that ever had an order for an owner
+   */
+  Collection<UUID> everyLocationOf(StaffMember staff) {
+    return staff.everyLocation()
+        ? queries.locationsWithOrders(Instant.EPOCH, clock.instant())
+        : staff.locationIds();
   }
 
   /**
