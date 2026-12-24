@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -67,6 +68,7 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 
 /** Checkout's steps in order, against stubbed collaborators and the real calculator (KAN-193). */
@@ -93,6 +95,7 @@ class CheckoutTest {
   private final CouponUsage couponUsage = mock();
   private final OrderNumbers numbers = mock();
   private final OrderPlacement placement = mock();
+  private final OrderStatuses statuses = mock();
   private final OrderRepository orders = mock();
   private final OrderQueries queries = mock();
   private final IdempotentRequests idempotentRequests = mock();
@@ -111,6 +114,7 @@ class CheckoutTest {
           loyalty,
           numbers,
           placement,
+          statuses,
           orders,
           queries,
           idempotentRequests,
@@ -130,7 +134,8 @@ class CheckoutTest {
             LoyaltyOrders.Placed.none(
                 call.<LoyaltyOrders.OrderLoyalty>getArgument(0).subtotalAfterCoupon()));
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false));
+        .thenReturn(
+            new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false, true));
     when(profiles.find(LOCATION))
         .thenReturn(
             Optional.of(
@@ -219,7 +224,8 @@ class CheckoutTest {
   @Test
   void customerDelivery_withCoupon_reservesItForTheOrder_asFirstOrder() {
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, false, true));
+        .thenReturn(
+            new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, false, true, true));
     UUID coupon = UUID.randomUUID();
     when(coupons.check(any())).thenReturn(new CouponQuote(coupon, "SAVE2", usd("2.00")));
     when(orders.existsByCustomerId(CUSTOMER)).thenReturn(false);
@@ -322,6 +328,28 @@ class CheckoutTest {
   }
 
   @Test
+  void order_keepsTheLocationsAutoAcceptChoice_andIsAcceptedOnceEverythingElseSucceeded() {
+    checkout.place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k20");
+
+    assertThat(written().autoAccept()).isTrue();
+    InOrder steps = inOrder(placement, loyalty, statuses);
+    steps.verify(placement).place(any());
+    steps.verify(loyalty).place(any());
+    steps.verify(statuses).acceptAutomatically(ORDER);
+  }
+
+  @Test
+  void order_whereStaffAcceptOrders_isWrittenWithoutAutoAccept() {
+    when(locations.charges(LOCATION))
+        .thenReturn(
+            new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, true, false, false));
+
+    checkout.place(order(Fulfillment.PICKUP, PaymentMethod.CASH_ON_PICKUP, null), GUEST, "k21");
+
+    assertThat(written().autoAccept()).isFalse();
+  }
+
+  @Test
   void pointsThatChangeBeforeTheyAreSpent_placeNoOrder() {
     when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
     doReturn(new LoyaltyOrders.Placed(usd("2.50"), 50, null, new LoyaltyQuotes.Earn(0, List.of())))
@@ -393,7 +421,7 @@ class CheckoutTest {
   @Test
   void onlinePayment_isRefused_whereTheLocationTakesOnlyCash() {
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", false, true, true));
+        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", false, true, true, true));
 
     assertCode(
         () -> checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, null), GUEST, "k5"),
@@ -408,7 +436,7 @@ class CheckoutTest {
   @Test
   void delivery_withoutStreetAddress_isRefused() {
     when(locations.charges(LOCATION))
-        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", true, true, true));
+        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", true, true, true, true));
     PlaceOrder pointOnly =
         new PlaceOrder(
             new Cart(

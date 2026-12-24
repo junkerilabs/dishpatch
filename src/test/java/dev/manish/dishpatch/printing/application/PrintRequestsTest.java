@@ -42,6 +42,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -163,6 +165,35 @@ class PrintRequestsTest {
     assertThat(captor.getAllValues())
         .extracting(SchedulableInstance::getId)
         .containsOnly("auto:%s".formatted(ORDER));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = AutoPrint.class,
+      names = {"ON_PLACED", "ON_ACCEPTED"})
+  void paidOrderAcceptedAutomatically_printsOnce_whicheverSettingTheLocationUses(AutoPrint when) {
+    printsAutomatically(when);
+
+    // Recording the payment publishes both in one transaction (KAN-306).
+    requests.onOrderPaid(new OrderPaid(ORDER, LOCATION));
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CONFIRMED, NOW));
+
+    assertThat(scheduled("auto:%s".formatted(ORDER)).reason()).isEqualTo(PrintReason.AUTOMATIC);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = AutoPrint.class,
+      names = {"ON_PLACED", "ON_ACCEPTED"})
+  void cashOrderAcceptedAutomatically_printsOnce_whicheverSettingTheLocationUses(AutoPrint when) {
+    printsAutomatically(when);
+
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CONFIRMED, NOW));
+
+    assertThat(scheduled("auto:%s".formatted(ORDER)).reason()).isEqualTo(PrintReason.AUTOMATIC);
   }
 
   @Test

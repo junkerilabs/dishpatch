@@ -122,6 +122,7 @@ class OrderStatusScenarioTest {
             placed.lines(),
             placed.coupon(),
             placed.specialInstructions(),
+            placed.autoAccept(),
             placed.placedAt(),
             placed.schedule()));
   }

@@ -107,6 +107,8 @@ final class LocationRequests {
    * @param acceptsPickup whether customers may collect orders
    * @param acceptsDelivery whether the location delivers
    * @param acceptingOrders false to pause online ordering
+   * @param autoAcceptOrders whether new orders are accepted without staff, card orders once paid;
+   *     leave it out to keep the current choice
    * @param paymentMethods how customers may pay
    * @param tips the tip options
    * @param socialLinks the location's pages elsewhere
@@ -142,6 +144,11 @@ final class LocationRequests {
       boolean acceptsPickup,
       boolean acceptsDelivery,
       boolean acceptingOrders,
+      @Schema(
+              description =
+                  "Accept new orders without staff, card orders once paid. Left out, the current"
+                      + " choice stays.")
+          Boolean autoAcceptOrders,
       @NotNull LocationSettings.PaymentMethods paymentMethods,
       @NotNull @Valid TipsRequest tips,
       @NotNull @Valid SocialLinksRequest socialLinks,
@@ -184,6 +191,7 @@ final class LocationRequests {
                   ? LocationSettings.ScheduledOrders.OFF
                   : scheduledOrders.settings()),
           acceptingOrders,
+          autoAcceptOrders,
           termsOfService,
           privacyPolicy);
     }
