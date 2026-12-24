@@ -34,6 +34,21 @@ public class LocationProfileLookup implements LocationProfiles, LocationCurrenci
 
   @Override
   @Transactional(readOnly = true)
+  public Optional<String> contactEmail(UUID id) {
+    return locations.findById(Objects.requireNonNull(id, "id")).flatMap(Location::getEmail);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public boolean takesCateringInquiries(UUID id) {
+    return locations
+        .findById(Objects.requireNonNull(id, "id"))
+        .filter(Location::isCateringInquiries)
+        .isPresent();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
   public Optional<Currency> currency(UUID locationId) {
     return locations
         .findById(Objects.requireNonNull(locationId, "locationId"))

@@ -14,8 +14,14 @@ import java.util.Optional;
 @Embeddable
 public record ShownImage(String url, String publicId) {
 
-  /** No picture. */
-  public static final ShownImage NONE = new ShownImage(null, null);
+  /**
+   * No picture.
+   *
+   * @return a value with no address and no id
+   */
+  public static ShownImage none() {
+    return new ShownImage(null, null);
+  }
 
   /**
    * An uploaded picture, once it is checked.

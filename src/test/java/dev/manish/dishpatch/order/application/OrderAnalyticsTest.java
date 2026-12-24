@@ -151,7 +151,9 @@ class OrderAnalyticsTest {
         new BigDecimal("20.00"),
         1,
         new BigDecimal("5.00"),
-        new BigDecimal("1.00"));
+        new BigDecimal("1.00"),
+        0,
+        BigDecimal.ZERO);
   }
 
   private static LocationProfile profile(UUID id, ZoneId zone) {

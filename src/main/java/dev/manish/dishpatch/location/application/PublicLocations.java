@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
 import dev.manish.dishpatch.location.domain.BusinessHours;
+import dev.manish.dishpatch.location.domain.CateringTimes;
 import dev.manish.dishpatch.location.domain.ScheduledTimes;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import java.time.Clock;
@@ -19,16 +20,19 @@ import org.springframework.data.domain.Pageable;
 public class PublicLocations {
 
   private final PublicLocationCache cache;
+  private final CateringSchedule catering;
   private final Clock clock;
 
   /**
    * Creates the use cases.
    *
    * @param cache the cached copies
+   * @param catering when the locations cater
    * @param clock the source of the current time
    */
-  public PublicLocations(PublicLocationCache cache, Clock clock) {
+  public PublicLocations(PublicLocationCache cache, CateringSchedule catering, Clock clock) {
     this.cache = cache;
+    this.catering = catering;
     this.clock = clock;
   }
 
@@ -72,6 +76,26 @@ public class PublicLocations {
         shown,
         times.lastDate(),
         location.rules().offers(fulfillment) ? times.on(shown) : List.of());
+  }
+
+  /**
+   * The times a guest can order catering for on one date (KAN-304), the same ones checkout accepts.
+   * A date that already has as many orders as the location takes still lists its times.
+   *
+   * @param id the location id
+   * @param fulfillment pickup or delivery
+   * @param date the date in the location's time zone, or null for the first one with a time
+   * @return the times; none when the location takes no catering orders or not that fulfillment
+   */
+  public OrderTimes cateringTimes(UUID id, Fulfillment fulfillment, LocalDate date) {
+    PublicLocation location = cache.get(id);
+    Instant now = clock.instant();
+    CateringTimes times = catering.at(location, now).times();
+    LocalDate shown =
+        date != null ? date : times.first().map(times::dateOf).orElseGet(() -> times.dateOf(now));
+    boolean offered = location.acceptingOrders() && location.rules().offers(fulfillment);
+    return new OrderTimes(
+        location.timeZone(), shown, times.lastDate(), offered ? times.on(shown) : List.of());
   }
 
   /**

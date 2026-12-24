@@ -1,7 +1,14 @@
 package dev.manish.dishpatch.location.api;
 
 import dev.manish.dishpatch.location.domain.Announcement;
+import dev.manish.dishpatch.location.domain.AnnouncementButton;
+import dev.manish.dishpatch.location.domain.AnnouncementDisplay;
+import dev.manish.dishpatch.location.domain.AnnouncementFrequency;
+import dev.manish.dishpatch.location.domain.AnnouncementPlacement;
+import dev.manish.dishpatch.location.domain.AnnouncementType;
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -15,6 +22,12 @@ import java.util.UUID;
  * @param published whether it may show at all
  * @param startsAt when it starts showing, left out for from the start
  * @param endsAt when it stops showing, left out for never
+ * @param type an offer pop-up, an alert pop-up or the bar
+ * @param placement the pages it shows on
+ * @param frequency how often one guest sees it
+ * @param daysOfWeek the days it shows, in the location's time zone; empty for every day
+ * @param promoCode the code to use at checkout, left out when there is none
+ * @param button a button to a page of the same site, left out when there is none
  */
 public record AnnouncementResponse(
     UUID id,
@@ -24,10 +37,18 @@ public record AnnouncementResponse(
     int priority,
     boolean published,
     Instant startsAt,
-    Instant endsAt) {
+    Instant endsAt,
+    AnnouncementType type,
+    AnnouncementPlacement placement,
+    AnnouncementFrequency frequency,
+    List<DayOfWeek> daysOfWeek,
+    String promoCode,
+    AnnouncementButton button) {
 
   static AnnouncementResponse of(Announcement announcement) {
     Announcement.Content content = announcement.getContent();
+    AnnouncementDisplay display = content.display();
+    // skipcq: JAVA-W1035 a record with many fields, not a class of static members
     return new AnnouncementResponse(
         announcement.getId(),
         content.title(),
@@ -36,6 +57,12 @@ public record AnnouncementResponse(
         content.priority(),
         content.published(),
         content.startsAt(),
-        content.endsAt());
+        content.endsAt(),
+        display.type(),
+        display.placement(),
+        display.frequency(),
+        display.daysOfWeek().stream().sorted().toList(),
+        content.promoCode(),
+        content.button());
   }
 }

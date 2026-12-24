@@ -346,6 +346,40 @@ dishpatch:
         path: /api/v1/orders/lookup/*/payment/confirmation
         capacity: ${RATE_LIMIT_GUEST_ORDER_PAYMENT:20}
         period: 1m
+      # Finding a time and booking a table (KAN-303), for guests and customers alike, and a guest
+      # opening or cancelling the booking by its private link.
+      - name: reservation-times
+        method: GET
+        path: /api/v1/locations/*/reservation-times
+        capacity: ${RATE_LIMIT_RESERVATION_TIMES:60}
+        period: 1m
+      - name: reservation-create
+        method: POST
+        path: /api/v1/locations/*/reservations
+        capacity: ${RATE_LIMIT_RESERVATION_CREATE:10}
+        period: 1m
+      - name: reservation-link
+        method: GET
+        path: /api/v1/reservations/links/*
+        capacity: ${RATE_LIMIT_RESERVATION_LINK:30}
+        period: 1m
+      - name: reservation-cancellation
+        method: POST
+        path: /api/v1/reservations/links/*/cancellation
+        capacity: ${RATE_LIMIT_RESERVATION_LINK:30}
+        period: 1m
+      # Asking a location to cater an event (KAN-300). Each one sends two emails.
+      - name: catering-inquiry
+        method: POST
+        path: /api/v1/locations/*/catering-inquiries
+        capacity: ${RATE_LIMIT_CATERING_INQUIRY:5}
+        period: 1m
+      # Writing to a location (KAN-314). Each message sends two emails.
+      - name: contact-message
+        method: POST
+        path: /api/v1/locations/*/contact-messages
+        capacity: ${RATE_LIMIT_CONTACT_MESSAGE:5}
+        period: 1m
       - name: sign-in
         method: POST
         path: /api/v1/auth/login
@@ -445,6 +479,10 @@ dishpatch:
     batch-size: 100
     interval: 1h
     enabled: true
+
+  contact-messages:
+    # A guest's message is deleted this long after it was sent (KAN-314); at least 1d.
+    retention: ${CONTACT_MESSAGE_RETENTION:90d}
 
   # stripe-events.retention: how long a finished Stripe event keeps its redacted payload
   # before the nightly job empties it (KAN-260). Defaults to 90d.

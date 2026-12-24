@@ -26,9 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * The storefront's menu reads (KAN-86): a location's whole menu in one call, and a search of its
- * items by name and tag. An unknown or archived location is not found, never an empty menu
- * (BR-002).
+ * The storefront's menu reads (KAN-86): a location's whole menu in one call, its catering menu
+ * (KAN-302), and a search of the everyday items by name and tag. An unknown or archived location is
+ * not found, never an empty menu (BR-002).
  *
  * <p>Built menus are kept in the {@value #CACHE} cache, one entry per tenant and location, and
  * dropped once a change to that menu commits. Each entry also remembers the menu revisions it was
@@ -91,6 +91,25 @@ public class PublicMenus {
   public TaggedMenu read(UUID locationId) {
     Snapshot snapshot = snapshot(locationId);
     return new TaggedMenu(snapshot.menu(), snapshot.tag());
+  }
+
+  /**
+   * A location's catering menu now (KAN-302), with the tag of this version of it.
+   *
+   * @param locationId the location
+   * @return the menu and its tag
+   * @throws DomainException with {@link PlatformErrorCode#NOT_FOUND} when the tenant has no such
+   *     active location, or {@link MenuErrorCode#CATERING_NOT_OFFERED} when it takes no catering
+   *     orders
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public TaggedMenu readCatering(UUID locationId) {
+    Snapshot snapshot = snapshot(locationId);
+    if (!locations.offersCatering(locationId)) {
+      throw new DomainException(
+          MenuErrorCode.CATERING_NOT_OFFERED, "The location takes no catering orders");
+    }
+    return new TaggedMenu(snapshot.cateringMenu(), snapshot.tag());
   }
 
   /**

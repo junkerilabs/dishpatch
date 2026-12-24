@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.application;
 
 import dev.manish.dishpatch.location.domain.Announcement;
+import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationErrorCode;
 import dev.manish.dishpatch.location.infrastructure.AnnouncementRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
@@ -11,6 +12,8 @@ import dev.manish.dishpatch.shared.media.StoredImage;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -72,8 +75,11 @@ public class Announcements {
    */
   @Transactional(readOnly = true)
   public List<Announcement> showing(UUID locationId) {
-    requireLocation(locationId);
-    return announcements.findShownAt(locationId, clock.instant());
+    ZoneId zone = requireLocation(locationId).getTimeZone();
+    Instant now = clock.instant();
+    return announcements.findShownAt(locationId, now).stream()
+        .filter(announcement -> announcement.getContent().showsAt(now, zone))
+        .toList();
   }
 
   /**
@@ -168,10 +174,8 @@ public class Announcements {
     audit("ANNOUNCEMENT_DELETED", id);
   }
 
-  private void requireLocation(UUID id) {
-    if (locations.findById(id).isEmpty()) {
-      throw noLocation(id);
-    }
+  private Location requireLocation(UUID id) {
+    return locations.findById(id).orElseThrow(() -> noLocation(id));
   }
 
   private static DomainException noLocation(UUID id) {

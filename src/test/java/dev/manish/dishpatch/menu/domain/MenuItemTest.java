@@ -133,4 +133,26 @@ class MenuItemTest {
     assertThat(item.getName()).isEqualTo("Diet cola");
     assertThat(item.getDescription()).contains("No sugar");
   }
+
+  @Test
+  void cater_keepsTheMenusAndQuantities_andRefusesQuantitiesOutOfOrder() {
+    MenuItem item = MenuItem.brandWide(CATEGORY, "Momo tray", "", BigDecimal.TEN, 0);
+    assertThat(item.getOfferedFor()).isEmpty();
+
+    item.cater(OfferedFor.CATERING, 10, 200);
+
+    assertThat(item.getOfferedFor()).contains(OfferedFor.CATERING);
+    assertThat(item.getCateringMinQuantity()).contains(10);
+    assertThat(item.getCateringMaxQuantity()).contains(200);
+
+    item.cater(null, null, null);
+    assertThat(item.getOfferedFor()).isEmpty();
+    assertThat(item.getCateringMinQuantity()).isEmpty();
+    assertThat(item.getCateringMaxQuantity()).isEmpty();
+
+    assertThatIllegalArgumentException().isThrownBy(() -> item.cater(null, 10, 9));
+    assertThatIllegalArgumentException().isThrownBy(() -> item.cater(null, 0, null));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> item.cater(null, null, MenuItem.MAX_CATERING_QUANTITY + 1));
+  }
 }

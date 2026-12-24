@@ -75,15 +75,15 @@ class ReservationSettingsServiceTest {
   @Test
   void read_locationWithoutSettings_givesTheDefaultsAsVersionZero() {
     assertThat(service.read(owner, location))
-        .isEqualTo(new Versioned(BookingRules.DEFAULT, List.of(), CHICAGO, 0));
+        .isEqualTo(new Versioned(BookingRules.DEFAULT, List.of(), true, CHICAGO, 0));
   }
 
   @Test
   void change_firstSettings_areSaved_countFromOne_andAreAudited() {
     when(settings.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 
-    assertThat(service.change(owner, location, ifMatch(0), OPEN, FRIDAY))
-        .isEqualTo(new Versioned(OPEN, FRIDAY, CHICAGO, 1));
+    assertThat(service.change(owner, location, ifMatch(0), OPEN, FRIDAY, true))
+        .isEqualTo(new Versioned(OPEN, FRIDAY, true, CHICAGO, 1));
     verify(events)
         .publishEvent(
             new AuditEvent(
@@ -98,14 +98,14 @@ class ReservationSettingsServiceTest {
   void change_withStaleVersion_orLosingRace_isRefused_andNotAudited() {
     refusedWith(
         PlatformErrorCode.PRECONDITION_FAILED,
-        () -> service.change(owner, location, ifMatch(1), OPEN, FRIDAY));
+        () -> service.change(owner, location, ifMatch(1), OPEN, FRIDAY, true));
 
     when(settings.saveAndFlush(any()))
         .thenThrow(
             new DataIntegrityViolationException("uq_reservation_settings_tenant_id_location_id"));
     refusedWith(
         PlatformErrorCode.STALE_VERSION,
-        () -> service.change(owner, location, ifMatch(0), OPEN, FRIDAY));
+        () -> service.change(owner, location, ifMatch(0), OPEN, FRIDAY, true));
 
     verifyNoInteractions(events);
   }

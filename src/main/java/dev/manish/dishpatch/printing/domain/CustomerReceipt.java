@@ -99,6 +99,9 @@ public final class CustomerReceipt {
 
   /** Fulfillment and order number in large print, then who and when. */
   private static void title(ReceiptWriter writer, PrintableOrder order, ReceiptOptions options) {
+    if (order.catering()) {
+      writer.line("CATERING", BIG);
+    }
     writer.line("** " + order.fulfillment().name() + " **", BIG);
     String number = writer.printable("#" + order.orderNumber());
     writer.line(

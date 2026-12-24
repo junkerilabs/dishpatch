@@ -7,12 +7,21 @@ import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * A notice a location shows in the storefront for a while, such as a holiday menu. The text is
@@ -37,7 +46,7 @@ public class Announcement extends TenantOwnedEntity {
   @Embedded
   @AttributeOverride(name = "url", column = @Column(name = "image_url"))
   @AttributeOverride(name = "publicId", column = @Column(name = "image_public_id"))
-  private ShownImage image = ShownImage.NONE;
+  private ShownImage image = ShownImage.none();
 
   @Column(nullable = false)
   private int priority;
@@ -48,6 +57,29 @@ public class Announcement extends TenantOwnedEntity {
   private Instant startsAt;
 
   private Instant endsAt;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private AnnouncementType type;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private AnnouncementPlacement placement;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private AnnouncementFrequency frequency;
+
+  /** ISO day numbers, Monday 1 to Sunday 7, in order; empty for every day. */
+  @JdbcTypeCode(SqlTypes.ARRAY)
+  @Column(nullable = false)
+  private List<Short> daysOfWeek = new ArrayList<>();
+
+  private String promoCode;
+
+  private String buttonLabel;
+
+  private String buttonPath;
 
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
@@ -102,6 +134,19 @@ public class Announcement extends TenantOwnedEntity {
     this.published = content.published();
     this.startsAt = content.startsAt();
     this.endsAt = content.endsAt();
+    AnnouncementDisplay display = content.display();
+    this.type = display.type();
+    this.placement = display.placement();
+    this.frequency = display.frequency();
+    this.daysOfWeek =
+        display.daysOfWeek().stream()
+            .sorted()
+            .map(day -> (short) day.getValue())
+            .collect(Collectors.toCollection(ArrayList::new));
+    this.promoCode = content.promoCode();
+    AnnouncementButton button = content.button();
+    this.buttonLabel = button == null ? null : button.label();
+    this.buttonPath = button == null ? null : button.path();
     return show(image().at(content.imageUrl()));
   }
 
@@ -113,7 +158,7 @@ public class Announcement extends TenantOwnedEntity {
 
   /** The picture; Hibernate loads one with no column set as {@code null}. */
   private ShownImage image() {
-    return image == null ? ShownImage.NONE : image;
+    return image == null ? ShownImage.none() : image;
   }
 
   /**
@@ -131,7 +176,22 @@ public class Announcement extends TenantOwnedEntity {
    * @return the content
    */
   public Content getContent() {
-    return new Content(title, body, image().url(), priority, published, startsAt, endsAt);
+    // skipcq: JAVA-W1035 a record with many fields, not a class of static members
+    return new Content(
+        title,
+        body,
+        image().url(),
+        priority,
+        published,
+        startsAt,
+        endsAt,
+        new AnnouncementDisplay(
+            type,
+            placement,
+            frequency,
+            daysOfWeek.stream().map(DayOfWeek::of).collect(Collectors.toUnmodifiableSet())),
+        promoCode,
+        buttonLabel == null ? null : new AnnouncementButton(buttonLabel, buttonPath));
   }
 
   /**
@@ -153,6 +213,9 @@ public class Announcement extends TenantOwnedEntity {
    * @param published whether it may show at all
    * @param startsAt when it starts showing, or null for now
    * @param endsAt when it stops showing, or null for never
+   * @param display how, where, how often and on which days it shows
+   * @param promoCode the code an offer gives, or null
+   * @param button a button to a page of the site, or null
    */
   public record Content(
       String title,
@@ -161,14 +224,22 @@ public class Announcement extends TenantOwnedEntity {
       int priority,
       boolean published,
       Instant startsAt,
-      Instant endsAt) {
+      Instant endsAt,
+      AnnouncementDisplay display,
+      String promoCode,
+      AnnouncementButton button) {
 
     /**
-     * Checks there is some text and the times are in order.
+     * Checks there is some text, the times are in order and only an offer has a code.
      *
-     * @throws IllegalArgumentException when both texts are missing or it ends before it starts
+     * @throws IllegalArgumentException when both texts are missing, it ends before it starts, or
+     *     something other than an offer has a promo code
      */
     public Content {
+      Objects.requireNonNull(display, "display");
+      if (promoCode != null && display.type() != AnnouncementType.OFFER) {
+        throw new IllegalArgumentException("Only an offer can have a promo code");
+      }
       if (title == null && body == null) {
         throw new IllegalArgumentException("An announcement needs a title or a body");
       }
@@ -181,10 +252,13 @@ public class Announcement extends TenantOwnedEntity {
      * Whether it shows at a time.
      *
      * @param now the time
-     * @return true when published and inside its start and end times
+     * @param zone the location's time zone, which decides the day
+     * @return true when published, inside its start and end times and on one of its days
      */
-    public boolean showsAt(Instant now) {
+    public boolean showsAt(Instant now, ZoneId zone) {
       return published
+          && (display.daysOfWeek().isEmpty()
+              || display.daysOfWeek().contains(now.atZone(zone).getDayOfWeek()))
           && Optional.ofNullable(startsAt).map(start -> !start.isAfter(now)).orElse(true)
           && Optional.ofNullable(endsAt).map(end -> end.isAfter(now)).orElse(true);
     }

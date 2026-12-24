@@ -60,6 +60,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         "ORDER-00002",
         Fulfillment.DELIVERY,
+        false,
         PLACED,
         DueTime.at(Instant.parse("2026-10-14T01:57:00Z")),
         NEW_YORK,
@@ -80,6 +81,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         "1042",
         Fulfillment.PICKUP,
+        false,
         PLACED,
         DueTime.inMinutes(20),
         NEW_YORK,
@@ -101,6 +103,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         order.orderNumber(),
         order.fulfillment(),
+        false,
         order.placedAt(),
         order.due(),
         order.zone(),
@@ -130,6 +133,7 @@ final class PrintableOrders {
     return new PrintableOrder(
         "ONLINE-2026-1234567890",
         Fulfillment.PICKUP,
+        false,
         PLACED,
         DueTime.at(Instant.parse("2026-10-15T16:00:00Z")),
         NEW_YORK,
@@ -167,6 +171,7 @@ final class PrintableOrders {
     private DueTime due;
     private Delivery delivery;
     private Customer customer;
+    private boolean catering;
 
     Builder(PrintableOrder base) {
       this.base = base;
@@ -175,6 +180,7 @@ final class PrintableOrders {
       this.due = base.due();
       this.delivery = base.delivery();
       this.customer = base.customer();
+      this.catering = base.catering();
     }
 
     Builder items(List<PrintableItem> value) {
@@ -202,10 +208,16 @@ final class PrintableOrders {
       return this;
     }
 
+    Builder catering() {
+      catering = true;
+      return this;
+    }
+
     PrintableOrder build() {
       return new PrintableOrder(
           base.orderNumber(),
           base.fulfillment(),
+          catering,
           base.placedAt(),
           due,
           base.zone(),

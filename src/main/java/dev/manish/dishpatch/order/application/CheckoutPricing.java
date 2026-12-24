@@ -134,7 +134,7 @@ public class CheckoutPricing {
     UUID locationId = cart.locationId();
     CheckedCart checked = carts.check(cart);
     Charges charges = locations.charges(locationId);
-    requireAccepted(request.paymentMethod(), cart.fulfillment(), charges);
+    requireAccepted(request.paymentMethod(), cart, charges);
     Optional<DeliveryAddress> address = deliveryAddress(request, cart.fulfillment());
     var currency = checked.subtotal().currency();
     Money tip = pricing.tip(request.tip(), currency);
@@ -218,10 +218,16 @@ public class CheckoutPricing {
   }
 
   /**
-   * Refuses a method the location does not take or that does not fit how the order is fulfilled.
+   * Refuses a method the location does not take or that does not fit how the order is fulfilled. A
+   * catering order is paid in full when it is placed (KAN-304), so it takes no cash.
    */
-  private static void requireAccepted(
-      PaymentMethod method, Fulfillment fulfillment, Charges charges) {
+  private static void requireAccepted(PaymentMethod method, Cart cart, Charges charges) {
+    if (cart.catering() && method != PaymentMethod.ONLINE) {
+      throw new DomainException(
+          OrderErrorCode.PAYMENT_METHOD_NOT_ACCEPTED,
+          "A catering order is paid online when it is placed");
+    }
+    Fulfillment fulfillment = cart.fulfillment();
     boolean accepted =
         switch (method) {
           case ONLINE -> charges.acceptsOnline();

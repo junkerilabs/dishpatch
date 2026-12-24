@@ -26,9 +26,9 @@ class ShownImageTest {
 
   @Test
   void uploadReplacedBy_aWebAddress_deletesNothing() {
-    ShownImage linked = ShownImage.NONE.at("https://elsewhere.example/b.png");
+    ShownImage linked = ShownImage.none().at("https://elsewhere.example/b.png");
 
     assertThat(linked.uploadReplacedBy(UPLOADED)).isEmpty();
-    assertThat(ShownImage.NONE.uploadReplacedBy(UPLOADED)).isEmpty();
+    assertThat(ShownImage.none().uploadReplacedBy(UPLOADED)).isEmpty();
   }
 }

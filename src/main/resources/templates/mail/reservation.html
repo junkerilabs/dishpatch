@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{mail/layout :: email(~{::title}, ~{::main})}">
+<head>
+  <title>Your reservation</title>
+</head>
+<body>
+  <main>
+    <p th:text="|Hi ${name},|">Hi,</p>
+    <p th:switch="${update}">
+      <span th:case="'BOOKED'" th:text="|Your table at ${locationName} is booked.|">Booked.</span>
+      <span th:case="'CHANGED'" th:text="|${locationName} changed your reservation. This is how it stands now.|">Changed.</span>
+      <span th:case="'CANCELLED'" th:text="|${locationName} cancelled this reservation. We are sorry we cannot seat you.|">Cancelled.</span>
+      <span th:case="'REMINDER'" th:text="|We look forward to seeing you at ${locationName}.|">See you soon.</span>
+    </p>
+    <p><strong th:text="${startsAt}">Friday at 6:30 PM</strong><br>
+      <span th:text="${partySize == 1 ? '1 guest' : partySize + ' guests'}">2 guests</span><br>
+      <span th:text="${address}">1 Main St</span></p>
+    <p th:unless="${update == 'CANCELLED'}"><a th:href="${link}" style="color:#2563eb;">See or cancel your reservation</a></p>
+    <p th:text="|Questions? Call ${locationPhone}.|">Questions? Call us.</p>
+  </main>
+</body>
+</html>
