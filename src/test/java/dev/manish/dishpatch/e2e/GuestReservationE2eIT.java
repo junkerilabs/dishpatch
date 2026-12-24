@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -121,35 +122,17 @@ class GuestReservationE2eIT extends ApiE2eTest {
     Tenant tenant = newTenant();
     UUID location = locationTaking(tenant, 10);
     String time = times(browser(tenant), location, 4).getFirst();
-    int guests = 8;
-    CountDownLatch start = new CountDownLatch(1);
-    ExecutorService pool = Executors.newFixedThreadPool(guests);
-    try {
-      List<Future<Integer>> answers = new ArrayList<>();
-      for (int i = 0; i < guests; i++) {
-        ApiSession guest = browser(tenant);
-        Map<String, Object> request = request(time, 4, newEmail());
-        answers.add(
-            pool.submit(() -> {
-              start.await();
-              return book(guest, location, UUID.randomUUID().toString(), request)
-                  .expectBody()
-                  .returnResult()
-                  .getStatus()
-                  .value();
-            }));
-      }
-      start.countDown();
-      List<Integer> statuses = new ArrayList<>();
-      for (Future<Integer> answer : answers) {
-        statuses.add(answer.get());
-      }
-
-      assertThat(statuses).containsOnly(201, 409);
-      assertThat(statuses).filteredOn(status -> status == 201).hasSize(2);
-    } finally {
-      pool.shutdownNow();
+    List<Callable<ResponseSpec>> bookings = new ArrayList<>();
+    for (int i = 0; i < 8; i++) {
+      ApiSession guest = browser(tenant);
+      Map<String, Object> request = request(time, 4, newEmail());
+      bookings.add(() -> book(guest, location, UUID.randomUUID().toString(), request));
     }
+
+    List<Integer> statuses = atOnce(bookings);
+
+    assertThat(statuses).containsOnly(201, 409);
+    assertThat(statuses).filteredOn(status -> status == 201).hasSize(2);
     assertThat(
             jdbc()
                 .sql("select sum(party_size) from reservations where location_id = :location")
@@ -157,6 +140,27 @@ class GuestReservationE2eIT extends ApiE2eTest {
                 .query(Integer.class)
                 .single())
         .isEqualTo(8);
+  }
+
+  @Test
+  void cancelTappedTwice_isAnsweredTheSameWayBothTimes() throws Exception {
+    Tenant tenant = newTenant();
+    UUID location = locationTaking(tenant, 10);
+    ApiSession guest = browser(tenant);
+    Map<String, Object> request = request(times(guest, location, 2).getFirst(), 2, newEmail());
+    String token =
+        body(book(guest, location, UUID.randomUUID().toString(), request)
+                .expectStatus()
+                .isCreated())
+            .get("linkToken")
+            .asString();
+    List<Callable<ResponseSpec>> taps = new ArrayList<>();
+    for (int i = 0; i < 4; i++) {
+      ApiSession tap = browser(tenant);
+      taps.add(() -> tap.post(link(token) + "/cancellation", Map.of()));
+    }
+
+    assertThat(atOnce(taps)).containsOnly(200);
   }
 
   @Test
@@ -217,6 +221,30 @@ class GuestReservationE2eIT extends ApiE2eTest {
     elsewhere.get(timesPath(location, 2)).expectStatus().isNotFound();
     assertThat(refusal(elsewhere, location, request(time, 2, newEmail()), 404))
         .isEqualTo("NOT_FOUND");
+  }
+
+  /** Sends requests at the same moment and gives their statuses. */
+  private static List<Integer> atOnce(List<Callable<ResponseSpec>> requests) throws Exception {
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(requests.size());
+    try {
+      List<Future<Integer>> answers = new ArrayList<>();
+      for (Callable<ResponseSpec> request : requests) {
+        answers.add(
+            pool.submit(() -> {
+              start.await();
+              return request.call().expectBody().returnResult().getStatus().value();
+            }));
+      }
+      start.countDown();
+      List<Integer> statuses = new ArrayList<>();
+      for (Future<Integer> answer : answers) {
+        statuses.add(answer.get());
+      }
+      return statuses;
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   /** A location whose manager takes bookings from 6 to 8 PM every day, two hours for each. */

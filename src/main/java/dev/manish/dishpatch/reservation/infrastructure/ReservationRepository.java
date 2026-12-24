@@ -4,10 +4,12 @@ import dev.manish.dishpatch.reservation.ReservationStatus;
 import dev.manish.dishpatch.reservation.domain.Reservation;
 import dev.manish.dishpatch.reservation.domain.Stay;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
@@ -29,6 +31,16 @@ public interface ReservationRepository extends Repository<Reservation, UUID> {
    * @return the reservation, or empty when the tenant has none with that id
    */
   Optional<Reservation> findById(UUID id);
+
+  /**
+   * Finds a reservation and locks the row until the transaction ends, so a guest who taps Cancel
+   * twice is answered the same way both times.
+   *
+   * @param id the reservation
+   * @return the reservation, or empty when the tenant has none with that id
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<Reservation> findLockedById(UUID id);
 
   /**
    * The parties at a location for any part of a stretch of time.

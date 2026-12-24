@@ -108,6 +108,7 @@ class GuestReservationsTest {
           Reservation saved = call.getArgument(0);
           ReflectionTestUtils.setField(saved, "id", UUID.randomUUID());
           when(reservations.findById(saved.getId())).thenReturn(Optional.of(saved));
+          when(reservations.findLockedById(saved.getId())).thenReturn(Optional.of(saved));
           return saved;
         });
   }
