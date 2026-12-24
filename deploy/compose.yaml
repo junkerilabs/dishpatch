@@ -104,10 +104,16 @@ services:
       EMAIL_VERIFICATION_URL: ${EMAIL_VERIFICATION_URL:?Set EMAIL_VERIFICATION_URL in deploy/.env}
       # Networks (CIDR, comma separated) the platform operator routes answer from; empty is any.
       PLATFORM_ALLOWED_NETWORKS: ${PLATFORM_ALLOWED_NETWORKS:-}
-      # Optional providers: without them, address lookups and image uploads answer 503.
+      # Optional providers: without them, address lookups and picture uploads answer 503.
       GOOGLE_MAPS_SERVER_KEY: ${GOOGLE_MAPS_SERVER_KEY:-}
       GOOGLE_MAPS_BROWSER_KEY: ${GOOGLE_MAPS_BROWSER_KEY:-}
-      CLOUDINARY_URL: ${CLOUDINARY_URL:-}
+      MEDIA_BUCKET_ENDPOINT: ${MEDIA_BUCKET_ENDPOINT:-}
+      MEDIA_BUCKET_REGION: ${MEDIA_BUCKET_REGION:-}
+      MEDIA_BUCKET_NAME: ${MEDIA_BUCKET_NAME:-}
+      MEDIA_BUCKET_ACCESS_KEY_ID: ${MEDIA_BUCKET_ACCESS_KEY_ID:-}
+      MEDIA_BUCKET_SECRET_ACCESS_KEY: ${MEDIA_BUCKET_SECRET_ACCESS_KEY:-}
+      MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
+      MEDIA_BUCKET_PATH_STYLE: ${MEDIA_BUCKET_PATH_STYLE:-false}
       # Only the seed profile reads it, and that profile refuses to run in production.
       DISHPATCH_SEED_PASSWORD: ${DISHPATCH_SEED_PASSWORD:-}
       # The platform's SMTP account and sender, and the key restaurants' SMTP passwords are

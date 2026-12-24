@@ -26,15 +26,15 @@ import org.springframework.util.unit.DataSize;
 class ImageUploadsTest {
 
   private static final UUID TENANT = UUID.randomUUID();
+  private static final long MEGABYTE = 1024L * 1024;
 
   private final FakeImageStore store = new FakeImageStore();
   private final SchedulerClient scheduler = mock(SchedulerClient.class);
   private final MediaProperties properties =
       new MediaProperties(
-          null,
+          TestPictures.bucket("", "", ""),
           "root",
-          List.of("jpg", "png"),
-          DataSize.ofKilobytes(10),
+          DataSize.ofMegabytes(1),
           500,
           Duration.ofSeconds(10));
   private final ImageUploads uploads =
@@ -53,35 +53,53 @@ class ImageUploadsTest {
   }
 
   @Test
-  void ticket_signsTheTenantsFolderForThePurpose() {
-    UploadTicket ticket = uploads.ticket("menus/item-1");
+  void ticket_signsOneNameInTheTenantsFolderForThePurpose() {
+    UploadTicket ticket = uploads.ticket("menus/item-1", file("image/jpeg", MEGABYTE));
 
-    assertThat(ticket.folder()).isEqualTo("root/%s/menus/item-1".formatted(TENANT));
-    assertThat(ticket.allowedFormats()).isEqualTo("jpg,png");
+    assertThat(ticket.publicId())
+        .startsWith("root/%s/menus/item-1/".formatted(TENANT))
+        .endsWith(".jpg");
+    assertThat(ticket.contentType()).isEqualTo("image/jpeg");
+    assertThat(uploads.ticket("menus/item-1", file("image/jpeg", 1)).publicId())
+        .isNotEqualTo(ticket.publicId());
+  }
+
+  @Test
+  void ticket_typeOrSizeNotAllowed_isRefusedWithTheLimits() {
+    for (ImageUploadRequest file :
+        List.of(file("image/heic", 10), file("image/png", MEGABYTE + 1), file("PNG", 10))) {
+      assertThatThrownBy(() -> uploads.ticket("logo", file))
+          .isInstanceOf(DomainException.class)
+          .hasMessageContaining("JPEG, PNG or WebP picture of at most 1 MB and 500 pixels")
+          .extracting(e -> ((DomainException) e).code())
+          .isEqualTo(MediaErrorCode.INVALID_IMAGE);
+    }
   }
 
   @Test
   void ticket_oddPurpose_isRefused() {
-    assertThatIllegalArgumentException().isThrownBy(() -> uploads.ticket("../menus"));
-    assertThatIllegalArgumentException().isThrownBy(() -> uploads.ticket("Menus"));
+    ImageUploadRequest file = file("image/png", 10);
+
+    assertThatIllegalArgumentException().isThrownBy(() -> uploads.ticket("../menus", file));
+    assertThatIllegalArgumentException().isThrownBy(() -> uploads.ticket("Menus", file));
   }
 
   @Test
   void confirm_acceptsAnUploadWithinTheLimits() {
     String id = logo("a");
-    store.upload(id, "PNG", 10 * 1024, 500, 1);
+    store.upload(id, "image/png", MEGABYTE, 500, 1);
 
     assertThat(uploads.confirm("logo", id).publicId()).isEqualTo(id);
   }
 
   @Test
   void confirm_refusedUpload_isDeletedAtOnce() {
-    store.upload(logo("big"), "png", 10 * 1024 + 1, 10, 10);
-    store.upload(logo("tall"), "png", 10, 10, 501);
-    store.upload(logo("empty"), "png", 10, 0, 10);
-    store.upload(logo("flat"), "png", 10, 10, 0);
-    store.upload(logo("wide"), "png", 10, 501, 10);
-    store.upload(logo("gif"), "gif", 10, 10, 10);
+    store.upload(logo("big"), "image/png", MEGABYTE + 1, 10, 10);
+    store.upload(logo("tall"), "image/png", 10, 10, 501);
+    store.upload(logo("empty"), "image/png", 10, 0, 10);
+    store.upload(logo("flat"), "image/png", 10, 10, 0);
+    store.upload(logo("wide"), "image/png", 10, 501, 10);
+    store.upload(logo("gif"), "image/gif", 10, 10, 10);
 
     for (String name : List.of("big", "tall", "empty", "flat", "wide", "gif")) {
       assertThatThrownBy(() -> uploads.confirm("logo", logo(name)))
@@ -102,7 +120,7 @@ class ImageUploadsTest {
           }
         };
     String id = logo("gif");
-    ((FakeImageStore) failing).upload(id, "gif", 10, 10, 10);
+    ((FakeImageStore) failing).upload(id, "image/gif", 10, 10, 10);
     ImageUploads withFailingDeletes =
         new ImageUploads(failing, properties, scheduler, Clock.systemUTC());
 
@@ -127,6 +145,10 @@ class ImageUploadsTest {
     uploads.scheduleDelete(logo("a"));
 
     verify(scheduler).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  private static ImageUploadRequest file(String contentType, long bytes) {
+    return new ImageUploadRequest(contentType, bytes);
   }
 
   private static String logo(String name) {

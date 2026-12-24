@@ -42,7 +42,8 @@
     <db-scheduler.version>17.3.0</db-scheduler.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <greenmail.version>2.1.18</greenmail.version>
-    <cloudinary.version>2.7.0</cloudinary.version>
+    <aws-sdk.version>2.61.7</aws-sdk.version>
+    <metadata-extractor.version>2.22.0</metadata-extractor.version>
     <hivemq-mqtt-client.version>1.4.2</hivemq-mqtt-client.version>
     <tink.version>1.24.0</tink.version>
     <datafaker.version>3.0.0</datafaker.version>
@@ -70,6 +71,18 @@
     <!-- Keep in sync with the jacoco-maven-plugin excludes below. -->
     <sonar.coverage.exclusions>**/*Application.java,**/*Configuration.java,**/config/**,**/api/**/*Request.java,**/api/**/*Response.java</sonar.coverage.exclusions>
   </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${aws-sdk.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <dependencies>
     <dependency>
@@ -180,10 +193,35 @@
       <version>${db-scheduler.version}</version>
     </dependency>
     <dependency>
-      <!-- Signed direct uploads, asset lookups and deletes on Cloudinary (KAN-82). -->
-      <groupId>com.cloudinary</groupId>
-      <artifactId>cloudinary-http5</artifactId>
-      <version>${cloudinary.version}</version>
+      <!-- Pictures in a bucket at any S3-compatible provider (KAN-317): signed uploads, reads and
+           deletes. The JDK's HTTP client replaces the Apache and Netty ones the SDK brings. -->
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>s3</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>apache-client</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>apache5-client</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>url-connection-client</artifactId>
+    </dependency>
+    <dependency>
+      <!-- Reads an uploaded picture's real type and size from its own bytes (KAN-317), in plain
+           Java: the JDK's ImageIO reads no WebP and needs native libraries for JPEG. -->
+      <groupId>com.drewnoakes</groupId>
+      <artifactId>metadata-extractor</artifactId>
+      <version>${metadata-extractor.version}</version>
     </dependency>
     <!-- Request rate limits (KAN-65): token buckets held in memory, in a Caffeine cache that
          drops idle buckets. Caffeine's version comes from the Spring Boot parent. -->

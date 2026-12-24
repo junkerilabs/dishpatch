@@ -1,10 +1,17 @@
 package dev.manish.dishpatch.location.api;
 
+import dev.manish.dishpatch.location.application.AnnouncementImages;
 import dev.manish.dishpatch.location.application.Announcements;
 import dev.manish.dishpatch.location.domain.Announcement;
+import dev.manish.dishpatch.shared.media.AttachUploadResponses;
+import dev.manish.dishpatch.shared.media.ImageRequest;
+import dev.manish.dishpatch.shared.media.ImageUploadRequest;
+import dev.manish.dishpatch.shared.media.SignUploadResponses;
+import dev.manish.dishpatch.shared.media.UploadTicket;
 import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import dev.manish.dishpatch.shared.web.IfMatchResponses;
 import dev.manish.dishpatch.shared.web.ProblemSchema;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -40,16 +47,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class AnnouncementController {
 
   private final Announcements announcements;
+  private final AnnouncementImages images;
   private final ManagedLocations managedLocations;
 
   /**
    * Creates the controller.
    *
    * @param announcements the announcement use cases
+   * @param images the announcement picture use cases
    * @param managedLocations reads the locations a manager works at
    */
-  public AnnouncementController(Announcements announcements, ManagedLocations managedLocations) {
+  public AnnouncementController(
+      Announcements announcements, AnnouncementImages images, ManagedLocations managedLocations) {
     this.announcements = announcements;
+    this.images = images;
     this.managedLocations = managedLocations;
   }
 
@@ -192,6 +203,63 @@ public class AnnouncementController {
     worksAt(accessToken, locationId);
     announcements.delete(locationId, announcementId, IfMatch.require(ifMatch));
     return ResponseEntity.noContent().build();
+  }
+
+  /**
+   * Signs one picture upload for an announcement.
+   *
+   * @param locationId the location
+   * @param announcementId the announcement
+   * @param file the file's type and size
+   * @param accessToken the caller's access token
+   * @return where to send the file
+   */
+  @PostMapping("/{announcementId}/image-uploads")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      operationId = "signAnnouncementImageUpload",
+      summary = "Sign a picture upload for an announcement")
+  @ApiResponse(responseCode = "200", description = "OK")
+  @SignUploadResponses
+  public UploadTicket signAnnouncementImageUpload(
+      @PathVariable UUID locationId,
+      @PathVariable UUID announcementId,
+      @Valid @RequestBody ImageUploadRequest file,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
+    return images.ticket(locationId, announcementId, file);
+  }
+
+  /**
+   * Shows an uploaded picture on an announcement. Changing the announcement without its {@code
+   * imageUrl} removes the picture again.
+   *
+   * @param locationId the location
+   * @param announcementId the announcement
+   * @param ifMatch the {@code ETag} from the last read
+   * @param request the upload's id
+   * @param accessToken the caller's access token
+   * @return the announcement with its new {@code ETag}
+   */
+  @PutMapping("/{announcementId}/image")
+  @PreAuthorize("hasRole('MANAGER')")
+  @Operation(
+      operationId = "setAnnouncementImage",
+      summary = "Show an uploaded picture on an announcement")
+  @IfMatchResponses
+  @AttachUploadResponses
+  public ResponseEntity<AnnouncementResponse> setAnnouncementImage(
+      @PathVariable UUID locationId,
+      @PathVariable UUID announcementId,
+      @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+      @Valid @RequestBody ImageRequest request,
+      @AuthenticationPrincipal Jwt accessToken) {
+    worksAt(accessToken, locationId);
+    Announcement updated =
+        images.attach(locationId, announcementId, IfMatch.require(ifMatch), request.publicId());
+    return ResponseEntity.ok()
+        .eTag(IfMatch.etag(updated.getVersion()).formattedTag())
+        .body(AnnouncementResponse.of(updated));
   }
 
   /** Managers act only at their own locations (BR-007). */

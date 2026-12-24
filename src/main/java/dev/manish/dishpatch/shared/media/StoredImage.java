@@ -1,14 +1,15 @@
 package dev.manish.dishpatch.shared.media;
 
 /**
- * An image Cloudinary holds, as its Admin API describes it.
+ * A picture the store holds, as its own bytes describe it.
  *
- * @param publicId the image's id, which starts with its folder
+ * @param publicId the picture's id, which starts with its folder
  * @param url the {@code https} address it is served at
- * @param format the format Cloudinary detected from the file itself, such as {@code png}
+ * @param contentType the type read from the file, such as {@code image/png}; empty when the file is
+ *     not a picture or is too large to read
  * @param bytes the file size
- * @param width the width in pixels
- * @param height the height in pixels
+ * @param width the width in pixels, or 0 when unknown
+ * @param height the height in pixels, or 0 when unknown
  */
 public record StoredImage(
-    String publicId, String url, String format, long bytes, int width, int height) {}
+    String publicId, String url, String contentType, long bytes, int width, int height) {}

@@ -56,6 +56,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 |---|---|---|
 | Unknown or misspelt JSON fields, trailing data and nulls for required numbers are refused, so a field like `role` can't be slipped into sign-up | `JsonConventionsTest.read_unknownProperty_isRejected`, `SignUpRoleScenariosTest` | Met |
 | JSON bodies, headers and uploads have size limits, and deeply nested JSON is refused | `RequestSizeLimitsTest` | Met |
+| An uploaded picture goes only into the restaurant's own folder, at the exact type and size signed; its real type and size are read from the file before it shows | `S3ImageStoreIT`, `ImageUploadsTest`, `PictureUploadE2eIT` | Met |
 | Validation failures come back as problem documents that name the fields | `ValidationProblemsTest`, `GlobalExceptionHandlerTest` | Met |
 | Lists are paged with a maximum page size, and sorting is limited to allowed fields | `PagingConventionsTest`, `SortAllowlistTest` | Met |
 | Errors reveal no internals: unexpected errors return a generic 500 with the request id, and no response names the server or framework | `GlobalExceptionHandlerTest.unexpectedException_returnsGeneric500WithRequestIdOnly`, `HttpEdgeIT.responses_nameNoServerOrFramework`, `HttpEdgeIT.malformedRequest_errorPageNamesNoServerVersion` | Met |
@@ -130,7 +131,8 @@ To be done and dated just before launch, by someone other than the author of the
 - Authorization on every route added in phases 3 to 10, checked against `AuthorizationMatrixIT`.
 - Tenant isolation of every table added after phase 2, including reports and exports.
 - Secret handling for Stripe, DoorDash and Google Maps keys, and webhook signature checks.
-- Uploaded files: type and content checks, and where they are stored.
+- Uploaded files: type and content checks, and where they are stored
+  ([picture storage](../operations/picture-storage.md)).
 - Queries built from text: none take user input.
 
 ## Accepted risks

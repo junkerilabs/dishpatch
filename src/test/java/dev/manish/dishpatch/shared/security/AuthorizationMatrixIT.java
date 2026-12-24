@@ -267,6 +267,15 @@ class AuthorizationMatrixIT {
   private static final String ANNOUNCEMENT =
       json("title", "Closed Monday", "body", "We are closed for the holiday.");
 
+  /** A picture to upload that passes validation. */
+  private static final String PICTURE_FILE =
+      """
+      {"contentType": "image/jpeg", "bytes": 1000}
+      """;
+
+  /** An uploaded picture's id that passes validation. */
+  private static final String UPLOADED_PICTURE = json("publicId", "dishpatch/matrix/missing.jpg");
+
   /** A customer address that passes validation. */
   private static final String ADDRESS =
       """
@@ -434,6 +443,9 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/branding",
               OWNERS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(
+              HttpMethod.POST, "/api/v1/admin/branding/logo-uploads", OWNERS, PICTURE_FILE),
+          new Endpoint(HttpMethod.PUT, "/api/v1/admin/branding/logo", OWNERS, UPLOADED_PICTURE),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
           new Endpoint(
@@ -544,6 +556,16 @@ class AuthorizationMatrixIT {
               "/api/v1/platform/tenants/{tenantId}/branding",
               ADMIN_OPERATORS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/branding/logo-uploads",
+              ADMIN_OPERATORS,
+              PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/platform/tenants/{tenantId}/branding/logo",
+              ADMIN_OPERATORS,
+              UPLOADED_PICTURE),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/locations", OPERATORS),
           new Endpoint(
               HttpMethod.POST,
@@ -671,6 +693,16 @@ class AuthorizationMatrixIT {
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
               MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}/image-uploads",
+              MANAGERS,
+              PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/announcements/{announcementId}/image",
+              MANAGERS,
+              UPLOADED_PICTURE),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
               HttpMethod.GET,
@@ -730,12 +762,15 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/maps-config", MANAGERS),
           new Endpoint(
-              HttpMethod.POST, "/api/v1/admin/locations/{locationId}/image-uploads", MANAGERS),
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/image-uploads",
+              MANAGERS,
+              PICTURE_FILE),
           new Endpoint(
               HttpMethod.PUT,
               "/api/v1/admin/locations/{locationId}/image",
               MANAGERS,
-              json("publicId", "dishpatch/matrix/locations/missing")),
+              UPLOADED_PICTURE),
           new Endpoint(HttpMethod.DELETE, "/api/v1/admin/locations/{locationId}/image", MANAGERS),
           new Endpoint(HttpMethod.POST, "/api/v1/admin/locations/{locationId}/geocode", MANAGERS),
           new Endpoint(
@@ -800,6 +835,13 @@ class AuthorizationMatrixIT {
               "/api/v1/menu/items/{itemId}/availability",
               MENU_EDITORS,
               json("availability", "AVAILABLE")),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/menu/items/{itemId}/image-uploads",
+              MENU_EDITORS,
+              PICTURE_FILE),
+          new Endpoint(
+              HttpMethod.PUT, "/api/v1/menu/items/{itemId}/image", MENU_EDITORS, UPLOADED_PICTURE),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/archive", MENU_EDITORS),
           new Endpoint(HttpMethod.POST, "/api/v1/menu/items/{itemId}/restore", MENU_EDITORS),
           new Endpoint(
