@@ -90,16 +90,16 @@ class CateringInquiryMailerTest {
   }
 
   @Test
-  void guest_isToldItArrived_withoutTheirMessage() {
+  void guest_isToldItArrived_withoutAnyTextOfTheirs() {
     MailMessage sent = send(InquiryEmail.GUEST);
 
     assertThat(sent.to()).isEqualTo(GUEST);
     assertThat(sent.subject()).isEqualTo("Main Street received your catering request");
     assertThat(sent.template()).isEqualTo("catering-inquiry");
     assertThat(sent.variables())
-        .containsEntry("time", "Saturday, June 12 at 12:00 PM EDT")
+        .containsEntry("time", "Saturday, June 12, 2027 at 12:00 PM EDT")
         .containsEntry("guests", 120)
-        .doesNotContainKey("message");
+        .doesNotContainKeys("name", "message");
   }
 
   @Test

@@ -64,9 +64,8 @@ public class CateringInquiryMailer {
   private Optional<MailMessage> message(
       InquiryEmail email, CateringInquiryView inquiry, LocationProfile at) {
     Map<String, Object> variables = new LinkedHashMap<>();
-    variables.put("name", inquiry.contact().name());
     variables.put("locationName", at.name());
-    variables.put("time", EmailTimes.format(inquiry.event().at(), at.timeZone()));
+    variables.put("time", EmailTimes.formatWithYear(inquiry.event().at(), at.timeZone()));
     variables.put("guests", inquiry.event().guests());
     variables.put("handover", inquiry.event().handover().name());
     return switch (email) {
@@ -81,6 +80,7 @@ public class CateringInquiryMailer {
                 settings.forLocation(at.id()).replyTo().orElse(null)));
       }
       case LOCATION -> {
+        variables.put("name", inquiry.contact().name());
         variables.put("email", inquiry.contact().email());
         variables.put("phone", inquiry.contact().phone());
         variables.put("message", inquiry.event().message());

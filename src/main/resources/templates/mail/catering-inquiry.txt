@@ -1,4 +1,4 @@
-Hi [(${name})],
+Hi,
 
 [(${locationName})] received your catering request and will get back to you. Nothing is booked yet.
 
