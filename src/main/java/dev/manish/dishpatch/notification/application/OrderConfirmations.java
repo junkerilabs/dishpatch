@@ -30,10 +30,10 @@ import org.springframework.stereotype.Component;
 class OrderConfirmations {
 
   /** How long before its time the customer is reminded of an order, as Toast does. */
-  static final Duration REMINDER_LEAD = Duration.ofHours(24);
+  static final Duration REMINDER_LEAD = Duration.ofDays(1);
 
   /** Only an order placed more than this ahead gets a reminder. */
-  static final Duration REMINDER_MIN_AHEAD = Duration.ofHours(48);
+  static final Duration REMINDER_MIN_AHEAD = Duration.ofDays(2);
 
   private final SchedulerClient scheduler;
   private final OrderLookup orders;

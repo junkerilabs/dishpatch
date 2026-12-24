@@ -112,6 +112,7 @@ class CartValidatorTest {
     assertThat(cart.subtotal()).isEqualTo(usd("30.00"));
     assertThat(cart.deliveryFee()).isEqualTo(usd("0.00"));
     assertThat(cart.deliveryZoneId()).isNull();
+    assertThat(cart.kitchenAt()).isNull();
   }
 
   @Test
@@ -123,6 +124,8 @@ class CartValidatorTest {
     CheckedCart cart = validator.check(later());
 
     assertThat(cart.subtotal()).isEqualTo(usd("4.00"));
+    // The kitchen starts the location's preparation time before the order is wanted.
+    assertThat(cart.kitchenAt()).isEqualTo(NOW.plusSeconds(5400));
     verify(locations, never()).status(any(), any());
   }
 

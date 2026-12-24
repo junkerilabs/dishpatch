@@ -212,7 +212,8 @@ class CheckoutTest {
         GUEST,
         "k-later");
 
-    assertThat(written().requestedTime()).contains(later);
+    assertThat(written().schedule())
+        .contains(new NewOrder.Schedule(later, later.minusSeconds(1200)));
   }
 
   @Test
@@ -525,7 +526,7 @@ class CheckoutTest {
         usd("20.00"),
         delivery ? usd("4.00") : usd("0.00"),
         delivery ? UUID.randomUUID() : null,
-        null);
+        cart.requestedTime() == null ? null : cart.requestedTime().minusSeconds(1200));
   }
 
   /** Option 2 at $1.00 on a card order, as the location's fees would answer; none for cash. */

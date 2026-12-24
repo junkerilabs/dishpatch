@@ -747,6 +747,12 @@ class AuthorizationMatrixIT {
               HttpMethod.GET, "/api/v1/admin/locations/{locationId}/delivery-zones", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders", TENANT_ACCOUNTS),
           new Endpoint(HttpMethod.GET, "/api/v1/orders/{orderId}", TENANT_ACCOUNTS),
+          new Endpoint(HttpMethod.GET, "/api/v1/orders/upcoming", STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/orders/{orderId}/requested-time",
+              STAFF_AND_ABOVE,
+              "{\"requestedTime\":\"2027-01-01T18:00:00Z\"}"),
           new Endpoint(
               HttpMethod.PATCH,
               "/api/v1/orders/{orderId}/status",

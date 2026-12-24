@@ -94,6 +94,33 @@ public final class OrderFixtures {
   }
 
   /**
+   * The same order for a later time (KAN-298).
+   *
+   * @param order the order
+   * @param requestedTime when the customer wants it
+   * @param kitchenAt when the kitchen starts it
+   * @return the scheduled order
+   */
+  public static NewOrder scheduled(NewOrder order, Instant requestedTime, Instant kitchenAt) {
+    return new NewOrder(
+        order.locationId(),
+        order.orderNumber(),
+        order.customer(),
+        order.fulfillment(),
+        order.deliveryAddress(),
+        order.paymentMethod(),
+        order.taxRate(),
+        order.breakdown(),
+        order.fees(),
+        order.planId(),
+        order.lines(),
+        order.coupon(),
+        order.specialInstructions(),
+        order.placedAt(),
+        Optional.of(new NewOrder.Schedule(requestedTime, kitchenAt)));
+  }
+
+  /**
    * A guest pickup order of two burgers (one with cheese) and a cola, at 8 percent tax with a 2.00
    * coupon and a 3.00 tip.
    *

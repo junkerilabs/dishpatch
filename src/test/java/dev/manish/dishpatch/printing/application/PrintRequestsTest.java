@@ -3,6 +3,7 @@ package dev.manish.dishpatch.printing.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -12,11 +13,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.SchedulableInstance;
+import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import dev.manish.dishpatch.order.OrderLookup;
 import dev.manish.dishpatch.order.OrderPaid;
 import dev.manish.dishpatch.order.OrderPlaced;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.OrderStatusChanged;
+import dev.manish.dishpatch.order.OrderTimeChanged;
 import dev.manish.dishpatch.order.OrderView;
 import dev.manish.dishpatch.printing.domain.AutoPrint;
 import dev.manish.dishpatch.printing.domain.PrintDocument;
@@ -332,5 +335,72 @@ class PrintRequestsTest {
     }
     assertThat(instance.getNextExecutionTime(NOW)).isEqualTo(NOW);
     return instance.getTaskInstance().getData();
+  }
+
+  @Test
+  void laterOrder_printsWhenTheKitchenHasToStartIt_howeverItWasTakenOn() {
+    Instant kitchenAt = NOW.plusSeconds(7200);
+    wantedLater(kitchenAt);
+    printsAutomatically(AutoPrint.ON_PLACED);
+    requests.onOrderPlaced(new OrderPlaced(ORDER, LOCATION, NOW));
+    requests.onOrderPaid(new OrderPaid(ORDER, LOCATION));
+
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CONFIRMED, NOW));
+
+    ArgumentCaptor<SchedulableInstance<PrintTask>> captor =
+        ArgumentCaptor.forClass(SchedulableInstance.class);
+    verify(scheduler, times(3)).scheduleIfNotExists(captor.capture());
+    assertThat(captor.getAllValues())
+        .allSatisfy(planned -> {
+          assertThat(planned.getId()).isEqualTo("auto:%s".formatted(ORDER));
+          assertThat(planned.getNextExecutionTime(NOW)).isEqualTo(kitchenAt);
+          // A stale ticket is judged by its planned time, not by when the order came in (KAN-286).
+          assertThat(planned.getTaskInstance().getData().requestedAt()).isEqualTo(kitchenAt);
+        });
+  }
+
+  @Test
+  void laterOrderTakenOnAfterItsKitchenTime_printsNow() {
+    wantedLater(NOW.minusSeconds(60));
+    printsAutomatically(AutoPrint.ON_ACCEPTED);
+
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.PENDING, OrderStatus.CONFIRMED, NOW));
+
+    assertThat(scheduled("auto:%s".formatted(ORDER)).requestedAt()).isEqualTo(NOW);
+  }
+
+  @Test
+  void laterOrderStartedEarlyOrMoved_movesItsPlannedTicket() {
+    printsAutomatically(AutoPrint.ON_PLACED);
+    // Starting it brings its kitchen time forward to now.
+    wantedLater(NOW);
+    requests.onOrderStatusChanged(
+        new OrderStatusChanged(ORDER, LOCATION, OrderStatus.CONFIRMED, OrderStatus.PREPARING, NOW));
+    verifyTicketMovedTo(NOW);
+
+    Instant kitchenAt = NOW.plusSeconds(7200);
+    wantedLater(kitchenAt);
+    requests.onOrderTimeChanged(new OrderTimeChanged(ORDER, LOCATION, kitchenAt.plusSeconds(1800)));
+    verifyTicketMovedTo(kitchenAt);
+
+    // Only a ticket still planned moves; one that printed is not scheduled again.
+    verify(scheduler, never()).scheduleIfNotExists(any(SchedulableInstance.class));
+  }
+
+  private void verifyTicketMovedTo(Instant at) {
+    ArgumentCaptor<PrintTask> task = ArgumentCaptor.forClass(PrintTask.class);
+    verify(scheduler).tryReschedule(any(TaskInstanceId.class), eq(at), task.capture());
+    assertThat(task.getValue().requestedAt()).isEqualTo(at);
+    assertThat(task.getValue().orderId()).isEqualTo(ORDER);
+  }
+
+  private void wantedLater(Instant kitchenAt) {
+    OrderView order = mock(OrderView.class);
+    given(order.payment()).willReturn(OrderView.Payment.CASH_DUE);
+    given(order.kitchenAt()).willReturn(Optional.of(kitchenAt));
+    given(orders.find(ORDER)).willReturn(Optional.of(order));
   }
 }

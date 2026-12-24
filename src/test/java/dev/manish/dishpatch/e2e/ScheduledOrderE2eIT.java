@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.location.domain.Location;
@@ -19,9 +20,11 @@ import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.support.Mailbox;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -30,20 +33,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Orders for a later time over real HTTP (KAN-298). The location opens only on the day after
- * tomorrow, 10:00 to 14:00, so it is always closed when the test runs: a guest lists its times,
- * places an order for one, and reads it back with its email; every other time is refused.
+ * Orders for a later time over real HTTP (KAN-298). The location opens only three days from now,
+ * 10:00 to 14:00, so it is always closed when the test runs: a guest lists its times, places an
+ * order for one, and reads it back with its email; every other time is refused.
  */
 class ScheduledOrderE2eIT extends ApiE2eTest {
 
@@ -54,8 +60,9 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private DataSource dataSource;
 
-  private final LocalDate openDay = LocalDate.now(NEW_YORK).plusDays(2);
+  private final LocalDate openDay = LocalDate.now(NEW_YORK).plusDays(3);
   private Tenant tenant;
   private UUID location;
   private OrderMenu menu;
@@ -82,7 +89,7 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
     assertThat(offered.get("date").asString()).isEqualTo(openDay.toString());
     // Seven days from today, which is a day later when New York passes midnight mid-test.
     assertThat(offered.get("lastDate").asString())
-        .isIn(openDay.plusDays(5).toString(), openDay.plusDays(6).toString());
+        .isIn(openDay.plusDays(4).toString(), openDay.plusDays(5).toString());
     // 30 minutes of preparation after opening at 10:00, then every quarter hour to 14:00.
     assertThat(offered.get("times")).hasSize(15);
     Instant first = Instant.parse(offered.get("times").get(0).asString());
@@ -99,16 +106,13 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
     JsonNode placed = json(place(guest, "later-1", order(email, first)).expectStatus().isCreated());
 
     assertThat(Instant.parse(placed.get("requestedTime").asString())).isEqualTo(first);
-    String shown =
-        DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a z", Locale.US)
-            .format(first.atZone(NEW_YORK));
     assertThat(
             Mailbox.text(
                 mailbox()
                     .await(
                         "Your order %s is placed".formatted(placed.get("orderNumber").asString()),
                         email)))
-        .contains("Pickup on %s".formatted(shown));
+        .contains("Pickup on %s".formatted(shown(first)));
     JsonNode found =
         json(
             guest
@@ -186,6 +190,102 @@ class ScheduledOrderE2eIT extends ApiE2eTest {
             json(browser(tenant).get(timesPath("fulfillment=PICKUP")).expectStatus().isOk())
                 .get("times"))
         .isEmpty();
+  }
+
+  @Test
+  void staff_seeUpcomingOrders_moveOne_andSendItToTheKitchenEarly() {
+    String email = TestData.email();
+    JsonNode noon = placed(TestData.email(), at(openDay, "12:00"));
+    JsonNode first = placed(email, at(openDay, "10:30"));
+    String orderId = first.get("id").asString();
+    // The ticket waits until the kitchen has to start, 30 minutes before the order is wanted.
+    assertThat(plannedAt("auto:%s".formatted(orderId))).contains(at(openDay, "10:00"));
+    assertThat(plannedAt("%s-REMINDER-%s".formatted(orderId, at(openDay, "10:30"))))
+        .contains(at(openDay, "10:30").minus(Duration.ofDays(1)));
+
+    ApiSession owner = signedInOwner();
+    JsonNode page = json(owner.get("/api/v1/orders/upcoming?size=1").expectStatus().isOk());
+    assertThat(page.get("orders").get(0).get("id").asString()).isEqualTo(orderId);
+    assertThat(Instant.parse(page.get("orders").get(0).get("kitchenAt").asString()))
+        .isEqualTo(at(openDay, "10:00"));
+    JsonNode next =
+        json(
+            owner
+                .get(
+                    "/api/v1/orders/upcoming?locationId=%s&cursor=%s"
+                        .formatted(location, page.get("nextCursor").asString()))
+                .expectStatus()
+                .isOk());
+    assertThat(next.get("orders")).hasSize(1);
+    assertThat(next.get("orders").get(0).get("id")).isEqualTo(noon.get("id"));
+
+    String path = "/api/v1/orders/%s/requested-time".formatted(orderId);
+    patch(owner, path, Map.of("requestedTime", at(openDay, "15:00").toString()), 0)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REQUESTED_TIME_NOT_AVAILABLE");
+    JsonNode moved =
+        json(
+            patch(owner, path, Map.of("requestedTime", at(openDay, "13:00").toString()), 0)
+                .expectStatus()
+                .isOk());
+    assertThat(Instant.parse(moved.get("requestedTime").asString()))
+        .isEqualTo(at(openDay, "13:00"));
+    assertThat(plannedAt("auto:%s".formatted(orderId))).contains(at(openDay, "12:30"));
+    assertThat(
+            Mailbox.text(
+                mailbox()
+                    .await(
+                        "Your order %s has a new time"
+                            .formatted(first.get("orderNumber").asString()),
+                        email)))
+        .contains("moved your order", "Scheduled for %s".formatted(shown(at(openDay, "13:00"))));
+
+    // Starting it sends it to the kitchen now: its ticket runs instead of waiting.
+    patch(owner, "/api/v1/orders/%s/status".formatted(orderId), Map.of("status", "PREPARING"), 1)
+        .expectStatus()
+        .isOk();
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> plannedAt("auto:%s".formatted(orderId)).isEmpty());
+    patch(owner, path, Map.of("requestedTime", at(openDay, "13:30").toString()), 2)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ORDER_RESCHEDULE_TOO_LATE");
+    JsonNode left = json(owner.get("/api/v1/orders/upcoming").expectStatus().isOk());
+    assertThat(left.get("orders")).hasSize(1);
+    assertThat(left.get("orders").get(0).get("id")).isEqualTo(noon.get("id"));
+  }
+
+  private JsonNode placed(String email, Instant requested) {
+    return json(
+        place(browser(tenant), UUID.randomUUID().toString(), order(email, requested))
+            .expectStatus()
+            .isCreated());
+  }
+
+  private static ResponseSpec patch(
+      ApiSession session, String path, Map<String, Object> body, int version) {
+    return session.send(
+        HttpMethod.PATCH, path, body, headers -> headers.setIfMatch("\"%d\"".formatted(version)));
+  }
+
+  /** When a background task is planned to run, or empty when there is none. */
+  private Optional<Instant> plannedAt(String taskInstance) {
+    return JdbcClient.create(dataSource)
+        .sql("select execution_time from scheduled_tasks where task_instance = :id")
+        .param("id", taskInstance)
+        .query((row, number) -> row.getObject(1, OffsetDateTime.class).toInstant())
+        .optional();
+  }
+
+  private static String shown(Instant time) {
+    return DateTimeFormatter.ofPattern("EEEE, MMMM d 'at' h:mm a z", Locale.US)
+        .format(time.atZone(NEW_YORK));
   }
 
   @Test

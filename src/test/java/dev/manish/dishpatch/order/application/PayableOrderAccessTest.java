@@ -242,4 +242,30 @@ class PayableOrderAccessTest {
     assertThat(reader.cancelledBy(other)).isEmpty();
     assertThat(reader.cancelledBy(UUID.randomUUID())).isEmpty();
   }
+
+  @Test
+  void startPreparingPaid_onlyAcceptsAnOrderTheKitchenStartsLater() {
+    Order later = paidFor(NOW.plusSeconds(3600));
+    when(orders.findById(orderId)).thenReturn(Optional.of(later));
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.CONFIRMED, "recovered");
+
+    // Recovered after the kitchen had to start: straight to it, like any other order.
+    Order due = paidFor(NOW);
+    when(orders.findById(orderId)).thenReturn(Optional.of(due));
+    assertThat(reader.startPreparingPaid(orderId, "recovered")).isTrue();
+    verify(statuses).changeBySystem(orderId, OrderStatus.PREPARING, "recovered");
+  }
+
+  private Order paidFor(Instant kitchenAt) {
+    Order order =
+        saved(
+            OrderFixtures.scheduled(
+                OrderFixtures.customerPickupPaidOnline(
+                    location, customer, UUID.randomUUID(), "MS-12"),
+                kitchenAt.plusSeconds(1800),
+                kitchenAt));
+    order.recordPaymentReceived();
+    return order;
+  }
 }
