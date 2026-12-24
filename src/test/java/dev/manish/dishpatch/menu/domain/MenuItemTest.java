@@ -109,6 +109,11 @@ class MenuItemTest {
     item.offerModifierGroups(List.of(size, ice));
 
     assertThat(item.getModifierGroupIds()).containsExactly(size, ice);
+    UUID straw = UUID.randomUUID();
+    item.offerModifierGroups(List.of(ice, straw, size));
+    assertThat(item.getModifierGroupIds()).containsExactly(ice, straw, size);
+    item.offerModifierGroups(List.of(size, ice));
+    assertThat(item.getModifierGroupIds()).containsExactly(size, ice);
     assertThatIllegalArgumentException()
         .isThrownBy(() -> item.offerModifierGroups(List.of(size, size)));
   }

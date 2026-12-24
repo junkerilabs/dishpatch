@@ -4,7 +4,13 @@
 services:
   app:
     environment:
-      # Every simulated staff screen signs in from the one load-generator address, where real
-      # screens sign in from their own restaurants' addresses. The sign-in limit is per address,
-      # so it is raised here only; every other rate limit keeps its production value.
+      # Every simulated visitor, guest and staff screen comes from the one load-generator address,
+      # where real ones come from their own addresses, and every screen signs in as the one seeded
+      # owner, where real screens use their own staff accounts. The limits that count per address
+      # or per user are raised here only, so the load test measures the application rather than
+      # the limits; every other rate limit keeps its production value.
       RATE_LIMIT_SIGN_IN: ${RATE_LIMIT_SIGN_IN:-1000}
+      RATE_LIMIT_GLOBAL: ${RATE_LIMIT_GLOBAL:-100000}
+      RATE_LIMIT_AUTHENTICATED: ${RATE_LIMIT_AUTHENTICATED:-100000}
+      RATE_LIMIT_CART_CHECK: ${RATE_LIMIT_CART_CHECK:-10000}
+      RATE_LIMIT_ORDER_CREATE: ${RATE_LIMIT_ORDER_CREATE:-10000}

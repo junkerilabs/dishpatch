@@ -24,7 +24,7 @@ public class WeeklyHours extends TenantOwnedEntity {
   @Column(nullable = false, updatable = false)
   private LocalTime opensAt;
 
-  @Column(nullable = false, updatable = false)
+  @Column(nullable = false)
   private LocalTime closesAt;
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -39,6 +39,25 @@ public class WeeklyHours extends TenantOwnedEntity {
     this.dayOfWeek = window.day();
     this.opensAt = window.opensAt();
     this.closesAt = window.closesAt();
+  }
+
+  /**
+   * Whether this row's window opens when another does.
+   *
+   * @param window the other window
+   * @return true for the same day and open time
+   */
+  boolean opensWith(OpeningWindow window) {
+    return dayOfWeek == window.day() && opensAt.equals(window.opensAt());
+  }
+
+  /**
+   * Moves the closing time.
+   *
+   * @param closesAt the local time it closes
+   */
+  void closeAt(LocalTime closesAt) {
+    this.closesAt = closesAt;
   }
 
   /**
