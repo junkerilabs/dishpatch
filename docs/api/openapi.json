@@ -5411,6 +5411,101 @@
         "tags" : [ "print-job-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/phone-reservations" : {
+      "post" : {
+        "description" : "Seating hours, blocked times and party sizes bind online bookings only. Going over the guest limit answers 409 GUEST_LIMIT_EXCEEDED; send allowOverLimit to go ahead.",
+        "operationId" : "addPhoneReservation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddReservationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StaffReservationResponse"
+                }
+              }
+            },
+            "description" : "Booked",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "Location" : {
+                "description" : "The reservation",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Over the guest limit"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The time is over or more than a year away"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Add a reservation taken by phone or in person",
+        "tags" : [ "staff-reservation-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/printer-settings" : {
       "get" : {
         "operationId" : "getPrinterSettings",
@@ -6274,6 +6369,92 @@
       }
     },
     "/api/v1/locations/{locationId}/reservations" : {
+      "get" : {
+        "operationId" : "listReservations",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "date",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 50,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "startsAt,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelStaffReservationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Page a location's reservations on a date",
+        "tags" : [ "staff-reservation-controller" ]
+      },
       "post" : {
         "operationId" : "bookReservation",
         "parameters" : [ {
@@ -6411,6 +6592,314 @@
         },
         "summary" : "Book a table for a party, as a customer or a guest",
         "tags" : [ "guest-reservation-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/reservations/{reservationId}" : {
+      "get" : {
+        "operationId" : "getReservation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reservationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StaffReservationResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "Send it back in If-Match",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Read a location's reservation",
+        "tags" : [ "staff-reservation-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeReservation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reservationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeReservationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StaffReservationResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Over the guest limit"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The time is not accepted, or the party is no longer just expected"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Change a reservation's time or party size, and tell the guest",
+        "tags" : [ "staff-reservation-controller" ]
+      }
+    },
+    "/api/v1/locations/{locationId}/reservations/{reservationId}/status" : {
+      "patch" : {
+        "description" : "BOOKED can become SEATED, NO_SHOW or CANCELLED; SEATED can become COMPLETED. Every step but a cancellation can be taken back. CANCELLED, NO_SHOW and COMPLETED free the party's seats.",
+        "operationId" : "changeReservationStatus",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "path",
+          "name" : "reservationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "header",
+          "name" : "If-Match",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReservationStatusRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StaffReservationResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "ETag" : {
+                "description" : "The new version",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Taking the seats back would go over the guest limit"
+          },
+          "412" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The resource changed since the If-Match version was read"
+          },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The reservation cannot move to that status"
+          },
+          "428" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The If-Match header is missing"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "Seat a party, mark it completed or a no-show, or cancel its reservation",
+        "tags" : [ "staff-reservation-controller" ]
       }
     },
     "/api/v1/locations/{locationId}/reviews" : {
@@ -18858,6 +19347,47 @@
         },
         "required" : [ "cpuId", "name", "role" ]
       },
+      "AddReservationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "allowOverLimit" : {
+            "type" : "boolean"
+          },
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 3
+          },
+          "name" : {
+            "type" : "string",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x1F\\x7F-\\x9F]*"
+          },
+          "note" : {
+            "type" : "string",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "pattern" : "[^\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F-\\x9F]*"
+          },
+          "partySize" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1
+          },
+          "phone" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "time" : {
+            "type" : "string",
+            "example" : "2027-03-12T18:30:00"
+          }
+        },
+        "required" : [ "name", "partySize", "phone", "time" ]
+      },
       "AddReviewRequest" : {
         "type" : "object",
         "properties" : {
@@ -19961,6 +20491,25 @@
           }
         },
         "required" : [ "currentPassword", "newPassword" ]
+      },
+      "ChangeReservationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "allowOverLimit" : {
+            "type" : "boolean"
+          },
+          "partySize" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 1000,
+            "minimum" : 1
+          },
+          "time" : {
+            "type" : "string",
+            "example" : "2027-03-12T18:30:00"
+          }
+        },
+        "required" : [ "partySize", "time" ]
       },
       "ChangeUserRoleRequest" : {
         "type" : "object",
@@ -21087,7 +21636,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "BOOKED", "CANCELLED" ]
+            "enum" : [ "BOOKED", "SEATED", "COMPLETED", "NO_SHOW", "CANCELLED" ]
           },
           "timeZone" : {
             "type" : "string"
@@ -22982,6 +23531,21 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PagedModelStaffReservationResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/StaffReservationResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
       "PagedModelTenantResponse" : {
         "type" : "object",
         "properties" : {
@@ -24320,6 +24884,10 @@
       "ReservationSettingsRequest" : {
         "type" : "object",
         "properties" : {
+          "bookingEmails" : {
+            "type" : "boolean",
+            "description" : "Email the location when a guest books or cancels online; on by default"
+          },
           "enabled" : {
             "type" : "boolean"
           },
@@ -24379,6 +24947,9 @@
       "ReservationSettingsResponse" : {
         "type" : "object",
         "properties" : {
+          "bookingEmails" : {
+            "type" : "boolean"
+          },
           "enabled" : {
             "type" : "boolean"
           },
@@ -24420,6 +24991,19 @@
             "type" : "string"
           }
         }
+      },
+      "ReservationStatusRequest" : {
+        "type" : "object",
+        "properties" : {
+          "allowOverLimit" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "BOOKED", "SEATED", "COMPLETED", "NO_SHOW", "CANCELLED" ]
+          }
+        },
+        "required" : [ "status" ]
       },
       "ReservationTimesResponse" : {
         "type" : "object",
@@ -25031,6 +25615,46 @@
           "opensAt" : {
             "type" : "string",
             "example" : "11:00:00"
+          }
+        }
+      },
+      "StaffReservationResponse" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "partySize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "startsAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "BOOKED", "SEATED", "COMPLETED", "NO_SHOW", "CANCELLED" ]
+          },
+          "time" : {
+            "type" : "string",
+            "example" : "2027-03-12T18:30:00"
+          },
+          "timeZone" : {
+            "type" : "string"
           }
         }
       },

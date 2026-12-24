@@ -3,6 +3,7 @@ package dev.manish.dishpatch.reservation.application;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.reservation.ReservationBooked;
+import dev.manish.dishpatch.reservation.ReservationCancelled;
 import dev.manish.dishpatch.reservation.ReservationStatus;
 import dev.manish.dishpatch.reservation.ReservationView;
 import dev.manish.dishpatch.reservation.ReservationView.Guest;
@@ -183,8 +184,12 @@ public class GuestReservations implements Reservations {
                 locationId,
                 customerId,
                 new Stay(from, to, request.partySize()),
-                new Guest(request.name(), request.email(), request.phone(), request.note())));
-    events.publishEvent(new ReservationBooked(saved.getId()));
+                new Guest(
+                    request.name(),
+                    Optional.of(request.email()),
+                    request.phone(),
+                    request.note())));
+    events.publishEvent(new ReservationBooked(saved.getId(), open.sendsBookingEmails()));
     return new BookedId(saved.getId());
   }
 
@@ -219,7 +224,15 @@ public class GuestReservations implements Reservations {
             "It is too late to cancel online. Call the restaurant at %s."
                 .formatted(location(reservation.getLocationId()).phone()));
       }
-      reservation.cancel();
+      reservation.become(ReservationStatus.CANCELLED);
+      UUID id = reservation.getId();
+      boolean tellLocation =
+          settings
+              .findByLocationId(reservation.getLocationId())
+              .map(ReservationSettings::sendsBookingEmails)
+              .orElse(true);
+      events.publishEvent(new ReservationCancelled(id, false, tellLocation));
+      events.publishEvent(ReservationAudit.of("RESERVATION_CANCELLED", id));
     }
     return detail(reservation);
   }
@@ -289,7 +302,7 @@ public class GuestReservations implements Reservations {
         cancellable(reservation));
   }
 
-  private static ReservationView view(Reservation reservation) {
+  static ReservationView view(Reservation reservation) {
     Stay stay = reservation.getStay();
     return new ReservationView(
         reservation.getId(),

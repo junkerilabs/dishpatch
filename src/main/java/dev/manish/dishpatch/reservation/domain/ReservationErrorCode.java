@@ -19,7 +19,17 @@ public enum ReservationErrorCode implements ErrorCode {
   RESERVATION_TIME_UNAVAILABLE(HttpStatus.CONFLICT, "Time no longer available"),
 
   /** The party's time has come, so only the restaurant can change the booking. */
-  RESERVATION_NOT_CANCELLABLE(HttpStatus.CONFLICT, "Too late to cancel online");
+  RESERVATION_NOT_CANCELLABLE(HttpStatus.CONFLICT, "Too late to cancel online"),
+
+  /** Staff gave a time that is over or more than a year away. */
+  INVALID_RESERVATION_TIME(HttpStatus.UNPROCESSABLE_CONTENT, "Reservation time not accepted"),
+
+  /** The booking would seat more guests at once than the location allows; staff may insist. */
+  GUEST_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "Over the guest limit"),
+
+  /** The reservation's status does not allow this change. */
+  RESERVATION_STATUS_NOT_ALLOWED(
+      HttpStatus.UNPROCESSABLE_CONTENT, "Not possible in this reservation's status");
 
   private final HttpStatus status;
   private final String title;

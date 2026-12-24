@@ -76,7 +76,8 @@ class OpenTimes {
     Instant last = offered.getLast().plus(length);
     List<ReservationBlock> blocked =
         blocks.findByLocationIdAndStartsAtBeforeAndEndsAtAfter(locationId, last, first);
-    List<Stay> booked = reservations.findStays(locationId, ReservationStatus.BOOKED, first, last);
+    List<Stay> booked =
+        reservations.findStays(locationId, ReservationStatus.HOLDING_SEATS, first, last);
     return offered.stream()
         .filter(time -> {
           Stay stay = new Stay(time, time.plus(length), partySize);

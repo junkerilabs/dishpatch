@@ -25,7 +25,7 @@ class NotificationTaskConfiguration {
   }
 
   /**
-   * Emails a guest about their reservation, retried with backoff.
+   * Sends one email about a reservation, retried with backoff.
    *
    * @param mailer builds and sends it
    * @return the task
@@ -34,7 +34,6 @@ class NotificationTaskConfiguration {
   OneTimeTask<ReservationEmailTask> reservationEmailTask(ReservationMailer mailer) {
     return Tasks.oneTime(ReservationEmailTask.TASK)
         .onFailure(SideEffectRetries.<ReservationEmailTask>retryThenKeep())
-        .execute((instance, context) ->
-            mailer.send(instance.getData().reservationId(), instance.getData().email()));
+        .execute((instance, context) -> mailer.send(instance.getData()));
   }
 }

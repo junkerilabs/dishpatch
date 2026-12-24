@@ -13,6 +13,7 @@ import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.location.LocationProfiles.LocationProfile;
 import dev.manish.dishpatch.location.LocationSpecialHours;
 import dev.manish.dishpatch.reservation.ReservationBooked;
+import dev.manish.dishpatch.reservation.ReservationCancelled;
 import dev.manish.dishpatch.reservation.ReservationStatus;
 import dev.manish.dishpatch.reservation.ReservationView.Guest;
 import dev.manish.dishpatch.reservation.application.GuestReservations.Booked;
@@ -65,7 +66,8 @@ class GuestReservationsTest {
   private static final Instant SIX = Instant.parse("2027-03-13T00:00:00Z");
   private static final Instant HALF_PAST_SIX = Instant.parse("2027-03-13T00:30:00Z");
   private static final Instant HALF_PAST_MIDNIGHT = Instant.parse("2027-03-13T06:30:00Z");
-  private static final Guest ANA = new Guest("Ana", TestData.email(), "+12175550123", "");
+  private static final Guest ANA =
+      new Guest("Ana", Optional.of(TestData.email()), "+12175550123", "");
   private static final String LINK_PARAM = "tok";
 
   private final UUID location = UUID.randomUUID();
@@ -162,7 +164,7 @@ class GuestReservationsTest {
     assertThat(booked.detail().reservation().guest()).isEqualTo(ANA);
     assertThat(booked.detail().cancellable()).isTrue();
     assertThat(booked.linkToken()).isNotBlank();
-    verify(events).publishEvent(new ReservationBooked(booked.detail().reservation().id()));
+    verify(events).publishEvent(new ReservationBooked(booked.detail().reservation().id(), true));
   }
 
   @Test
@@ -201,6 +203,8 @@ class GuestReservationsTest {
     assertThat(reservation.getStatus()).isEqualTo(ReservationStatus.CANCELLED);
     assertThat(cancelled.cancellable()).isFalse();
     assertThat(service.cancelByLink(LINK_PARAM)).isEqualTo(cancelled);
+    // The guest knows; the location hears once.
+    verify(events).publishEvent(new ReservationCancelled(reservation.getId(), false, true));
   }
 
   @Test
@@ -229,21 +233,24 @@ class GuestReservationsTest {
 
   @Test
   void contactDetails_stayOutOfLogs() {
-    assertThat(booking(SIX, 2).toString()).doesNotContain(ANA.email()).doesNotContain(ANA.phone());
-    assertThat(ANA.toString()).doesNotContain(ANA.email());
+    assertThat(booking(SIX, 2).toString())
+        .doesNotContain(ANA.email().orElseThrow())
+        .doesNotContain(ANA.phone());
+    assertThat(ANA.toString()).doesNotContain(ANA.email().orElseThrow());
   }
 
   private void settings(boolean enabled) {
     ReservationSettings stored = new ReservationSettings(location);
     stored.change(
         new BookingRules(enabled, 30, 90, 2, 6, 10, 60, 14),
-        List.of(new SeatingHours(DayOfWeek.FRIDAY, LocalTime.of(18, 0), LocalTime.of(0, 30))));
+        List.of(new SeatingHours(DayOfWeek.FRIDAY, LocalTime.of(18, 0), LocalTime.of(0, 30))),
+        true);
     when(settings.findByLocationId(location)).thenReturn(Optional.of(stored));
     when(settings.findLockedByLocationId(location)).thenReturn(Optional.of(stored));
   }
 
   private void booked(Stay stay) {
-    when(reservations.findStays(eq(location), eq(ReservationStatus.BOOKED), any(), any()))
+    when(reservations.findStays(eq(location), eq(ReservationStatus.HOLDING_SEATS), any(), any()))
         .thenReturn(List.of(stay));
   }
 
@@ -263,7 +270,13 @@ class GuestReservationsTest {
 
   private Booking booking(Instant startsAt, int partySize) {
     return new Booking(
-        location, startsAt, partySize, ANA.name(), ANA.email(), ANA.phone(), ANA.note());
+        location,
+        startsAt,
+        partySize,
+        ANA.name(),
+        ANA.email().orElseThrow(),
+        ANA.phone(),
+        ANA.note());
   }
 
   private static void refusedWith(ErrorCode code, ThrowingCallable call) {

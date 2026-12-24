@@ -1,13 +1,13 @@
 Hi [(${name})],
 
-[# th:switch="${update}"][# th:case="'BOOKED'"]Your table at [(${locationName})] is booked.[/][/]
+[# th:switch="${update}"][# th:case="'BOOKED'"]Your table at [(${locationName})] is booked.[/][# th:case="'CHANGED'"][(${locationName})] changed your reservation. This is how it stands now.[/][# th:case="'CANCELLED'"][(${locationName})] cancelled this reservation. We are sorry we cannot seat you.[/][# th:case="'REMINDER'"]We look forward to seeing you at [(${locationName})].[/][/]
 
 [(${startsAt})]
 [(${partySize == 1 ? '1 guest' : partySize + ' guests'})]
 [(${address})]
 
-See or cancel your reservation: [(${link})]
+[# th:unless="${update == 'CANCELLED'}"]See or cancel your reservation: [(${link})]
 
-Questions? Call [(${locationPhone})].
+[/]Questions? Call [(${locationPhone})].
 
 [(${brandName})]

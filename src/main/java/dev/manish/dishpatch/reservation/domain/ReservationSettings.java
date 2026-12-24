@@ -39,6 +39,9 @@ public class ReservationSettings extends TenantOwnedEntity {
   @OptimisticLock(excluded = false)
   private List<SeatingHoursRow> hours = new ArrayList<>();
 
+  @Column(nullable = false)
+  private boolean bookingEmails = true;
+
   @Version private long version; // skipcq: JAVA-E1065 maintained by Hibernate
 
   /** For Hibernate, which creates instances when it loads rows. */
@@ -58,8 +61,10 @@ public class ReservationSettings extends TenantOwnedEntity {
    *
    * @param newRules what the location accepts
    * @param week when it seats booked parties; a day with none takes no reservations
+   * @param emails whether the location is emailed when a guest books or cancels online
    */
-  public void change(BookingRules newRules, Collection<SeatingHours> week) {
+  public void change(BookingRules newRules, Collection<SeatingHours> week, boolean emails) {
+    this.bookingEmails = emails;
     this.rules = Objects.requireNonNull(newRules, "newRules");
     // Unchanged rows stay: Hibernate inserts before it deletes, so replacing a row with an equal
     // one would break the unique constraint.
@@ -75,6 +80,15 @@ public class ReservationSettings extends TenantOwnedEntity {
    */
   public BookingRules getRules() {
     return rules;
+  }
+
+  /**
+   * Whether the location is emailed when a guest books or cancels online.
+   *
+   * @return true unless it turned these emails off
+   */
+  public boolean sendsBookingEmails() {
+    return bookingEmails;
   }
 
   /**

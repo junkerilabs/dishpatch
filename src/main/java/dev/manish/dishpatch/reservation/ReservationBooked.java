@@ -8,5 +8,7 @@ import java.util.UUID;
  * nothing. Read the booking with {@link Reservations}.
  *
  * @param reservationId the reservation
+ * @param tellLocation whether the location wants an email about it: a guest booked online, and the
+ *     location did not turn these emails off
  */
-public record ReservationBooked(UUID reservationId) {}
+public record ReservationBooked(UUID reservationId, boolean tellLocation) {}

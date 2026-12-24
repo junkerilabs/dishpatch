@@ -5,9 +5,12 @@ import dev.manish.dishpatch.reservation.domain.Reservation;
 import dev.manish.dishpatch.reservation.domain.Stay;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
@@ -34,7 +37,7 @@ public interface ReservationRepository extends Repository<Reservation, UUID> {
    * The parties at a location for any part of a stretch of time.
    *
    * @param locationId the location
-   * @param status the status whose reservations hold their seats
+   * @param statuses the statuses whose reservations hold their seats
    * @param from the start of the stretch
    * @param to its end
    * @return each party's stay
@@ -44,8 +47,33 @@ public interface ReservationRepository extends Repository<Reservation, UUID> {
       """
       select new dev.manish.dishpatch.reservation.domain.Stay(r.startsAt, r.endsAt, r.partySize)
       from Reservation r
-      where r.locationId = :locationId and r.status = :status
+      where r.locationId = :locationId and r.status in :statuses
           and r.startsAt < :to and r.endsAt > :from
       """)
-  List<Stay> findStays(UUID locationId, ReservationStatus status, Instant from, Instant to);
+  List<Stay> findStays(
+      UUID locationId, Collection<ReservationStatus> statuses, Instant from, Instant to);
+
+  /**
+   * Finds a location's reservation.
+   *
+   * @param id the reservation
+   * @param locationId the location
+   * @return the reservation, or empty when the location has none with that id
+   */
+  Optional<Reservation> findByIdAndLocationId(UUID id, UUID locationId);
+
+  /**
+   * Pages a location's reservations that start in a stretch of time.
+   *
+   * @param locationId the location
+   * @param from the first moment
+   * @param to the first moment after it
+   * @param pageable the page and sort
+   * @return one page of reservations
+   */
+  Page<Reservation> findByLocationIdAndStartsAtGreaterThanEqualAndStartsAtLessThan(
+      UUID locationId, Instant from, Instant to, Pageable pageable);
+
+  /** Writes pending changes now, so a changed row's new version can be read. */
+  void flush();
 }

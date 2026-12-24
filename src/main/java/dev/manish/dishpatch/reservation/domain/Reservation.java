@@ -46,7 +46,6 @@ public class Reservation extends TenantOwnedEntity {
   @Column(nullable = false)
   private String guestName;
 
-  @Column(nullable = false)
   private String guestEmail;
 
   @Column(nullable = false)
@@ -75,14 +74,33 @@ public class Reservation extends TenantOwnedEntity {
     this.startsAt = stay.from();
     this.endsAt = stay.to();
     this.guestName = guest.name().strip();
-    this.guestEmail = guest.email().strip().toLowerCase(Locale.ROOT);
+    this.guestEmail =
+        guest.email().map(email -> email.strip().toLowerCase(Locale.ROOT)).orElse(null);
     this.guestPhone = guest.phone();
     this.note = guest.note().strip();
   }
 
-  /** Calls the booking off, which frees its seats. */
-  public void cancel() {
-    this.status = ReservationStatus.CANCELLED;
+  /**
+   * Moves the reservation to another status.
+   *
+   * @param next the status, one that {@link ReservationStatus#canBecome} allows
+   */
+  public void become(ReservationStatus next) {
+    if (!status.canBecome(next)) {
+      throw new IllegalStateException("%s cannot become %s".formatted(status, next));
+    }
+    this.status = next;
+  }
+
+  /**
+   * Changes when the party comes and how many.
+   *
+   * @param stay the new stay
+   */
+  public void move(Stay stay) {
+    this.partySize = stay.guests();
+    this.startsAt = stay.from();
+    this.endsAt = stay.to();
   }
 
   /**
@@ -113,11 +131,20 @@ public class Reservation extends TenantOwnedEntity {
   }
 
   /**
+   * The version, for a conditional change.
+   *
+   * @return the version
+   */
+  public long getVersion() {
+    return version;
+  }
+
+  /**
    * Who booked.
    *
    * @return the contact details and note
    */
   public Guest getGuest() {
-    return new Guest(guestName, guestEmail, guestPhone, note);
+    return new Guest(guestName, Optional.ofNullable(guestEmail), guestPhone, note);
   }
 }

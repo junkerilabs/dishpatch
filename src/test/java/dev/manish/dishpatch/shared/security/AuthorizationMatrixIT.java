@@ -283,6 +283,12 @@ class AuthorizationMatrixIT {
       """
           .formatted(TestData.email());
 
+  /** A phone booking that passes validation. */
+  private static final String PHONE_RESERVATION =
+      """
+      {"time": "2099-12-25T18:00:00", "partySize": 4, "name": "Ana", "phone": "+12175550123"}
+      """;
+
   /** Time to block for reservations that passes validation. */
   private static final String RESERVATION_BLOCK =
       json("from", "2099-01-01T00:00:00", "to", "2099-01-02T00:00:00");
@@ -714,6 +720,30 @@ class AuthorizationMatrixIT {
               "/api/v1/locations/{locationId}/reservations",
               EnumSet.of(Caller.ANONYMOUS, Caller.CUSTOMER),
               RESERVATION),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservations",
+              STAFF_AND_ABOVE,
+              "?date=2099-12-25"),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/locations/{locationId}/phone-reservations",
+              STAFF_AND_ABOVE,
+              PHONE_RESERVATION),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}",
+              STAFF_AND_ABOVE),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}",
+              STAFF_AND_ABOVE,
+              "{\"time\":\"2099-12-25T18:00:00\",\"partySize\":4}"),
+          new Endpoint(
+              HttpMethod.PATCH,
+              "/api/v1/locations/{locationId}/reservations/{reservationId}/status",
+              STAFF_AND_ABOVE,
+              json("status", "SEATED")),
           new Endpoint(HttpMethod.GET, "/api/v1/reservations/links/{token}", PUBLIC),
           new Endpoint(HttpMethod.POST, "/api/v1/reservations/links/{token}/cancellation", PUBLIC),
           new Endpoint(

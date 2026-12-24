@@ -19,7 +19,7 @@ import java.util.UUID;
  * @param partySize how many guests are coming
  * @param startsAt when the party is seated
  * @param name the guest's name
- * @param email the guest's email
+ * @param email the guest's email; absent when a phone booking gave none
  * @param phone the guest's phone
  * @param note what the guest told the restaurant; empty when nothing
  * @param cancellable whether the guest may still cancel online
@@ -52,7 +52,7 @@ record GuestReservationResponse(
         reservation.partySize(),
         reservation.startsAt(),
         guest.name(),
-        guest.email(),
+        guest.email().orElse(null),
         guest.phone(),
         guest.note(),
         detail.cancellable());

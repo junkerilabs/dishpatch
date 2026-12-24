@@ -20,7 +20,9 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration.SchemaOwner;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
@@ -126,6 +128,10 @@ class CrossTenantIT {
             CrossTenantIT::seedLocation,
             "/api/v1/locations/{id}/reservation-options"),
         new CrossTenantCase(
+            "reservations of a location",
+            CrossTenantIT::seedLocation,
+            "/api/v1/locations/{id}/reservations?date=2099-01-01"),
+        new CrossTenantCase(
             "blocked reservation times of a location",
             CrossTenantIT::seedLocation,
             "/api/v1/admin/locations/{id}/reservation-blocks"),
@@ -179,6 +185,14 @@ class CrossTenantIT {
             {"name": "Nearby", "kind": "RADIUS", "radiusMeters": 1000, "deliveryFee": "2.50",
              "minOrderAmount": "15.00"}
             """),
+        new CrossTenantWrite(
+            "add a phone reservation",
+            HttpMethod.POST,
+            "/api/v1/locations/{id}/phone-reservations",
+            """
+            {"time": "%s", "partySize": 2, "name": "Ana", "phone": "+12175550123"}
+            """
+                .formatted(LocalDate.now(ZoneOffset.UTC).plusDays(7).atTime(18, 0))),
         new CrossTenantWrite(
             "block a reservation time",
             HttpMethod.POST,
