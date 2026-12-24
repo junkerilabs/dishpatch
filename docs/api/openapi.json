@@ -5134,6 +5134,90 @@
         "tags" : [ "public-menu-controller" ]
       }
     },
+    "/api/v1/locations/{locationId}/order-times" : {
+      "get" : {
+        "operationId" : "listOrderTimes",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "locationId",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "fulfillment",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "PICKUP", "DELIVERY" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "date",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrderTimes"
+                }
+              }
+            },
+            "description" : "OK; no times when the location takes no scheduled orders that day"
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The fulfillment or date is missing or malformed"
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "No such location, or it is archived"
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Unexpected server error. Quote the requestId when reporting it."
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any other error, as a problem document. The code member names the error."
+          }
+        },
+        "summary" : "List the times a scheduled order can be placed for on one date",
+        "tags" : [ "order-times-controller" ]
+      }
+    },
     "/api/v1/locations/{locationId}/orders" : {
       "post" : {
         "operationId" : "placeOrder",
@@ -19227,6 +19311,10 @@
             },
             "maxItems" : 50,
             "minItems" : 1
+          },
+          "requestedTime" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         },
         "required" : [ "fulfillment", "lines" ]
@@ -20936,6 +21024,9 @@
           "restaurantFee" : {
             "$ref" : "#/components/schemas/Money"
           },
+          "scheduledOrders" : {
+            "$ref" : "#/components/schemas/ScheduledOrders"
+          },
           "slug" : {
             "type" : "string"
           },
@@ -21096,6 +21187,9 @@
         "properties" : {
           "paymentMethods" : {
             "$ref" : "#/components/schemas/PaymentMethods"
+          },
+          "scheduledOrders" : {
+            "$ref" : "#/components/schemas/ScheduledOrders"
           },
           "sendOrderEmails" : {
             "type" : "boolean"
@@ -22053,6 +22147,10 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "requestedTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
           "specialInstructions" : {
             "type" : "string"
           },
@@ -22114,12 +22212,40 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "requestedTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
           "status" : {
             "type" : "string",
             "enum" : [ "PENDING", "CONFIRMED", "PREPARING", "READY_FOR_PICKUP", "READY", "OUT_FOR_DELIVERY", "PICKED_UP", "DELIVERED", "CANCELLED" ]
           },
           "total" : {
             "type" : "string"
+          }
+        }
+      },
+      "OrderTimes" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "lastDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "timeZone" : {
+            "type" : "string",
+            "example" : "America/New_York"
+          },
+          "times" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "date-time"
+            }
           }
         }
       },
@@ -22671,6 +22797,10 @@
             "format" : "int32",
             "maximum" : 10000000,
             "minimum" : 0
+          },
+          "requestedTime" : {
+            "type" : "string",
+            "format" : "date-time"
           },
           "rewardId" : {
             "type" : "string",
@@ -24221,6 +24351,32 @@
         },
         "required" : [ "city", "countryCode", "line1", "postalCode", "region" ]
       },
+      "ScheduledOrders" : {
+        "type" : "object",
+        "properties" : {
+          "daysAhead" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ScheduledOrdersRequest" : {
+        "type" : "object",
+        "properties" : {
+          "daysAhead" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 30,
+            "minimum" : 1
+          },
+          "enabled" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "SeatingHours" : {
         "type" : "object",
         "properties" : {
@@ -25006,6 +25162,9 @@
           },
           "restaurantFee" : {
             "type" : "string"
+          },
+          "scheduledOrders" : {
+            "$ref" : "#/components/schemas/ScheduledOrdersRequest"
           },
           "sendOrderEmails" : {
             "type" : "boolean"

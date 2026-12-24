@@ -21,6 +21,7 @@ import java.util.UUID;
  * @param currency the ISO 4217 code of the amounts
  * @param guestName the guest's name; absent for a signed-in customer
  * @param placedAt when it was placed
+ * @param requestedTime the later time the customer asked for; absent for as soon as possible
  */
 public record OrderSummaryResponse(
     UUID id,
@@ -32,7 +33,8 @@ public record OrderSummaryResponse(
     BigDecimal total,
     String currency,
     String guestName,
-    Instant placedAt) {
+    Instant placedAt,
+    Instant requestedTime) {
 
   static OrderSummaryResponse of(Summary order) {
     return new OrderSummaryResponse(
@@ -45,6 +47,7 @@ public record OrderSummaryResponse(
         order.total().amount(),
         order.total().currency().getCurrencyCode(),
         order.guestName().orElse(null),
-        order.placedAt());
+        order.placedAt(),
+        order.requestedTime().orElse(null));
   }
 }

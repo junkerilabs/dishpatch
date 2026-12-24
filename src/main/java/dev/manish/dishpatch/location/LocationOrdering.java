@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.location;
 
+import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +23,43 @@ public interface LocationOrdering {
    * @return the answer, or empty when the location is unknown or archived
    */
   Optional<OrderingStatus> status(UUID locationId, Instant at);
+
+  /**
+   * Whether the location takes an order now for a later time (KAN-298). It may be closed now.
+   *
+   * @param locationId the location
+   * @param fulfillment pickup or delivery, which decides the preparation time
+   * @param requested when the guest wants the order
+   * @param now the moment the order is placed
+   * @return the answer
+   * @throws dev.manish.dishpatch.shared.error.DomainException with {@code NOT_FOUND} for an unknown
+   *     or archived location
+   */
+  ScheduleCheck checkSchedule(
+      UUID locationId, Fulfillment fulfillment, Instant requested, Instant now);
+
+  /**
+   * An answer about a later time.
+   *
+   * @param refusal why the time is refused, or null when it is taken
+   * @param earliest the first time that would be taken, or null when there is none
+   * @param lastDate the last date that can be asked for, in the location's time zone
+   */
+  record ScheduleCheck(ScheduleRefusal refusal, Instant earliest, LocalDate lastDate) {}
+
+  /** Why an order cannot be scheduled for a time. */
+  enum ScheduleRefusal {
+    /** The location takes no scheduled orders. */
+    SCHEDULING_OFF,
+    /** Staff paused online ordering. */
+    ORDERING_PAUSED,
+    /** The time has passed, or leaves less than the preparation time. */
+    TOO_SOON,
+    /** The date is past the last one that can be asked for. */
+    TOO_FAR_AHEAD,
+    /** The location cannot have an order ready then, such as while it is closed. */
+    NOT_AVAILABLE
+  }
 
   /**
    * Whether the location delivers to a point, and the fee and minimum order there.

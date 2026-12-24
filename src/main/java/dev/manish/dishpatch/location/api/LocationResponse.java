@@ -53,6 +53,7 @@ import java.util.UUID;
  * @param paymentMethods how customers may pay
  * @param tips the tip options at checkout
  * @param socialLinks the location's pages elsewhere
+ * @param scheduledOrders whether guests may order for a later time, and how many days ahead
  * @param weeklyHours the weekly opening windows in local time; a day with none is closed
  * @param specialHours dates in the coming month whose hours replace the weekly ones
  */
@@ -86,6 +87,7 @@ public record LocationResponse(
     LocationSettings.PaymentMethods paymentMethods,
     LocationSettings.Tips tips,
     LocationSettings.SocialLinks socialLinks,
+    LocationSettings.ScheduledOrders scheduledOrders,
     List<WindowResponse> weeklyHours,
     List<SpecialDayResponse> specialHours) {
 
@@ -122,6 +124,7 @@ public record LocationResponse(
         location.settings().paymentMethods(),
         location.settings().tips(),
         location.settings().socialLinks(),
+        location.settings().scheduledOrders(),
         location.weeklyHours().stream().map(WindowResponse::of).toList(),
         location.specialHours().stream()
             .filter(day -> !day.date().isBefore(view.today()))

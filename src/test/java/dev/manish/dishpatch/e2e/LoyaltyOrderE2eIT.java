@@ -292,7 +292,8 @@ class LoyaltyOrderE2eIT extends ApiE2eTest {
             new LocationSettings.PaymentMethods(true, false, true),
             defaults.tips(),
             defaults.socialLinks(),
-            defaults.sendOrderEmails()));
+            defaults.sendOrderEmails(),
+            null));
     return location;
   }
 }
