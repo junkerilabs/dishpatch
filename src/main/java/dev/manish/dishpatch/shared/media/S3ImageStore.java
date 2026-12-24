@@ -17,7 +17,7 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 
@@ -34,7 +34,7 @@ class S3ImageStore implements ImageStore, AutoCloseable {
   private final S3Presigner presigner;
   private final String bucket;
   private final String publicUrl;
-  private final long maxBytes;
+  private final int maxBytes;
 
   /**
    * Creates the store.
@@ -75,7 +75,7 @@ class S3ImageStore implements ImageStore, AutoCloseable {
             .build();
     this.bucket = settings.name();
     this.publicUrl = settings.publicUrl().replaceAll("/+$", "");
-    this.maxBytes = properties.maxSize().toBytes();
+    this.maxBytes = Math.toIntExact(properties.maxSize().toBytes());
   }
 
   @Override
@@ -98,25 +98,27 @@ class S3ImageStore implements ImageStore, AutoCloseable {
   public Optional<StoredImage> find(String publicId) {
     try (ResponseInputStream<GetObjectResponse> file =
         s3.getObject(get -> get.bucket(bucket).key(publicId))) {
-      long bytes = file.response().contentLength();
-      if (bytes > maxBytes) {
+      // Counted here, not taken from the answer's headers, which may leave the length out.
+      byte[] content = file.readNBytes(maxBytes + 1);
+      if (content.length > maxBytes) {
         file.abort();
-        return Optional.of(unreadable(publicId, bytes));
+        return Optional.of(unreadable(publicId, content.length));
       }
       return Optional.of(
-          PictureHeader.read(file.readAllBytes())
+          PictureHeader.read(content)
               .map(header ->
                   new StoredImage(
                       publicId,
                       url(publicId),
                       header.format().contentType(),
-                      bytes,
+                      content.length,
                       header.width(),
                       header.height()))
-              .orElseGet(() -> unreadable(publicId, bytes)));
-    } catch (NoSuchKeyException e) {
-      return Optional.empty();
+              .orElseGet(() -> unreadable(publicId, content.length)));
     } catch (SdkException | IOException e) {
+      if (isMissingFile(e)) {
+        return Optional.empty();
+      }
       throw unavailable("read", e);
     }
   }
@@ -127,11 +129,17 @@ class S3ImageStore implements ImageStore, AutoCloseable {
       s3.deleteObject(delete -> delete.bucket(bucket).key(publicId));
     } catch (SdkException e) {
       // Most providers answer a delete of a missing file with success, some with 404: it is gone.
-      if (e instanceof AwsServiceException answer && answer.statusCode() == 404) {
-        return;
+      if (!isMissingFile(e)) {
+        throw unavailable("delete", e);
       }
-      throw unavailable("delete", e);
     }
+  }
+
+  /** A 404 is a missing file, unless the provider says that the bucket itself is missing. */
+  private static boolean isMissingFile(Exception e) {
+    return e instanceof AwsServiceException answer
+        && answer.statusCode() == 404
+        && !(answer instanceof NoSuchBucketException);
   }
 
   @Override

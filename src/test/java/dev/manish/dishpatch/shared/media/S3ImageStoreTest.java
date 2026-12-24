@@ -9,6 +9,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -23,6 +24,7 @@ class S3ImageStoreTest {
   private HttpServer server;
   private volatile int status = 200;
   private volatile byte[] body = {};
+  private volatile boolean chunked;
   private volatile Duration delay = Duration.ZERO;
   private S3ImageStore store;
 
@@ -59,10 +61,33 @@ class S3ImageStoreTest {
   }
 
   @Test
-  void delete_alreadyGone_succeeds() {
+  void find_answerWithoutLength_isStillLimited() {
+    chunked = true;
+    body = new byte[5000];
+    assertThat(store.find("t/a.png").orElseThrow().contentType()).isEmpty();
+    assertThat(store.find("t/a.png").orElseThrow().bytes()).isGreaterThan(1024);
+
+    body = TestPictures.picture("png", 7, 9);
+    assertThat(store.find("t/a.png").orElseThrow())
+        .extracting(StoredImage::contentType, StoredImage::bytes)
+        .containsExactly("image/png", (long) body.length);
+  }
+
+  @Test
+  void missingFile_isNotFound_andDeletedAlready() {
     status = 404;
 
+    assertThat(store.find("t/a.png")).isEmpty();
     store.delete("t/a.png");
+  }
+
+  @Test
+  void missingBucket_isUnavailable() {
+    status = 404;
+    body = "<Error><Code>NoSuchBucket</Code></Error>".getBytes(StandardCharsets.UTF_8);
+
+    assertUnavailable(() -> store.find("t/a.png"));
+    assertUnavailable(() -> store.delete("t/a.png"));
   }
 
   @Test
@@ -115,9 +140,10 @@ class S3ImageStoreTest {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
-    boolean found = status == 200;
-    exchange.sendResponseHeaders(status, found && body.length > 0 ? body.length : -1);
-    if (found) {
+    // The JDK's server takes 0 for "length unknown, send it in chunks" and -1 for "no body".
+    int length = body.length == 0 ? -1 : body.length;
+    exchange.sendResponseHeaders(status, chunked ? 0 : length);
+    if (body.length > 0) {
       exchange.getResponseBody().write(body);
     }
     exchange.close();

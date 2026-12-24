@@ -61,6 +61,8 @@ class PictureUploadE2eIT extends ApiE2eTest {
 
     // Saving the form with the picture's own address keeps the upload; clearing it deletes it.
     patchImage(owner, item, "{\"imageUrl\": \"%s\"}".formatted(FakeImageStore.urlOf(second)));
+    // A wrong delete is either still queued or has already run.
+    assertThat(queuedDeletes(second)).isZero();
     assertThat(store.deleted()).doesNotContain(second);
     patchImage(owner, item, "{\"imageUrl\": null}");
     awaitDeleted(second);
@@ -199,6 +201,13 @@ class PictureUploadE2eIT extends ApiE2eTest {
   private String logoSeenBy(Tenant tenant) {
     JsonNode branding = json(browser(tenant).get("/api/v1/client-config")).path("branding");
     return branding.has("logoUrl") ? branding.get("logoUrl").asString() : null;
+  }
+
+  private int queuedDeletes(String publicId) {
+    return jdbc.sql("select count(*) from scheduled_tasks where task_instance = :id")
+        .param("id", publicId.replace('/', ':'))
+        .query(Integer.class)
+        .single();
   }
 
   private void awaitDeleted(String publicId) {

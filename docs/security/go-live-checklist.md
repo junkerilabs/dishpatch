@@ -120,7 +120,7 @@ Owned by KAN-198; listed here so the checklist shows the whole picture.
 | Item | Evidence | Status |
 |---|---|---|
 | Container image (Trivy), secrets in history (Gitleaks), dependencies (Dependabot), code (SonarCloud, DeepSource) on every pull request | Required checks on `main` (`docs/operations/branch-protection.md`) | Met |
-| OWASP ZAP API scan against staging, signed in as a tenant user and an operator | KAN-198, needs staging | Open |
+| OWASP ZAP API scan against staging, signed in as a tenant user and an operator | KAN-198: `Scan staging for security problems` in `deploy.yml` (`docs/operations/security-scanning.md`); turned on once the staging operator's authenticator is set up | Open until its first clean run |
 
 ## Manual review before go-live
 
