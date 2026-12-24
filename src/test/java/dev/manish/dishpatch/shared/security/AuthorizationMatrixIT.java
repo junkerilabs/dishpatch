@@ -267,6 +267,18 @@ class AuthorizationMatrixIT {
   private static final String ANNOUNCEMENT =
       json("title", "Closed Monday", "body", "We are closed for the holiday.");
 
+  /** Reservation settings that pass validation. */
+  private static final String RESERVATION_SETTINGS =
+      """
+      {"enabled": true, "hours": [{"day": "FRIDAY", "firstSeatingAt": "17:00:00",
+       "lastSeatingAt": "21:30:00"}], "slotMinutes": 30, "stayMinutes": 90, "minPartySize": 1,
+       "maxPartySize": 8, "guestLimit": 40, "minNoticeMinutes": 60, "maxDaysAhead": 14}
+      """;
+
+  /** Time to block for reservations that passes validation. */
+  private static final String RESERVATION_BLOCK =
+      json("from", "2099-01-01T00:00:00", "to", "2099-01-02T00:00:00");
+
   /** A customer address that passes validation. */
   private static final String ADDRESS =
       """
@@ -670,6 +682,26 @@ class AuthorizationMatrixIT {
           new Endpoint(
               HttpMethod.DELETE,
               "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/admin/locations/{locationId}/reservation-settings",
+              MANAGERS),
+          new Endpoint(
+              HttpMethod.PUT,
+              "/api/v1/admin/locations/{locationId}/reservation-settings",
+              MANAGERS,
+              RESERVATION_SETTINGS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/admin/locations/{locationId}/reservation-blocks", MANAGERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/locations/{locationId}/reservation-blocks",
+              MANAGERS,
+              RESERVATION_BLOCK),
+          new Endpoint(
+              HttpMethod.DELETE,
+              "/api/v1/admin/locations/{locationId}/reservation-blocks/{blockId}",
               MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
           new Endpoint(
