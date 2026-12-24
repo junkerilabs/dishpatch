@@ -111,6 +111,7 @@ the WSL file system.
 | `APP_IMAGE` | built from the `Dockerfile` | Test an image that already exists |
 | `APP_PORT` | `8080` | Local port the application listens on |
 | `APP_MEMORY_LIMIT` | `512m` | The application's memory limit; production may grow to `2g` |
+| `APP_CPUS` | `1` | The application's CPU limit, as in `deploy/compose.yaml` (staging sets `2`) |
 | `CUSTOMERS` | `50` | Customer accounts seeded for the loyalty members who order |
 | `KEEP_RUNNING=1` | off | Leave the containers up afterwards to look at them |
 | `-DsteadyStateSeconds=` | `600` | Time held at full load |
@@ -129,7 +130,7 @@ Each run leaves `load-tests/target/load-test/`:
 
 - the Gatling report (`index.html`): latency percentiles, error rate and throughput per request,
   and each budget met or missed;
-- `resource-use.md`: peak container memory against its limit, CPU against its half-CPU limit,
+- `resource-use.md`: peak container memory against its limit, CPU against its limit,
   database connections busy out of the pool, how many requests timed out waiting for a connection
   (from the application's log), and how many times the application restarted. A restart fails the
   run: it means the container was killed for memory or crashed;
