@@ -46,7 +46,7 @@ services:
       DATABASE_SLOW_QUERY_THRESHOLD: ${DATABASE_SLOW_QUERY_THRESHOLD:-500ms}
       # Must stay under half of stop_grace_period above.
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-30s}
-      # Metrics export over OTLP (docs/operations/metrics.md). Off until a service is chosen.
+      # Metrics export over OTLP to Grafana Cloud (docs/operations/metrics.md). Off by default.
       DEPLOY_ENVIRONMENT: ${DEPLOY_ENVIRONMENT:?Set DEPLOY_ENVIRONMENT in deploy/.env}
       OTLP_METRICS_ENABLED: ${OTLP_METRICS_ENABLED:-false}
       OTLP_METRICS_URL: ${OTLP_METRICS_URL:-}

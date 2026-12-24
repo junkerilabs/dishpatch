@@ -1,5 +1,5 @@
 # Load-test additions to deploy/compose.yaml, so the application runs exactly as deployed (same
-# image, 512 MB and half a CPU). run.sh starts both files:
+# image, memory and CPU limits). run.sh starts both files:
 #   docker compose -f deploy/compose.yaml -f load-tests/compose.yaml ...
 services:
   app:

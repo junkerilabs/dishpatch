@@ -1,0 +1,128 @@
+# Alert rules for the application, in Prometheus rule format (KAN-169). Grafana Cloud imports this
+# file as Grafana-managed rules (docs/operations/metrics.md, "Setting up Grafana Cloud"), and
+# scripts/check-alert-rules.sh tests it with promtool on every build (dishpatch.rules.test.yaml).
+#
+# Metric names are the ones Grafana Cloud stores for the application's OTLP meters: dots become
+# underscores, the unit is added (milliseconds, as Micrometer sends them) and counters end in
+# _total. Request latency is a native histogram, so it is read with histogram_count and
+# histogram_quantile rather than _count and _bucket series. Each rule keeps the environment
+# label, so one set of rules serves staging and production.
+groups:
+  - name: dishpatch
+    interval: 1m
+    rules:
+      - alert: DishpatchMetricsStopped
+        # The application stopped pushing metrics: it is down, or cannot reach Grafana Cloud. The
+        # uptime check on /readyz says which. It keeps firing for a day after the last push, so a
+        # long silence stays visible; an environment taken away for good resolves after that.
+        expr: >-
+          max by (environment) (max_over_time(process_uptime_milliseconds{job="dishpatch"}[1d]))
+          unless max by (environment) (process_uptime_milliseconds{job="dishpatch"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No metrics from dishpatch in {{ $labels.environment }} for 5 minutes"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+      - alert: DishpatchHighErrorRate
+        # More than 5% of requests answered with a server error over 10 minutes, ignoring quiet
+        # times with fewer than 3 requests a minute.
+        expr: >-
+          (
+            sum by (environment) (histogram_count(rate(http_server_requests_milliseconds{job="dishpatch", outcome="SERVER_ERROR"}[10m])))
+            / sum by (environment) (histogram_count(rate(http_server_requests_milliseconds{job="dishpatch"}[10m])))
+          ) > 0.05
+          and sum by (environment) (histogram_count(rate(http_server_requests_milliseconds{job="dishpatch"}[10m]))) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests failed with a server error in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+      - alert: DishpatchSlowRequests
+        # The p95 of all requests, health checks left out, over one second for 10 minutes.
+        expr: >-
+          histogram_quantile(0.95, sum by (environment) (rate(http_server_requests_milliseconds{job="dishpatch", uri!~"/readyz|/livez"}[10m])))
+          > 1000
+          and sum by (environment) (histogram_count(rate(http_server_requests_milliseconds{job="dishpatch", uri!~"/readyz|/livez"}[10m]))) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency is {{ $value | humanize }} ms in {{ $labels.environment }}, over the 1 s budget"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+      - alert: DishpatchSlowMenu
+        # The storefront's menu, its first call, over its 300 ms budget (metrics.md, "Latency
+        # budgets").
+        expr: >-
+          histogram_quantile(0.95, sum by (environment) (rate(http_server_requests_milliseconds{job="dishpatch", uri="/api/v1/locations/{locationId}/menu"}[10m])))
+          > 300
+          and sum by (environment) (histogram_count(rate(http_server_requests_milliseconds{job="dishpatch", uri="/api/v1/locations/{locationId}/menu"}[10m]))) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Menu p95 is {{ $value | humanize }} ms in {{ $labels.environment }}, over the 300 ms budget"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+      - alert: DishpatchDatabasePoolExhausted
+        # Requests waited for a database connection and some gave up.
+        expr: sum by (environment) (increase(hikaricp_connections_timeout_total{job="dishpatch"}[10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Requests timed out waiting for a database connection in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+
+      - alert: DishpatchBackgroundTasksFailing
+        # A background task (email, print job, sweep) failed in the last 15 minutes.
+        expr: sum by (environment, task) (increase(dbscheduler_task_completions_total{job="dishpatch", result="failed"}[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Background task {{ $labels.task }} failed in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#background-task-backlog
+
+      - alert: DishpatchBackgroundTasksStalled
+        # The abandoned-order sweep runs every 5 minutes. No successful run for 20 minutes, while
+        # the application has been up that long, means the scheduler is not picking up due work.
+        # db-scheduler records no age for queued tasks, so this stands in for it.
+        expr: >-
+          max by (environment) (process_uptime_milliseconds{job="dishpatch"}) > 1200000
+          unless sum by (environment) (increase(dbscheduler_task_completions_total{job="dishpatch", task="abandoned-orders", result="ok"}[20m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Background tasks have stopped running in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#background-task-backlog
+
+      - alert: DishpatchPaymentFlagged
+        # A payment needs staff: an amount that differs from the order, a dispute, or a payment
+        # for an order that was already closed (KAN-257).
+        # The counter is created at the first flag, already at 1, which increase() cannot see, so
+        # a series that is new in the last 15 minutes counts too.
+        expr: >-
+          sum by (environment) (increase(dishpatch_payments_flagged_total{job="dishpatch"}[15m])) > 0
+          or sum by (environment) (dishpatch_payments_flagged_total{job="dishpatch"} unless dishpatch_payments_flagged_total{job="dishpatch"} offset 15m) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A payment was flagged for staff in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
+
+      - alert: DishpatchStripeEventDeadLetter
+        # A retried Stripe event still names a payment or refund not stored here, and its task gave
+        # up (KAN-255).
+        # As above, a dead-letter series that is new in the last 15 minutes counts too.
+        expr: >-
+          sum by (environment) (increase(dishpatch_stripe_events_unknown_total{job="dishpatch", outcome="dead_letter"}[15m])) > 0
+          or sum by (environment) (dishpatch_stripe_events_unknown_total{job="dishpatch", outcome="dead_letter"} unless dishpatch_stripe_events_unknown_total{job="dishpatch", outcome="dead_letter"} offset 15m) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A Stripe event could not be matched and its retries ran out in {{ $labels.environment }}"
+          runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
