@@ -198,6 +198,22 @@ class RestaurantListIT {
     assertThat(waitingIds()).doesNotContain(tenant);
   }
 
+  /** One that disconnected its bank waits since then, not since it first connected. */
+  @Test
+  void restaurantThatDisconnectedItsBank_waitsSinceThatDay() {
+    account(uptown, true, false);
+    account(downtown, true, true);
+    jdbc.sql("update payment_accounts set created_at = :at where location_id = :location")
+        .param("at", Instant.now().minus(Duration.ofDays(400)).atOffset(ZoneOffset.UTC))
+        .param("location", downtown)
+        .update();
+
+    assertThat(reasons())
+        .singleElement()
+        .satisfies(
+            reason -> assertThat(reason.since()).isAfter(Instant.now().minus(Duration.ofDays(1))));
+  }
+
   /** A page costs the same number of statements for one restaurant and for many. */
   @Test
   void page_takesTheSameNumberOfQueries_whateverItsSize() {
