@@ -225,7 +225,8 @@ public class CustomerController {
       @Parameter(
               description =
                   "NEW_THIS_MONTH: first order this calendar month. REGULARS: at least 3 orders in"
-                      + " the last six months. NOT_SEEN_LATELY: last order over 60 days ago")
+                      + " the last six months. NOT_SEEN_LATELY: last order over 60 days ago."
+                      + " MEMBERS: in the rewards program")
           @Schema(defaultValue = "ALL")
           Segment segment,
       @Parameter(description = "Part of a name, email or phone") @Size(max = 100) String search,
@@ -276,13 +277,18 @@ public class CustomerController {
    * @param newThisMonth those whose first order was this calendar month
    * @param regulars those with at least three orders in the last six months
    * @param notSeenLately those whose last order was over 60 days ago
+   * @param members those in the rewards program
    */
   public record CustomerCountsResponse(
-      long all, long newThisMonth, long regulars, long notSeenLately) {
+      long all, long newThisMonth, long regulars, long notSeenLately, long members) {
 
     static CustomerCountsResponse of(SegmentCounts counts) {
       return new CustomerCountsResponse(
-          counts.all(), counts.newThisMonth(), counts.regulars(), counts.notSeenLately());
+          counts.all(),
+          counts.newThisMonth(),
+          counts.regulars(),
+          counts.notSeenLately(),
+          counts.members());
     }
   }
 

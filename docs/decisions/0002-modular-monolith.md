@@ -62,7 +62,8 @@ on it is scoped by tenant like any other.
 
 | View | Owner | Columns | Read by |
 | --- | --- | --- | --- |
-| `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty` |
+| `identity_user_directory` (V423) | `identity` | `user_id`, `tenant_id`, `name`, `email`, `active` | `loyalty`, `order` |
+| `loyalty_member_directory` (V570) | `loyalty` | `user_id`, `tenant_id` | `order` |
 
 `TableOwnershipTest` fails the build when code outside `identity` names the `users` table in SQL.
 

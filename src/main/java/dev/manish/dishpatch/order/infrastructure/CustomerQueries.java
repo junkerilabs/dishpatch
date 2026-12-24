@@ -25,7 +25,8 @@ import org.springframework.stereotype.Repository;
 /**
  * Reads who ordered at some locations, from their orders (KAN-318). People are told apart by email:
  * an account's, or the one a guest gave, so someone who ordered as a guest and opened an account
- * later is one customer. Accounts come from the identity module's published view.
+ * later is one customer. Accounts and rewards members come from the identity and loyalty modules'
+ * published views.
  *
  * <p>Only sales count, by the same rule as {@link OrderAnalyticsQueries}: not cancelled, and paid
  * if paid by card.
@@ -123,6 +124,17 @@ public class CustomerQueries {
                       FETCH FIRST 1 ROW ONLY)
       """;
 
+  private static final String IS_MEMBER =
+      """
+      EXISTS (SELECT 1
+                FROM loyalty_member_directory m
+                JOIN identity_user_directory a
+                  ON a.tenant_id = m.tenant_id
+                 AND a.user_id = m.user_id
+               WHERE m.tenant_id = :tenantId
+                 AND a.email = c.email)
+      """;
+
   private static final String IN_ORDER =
       """
       ORDER BY CASE WHEN :sort = 'SPENT' THEN c.spent END DESC,
@@ -140,12 +152,13 @@ public class CustomerQueries {
                WHERE (:segment = 'ALL'
                       OR (:segment = 'NEW_THIS_MONTH' AND c.first_order_at >= :monthStart)
                       OR (:segment = 'REGULARS' AND c.lately >= :regularOrders)
-                      OR (:segment = 'NOT_SEEN_LATELY' AND c.last_order_at < :notSeenSince))
+                      OR (:segment = 'NOT_SEEN_LATELY' AND c.last_order_at < :notSeenSince)
+                      OR (:segment = 'MEMBERS' AND %s))
                  AND %s
                %s
               OFFSET :skip ROWS FETCH FIRST :limit ROWS ONLY
               """
-                  .formatted(CUSTOMERS.formatted(""), MATCHES_SEARCH, IN_ORDER))
+                  .formatted(CUSTOMERS.formatted(""), IS_MEMBER, MATCHES_SEARCH, IN_ORDER))
           .concat(IN_ORDER);
 
   static final String COUNTS =
@@ -155,11 +168,12 @@ public class CustomerQueries {
                  AS new_this_month,
              COALESCE(SUM(CASE WHEN c.lately >= :regularOrders THEN 1 ELSE 0 END), 0) AS regulars,
              COALESCE(SUM(CASE WHEN c.last_order_at < :notSeenSince THEN 1 ELSE 0 END), 0)
-                 AS not_seen_lately
+                 AS not_seen_lately,
+             COALESCE(SUM(CASE WHEN %s THEN 1 ELSE 0 END), 0) AS members
         FROM (%s) AS c
        WHERE %s
       """
-          .formatted(CUSTOMERS.formatted(""), MATCHES_SEARCH);
+          .formatted(IS_MEMBER, CUSTOMERS.formatted(""), MATCHES_SEARCH);
 
   static final String ONE = WITH_CONTACT.formatted(CUSTOMERS.formatted(OF_ONE_CUSTOMER));
 
@@ -298,7 +312,8 @@ public class CustomerQueries {
                 row.getLong("everyone"),
                 row.getLong("new_this_month"),
                 row.getLong("regulars"),
-                row.getLong("not_seen_lately")))
+                row.getLong("not_seen_lately"),
+                row.getLong("members")))
         .single();
   }
 
@@ -459,7 +474,8 @@ public class CustomerQueries {
    * Which customers to find.
    *
    * @param scope the locations and currency
-   * @param segment {@code ALL}, {@code NEW_THIS_MONTH}, {@code REGULARS} or {@code NOT_SEEN_LATELY}
+   * @param segment {@code ALL}, {@code NEW_THIS_MONTH}, {@code REGULARS}, {@code NOT_SEEN_LATELY}
+   *     or {@code MEMBERS}
    * @param pattern a {@code LIKE} pattern for the lower-case name or email, {@code \} escaping
    * @param phonePattern a {@code LIKE} pattern for the phone number, or an empty text for none
    * @param monthStart from when a first order makes a customer new

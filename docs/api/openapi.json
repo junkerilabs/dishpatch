@@ -218,14 +218,14 @@
         "description" : "Someone who ordered as a guest and later opened an account with the same email is one customer. Cancelled and unpaid orders do not count, and refunds are taken off. Managers get masked emails and phone numbers.",
         "operationId" : "listCustomers",
         "parameters" : [ {
-          "description" : "NEW_THIS_MONTH: first order this calendar month. REGULARS: at least 3 orders in the last six months. NOT_SEEN_LATELY: last order over 60 days ago",
+          "description" : "NEW_THIS_MONTH: first order this calendar month. REGULARS: at least 3 orders in the last six months. NOT_SEEN_LATELY: last order over 60 days ago. MEMBERS: in the rewards program",
           "in" : "query",
           "name" : "segment",
           "required" : false,
           "schema" : {
             "type" : "string",
             "default" : "ALL",
-            "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY" ]
+            "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
           }
         }, {
           "description" : "Part of a name, email or phone",
@@ -331,14 +331,14 @@
       "get" : {
         "operationId" : "exportCustomers",
         "parameters" : [ {
-          "description" : "NEW_THIS_MONTH: first order this calendar month. REGULARS: at least 3 orders in the last six months. NOT_SEEN_LATELY: last order over 60 days ago",
+          "description" : "NEW_THIS_MONTH: first order this calendar month. REGULARS: at least 3 orders in the last six months. NOT_SEEN_LATELY: last order over 60 days ago. MEMBERS: in the rewards program",
           "in" : "query",
           "name" : "segment",
           "required" : false,
           "schema" : {
             "type" : "string",
             "default" : "ALL",
-            "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY" ]
+            "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
           }
         }, {
           "description" : "Part of a name, email or phone",
@@ -20956,6 +20956,10 @@
         "type" : "object",
         "properties" : {
           "all" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "members" : {
             "type" : "integer",
             "format" : "int64"
           },

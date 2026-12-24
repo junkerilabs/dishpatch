@@ -46,11 +46,13 @@ public record OrderingCustomer(
    * @param newThisMonth those who first ordered this month
    * @param regulars those who order often
    * @param notSeenLately those who have not ordered for a while
+   * @param members those in the rewards program
    */
-  public record SegmentCounts(long all, long newThisMonth, long regulars, long notSeenLately) {
+  public record SegmentCounts(
+      long all, long newThisMonth, long regulars, long notSeenLately, long members) {
 
     /** No customers. */
-    public static final SegmentCounts NONE = new SegmentCounts(0, 0, 0, 0);
+    public static final SegmentCounts NONE = new SegmentCounts(0, 0, 0, 0, 0);
   }
 
   /**

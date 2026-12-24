@@ -114,7 +114,7 @@ class CustomersTest {
     when(queries.page(any(), anyLong(), anyInt()))
         .thenReturn(
             List.of(row(Optional.of(member)), row(Optional.of(account)), row(Optional.empty())));
-    when(queries.counts(any())).thenReturn(new SegmentCounts(3, 0, 0, 0));
+    when(queries.counts(any())).thenReturn(new SegmentCounts(3, 0, 0, 0, 1));
     when(loyalty.standings(List.of(member, account))).thenReturn(Map.of(member, gold));
 
     CustomerPage page = customers.page(owner, EVERYONE, 2, 25);

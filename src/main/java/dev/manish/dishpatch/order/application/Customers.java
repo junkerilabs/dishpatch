@@ -263,7 +263,9 @@ public class Customers {
     /** Those with at least three orders in the last six months. */
     REGULARS,
     /** Those whose last order was more than 60 days ago. */
-    NOT_SEEN_LATELY
+    NOT_SEEN_LATELY,
+    /** Those in the rewards program now. */
+    MEMBERS
   }
 
   /** The order of a list of customers. */

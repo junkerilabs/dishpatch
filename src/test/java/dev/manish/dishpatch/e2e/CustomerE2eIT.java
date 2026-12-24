@@ -64,6 +64,8 @@ class CustomerE2eIT extends ApiE2eTest {
     guest(tenant, location, boEmail, "Bo Long_Name", 0);
     UUID lapsed = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
     delivery(tenant, location, lapsed, 70);
+    join(tenant, lapsed, 5);
+    execute("update loyalty_members set left_at = now() where user_id = :id", lapsed);
     ApiSession owner = signedIn(tenant, Role.OWNER);
 
     JsonNode page = read(owner, "");
@@ -75,6 +77,7 @@ class CustomerE2eIT extends ApiE2eTest {
     assertThat(counts.get("newThisMonth").asInt()).isEqualTo(1);
     assertThat(counts.get("regulars").asInt()).isEqualTo(1);
     assertThat(counts.get("notSeenLately").asInt()).isEqualTo(1);
+    assertThat(counts.get("members").asInt()).as("not the one who left").isEqualTo(1);
     JsonNode row = page.get("customers").get(1);
     assertThat(row.get("id").asString()).isEqualTo(first.toString());
     assertThat(row.get("userId").asString()).isEqualTo(ana.getId().toString());
@@ -89,6 +92,7 @@ class CustomerE2eIT extends ApiE2eTest {
     assertThat(emails(read(owner, "?segment=REGULARS"))).containsExactly(anaEmail);
     assertThat(emails(read(owner, "?segment=NEW_THIS_MONTH"))).containsExactly(boEmail);
     assertThat(emails(read(owner, "?segment=NOT_SEEN_LATELY"))).hasSize(1);
+    assertThat(emails(read(owner, "?segment=MEMBERS"))).containsExactly(anaEmail);
     assertThat(emails(read(owner, "?search=long_n"))).containsExactly(boEmail);
     assertThat(emails(read(owner, "?search=longxn"))).as("no wildcard").isEmpty();
     assertThat(emails(read(owner, "?search=" + anaEmail.substring(0, anaEmail.indexOf('@')))))
