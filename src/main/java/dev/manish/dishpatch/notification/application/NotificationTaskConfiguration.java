@@ -23,4 +23,17 @@ class NotificationTaskConfiguration {
         .onFailure(SideEffectRetries.<PaymentAccountAlertTask>retryThenKeep())
         .execute((instance, context) -> mailer.send(instance.getData()));
   }
+
+  /**
+   * Emails one operator about a restaurant's design request, retried with backoff.
+   *
+   * @param mailer sends the email
+   * @return the task
+   */
+  @Bean
+  OneTimeTask<DesignRequestAlertTask> designRequestAlertTask(DesignRequestAlertMailer mailer) {
+    return Tasks.oneTime(DesignRequestAlertTask.TASK)
+        .onFailure(SideEffectRetries.<DesignRequestAlertTask>retryThenKeep())
+        .execute((instance, context) -> mailer.send(instance.getData()));
+  }
 }

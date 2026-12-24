@@ -1,5 +1,7 @@
 package dev.manish.dishpatch.platform.application;
 
+import dev.manish.dishpatch.identity.OwnerContacts;
+import dev.manish.dishpatch.platform.infrastructure.DesignRequestRepository;
 import dev.manish.dishpatch.platform.infrastructure.DnsTxtRecords;
 import dev.manish.dishpatch.platform.infrastructure.PlanRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantDomainRepository;
@@ -101,5 +103,28 @@ class PlatformConfiguration {
       ApplicationEventPublisher events,
       TransactionTemplate transactions) {
     return new TenantDomains(lifecycle, domains, dns, events, transactions, Clock.systemUTC());
+  }
+
+  /**
+   * Design changes owners ask for and operators work through.
+   *
+   * @param tenants the tenant table
+   * @param lifecycle loads tenants for operators
+   * @param requests the design request table
+   * @param owners names the owner who sends a request
+   * @param events where audit events are published
+   * @param transactions runs an operator's change once the tenant is bound
+   * @return the use cases
+   */
+  @Bean
+  DesignRequests designRequests(
+      TenantRepository tenants,
+      TenantLifecycle lifecycle,
+      DesignRequestRepository requests,
+      OwnerContacts owners,
+      ApplicationEventPublisher events,
+      TransactionTemplate transactions) {
+    return new DesignRequests(
+        tenants, lifecycle, requests, owners, events, transactions, Clock.systemUTC());
   }
 }

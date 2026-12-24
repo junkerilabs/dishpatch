@@ -446,6 +446,19 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/branding",
               OWNERS,
               json("logoUrl", "https://cdn.example.com/logo.png", "brandColor", "#c0392b")),
+          new Endpoint(HttpMethod.GET, "/api/v1/admin/design-requests", OWNERS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/admin/design-requests",
+              OWNERS,
+              json("note", "A bigger logo, please.")),
+          new Endpoint(HttpMethod.GET, "/api/v1/platform/design-requests", OPERATORS),
+          new Endpoint(
+              HttpMethod.GET, "/api/v1/platform/tenants/{tenantId}/design-requests", OPERATORS),
+          new Endpoint(
+              HttpMethod.POST,
+              "/api/v1/platform/tenants/{tenantId}/design-requests/{requestId}/done",
+              OPERATORS),
           new Endpoint(HttpMethod.GET, "/api/v1/admin/billing", MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/platform/auth/csrf", OPERATOR_SIGN_IN),
           new Endpoint(
