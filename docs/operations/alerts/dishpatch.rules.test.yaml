@@ -35,14 +35,21 @@ tests:
       - {eval_time: 45m, alertname: DishpatchPrinterBrokerDisconnected, exp_alerts: []}
       - {eval_time: 45m, alertname: DishpatchPrintJobsFailing, exp_alerts: []}
 
-  # Metrics stop arriving at minute 30.
+  # Metrics stop arriving at minute 30, and the alert is still firing three hours later.
   - interval: 1m
     input_series:
       - series: 'process_uptime_milliseconds{job="dishpatch", environment="staging"}'
-        values: '60000+60000x30 _x30'
+        values: '60000+60000x30 _x200'
     alert_rule_test:
       - {eval_time: 32m, alertname: DishpatchMetricsStopped, exp_alerts: []}
       - eval_time: 45m
+        alertname: DishpatchMetricsStopped
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: staging}
+            exp_annotations:
+              summary: "No metrics from dishpatch in staging for 5 minutes"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#incident-triage
+      - eval_time: 210m
         alertname: DishpatchMetricsStopped
         exp_alerts:
           - exp_labels: {severity: critical, environment: staging}
@@ -136,7 +143,9 @@ tests:
       - series: 'dishpatch_stripe_events_unknown_total{job="dishpatch", environment="production", outcome="dead_letter"}'
         values: '_x20 1x20'
       - series: 'dishpatch_printing_jobs_total{job="dishpatch", environment="production", outcome="timed_out"}'
-        values: '_x20 3x20'
+        values: '_x20 1 2 3x20'
+      - series: 'dishpatch_printing_jobs_total{job="dishpatch", environment="staging", outcome="timed_out"}'
+        values: '_x20 1 2x20'
       - series: 'dishpatch_printer_broker_subscribed{job="dishpatch", environment="production"}'
         values: '1x10 0x30'
     alert_rule_test:
@@ -154,7 +163,7 @@ tests:
             exp_annotations:
               summary: "A Stripe event could not be matched and its retries ran out in production"
               runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
-      - eval_time: 22m
+      - eval_time: 24m
         alertname: DishpatchPrintJobsFailing
         exp_alerts:
           - exp_labels: {severity: warning, environment: production}

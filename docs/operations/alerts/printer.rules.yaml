@@ -20,10 +20,11 @@ groups:
         # Tickets that never printed: the printer did not answer in time, never received the job,
         # or the job expired.
         # Each outcome's counter is created at its first job, already at 1, which increase()
-        # cannot see, so a series that is new in the last 15 minutes adds its whole value.
+        # cannot see. So each series counts its rise since 15 minutes ago, its whole value when it
+        # is newer than that, and falls back to increase() after a restart reset it.
         expr: >-
           sum by (environment) (
-            (increase(dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"}[15m]) + (dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"} unless dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"} offset 15m))
+            (dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"} - (dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"} offset 15m or dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"} * 0)) > 0
             or increase(dishpatch_printing_jobs_total{job="dishpatch", outcome=~"timed_out|not_received|expired|received_not_printed"}[15m])
           ) > 2
         labels:

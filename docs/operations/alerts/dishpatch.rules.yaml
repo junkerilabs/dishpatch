@@ -13,9 +13,10 @@ groups:
     rules:
       - alert: DishpatchMetricsStopped
         # The application stopped pushing metrics: it is down, or cannot reach Grafana Cloud. The
-        # uptime check on /readyz says which.
+        # uptime check on /readyz says which. It keeps firing for a day after the last push, so a
+        # long silence stays visible; an environment taken away for good resolves after that.
         expr: >-
-          max by (environment) (max_over_time(process_uptime_milliseconds{job="dishpatch"}[1h]))
+          max by (environment) (max_over_time(process_uptime_milliseconds{job="dishpatch"}[1d]))
           unless max by (environment) (process_uptime_milliseconds{job="dishpatch"})
         for: 5m
         labels:
