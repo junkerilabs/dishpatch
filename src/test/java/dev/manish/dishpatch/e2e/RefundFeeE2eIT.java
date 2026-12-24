@@ -94,7 +94,10 @@ class RefundFeeE2eIT extends ApiE2eTest {
     owner
         .post(quotePath(paid.order()), itemBody(owner, paid.order(), 2))
         .expectStatus()
-        .is4xxClientError();
+        .is4xxClientError()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("REFUND_MORE_THAN_LEFT");
   }
 
   @Test
