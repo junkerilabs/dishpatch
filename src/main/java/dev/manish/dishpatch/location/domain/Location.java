@@ -182,8 +182,13 @@ public class Location extends TenantOwnedEntity {
    *
    * @param windows the new windows, no two opening at the same time; an empty collection closes
    *     every day
+   * @throws IllegalArgumentException when two windows open at the same time on one day
    */
   public void replaceWeeklyHours(Collection<OpeningWindow> windows) {
+    if (windows.stream().map(window -> List.of(window.day(), window.opensAt())).distinct().count()
+        != windows.size()) {
+      throw new IllegalArgumentException("Two windows cannot open at the same time on one day");
+    }
     // A window that stays keeps its row: Hibernate adds rows before it deletes any, so replacing
     // one with an equal one would break the unique key on day and open time.
     hours.removeIf(row -> windows.stream().noneMatch(row::opensWith));

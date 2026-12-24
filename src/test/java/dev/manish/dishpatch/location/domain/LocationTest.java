@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.location.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.manish.dishpatch.support.TestData;
@@ -91,6 +92,8 @@ class LocationTest {
         new OpeningWindow(DayOfWeek.MONDAY, LocalTime.of(11, 0), LocalTime.of(15, 0));
     location.replaceWeeklyHours(List.of(sunday, longerLunch));
     assertThat(location.getWeeklyHours()).containsExactly(longerLunch, sunday);
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> location.replaceWeeklyHours(List.of(lunch, longerLunch)));
     location.replaceWeeklyHours(List.of());
     assertThat(location.getWeeklyHours()).isEmpty();
   }
