@@ -2,6 +2,7 @@ package dev.manish.dishpatch.identity.api;
 
 import dev.manish.dishpatch.identity.application.TokenVersions;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -10,6 +11,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /** Registers {@link TokenVersionFilter} after the tenant and tenant-match filters (KAN-249). */
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class TokenVersionFilterConfiguration {
 
   /**
