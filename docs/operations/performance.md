@@ -24,27 +24,27 @@ What that means for the API in the busiest hour:
 | Orders placed | 800 an hour (0.22 a second) | 2,400 an hour (0.67 a second) |
 | Customers browsing (one menu view each) | 3.3 new sessions a second | 10 a second |
 | Staff screens open | 60 | 180 |
-| Requests in all, today's endpoints | about 14 a second | about 43 a second |
+| Requests in all | about 21 a second | about 63 a second |
 
-A browsing session opens the location list, views one location after 2 to 5 seconds, and reads
-its reviews half the time after another 3 to 10 seconds. A staff screen signs in once at the start
-of service and then reloads its data every 30 seconds.
+### Flows in the simulation
 
-### Flows still to add
+`PeakTrafficSimulation` runs four groups of users at once:
 
-The model covers every key flow, but only the endpoints that exist can be loaded. Each story adds
-its flow to `PeakTrafficSimulation` when its endpoint is built:
-
-| Flow | Rate in the busiest hour | Added by |
+| Group | Rate in the busiest hour | What each does |
 |---|---|---|
-| Public menu, in place of the location view | one per browsing session | the public menu story |
-| Order placement (guest and signed in) | 0.22 a second | KAN-97 |
-| Order list on staff screens, in place of today's screen reload | one per screen per reload | KAN-97 |
-| Live order updates: one open connection per staff screen and per waiting customer | 60 screens plus about 40 customers | the live updates story |
-| Loyalty: points balance on the account page and points earned with each paid order | with each signed-in order | the loyalty stories (Phase 7) |
+| Customers browsing | 3.3 new sessions a second | Opens the location list, views one location after 2 to 5 seconds and its public menu, and reads its reviews half the time after another 3 to 10 seconds |
+| Guests ordering | 75% of orders (0.17 a second) | Opens the location list and a menu, builds a cart for 20 to 60 seconds, then checks the cart and places a pickup order paid in cash at the counter |
+| Loyalty members ordering | 25% of orders (0.06 a second) | Signs in, reads their points and rewards, orders the same way, and reads their points history half the time |
+| Staff screens | 60 open | Sign in once at the start of service, then every 30 seconds reload the profile, menu categories, printers and the location's order list, and accept a new order when one is waiting. Half the seeded locations accept orders by themselves (the default since KAN-306) and half wait for staff, so both paths are loaded |
 
-The real run waits until all go-live code and the loyalty program have merged, so the budgets below
-are set from a run that includes these flows.
+Orders are paid in cash so no card payment leaves the test; card payments are Stripe's calls and
+are not load-tested here. Live order updates over server-sent events are deferred (KAN-107), so
+kitchen screens follow new orders by reloading the order list, which the staff screens do. Points
+are earned when a cash order is picked up, which the simulation does not do; members' reads of
+their balance, rewards and history are loaded.
+
+The real run waits until all go-live code has merged (the owner's decision), so the budgets below
+are set from a run that includes every flow.
 
 ## Budgets
 
@@ -66,9 +66,11 @@ exists. The container is limited to the deployed size either way (512 MB and hal
 
 1. builds the application image from the repository's `Dockerfile` (or uses `APP_IMAGE`);
 2. starts it with `deploy/compose.yaml`, so it runs exactly as deployed (`load-tests/compose.yaml`
-   changes only the sign-in rate limit, see below);
-3. creates a throwaway tenant and owner with `load-tests/seed-tenant.sql`, then 20 locations with
-   opening hours and menu categories through the API (`SeedSimulation`);
+   changes only the rate limits that count per address or per user, see below);
+3. creates a throwaway tenant, owner and 50 customers with `load-tests/seed-tenant.sql`, then
+   through the API (`SeedSimulation`) 20 locations open around the clock and taking cash pickup
+   orders, each with six menu categories of four priced items, and a loyalty program at every
+   location that every customer joins;
 4. applies the workload with Gatling (`PeakTrafficSimulation`) and checks the budgets, while
    sampling the container's memory and CPU (`docker stats`) and the database connections in use
    (`load-tests/connections.sql`) every few seconds;
@@ -107,14 +109,18 @@ the WSL file system.
 | `LOAD_FACTOR` | `1` | Multiple of the busiest hour |
 | `APP_IMAGE` | built from the `Dockerfile` | Test an image that already exists |
 | `APP_PORT` | `8080` | Local port the application listens on |
+| `APP_MEMORY_LIMIT` | `512m` | The application's memory limit; production may grow to `2g` |
+| `CUSTOMERS` | `50` | Customer accounts seeded for the loyalty members who order |
 | `KEEP_RUNNING=1` | off | Leave the containers up afterwards to look at them |
 | `-DsteadyStateSeconds=` | `600` | Time held at full load |
 | `-DrampUpSeconds=` | `120` | Time to reach full load |
 | `-Dlocations=`, `-DpeakOrdersPerHour=`, `-DviewsPerOrder=`, `-DscreensPerLocation=` | the model above | One assumption at a time |
+| `-DmemberOrderShare=` | `0.25` | Share of orders placed by signed-in loyalty members |
 
-The sign-in rate limit is raised for the run only (`load-tests/compose.yaml`): every simulated
-screen signs in from the one load-generator address, where real screens sign in from their own
-restaurants' addresses. Every other limit keeps its production value.
+Some rate limits are raised for the run only (`load-tests/compose.yaml`): sign-in, the whole-API
+limits, the cart check and order placement. Every simulated visitor, guest and screen comes from
+the one load-generator address, and every screen signs in as the one seeded owner, where real ones
+come from their own addresses and staff accounts. Every other limit keeps its production value.
 
 ## The report
 
@@ -122,9 +128,10 @@ Each run leaves `load-tests/target/load-test/`:
 
 - the Gatling report (`index.html`): latency percentiles, error rate and throughput per request,
   and each budget met or missed;
-- `resource-use.md`: peak container memory against its 512 MiB limit, CPU against its half-CPU
-  limit, database connections busy out of the pool, and how many requests timed out waiting for a
-  connection (from the application's log);
+- `resource-use.md`: peak container memory against its limit, CPU against its half-CPU limit,
+  database connections busy out of the pool, how many requests timed out waiting for a connection
+  (from the application's log), and how many times the application restarted. A restart fails the
+  run: it means the container was killed for memory or crashed;
 - `samples.csv`: the raw samples behind it.
 
 The script exits non-zero when a budget is missed, so it can gate a pipeline. Staging runs it the
@@ -140,3 +147,18 @@ same way once the staging host exists (KAN-196).
   shift-start case at its true cost.
 - In a short trial with five locations, the container's memory reached about 460 MiB of its 512 MiB
   limit. The full and three-times runs watch it closely.
+- Dec 24, 2026, with all four groups (ordering, loyalty and order lists added) on the code merged
+  that day, in the sandbox used to build the test, with a two-minute ramp and two steady minutes:
+  - At the 512 MB limit, with the image's own memory flags, all 4,375 requests were answered and
+    the throughput floor was met, but memory peaked at 507 of 512 MiB, with nothing to spare. An
+    earlier try with a 30-second ramp, on an image built without those flags, was killed by the
+    kernel for memory in the second minute (`dmesg`: memory cgroup out of memory, about 508 MB
+    resident), and every request in flight failed.
+  - At a 2 GB limit the same workload peaked at about 600 MiB, with 4,382 of 4,383 requests
+    answered and the throughput floor met.
+  - The heap is 35% of the limit, so most of that memory is outside the heap (class metadata,
+    compiled code, threads). Production may grow to 2 GB with 512 MB reserved, which covers it; a
+    host left at the 512 MB default in `deploy/compose.yaml` sits at the edge. The full run on the
+    owner's Mac confirms the number at production size.
+- In the same runs most latency budgets were missed at half a CPU, ramp-up included. The budgets
+  are still provisional and are set from the full run.
