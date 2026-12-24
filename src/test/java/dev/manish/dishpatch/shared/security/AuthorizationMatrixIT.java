@@ -296,7 +296,7 @@ class AuthorizationMatrixIT {
        "acceptsPickup": true, "acceptsDelivery": true, "acceptingOrders": true,
        "paymentMethods": {"online": true, "cashOnDelivery": false, "cashOnPickup": true},
        "tips": {"enabled": true, "percentages": [12, 18]}, "socialLinks": {},
-       "sendOrderEmails": true}
+       "sendOrderEmails": true, "scheduledOrders": {"enabled": true, "daysAhead": 14}}
       """;
 
   /** A radius delivery zone that passes validation. */
@@ -672,6 +672,11 @@ class AuthorizationMatrixIT {
               "/api/v1/admin/locations/{locationId}/announcements/{announcementId}",
               MANAGERS),
           new Endpoint(HttpMethod.GET, "/api/v1/locations/{locationId}", PUBLIC),
+          new Endpoint(
+              HttpMethod.GET,
+              "/api/v1/locations/{locationId}/order-times",
+              PUBLIC,
+              "?fulfillment=PICKUP"),
           new Endpoint(
               HttpMethod.GET,
               "/api/v1/locations/{locationId}/email-settings",

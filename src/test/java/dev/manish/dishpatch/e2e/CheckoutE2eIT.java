@@ -328,7 +328,7 @@ class CheckoutE2eIT extends ApiE2eTest {
     changeLocation(location ->
         location.changeSettings(
             new LocationSettings(
-                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true, null)));
     Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
     cash.put("paymentMethod", "CASH_ON_PICKUP");
 
@@ -456,7 +456,7 @@ class CheckoutE2eIT extends ApiE2eTest {
     changeLocation(location ->
         location.changeSettings(
             new LocationSettings(
-                new LocationSettings.PaymentMethods(true, false, true), null, null, true)));
+                new LocationSettings.PaymentMethods(true, false, true), null, null, true, null)));
     Map<String, Object> cash = new HashMap<>(guestOrder(TestData.email()));
     cash.put("paymentMethod", "CASH_ON_PICKUP");
     String token =

@@ -122,7 +122,8 @@ class OrderStatusScenarioTest {
             placed.lines(),
             placed.coupon(),
             placed.specialInstructions(),
-            placed.placedAt()));
+            placed.placedAt(),
+            placed.requestedTime()));
   }
 
   private static void assertRefused(Runnable attempt, OrderErrorCode code) {

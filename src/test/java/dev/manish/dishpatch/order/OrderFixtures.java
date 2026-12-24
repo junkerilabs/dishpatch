@@ -89,7 +89,8 @@ public final class OrderFixtures {
         order.lines(),
         order.coupon(),
         order.specialInstructions(),
-        order.placedAt());
+        order.placedAt(),
+        order.requestedTime());
   }
 
   /**
@@ -162,7 +163,8 @@ public final class OrderFixtures {
                 colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(1))),
         Optional.of(new NewOrder.AppliedCoupon(couponId, "SAVE2")),
         "Ring the bell",
-        PLACED_AT);
+        PLACED_AT,
+        Optional.empty());
   }
 
   /**
@@ -201,7 +203,8 @@ public final class OrderFixtures {
                 colaId, "Cola", new BigDecimal("2.50"), List.of(), "", priced.lines().get(0))),
         Optional.empty(),
         "",
-        PLACED_AT);
+        PLACED_AT,
+        Optional.empty());
   }
 
   /**
@@ -262,7 +265,8 @@ public final class OrderFixtures {
                 colaId, "Cola", unitPrice.amount(), List.of(), "", priced.lines().get(0))),
         Optional.empty(),
         "",
-        PLACED_AT);
+        PLACED_AT,
+        Optional.empty());
   }
 
   private static Money usd(String amount) {

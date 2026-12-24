@@ -29,6 +29,8 @@ import java.util.UUID;
  * @param specialInstructions the customer's note for the whole order, saved as typed (BR-012);
  *     empty for none
  * @param placedAt when the order was placed, from the application clock
+ * @param requestedTime the later time the customer asked for (KAN-298); empty for as soon as
+ *     possible
  */
 public record NewOrder(
     UUID locationId,
@@ -44,14 +46,15 @@ public record NewOrder(
     List<NewOrderLine> lines,
     Optional<AppliedCoupon> coupon,
     String specialInstructions,
-    Instant placedAt) {
+    Instant placedAt,
+    Optional<Instant> requestedTime) {
 
   /**
    * Checks the parts and copies the lines.
    *
    * @throws IllegalArgumentException if there are no lines, a delivery order has no address or a
    *     pickup order has one, the fees were worked out on another total, or an order paid in cash
-   *     has online fees
+   *     has online fees, or the requested time is not after the order was placed
    */
   public NewOrder {
     Objects.requireNonNull(locationId, "locationId");
@@ -76,6 +79,10 @@ public record NewOrder(
     Objects.requireNonNull(coupon, "coupon");
     Objects.requireNonNull(specialInstructions, "specialInstructions");
     Objects.requireNonNull(placedAt, "placedAt");
+    Objects.requireNonNull(requestedTime, "requestedTime");
+    if (requestedTime.filter(time -> !time.isAfter(placedAt)).isPresent()) {
+      throw new IllegalArgumentException("A requested time is after the order is placed");
+    }
     if (lines.isEmpty()) {
       throw new IllegalArgumentException("An order needs at least one line");
     }

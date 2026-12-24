@@ -112,6 +112,7 @@ final class LocationRequests {
    * @param sendOrderEmails whether customers get order emails
    * @param termsOfService the terms in plain text, or null
    * @param privacyPolicy the privacy policy in plain text, or null
+   * @param scheduledOrders whether guests may order for a later time; off when left out
    */
   @Schema(name = "UpdateLocationRequest")
   record UpdateLocationRequest(
@@ -145,7 +146,8 @@ final class LocationRequests {
       @NotNull @Valid SocialLinksRequest socialLinks,
       boolean sendOrderEmails,
       @Size(max = 100000) String termsOfService,
-      @Size(max = 100000) String privacyPolicy) {
+      @Size(max = 100000) String privacyPolicy,
+      @Valid ScheduledOrdersRequest scheduledOrders) {
 
     LocationDetails toDetails() {
       return new LocationDetails(
@@ -176,12 +178,28 @@ final class LocationRequests {
                   socialLinks.facebook(),
                   socialLinks.instagram(),
                   socialLinks.x()),
-              sendOrderEmails),
+              sendOrderEmails,
+              scheduledOrders == null
+                  ? LocationSettings.ScheduledOrders.OFF
+                  : new LocationSettings.ScheduledOrders(
+                      scheduledOrders.enabled(), scheduledOrders.daysAhead())),
           acceptingOrders,
           termsOfService,
           privacyPolicy);
     }
   }
+
+  /**
+   * Orders for a later time.
+   *
+   * @param enabled whether guests may ask for a later time
+   * @param daysAhead how many days after today the last date they may ask for is, 1 to 30
+   */
+  @Schema(name = "ScheduledOrdersRequest")
+  record ScheduledOrdersRequest(
+      boolean enabled,
+      @Min(1) @Max(LocationSettings.ScheduledOrders.MAX_DAYS_AHEAD) @Schema(example = "14")
+          int daysAhead) {}
 
   /**
    * Tip options.

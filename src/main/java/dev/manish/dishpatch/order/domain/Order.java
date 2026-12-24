@@ -158,6 +158,8 @@ public class Order extends TenantOwnedEntity {
   @Column(nullable = false)
   private Instant placedAt;
 
+  private Instant requestedTime;
+
   @Column(nullable = false)
   private int sweepAttempts;
 
@@ -223,6 +225,7 @@ public class Order extends TenantOwnedEntity {
     this.specialInstructions =
         order.specialInstructions().isBlank() ? null : order.specialInstructions();
     this.placedAt = order.placedAt();
+    this.requestedTime = order.requestedTime().orElse(null);
   }
 
   /**
@@ -491,6 +494,15 @@ public class Order extends TenantOwnedEntity {
    */
   public Instant getPlacedAt() {
     return placedAt;
+  }
+
+  /**
+   * The later time the customer asked for (KAN-298).
+   *
+   * @return the time, or empty for an order for as soon as possible
+   */
+  public Optional<Instant> getRequestedTime() {
+    return Optional.ofNullable(requestedTime);
   }
 
   /**

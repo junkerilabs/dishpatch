@@ -149,7 +149,7 @@ class CartChecksIT {
       many.add(
           new Cart.Line(i % 2 == 0 ? curry : lassi, 2, i % 2 == 0 ? List.of(hot) : List.of(), ""));
     }
-    Cart large = new Cart(locationId, Fulfillment.PICKUP, null, many);
+    Cart large = new Cart(locationId, Fulfillment.PICKUP, null, many, null);
     inOwner(() -> carts.check(small));
 
     int forSmall = statements(() -> carts.check(small));
@@ -170,7 +170,8 @@ class CartChecksIT {
                     Fulfillment.DELIVERY,
                     new Cart.Delivery(
                         null, CartFixtures.INSIDE.latitude(), CartFixtures.INSIDE.longitude()),
-                    List.of(new Cart.Line(curry, 2, List.of(hot), "Extra hot")))));
+                    List.of(new Cart.Line(curry, 2, List.of(hot), "Extra hot")),
+                    null)));
 
     assertThat(cart.subtotal()).isEqualTo(Money.of("21.00", "USD"));
     assertThat(cart.deliveryFee()).isEqualTo(Money.of("2.50", "USD"));
@@ -185,7 +186,8 @@ class CartChecksIT {
             Fulfillment.DELIVERY,
             new Cart.Delivery(
                 null, CartFixtures.OUTSIDE.latitude(), CartFixtures.OUTSIDE.longitude()),
-            List.of(new Cart.Line(lassi, 1, List.of(), ""))),
+            List.of(new Cart.Line(lassi, 1, List.of(), "")),
+            null),
         CartErrorCode.OUTSIDE_DELIVERY_ZONES);
   }
 
@@ -219,7 +221,7 @@ class CartChecksIT {
   }
 
   private Cart pickup(Cart.Line line) {
-    return new Cart(locationId, Fulfillment.PICKUP, null, List.of(line));
+    return new Cart(locationId, Fulfillment.PICKUP, null, List.of(line), null);
   }
 
   private int statements(Runnable check) {
