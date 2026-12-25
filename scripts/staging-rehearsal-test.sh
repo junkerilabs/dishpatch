@@ -453,6 +453,23 @@ fail_unless "testdata-upgraded picks the five looks" \
   test "$(calls '/site-design/look Authorization: Bearer operator-token')" = 5
 fail_unless "testdata-upgraded publishes the five home pages" \
   test "$(calls 'POST /api/v1/admin/site-design/publish')" = 5
+# An older version stopped after Himalaya Kitchen's first two dishes: the run adds the other two
+# with photos, then still finds and updates the first two.
+dir="$work/testdata-upgraded-partway"
+mkdir -p "$dir"
+touch "$dir/compose.yaml"
+cp "$work/testdata/passwords" "$dir/passwords"
+grep -vE '^(R[0-9]_)?(DISH_[0-9]+_ID|DISHES_DONE|LOOK_SET|DESIGN_PUBLISHED)=|^R2_(MENU_DONE|MENU_ITEMS_ADDED)=' \
+  "$work/testdata/.rehearsal-state" > "$dir/.rehearsal-state"
+echo R2_MENU_ITEMS_ADDED=2 >> "$dir/.rehearsal-state"
+testdata_run testdata-upgraded-partway 0 "$STAGING"
+fail_unless "testdata-upgraded-partway adds only the dishes left" test "$(calls 'POST /api/v1/menu/items')" = 2
+fail_unless "testdata-upgraded-partway still updates the dishes added before" \
+  test "$(calls 'PATCH /api/v1/menu/items/')" = 19
+fail_unless "testdata-upgraded-partway finishes the menu" \
+  grep -q '^R2_DISHES_DONE=yes$' "$dir/.rehearsal-state"
+
+dir="$work/testdata-upgraded"
 testdata_run testdata-upgraded-again 0 "$STAGING"
 fail_unless "testdata-upgraded-again changes nothing" not_called 'PATCH /api/v1/menu/'
 fail_unless "testdata-upgraded-again leaves the home pages" not_called /site-design

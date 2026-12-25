@@ -899,6 +899,12 @@ seed_menu_for() {
     state_set "${prefix}MENU_ITEMS_ADDED" "$added"
   done
   state_set "${prefix}MENU_DONE" yes
+  # A run of an older version that stopped partway added the first items without photos or
+  # recorded ids; leave those to seed_dishes_for.
+  local i
+  for ((i = 1; i <= added; i++)); do
+    [ -n "$(state_get "${prefix}DISH_${i}_ID")" ] || { part_done "$added items"; return 0; }
+  done
   state_set "${prefix}DISHES_DONE" yes
   part_done "$added items"
 }
