@@ -91,4 +91,14 @@ class StaffMemberTest {
     assertThatNullPointerException().isThrownBy(() -> StaffMember.at(null, Set.of()));
     assertThatNullPointerException().isThrownBy(() -> StaffMember.at(USER, null));
   }
+
+  @Test
+  void managersAndOwnersAlone_holdManagerRights() {
+    ManagedLocations mainStreet = user -> Set.of(MAIN_STREET);
+
+    assertThat(StaffMember.signedIn(token(List.of("OWNER")), mainStreet).manager()).isTrue();
+    assertThat(StaffMember.signedIn(token(List.of("MANAGER")), mainStreet).manager()).isTrue();
+    assertThat(StaffMember.signedIn(token(List.of("STAFF")), mainStreet).manager()).isFalse();
+    assertThat(StaffMember.at(USER, Set.of(MAIN_STREET)).manager()).isFalse();
+  }
 }

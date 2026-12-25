@@ -157,8 +157,9 @@ public class DeliveryZones {
   }
 
   /**
-   * Whether a location delivers to an address, for checkout: no lookup budget refuses it. The
-   * address is geocoded once and the answer stored, so repeat checks make no Google call.
+   * Whether a location delivers to an address, for checkout: neither the restaurant's nor the
+   * platform's lookup budget refuses it. The address is geocoded once and the answer stored, so
+   * repeat checks make no Google call.
    *
    * @param locationId the location
    * @param address where the customer is
