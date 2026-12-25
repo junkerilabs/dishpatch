@@ -329,6 +329,38 @@ dishpatch:
         path: /api/v1/locations/*/printers/*/claim
         capacity: ${RATE_LIMIT_PRINTER_CLAIM:20}
         period: 1h
+      # Asking for a signed picture upload (KAN-281): enough for a whole menu in an afternoon, and an
+      # end to a script that fills the picture bucket.
+      - name: menu-image-upload
+        method: POST
+        path: /api/v1/menu/items/*/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: location-image-upload
+        method: POST
+        path: /api/v1/admin/locations/*/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: announcement-image-upload
+        method: POST
+        path: /api/v1/admin/locations/*/announcements/*/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: logo-upload
+        method: POST
+        path: /api/v1/admin/branding/logo-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: site-image-upload
+        method: POST
+        path: /api/v1/admin/site-design/image-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
+      - name: operator-logo-upload
+        method: POST
+        path: /api/v1/platform/tenants/*/branding/logo-uploads
+        capacity: ${RATE_LIMIT_IMAGE_UPLOAD:300}
+        period: 1h
       # Guests checking an order (KAN-208): a wrong number and email pair answers 404, so this keeps
       # anyone from guessing pairs.
       - name: guest-order-lookup

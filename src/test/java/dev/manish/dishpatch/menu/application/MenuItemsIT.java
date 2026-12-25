@@ -22,6 +22,7 @@ import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -141,6 +142,31 @@ class MenuItemsIT {
         () -> create(owner, airportCategory.getId(), null, "Dal"),
         MenuErrorCode.ITEM_LOCATION_MISMATCH);
     assertCode(() -> create(owner, archived.getId(), null, "Dal"), MenuErrorCode.CATEGORY_ARCHIVED);
+  }
+
+  @Test
+  void archivedLocationsMenu_cannotBeChanged_butCanBeRead() {
+    UUID closed = saveLocation(tenants.owner(), "closed");
+    MenuCategory category = as(() -> categories.create(owner, closed, "Specials", ""));
+    final MenuItem item = create(owner, category.getId(), closed, "Dal");
+    TestLocations.archive(JdbcClient.create(dataSource), closed);
+
+    assertCode(() -> create(owner, shared, closed, "Momo"), PlatformErrorCode.NOT_FOUND);
+    assertCode(
+        () -> as(() -> categories.create(owner, closed, "More", "")), PlatformErrorCode.NOT_FOUND);
+    assertCode(
+        () -> as(() -> items.archive(owner, item.getId(), ifMatch(item.getVersion()))),
+        PlatformErrorCode.NOT_FOUND);
+    assertCode(
+        () ->
+            as(() ->
+                items.setLocationSettings(
+                    owner,
+                    create(owner, shared, null, "Chai").getId(),
+                    closed,
+                    new LocationSettings(new BigDecimal("1.00"), null, null))),
+        PlatformErrorCode.NOT_FOUND);
+    assertThat(as(() -> categories.list(owner, Optional.of(closed)))).isNotEmpty();
   }
 
   @Test
