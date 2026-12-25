@@ -18,6 +18,10 @@ rows marked **Open** are done, and every row is then filled in again for that co
 | Coverage and quality gates pass | SonarCloud passed; DeepSource reports only its secrets analyzer | **Open** for DeepSource |
 | Results published here | This page | Filled in on the release candidate |
 
+Merged after `87d59976`, so not yet in the evidence below: #308 (KAN-328, KAN-330, KAN-331,
+KAN-333 and KAN-334, medium findings of the security review) and #300 (KAN-289, supply-chain
+checks on the image). Their CI, deploy and scan results come in with the release candidate.
+
 Known open fix: KAN-335 (#309), a bad sort value on paged lists answers with a server error
 instead of 400. It is waiting for review and has to be on the release candidate.
 
