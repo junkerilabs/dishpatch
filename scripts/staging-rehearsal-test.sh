@@ -220,7 +220,8 @@ fi
 
 # The testdata step against a fake API and a fake Mailpit, in a terminal for the operator's
 # sign-in: what it creates, the headers its calls carry, that a second run adds nothing, that a
-# run stopped partway carries on, and that it prints no password. Like the API, the fake accepts a
+# run stopped partway carries on, that restaurants an older version made are brought up to date,
+# and that it prints no password. Like the API, the fake accepts a
 # password only after it was set from the emailed token or at sign-up, and a confirmation only
 # with the emailed token.
 cat > "$work/bin/curl" <<'FAKE'
@@ -276,7 +277,38 @@ case "$method $path" in
     echo item >> "$FAKE_DIR/items"
     if [ "$(wc -l < "$FAKE_DIR/items")" = "${FAKE_FAIL_ITEM:-0}" ]; then
       answer 503 '{"detail":"try again"}'
-    else answer 201 '{"id":"item-1"}'; fi ;;
+    else
+      printf '%s\n' "$sent" >> "$FAKE_DIR/item-bodies"
+      answer 201 "{\"id\":\"item-$(wc -l < "$FAKE_DIR/items")\"}"
+    fi ;;
+  # The items an older version of the step added, by their names then, without photos.
+  "GET /api/v1/menu/items?categoryId="*)
+    list="" k=0
+    for name in "Chicken momo" "Vegetable chow mein" "Masala tea" "Dal bhat" "Chicken sekuwa" \
+      "Aloo tama" "Sel roti" "Carnitas taco" "Fish taco" "Elote" "Horchata" "Spaghetti carbonara" \
+      "Penne arrabbiata" "Lasagna" "Tiramisu" "Salmon nigiri" "California roll" "Miso soup" "Edamame"; do
+      k=$((k + 1))
+      list+="${list:+,}{\"id\":\"a0-$k\",\"name\":\"$name\",\"price\":\"1.00\",\"tags\":[],\"version\":3}"
+    done
+    answer 200 "[$list]" ;;
+  "PATCH /api/v1/menu/items/a0-"*)
+    if [[ "$auth" != *'If-Match: "3"|'* ]]; then answer 412 '{"detail":"stale"}'
+    elif [[ "$auth" != *'Content-Type: application/merge-patch+json|'* ]]; then answer 415 ''
+    else printf '%s\n' "$sent" >> "$FAKE_DIR/patches"; answer 200 '{"id":"x"}'; fi ;;
+  "GET /api/v1/admin/site-design") answer 200 '{}' 'ETag: "d1"\r\n' ;;
+  "PUT /api/v1/admin/site-design/draft")
+    if [[ "$auth" != *'If-Match: "d1"|'* ]]; then answer 412 '{"detail":"stale"}'
+    else printf '%s\n' "$sent" | tr -d '\n' >> "$FAKE_DIR/drafts"; echo >> "$FAKE_DIR/drafts"
+      answer 200 '{}' 'ETag: "d2"\r\n'; fi ;;
+  "POST /api/v1/admin/site-design/publish")
+    if [[ "$auth" == *'If-Match: "d2"|'* ]]; then answer 200 '{}'; else answer 412 '{"detail":"stale"}'; fi ;;
+  "GET /api/v1/platform/tenants/"*/site-design) answer 200 '{}' 'ETag: "s1"\r\n' ;;
+  "PUT /api/v1/platform/tenants/"*/site-design/look)
+    if [[ "$auth" == *'If-Match: "s1"|'* ]]; then printf '%s\n' "$sent" >> "$FAKE_DIR/looks"; answer 200 '{}'
+    else answer 412 '{"detail":"stale"}'; fi ;;
+  "GET /api/v1/platform/tenants/t-rehearsal-1") answer 200 '{}' 'ETag: "n1"\r\n' ;;
+  "PUT /api/v1/platform/tenants/t-rehearsal-1")
+    if [[ "$auth" == *'If-Match: "n1"|'* ]]; then answer 200 '{}'; else answer 412 '{"detail":"stale"}'; fi ;;
   "POST /api/v1/admin/users/invitations")
     echo user >> "$FAKE_DIR/invited"
     answer 201 "{\"id\":\"user-$(wc -l < "$FAKE_DIR/invited")\"}" ;;
@@ -337,6 +369,20 @@ fail_unless "testdata gives each seed restaurant a location" \
 fail_unless "testdata opens all five locations with the version it read" \
   test "$(calls '/hours Authorization: Bearer owner-token|If-Match: "v7"|')" = 5
 fail_unless "testdata adds five menus" test "$(calls 'POST /api/v1/menu/categories')" = 5
+fail_unless "testdata gives every dish a photo" \
+  test "$(grep -c '"imageUrl":"https://raw.githubusercontent.com/' "$dir/item-bodies")" = 19
+fail_unless "testdata picks five looks as the operator, with the version it read" \
+  test "$(calls '/site-design/look Authorization: Bearer operator-token|If-Match: "s1"|')" = 5
+fail_unless "testdata picks a drawn theme for each" \
+  test "$(grep -cE '"theme":"(HIMAL|CORNER|TABLE)"' "$dir/looks")" = 5
+fail_unless "testdata renames the rehearsal restaurant" \
+  called 'PUT /api/v1/platform/tenants/t-rehearsal-1 Authorization: Bearer operator-token|If-Match: "n1"|'
+fail_unless "testdata publishes five home pages as their owners" \
+  test "$(calls 'POST /api/v1/admin/site-design/publish Authorization: Bearer owner-token|If-Match: "d2"|')" = 5
+fail_unless "testdata features the dishes it added" grep -q '"menuItemId":"item-19"' "$dir/drafts"
+fail_unless "testdata fills the gallery with photos" \
+  test "$(grep -c '"type":"GALLERY".*"imageUrl":"https://raw.githubusercontent.com/' "$dir/drafts")" = 5
+fail_unless "testdata changes no dish it just added" not_called 'PATCH /api/v1/menu/items/'
 fail_unless "testdata gives the manager the location as the owner" \
   called 'PUT /api/v1/locations/loc-1/staff/user-1 Authorization: Bearer owner-token|'
 fail_unless "testdata gives the staff member the location with their own id" \
@@ -371,6 +417,33 @@ fail_unless "testdata-again invites nobody" not_called invitations
 fail_unless "testdata-again signs nobody up" not_called /auth/register
 fail_unless "testdata-again leaves the menus" not_called /menu/
 fail_unless "testdata-again leaves the hours" not_called /hours
+fail_unless "testdata-again leaves the home pages" not_called /site-design
+
+# Restaurants as the version before this one left them: menus without photos, no look and no
+# home page. The run updates each dish in place, picks the looks and publishes the home pages.
+dir="$work/testdata-upgraded"
+mkdir -p "$dir"
+touch "$dir/compose.yaml"
+cp "$work/testdata/passwords" "$dir/passwords"
+grep -vE '^(R[0-9]_)?(DISH_[0-9]+_ID|DISHES_DONE|LOOK_SET|DESIGN_PUBLISHED)=' \
+  "$work/testdata/.rehearsal-state" > "$dir/.rehearsal-state"
+testdata_run testdata-upgraded 0 "$STAGING"
+fail_unless "testdata-upgraded adds no restaurant or dish" not_called 'POST /api/v1/platform/tenants|'
+fail_unless "testdata-upgraded adds no dish" not_called 'POST /api/v1/menu/items'
+fail_unless "testdata-upgraded updates every dish with the version it read" \
+  test "$(calls 'Content-Type: application/merge-patch+json|')" = 19
+fail_unless "testdata-upgraded renames a dish it had called something else" \
+  grep -q '"name":"Chicken burrito"' "$dir/patches"
+fail_unless "testdata-upgraded gives every dish a photo" \
+  test "$(grep -c '"imageUrl":"https://raw.githubusercontent.com/' "$dir/patches")" = 19
+fail_unless "testdata-upgraded features the dishes it found" grep -q '"menuItemId":"a0-9"' "$dir/drafts"
+fail_unless "testdata-upgraded picks the five looks" \
+  test "$(calls '/site-design/look Authorization: Bearer operator-token')" = 5
+fail_unless "testdata-upgraded publishes the five home pages" \
+  test "$(calls 'POST /api/v1/admin/site-design/publish')" = 5
+testdata_run testdata-upgraded-again 0 "$STAGING"
+fail_unless "testdata-upgraded-again changes nothing" not_called 'PATCH /api/v1/menu/items/'
+fail_unless "testdata-upgraded-again leaves the home pages" not_called /site-design
 
 # A run that stopped after creating a restaurant but before inviting its owner, then stops at the
 # third menu item, then a second run: the owner is invited, the restaurant isn't made twice, there

@@ -47,9 +47,10 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
                              rollback, smoke (needs $DELETE_FLAG)
   report                     Show today's timing record
   testdata                   After location: four more restaurants (as the operator), each
-                             location open around the clock with a menu, and ten sign-ins (five
-                             owners, a manager, a staff member, three customers) saved in
-                             .rehearsal-state. Each part runs once (staging-ui-testing.md)
+                             location open around the clock with a menu with photos and a
+                             published website, and ten sign-ins (five owners, a manager, a staff
+                             member, three customers) saved in .rehearsal-state. Each part runs
+                             once (staging-ui-testing.md)
 
 Options:
   $DELETE_FLAG   Allow fresh and rollback to delete data; refused unless .env says
@@ -224,8 +225,9 @@ call() {
     -H "X-XSRF-TOKEN: $(xsrf)" -D "$WORK/headers" -o "$WORK/body" -w '%{http_code}' --max-time 30)
   if [ -n "$TENANT" ]; then args+=(-H "X-Tenant: $TENANT"); fi
   if [ -n "$body" ]; then
-    printf '%s' "$body" | curl "${args[@]}" -H 'Content-Type: application/json' --data-binary @- \
-      "$API$path" || true
+    # A Content-Type from with_header, such as merge-patch, takes the place of JSON's.
+    grep -qi '^Content-Type:' "$WORK/extra" || args+=(-H 'Content-Type: application/json')
+    printf '%s' "$body" | curl "${args[@]}" --data-binary @- "$API$path" || true
   else
     curl "${args[@]}" "$API$path" < /dev/null || true
   fi
@@ -592,9 +594,10 @@ step_payments() {
 
 # ---------------------------------------------------------------------------------------------
 # Seed data for trying the web apps against staging (docs/operations/staging-ui-testing.md): the
-# rehearsal restaurant plus four more, each with a location open around the clock, an owner and a
-# menu, and a manager, a staff member and three customers. Ten sign-ins in all, kept in
-# .rehearsal-state. Each part runs once: a later run does only what the state file doesn't record.
+# rehearsal restaurant plus four more, each with a location open around the clock, an owner, a menu
+# with photos and a published website (look and home page), and a manager, a staff member and three
+# customers. Ten sign-ins in all, kept in .rehearsal-state. Each part runs once: a later run does
+# only what the state file doesn't record.
 
 # Restaurant 1 is the rehearsal restaurant, whose keys have no prefix; 2 to 5 are the seed ones.
 readonly SEED_RESTAURANTS=5
@@ -631,18 +634,117 @@ seed_location() {
     "$(seed_name "$1")" "$city" "$1$1" "$city" "$region" "$postal" "$phone" "$zone" "$prefix"
 }
 
-# The menu: a category, then items as name|price.
+# The menu: a category, then items as name|price|photo|description|earlier name. The earlier name
+# is what an older version of this step called the item, so a restaurant it made is brought up to
+# date rather than given a second item.
 seed_menu() {
   case $1 in
-    1) printf '%s\n' "Staging menu" "Chicken momo|9.00" "Vegetable chow mein|8.50" "Masala tea|2.50" ;;
-    2) printf '%s\n' "Nepali favourites" "Dal bhat|12.00" "Chicken sekuwa|11.50" "Aloo tama|7.00" \
-      "Sel roti|4.00" ;;
-    3) printf '%s\n' "Tacos and sides" "Carnitas taco|4.50" "Fish taco|5.00" "Elote|3.75" \
-      "Horchata|3.00" ;;
-    4) printf '%s\n' "Pasta" "Spaghetti carbonara|15.00" "Penne arrabbiata|13.00" \
-      "Lasagna|16.50" "Tiramisu|7.00" ;;
-    5) printf '%s\n' "Sushi" "Salmon nigiri|6.00" "California roll|8.00" "Miso soup|3.50" \
-      "Edamame|4.50" ;;
+    1) printf '%s\n' "Staging menu" \
+      "Chicken momo|9.00|0000556|Steamed dumplings with tomato and sesame achar.|" \
+      "Vegetable chow mein|8.50|0000360|Wok-fried noodles with cabbage, carrot and spring onion.|" \
+      "Masala tea|2.50|0000837|Black tea simmered with milk, ginger and cardamom.|" ;;
+    2) printf '%s\n' "Nepali favourites" \
+      "Dal bhat|12.00|0001758|Lentil soup, steamed rice, seasonal curry and pickle.|" \
+      "Chicken sekuwa|11.50|0000079|Chargrilled chicken skewers with timur and lemon.|" \
+      "Aloo tama|7.00|0001777|Potato and bamboo shoot curry with black-eyed beans.|" \
+      "Sel roti|4.00|0000043|Sweet rice-flour rings, fried until golden.|" ;;
+    3) printf '%s\n' "Tacos and sides" \
+      "Carnitas taco|4.50|0001769|Slow-cooked pork, salsa verde, onion and cilantro.|" \
+      "Chicken burrito|9.50|0000004|Grilled chicken, rice, beans and pico de gallo.|Fish taco" \
+      "Loaded nachos|7.75|0000902|Tortilla chips, queso, jalapeno and crema.|Elote" \
+      "Agua fresca|3.00|0001955|Fresh fruit water, made every morning.|Horchata" ;;
+    4) printf '%s\n' "Pasta" \
+      "Spaghetti carbonara|15.00|0000440|Egg yolk, pecorino, guanciale and black pepper.|" \
+      "Penne arrabbiata|13.00|0000478|Tomato, chilli and garlic with fresh basil.|" \
+      "Spaghetti bolognese|16.50|0000024|Beef and pork ragu cooked for four hours.|Lasagna" \
+      "Tiramisu|7.00|0000531|Espresso-soaked savoiardi and mascarpone cream.|" ;;
+    5) printf '%s\n' "Sushi" \
+      "Salmon nigiri|6.00|0000111|Seared salmon over seasoned rice, two pieces.|" \
+      "California roll|8.00|0000112|Crab, avocado and cucumber, eight pieces.|" \
+      "Miso ramen|12.00|0000694|Rich miso broth, noodles, egg and spring onion.|Miso soup" \
+      "Edamame|4.50|0000749|Steamed soy beans with sea salt.|" ;;
+  esac
+}
+
+# Food photos from a public repository of photos licensed for free use, pinned to one commit so
+# they never change (sources and licences: docs/operations/staging-ui-testing.md).
+readonly SEED_PHOTOS=https://raw.githubusercontent.com/feedmejefferson/images/cedc596c3c67957da9fee70d96e3c004b71e8240/images
+photo() { printf '%s/%s.jpg' "$SEED_PHOTOS" "$1"; }
+
+# The look an operator picks: theme, header, top and footer. Only HIMAL, CORNER and TABLE are drawn
+# by the storefront today; any other theme falls back to HIMAL.
+seed_look() {
+  case $1 in
+    1) echo HIMAL INFO_STRIP CHANGING_PHOTOS COLUMNS ;;
+    2) echo HIMAL CENTERED STILL_PHOTO BIG_NAME ;;
+    3) echo CORNER FLOATING CHANGING_PHOTOS ORDER_BUTTON ;;
+    4) echo TABLE OVER_PHOTO STILL_PHOTO COLUMNS ;;
+    5) echo TABLE MINIMAL CHANGING_PHOTOS SIMPLE ;;
+  esac
+}
+
+# The home page content an owner publishes. $1..$4 are the menu item ids, in seed_menu's order.
+seed_content() {
+  local n=$1 d1=$2 d2=$3 d3=$4 d4=${5:-$4}
+  case $n in
+    1) cat <<EOF
+{"top":{"heading":"Momo, noodles and masala tea","text":"Our test kitchen on Main Street, open around the clock for staging orders.","imageUrls":["$(photo 0000002)","$(photo 0000556)","$(photo 0000360)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Today's favourites","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"}]},
+{"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Hand-folded momo"},{"title":"Wok-fresh noodles"},{"title":"Chai all day"}]},
+{"type":"STORY","enabled":true,"heading":"Made to order","text":"Every momo is folded by hand when you order, and our tea simmers all day.","imageUrl":"$(photo 0000064)"},
+{"type":"OFFER","enabled":true,"heading":"Momo Monday","text":"Pick up a plate of momo with a masala tea for an easy lunch.","imageUrl":"$(photo 0000472)"},
+{"type":"GALLERY","enabled":true,"heading":"From our kitchen","items":[{"imageUrl":"$(photo 0000556)","title":"Chicken momo"},{"imageUrl":"$(photo 0000360)","title":"Chow mein"},{"imageUrl":"$(photo 0000837)","title":"Masala tea"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Do you have vegetarian momo?","text":"Not yet on staging, but the chow mein is vegetarian."},{"title":"How long does pickup take?","text":"Most orders are ready in 15 to 20 minutes."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Find us"}]}
+EOF
+      ;;
+    2) cat <<EOF
+{"top":{"heading":"Home cooking from the Himalayas","text":"Dal bhat, sekuwa and fresh sel roti in Queens.","imageUrls":["$(photo 0000290)"]},
+"sections":[
+{"type":"DISH_SPOTLIGHTS","enabled":true,"items":[{"menuItemId":"$d1","text":"The meal Nepal runs on: lentils, rice, curry and pickle, with refills of dal."},{"menuItemId":"$d2"}]},
+{"type":"STORY","enabled":true,"heading":"A family kitchen","text":"Our recipes come from a home kitchen in Pokhara, cooked the way our grandmother taught us.","imageUrl":"$(photo 0000806)"},
+{"type":"FEATURED_DISHES","enabled":true,"heading":"From the menu","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"FEATURING","enabled":true,"heading":"Good to know","items":[{"title":"Vegetarian dishes"},{"title":"Spice on request"},{"title":"Halal chicken"}]},
+{"type":"GALLERY","enabled":true,"heading":"From the kitchen","items":[{"imageUrl":"$(photo 0001758)","title":"Dal bhat"},{"imageUrl":"$(photo 0000079)","title":"Sekuwa"},{"imageUrl":"$(photo 0000271)","title":"On the grill"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"How spicy is the food?","text":"Mild by default. Ask for extra timur or chilli in the order notes."},{"title":"Do you cater?","text":"Yes, for groups of 10 or more. Call us to plan the menu."}]},
+{"type":"LOCATIONS","enabled":true}]}
+EOF
+      ;;
+    3) cat <<EOF
+{"top":{"heading":"Tacos on the corner","text":"Street tacos, burritos and agua fresca in downtown Austin.","imageUrls":["$(photo 0000902)","$(photo 0001769)","$(photo 0000004)"]},
+"sections":[
+{"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Corn tortillas pressed daily"},{"title":"Salsas made every morning"},{"title":"Open late"}]},
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Corner classics","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"OFFER","enabled":true,"heading":"Taco Tuesday","text":"Three carnitas tacos and an agua fresca, ready in ten minutes.","imageUrl":"$(photo 0001769)"},
+{"type":"STORY","enabled":true,"heading":"From a food truck to the corner","text":"We started with one truck and two salsas. The truck retired, the salsas stayed.","imageUrl":"$(photo 0000032)"},
+{"type":"GALLERY","enabled":true,"items":[{"imageUrl":"$(photo 0001769)","title":"Carnitas"},{"imageUrl":"$(photo 0000743)","title":"Quesadillas"},{"imageUrl":"$(photo 0000902)","title":"Nachos"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Are your tortillas gluten free?","text":"Our corn tortillas are. The burrito wraps are flour."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Come by"}]}
+EOF
+      ;;
+    4) cat <<EOF
+{"top":{"heading":"Fresh pasta, every day","text":"Rolled by hand each morning and served the Roman way.","imageUrls":["$(photo 0000436)"]},
+"sections":[
+{"type":"STORY","enabled":true,"heading":"Our table is yours","text":"Pasta House began as Sunday lunch for friends. Now the table is longer and the sauce still cooks for four hours.","imageUrl":"$(photo 0000387)"},
+{"type":"DISH_SPOTLIGHTS","enabled":true,"items":[{"menuItemId":"$d1"},{"menuItemId":"$d3"}]},
+{"type":"FEATURED_DISHES","enabled":true,"heading":"On the menu","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"OFFER","enabled":true,"heading":"Pasta for two","text":"Two pastas and a tiramisu to share, for a quiet night in.","imageUrl":"$(photo 0000320)"},
+{"type":"GALLERY","enabled":true,"heading":"In the kitchen","items":[{"imageUrl":"$(photo 0000440)","title":"Carbonara"},{"imageUrl":"$(photo 0000213)","title":"Fusilli"},{"imageUrl":"$(photo 0000531)","title":"Tiramisu"}]},
+{"type":"LOCATIONS","enabled":true}]}
+EOF
+      ;;
+    5) cat <<EOF
+{"top":{"heading":"Sushi made in front of you","text":"Nigiri, rolls and ramen near Pike Place.","imageUrls":["$(photo 0000170)","$(photo 0000749)","$(photo 0000597)"]},
+"sections":[
+{"type":"FEATURED_DISHES","enabled":true,"heading":"Chef's picks","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
+{"type":"STORY","enabled":true,"heading":"Rice first","text":"Good sushi starts with the rice. Ours is washed, rested and seasoned by hand every few hours.","imageUrl":"$(photo 0000675)"},
+{"type":"FEATURING","enabled":true,"items":[{"title":"Fish delivered daily"},{"title":"Vegetarian rolls"},{"title":"Gluten-free soy sauce"}]},
+{"type":"GALLERY","enabled":true,"heading":"At the counter","items":[{"imageUrl":"$(photo 0000111)","title":"Seared salmon"},{"imageUrl":"$(photo 0000112)","title":"California roll"},{"imageUrl":"$(photo 0000581)","title":"Maki"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Is the fish raw?","text":"The nigiri is lightly seared. Ask us about raw options."},{"title":"Can I order for an office?","text":"Yes. Place the order a day ahead and we will have it ready."}]},
+{"type":"LOCATIONS","enabled":true,"heading":"Visit the counter"}]}
+EOF
+      ;;
   esac
 }
 
@@ -659,12 +761,15 @@ step_testdata() {
   # Every new sign-in waits on an email, so find out now rather than halfway.
   curl -s --fail --max-time 10 -o /dev/null "http://127.0.0.1:$(mail_port)/api/v1/info" < /dev/null \
     || die "Mailpit doesn't answer on 127.0.0.1:$(mail_port); start it with docker compose -f compose.yaml up -d mailpit" 2
-  for ((n = 2; n <= SEED_RESTAURANTS; n++)); do
+  for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
     [ -n "$(state_get "$(seed_prefix "$n")LOCATION_ID")" ] || missing=1
+    [ -n "$(state_get "$(seed_prefix "$n")LOOK_SET")" ] || missing=1
   done
   open_session
   stamp="$(date -u +%Y%m%d%H%M%S)"
 
+  # Only an operator creates restaurants and picks their look, so the operator signs in only while
+  # one of those is left to do.
   if [ "$missing" = 1 ]; then
     need_tty
     part "testdata: operator sign-in"
@@ -673,13 +778,17 @@ step_testdata() {
     for ((n = 2; n <= SEED_RESTAURANTS; n++)); do
       seed_restaurant "$n" "$stamp"
     done
+    for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
+      seed_look_for "$n"
+    done
   fi
 
   for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
     seed_as_owner "$n" "$stamp"
   done
 
-  echo "Ten sign-ins (five owners, a manager, a staff member, three customers) are in"
+  echo "Five restaurants have a menu with photos and a published website. Ten sign-ins (five"
+  echo "owners, a manager, a staff member, three customers) are in"
   echo "$PWD/$STATE_FILE, readable only by $(id -un). The operator signs in as $(state_get OPERATOR_EMAIL)."
   origins=""
   for ((n = 1; n <= SEED_RESTAURANTS; n++)); do
@@ -708,9 +817,9 @@ seed_restaurant() {
   part_done "$(seed_slug "$n")"
 }
 
-# As restaurant N's owner: accepts the invitation if it is still open, then opens the location
-# around the clock and adds the menu; restaurant 1 also gets a manager and a staff member, and
-# restaurants 1 to 3 a customer each.
+# As restaurant N's owner: accepts the invitation if it is still open, opens the location around
+# the clock, adds the menu with its photos and publishes the home page; restaurant 1 also gets a
+# manager and a staff member, and restaurants 1 to 3 a customer each.
 seed_as_owner() {
   local n=$1 stamp=$2 prefix slug location_id owner_token role
   prefix="$(seed_prefix "$n")"
@@ -743,6 +852,12 @@ seed_as_owner() {
   if [ -z "$(state_get "${prefix}MENU_DONE")" ]; then
     seed_menu_for "$n" "$prefix" "$location_id"
   fi
+  if [ -z "$(state_get "${prefix}DISHES_DONE")" ]; then
+    seed_dishes_for "$n" "$prefix"
+  fi
+  if [ -z "$(state_get "${prefix}DESIGN_PUBLISHED")" ]; then
+    seed_design_for "$n" "$prefix"
+  fi
 
   if [ "$n" = 1 ]; then
     for role in MANAGER STAFF; do
@@ -758,10 +873,10 @@ seed_as_owner() {
   fi
 }
 
-# Adds the menu, recording the category and each item as it goes, so a run that stops partway
-# carries on from the next item rather than starting another category.
+# Adds the menu with its photos, recording the category and each item as it goes, so a run that
+# stops partway carries on from the next item rather than starting another category.
 seed_menu_for() {
-  local n=$1 prefix=$2 location_id=$3 category line added
+  local n=$1 prefix=$2 location_id=$3 category line added name price image description
   local -a lines
   mapfile -t lines < <(seed_menu "$n")
   part "testdata: $(state_get "${prefix}TENANT_SLUG") menu"
@@ -776,13 +891,86 @@ seed_menu_for() {
   added="$(state_get "${prefix}MENU_ITEMS_ADDED")"
   added=${added:-0}
   for line in "${lines[@]:$((added + 1))}"; do
-    expect 201 "Add ${line%%|*}" POST /api/v1/menu/items \
-      "{\"categoryId\":\"$category\",\"locationId\":\"$location_id\",\"name\":$(json_string "${line%%|*}"),\"price\":\"${line##*|}\"}"
+    IFS='|' read -r name price image description _ <<< "$line"
+    expect 201 "Add $name" POST /api/v1/menu/items \
+      "{\"categoryId\":\"$category\",\"locationId\":\"$location_id\",\"name\":$(json_string "$name"),\"price\":\"$price\",\"description\":$(json_string "$description"),\"imageUrl\":\"$(photo "$image")\"}"
     added=$((added + 1))
+    state_set "${prefix}DISH_${added}_ID" "$(field id)"
     state_set "${prefix}MENU_ITEMS_ADDED" "$added"
   done
   state_set "${prefix}MENU_DONE" yes
+  state_set "${prefix}DISHES_DONE" yes
   part_done "$added items"
+}
+
+# For a menu an older version of this step added without photos: finds each item by its name or
+# earlier name and gives it its name, price, description and photo.
+seed_dishes_for() {
+  local n=$1 prefix=$2 line name price image description earlier index=0 item id version
+  local -a lines
+  mapfile -t lines < <(seed_menu "$n")
+  part "testdata: $(state_get "${prefix}TENANT_SLUG") dish photos"
+  expect 200 "List the menu items" GET \
+    "/api/v1/menu/items?categoryId=$(state_get "${prefix}MENU_CATEGORY_ID")"
+  # One item to a line; the answer is a JSON array of flat objects.
+  sed -e 's/^\[//' -e 's/\]$//' -e 's/},{"id"/}\n{"id"/g' "$WORK/body" > "$WORK/items"
+  for line in "${lines[@]:1}"; do
+    index=$((index + 1))
+    IFS='|' read -r name price image description earlier <<< "$line"
+    item="$(grep -F "\"name\":$(json_string "$name")," "$WORK/items" | head -n 1 || true)"
+    if [ -z "$item" ] && [ -n "$earlier" ]; then
+      item="$(grep -F "\"name\":$(json_string "$earlier")," "$WORK/items" | head -n 1 || true)"
+    fi
+    [ -n "$item" ] || die "No menu item named $name${earlier:+ or $earlier}"
+    id="$(printf '%s' "$item" | sed -n 's/^{"id":"\([0-9a-f-]*\)".*/\1/p')"
+    version="$(printf '%s' "$item" | sed -n 's/.*"version":\([0-9]*\).*/\1/p')"
+    if [ -z "$id" ] || [ -z "$version" ]; then die "Can't read the id and version of $name"; fi
+    with_header "If-Match: \"$version\""
+    with_header "Content-Type: application/merge-patch+json"
+    expect 200 "Update $name" PATCH "/api/v1/menu/items/$id" \
+      "{\"name\":$(json_string "$name"),\"price\":\"$price\",\"description\":$(json_string "$description"),\"imageUrl\":\"$(photo "$image")\"}"
+    state_set "${prefix}DISH_${index}_ID" "$id"
+  done
+  state_set "${prefix}DISHES_DONE" yes
+  part_done "$index items"
+}
+
+# As the owner: saves the home page content as a draft and publishes it.
+seed_design_for() {
+  local n=$1 prefix=$2
+  part "testdata: $(state_get "${prefix}TENANT_SLUG") home page"
+  expect 200 "Read the website design" GET /api/v1/admin/site-design
+  with_header "If-Match: $(response_header ETag)"
+  expect 200 "Save the home page draft" PUT /api/v1/admin/site-design/draft \
+    "$(seed_content "$n" "$(state_get "${prefix}DISH_1_ID")" "$(state_get "${prefix}DISH_2_ID")" \
+      "$(state_get "${prefix}DISH_3_ID")" "$(state_get "${prefix}DISH_4_ID")")"
+  with_header "If-Match: $(response_header ETag)"
+  expect 200 "Publish the home page" POST /api/v1/admin/site-design/publish
+  state_set "${prefix}DESIGN_PUBLISHED" yes
+  part_done
+}
+
+# As the operator: picks restaurant N's theme, header, top and footer, which go live at once. The
+# rehearsal restaurant also gets a name a visitor would expect in place of "Rehearsal <time>".
+seed_look_for() {
+  local n=$1 prefix theme header top footer tenant path
+  prefix="$(seed_prefix "$n")"
+  [ -z "$(state_get "${prefix}LOOK_SET")" ] || return 0
+  read -r theme header top footer <<< "$(seed_look "$n")"
+  tenant="/api/v1/platform/tenants/$(state_get "${prefix}TENANT_ID")"
+  path="$tenant/site-design"
+  part "testdata: $(state_get "${prefix}TENANT_SLUG") look"
+  if [ "$n" = 1 ]; then
+    expect 200 "Read the restaurant" GET "$tenant"
+    with_header "If-Match: $(response_header ETag)"
+    expect 200 "Rename the restaurant" PUT "$tenant" "{\"name\":\"Momo House\"}"
+  fi
+  expect 200 "Read the website design" GET "$path"
+  with_header "If-Match: $(response_header ETag)"
+  expect 200 "Pick the look" PUT "$path/look" \
+    "{\"theme\":\"$theme\",\"header\":\"$header\",\"top\":\"$top\",\"footer\":\"$footer\"}"
+  state_set "${prefix}LOOK_SET" yes
+  part_done "$theme, $header, $top, $footer"
 }
 
 # A response header from the last call, without the line ending.
