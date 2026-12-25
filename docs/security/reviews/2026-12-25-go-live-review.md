@@ -12,7 +12,7 @@ only in general terms here. Its Jira card holds the details.
   reach another customer's, or for input to become part of a query.
 - Three High findings, all fixed with this review.
 - Two smaller gaps in the rate limits, fixed with this review as well.
-- The Medium and Low findings below, each held by a card.
+- Other Medium and Low findings, each held by its own card and listed at the end.
 
 ## What was checked, and how
 
