@@ -66,9 +66,21 @@ class LocationMapsIT {
   private static final String ADMIN = "/api/v1/admin/locations";
   private static final String SERVER_KEY = TestData.secret("AIza", 35);
   private static final String BROWSER_KEY = TestData.secret("AIza", 35);
+
+  /** A whole answer from Google, not only the fields the lookup reads. */
   private static final String FOUND =
       """
-      {"status": "OK", "results": [{"geometry": {"location": {"lat": 40.7506, "lng": -73.9972}}}]}
+      {"status": "OK", "results": [{
+        "address_components": [{"long_name": "10001", "short_name": "10001",
+                                "types": ["postal_code"]}],
+        "formatted_address": "421 8th Ave, New York, NY 10001, USA",
+        "geometry": {
+          "location": {"lat": 40.7506, "lng": -73.9972},
+          "location_type": "ROOFTOP",
+          "viewport": {"northeast": {"lat": 40.7519, "lng": -73.9958},
+                       "southwest": {"lat": 40.7492, "lng": -73.9985}}},
+        "place_id": "ChIJexample", "plus_code": {"global_code": "87G8Q223+66"},
+        "types": ["street_address"]}]}
       """;
 
   private static HttpServer google;

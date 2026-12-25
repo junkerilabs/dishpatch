@@ -10,6 +10,8 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
 import org.springframework.context.annotation.Import;
@@ -180,5 +182,22 @@ class JsonConventionsTest {
         ZoneId.of("America/New_York"),
         OrderStatus.READY_FOR_PICKUP,
         null);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "1E+3",
+        "1e3",
+        "1E+500000000",
+        "1E-500000000",
+        "0.00000000000000000000000000000000000000001"
+      })
+  void read_decimalWithAnExponentOrTooLong_isRejectedBeforeAnyArithmetic(String amount) {
+    String body = "{\"total\":{\"amount\":\"%s\",\"currency\":\"USD\"}}".formatted(amount);
+
+    assertThatExceptionOfType(JacksonException.class)
+        .isThrownBy(() -> mapper.readValue(body, TotalRequest.class))
+        .withMessageContaining("written in full");
   }
 }
