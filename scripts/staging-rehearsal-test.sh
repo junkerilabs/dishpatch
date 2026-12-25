@@ -269,8 +269,10 @@ case "$method $path" in
     if [ "$(wc -l < "$FAKE_DIR/items")" = "${FAKE_FAIL_ITEM:-0}" ]; then
       answer 503 '{"detail":"try again"}'
     else answer 201 '{"id":"item-1"}'; fi ;;
-  "POST /api/v1/admin/users/invitations") answer 201 '{"id":"user-1"}' ;;
-  "PUT /api/v1/locations/"*/staff/user-1) answer 204 "" ;;
+  "POST /api/v1/admin/users/invitations")
+    echo user >> "$FAKE_DIR/invited"
+    answer 201 "{\"id\":\"user-$(wc -l < "$FAKE_DIR/invited")\"}" ;;
+  "PUT /api/v1/locations/"*/staff/user-*) answer 204 "" ;;
   "POST /api/v1/auth/password/reset")
     if with_mail_token; then password >> "$FAKE_DIR/passwords"; echo >> "$FAKE_DIR/passwords"; answer 204 ""
     else answer 400 '{"detail":"bad token"}'; fi ;;
@@ -327,8 +329,10 @@ fail_unless "testdata gives each seed restaurant a location" \
 fail_unless "testdata opens all five locations with the version it read" \
   test "$(calls '/hours Authorization: Bearer owner-token|If-Match: "v7"|')" = 5
 fail_unless "testdata adds five menus" test "$(calls 'POST /api/v1/menu/categories')" = 5
-fail_unless "testdata gives the new member the location as the owner" \
+fail_unless "testdata gives the manager the location as the owner" \
   called 'PUT /api/v1/locations/loc-1/staff/user-1 Authorization: Bearer owner-token|'
+fail_unless "testdata gives the staff member the location with their own id" \
+  called 'PUT /api/v1/locations/loc-1/staff/user-2 Authorization: Bearer owner-token|'
 fail_unless "testdata signs three customers up with the test response" \
   test "$(calls 'X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX|')" = 3
 fail_unless "testdata signs the third customer up at the third restaurant" \
@@ -360,20 +364,26 @@ fail_unless "testdata-again signs nobody up" not_called /auth/register
 fail_unless "testdata-again leaves the menus" not_called /menu/
 fail_unless "testdata-again leaves the hours" not_called /hours
 
-# A run that stops at the third menu item, then a second run: one category per restaurant, and
-# every item added once.
+# A run that stopped after creating a restaurant but before inviting its owner, then stops at the
+# third menu item, then a second run: the owner is invited, the restaurant isn't made twice, there
+# is one category per restaurant, and every item is added once.
 dir="$work/testdata-resumed"
 mkdir -p "$dir"
 touch "$dir/compose.yaml"
 cp "$work/testdata/passwords" "$dir/passwords"
 printf '%s\n' TENANT_SLUG=rehearsal-1 TENANT_ID=t-rehearsal-1 LOCATION_ID=loc-1 \
   OWNER_EMAIL=owner@staging-rehearsal.example OWNER_PASSWORD=owner-secret \
-  OPERATOR_EMAIL=ops@example.com > "$dir/.rehearsal-state"
+  OPERATOR_EMAIL=ops@example.com R2_TENANT_SLUG=seed-himalaya-kitchen \
+  R2_TENANT_ID=t-seed-himalaya-kitchen > "$dir/.rehearsal-state"
 FAKE_FAIL_ITEM=3 testdata_run testdata-stops-at-an-item 1 "$STAGING"
 unset FAKE_FAIL_ITEM
 cp "$dir/curl-calls" "$dir/first-calls"
 testdata_run testdata-resumed 0 "$STAGING"
 cat "$dir/first-calls" >> "$dir/curl-calls"
+fail_unless "testdata-resumed invites the owner of the restaurant made earlier" \
+  called 'POST /api/v1/platform/tenants/t-seed-himalaya-kitchen/members/invitations'
+fail_unless "testdata-resumed doesn't make that restaurant again" \
+  test "$(calls 'POST /api/v1/platform/tenants Authorization')" = 3
 fail_unless "testdata-resumed adds one category per restaurant" \
   test "$(calls 'POST /api/v1/menu/categories')" = 5
 # 19 items, plus the one refused.

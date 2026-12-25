@@ -431,13 +431,19 @@ start_onboarding() {
 # As the operator: creates a restaurant and invites its owner. PREFIX names its keys in the state
 # file: empty for the rehearsal restaurant, R2_ and so on for the seed ones.
 new_restaurant() {
-  local prefix=$1 slug=$2 name=$3 owner_email=$4 owner_name=$5 tenant_id
+  local prefix=$1 slug=$2 name=$3 tenant_id
   expect 201 "Create $name" POST /api/v1/platform/tenants \
     "{\"slug\":\"$slug\",\"name\":$(json_string "$name")}"
   tenant_id="$(field id)"
   [ -n "$tenant_id" ] || die "No id in the new restaurant's answer"
   state_set "${prefix}TENANT_SLUG" "$slug"
   state_set "${prefix}TENANT_ID" "$tenant_id"
+}
+
+# As the operator: invites the restaurant's owner.
+invite_owner() {
+  local prefix=$1 name=$2 owner_email=$3 owner_name=$4 tenant_id
+  tenant_id="$(state_get "${prefix}TENANT_ID")"
   expect 201 "Invite $name's owner" POST "/api/v1/platform/tenants/$tenant_id/members/invitations" \
     "{\"email\":\"$owner_email\",\"name\":$(json_string "$owner_name"),\"role\":\"OWNER\"}"
   state_set "${prefix}OWNER_EMAIL" "$owner_email"
@@ -473,7 +479,8 @@ step_location() {
   part_done
 
   part "location: restaurant and owner invitation"
-  new_restaurant "" "$slug" "Rehearsal $stamp" "$owner_email" "Rehearsal Owner"
+  new_restaurant "" "$slug" "Rehearsal $stamp"
+  invite_owner "" "Rehearsal $stamp" "$owner_email" "Rehearsal Owner"
   part_done "$slug"
 
   part "location: location"
@@ -686,8 +693,11 @@ seed_restaurant() {
   [ -z "$(state_get "${prefix}LOCATION_ID")" ] || return 0
   part "testdata: $name"
   if [ -z "$(state_get "${prefix}TENANT_ID")" ]; then
-    new_restaurant "$prefix" "$(seed_slug "$n")" "$name" \
-      "owner-$(seed_slug "$n")-$stamp@staging-rehearsal.example" "$name Owner"
+    new_restaurant "$prefix" "$(seed_slug "$n")" "$name"
+  fi
+  if [ -z "$(state_get "${prefix}OWNER_EMAIL")" ]; then
+    invite_owner "$prefix" "$name" "owner-$(seed_slug "$n")-$stamp@staging-rehearsal.example" \
+      "$name Owner"
   fi
   new_location "$prefix" "$(seed_location "$n")"
   part_done "$(seed_slug "$n")"
