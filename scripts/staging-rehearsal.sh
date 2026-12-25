@@ -634,12 +634,12 @@ seed_location() {
     "$(seed_name "$1")" "$city" "$1$1" "$city" "$region" "$postal" "$phone" "$zone" "$prefix"
 }
 
-# The menu: a category, then items as name|price|photo|description|earlier name. The earlier name
-# is what an older version of this step called the item, so a restaurant it made is brought up to
-# date rather than given a second item.
+# The menu: a category as name|earlier name, then items as name|price|photo|description|earlier
+# name. An earlier name is what an older version of this step called the category or item, so a
+# restaurant it made is brought up to date rather than given a second one.
 seed_menu() {
   case $1 in
-    1) printf '%s\n' "Staging menu" \
+    1) printf '%s\n' "Momo and noodles|Staging menu" \
       "Chicken momo|9.00|0000556|Steamed dumplings with tomato and sesame achar.|" \
       "Vegetable chow mein|8.50|0000360|Wok-fried noodles with cabbage, carrot and spring onion.|" \
       "Masala tea|2.50|0000837|Black tea simmered with milk, ginger and cardamom.|" ;;
@@ -647,9 +647,9 @@ seed_menu() {
       "Dal bhat|12.00|0001758|Lentil soup, steamed rice, seasonal curry and pickle.|" \
       "Chicken sekuwa|11.50|0000079|Chargrilled chicken skewers with timur and lemon.|" \
       "Aloo tama|7.00|0001777|Potato and bamboo shoot curry with black-eyed beans.|" \
-      "Sel roti|4.00|0000043|Sweet rice-flour rings, fried until golden.|" ;;
-    3) printf '%s\n' "Tacos and sides" \
-      "Carnitas taco|4.50|0001769|Slow-cooked pork, salsa verde, onion and cilantro.|" \
+      "Vegetable spring rolls|5.00|0000781|Crisp cabbage and carrot rolls with a tamarind dip.|Sel roti" ;;
+    3) printf '%s\n' "Burritos and sides|Tacos and sides" \
+      "Chicken quesadilla|8.00|0000743|Grilled flour tortilla with chicken, cheese and peppers.|Carnitas taco" \
       "Chicken burrito|9.50|0000004|Grilled chicken, rice, beans and pico de gallo.|Fish taco" \
       "Loaded nachos|7.75|0000902|Tortilla chips, queso, jalapeno and crema.|Elote" \
       "Agua fresca|3.00|0001955|Fresh fruit water, made every morning.|Horchata" ;;
@@ -662,7 +662,7 @@ seed_menu() {
       "Salmon nigiri|6.00|0000111|Seared salmon over seasoned rice, two pieces.|" \
       "California roll|8.00|0000112|Crab, avocado and cucumber, eight pieces.|" \
       "Miso ramen|12.00|0000694|Rich miso broth, noodles, egg and spring onion.|Miso soup" \
-      "Edamame|4.50|0000749|Steamed soy beans with sea salt.|" ;;
+      "Salmon sashimi|11.00|0001843|Six slices of fresh salmon with daikon and shiso.|Edamame" ;;
   esac
 }
 
@@ -688,14 +688,14 @@ seed_content() {
   local n=$1 d1=$2 d2=$3 d3=$4 d4=${5:-$4}
   case $n in
     1) cat <<EOF
-{"top":{"heading":"Momo, noodles and masala tea","text":"Our test kitchen on Main Street, open around the clock for staging orders.","imageUrls":["$(photo 0000002)","$(photo 0000556)","$(photo 0000360)"]},
+{"top":{"heading":"Momo, noodles and masala tea","text":"Hand-folded momo and noodles on Main Street, open around the clock.","imageUrls":["$(photo 0000002)","$(photo 0000556)","$(photo 0000360)"]},
 "sections":[
 {"type":"FEATURED_DISHES","enabled":true,"heading":"Today's favourites","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"}]},
 {"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Hand-folded momo"},{"title":"Wok-fresh noodles"},{"title":"Chai all day"}]},
 {"type":"STORY","enabled":true,"heading":"Made to order","text":"Every momo is folded by hand when you order, and our tea simmers all day.","imageUrl":"$(photo 0000064)"},
 {"type":"OFFER","enabled":true,"heading":"Momo Monday","text":"Pick up a plate of momo with a masala tea for an easy lunch.","imageUrl":"$(photo 0000472)"},
 {"type":"GALLERY","enabled":true,"heading":"From our kitchen","items":[{"imageUrl":"$(photo 0000556)","title":"Chicken momo"},{"imageUrl":"$(photo 0000360)","title":"Chow mein"},{"imageUrl":"$(photo 0000837)","title":"Masala tea"}]},
-{"type":"QUESTIONS","enabled":true,"items":[{"title":"Do you have vegetarian momo?","text":"Not yet on staging, but the chow mein is vegetarian."},{"title":"How long does pickup take?","text":"Most orders are ready in 15 to 20 minutes."}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Do you have vegetarian momo?","text":"Not yet, but the chow mein is vegetarian."},{"title":"How long does pickup take?","text":"Most orders are ready in 15 to 20 minutes."}]},
 {"type":"LOCATIONS","enabled":true,"heading":"Find us"}]}
 EOF
       ;;
@@ -712,14 +712,14 @@ EOF
 EOF
       ;;
     3) cat <<EOF
-{"top":{"heading":"Tacos on the corner","text":"Street tacos, burritos and agua fresca in downtown Austin.","imageUrls":["$(photo 0000902)","$(photo 0001769)","$(photo 0000004)"]},
+{"top":{"heading":"Burritos on the corner","text":"Burritos, quesadillas, nachos and agua fresca in downtown Austin.","imageUrls":["$(photo 0000902)","$(photo 0000743)","$(photo 0000004)"]},
 "sections":[
-{"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Corn tortillas pressed daily"},{"title":"Salsas made every morning"},{"title":"Open late"}]},
+{"type":"MOVING_STRIP","enabled":true,"items":[{"title":"Tortillas pressed daily"},{"title":"Salsas made every morning"},{"title":"Open late"}]},
 {"type":"FEATURED_DISHES","enabled":true,"heading":"Corner classics","items":[{"menuItemId":"$d1"},{"menuItemId":"$d2"},{"menuItemId":"$d3"},{"menuItemId":"$d4"}]},
-{"type":"OFFER","enabled":true,"heading":"Taco Tuesday","text":"Three carnitas tacos and an agua fresca, ready in ten minutes.","imageUrl":"$(photo 0001769)"},
+{"type":"OFFER","enabled":true,"heading":"Burrito Tuesday","text":"A chicken burrito and an agua fresca, ready in ten minutes.","imageUrl":"$(photo 0000767)"},
 {"type":"STORY","enabled":true,"heading":"From a food truck to the corner","text":"We started with one truck and two salsas. The truck retired, the salsas stayed.","imageUrl":"$(photo 0000032)"},
-{"type":"GALLERY","enabled":true,"items":[{"imageUrl":"$(photo 0001769)","title":"Carnitas"},{"imageUrl":"$(photo 0000743)","title":"Quesadillas"},{"imageUrl":"$(photo 0000902)","title":"Nachos"}]},
-{"type":"QUESTIONS","enabled":true,"items":[{"title":"Are your tortillas gluten free?","text":"Our corn tortillas are. The burrito wraps are flour."}]},
+{"type":"GALLERY","enabled":true,"items":[{"imageUrl":"$(photo 0000767)","title":"Burritos"},{"imageUrl":"$(photo 0000743)","title":"Quesadillas"},{"imageUrl":"$(photo 0000902)","title":"Nachos"}]},
+{"type":"QUESTIONS","enabled":true,"items":[{"title":"Do you have vegetarian options?","text":"Yes. Any burrito or quesadilla can be made with grilled vegetables."}]},
 {"type":"LOCATIONS","enabled":true,"heading":"Come by"}]}
 EOF
       ;;
@@ -876,14 +876,14 @@ seed_as_owner() {
 # Adds the menu with its photos, recording the category and each item as it goes, so a run that
 # stops partway carries on from the next item rather than starting another category.
 seed_menu_for() {
-  local n=$1 prefix=$2 location_id=$3 category line added name price image description
+  local n=$1 prefix=$2 location_id=$3 category added name price image description
   local -a lines
   mapfile -t lines < <(seed_menu "$n")
   part "testdata: $(state_get "${prefix}TENANT_SLUG") menu"
   category="$(state_get "${prefix}MENU_CATEGORY_ID")"
   if [ -z "$category" ]; then
     expect 201 "Add a menu category" POST /api/v1/menu/categories \
-      "{\"name\":$(json_string "${lines[0]}"),\"locationId\":\"$location_id\"}"
+      "{\"name\":$(json_string "${lines[0]%%|*}"),\"locationId\":\"$location_id\"}"
     category="$(field id)"
     [ -n "$category" ] || die "No id in the new category's answer"
     state_set "${prefix}MENU_CATEGORY_ID" "$category"
@@ -903,17 +903,34 @@ seed_menu_for() {
   part_done "$added items"
 }
 
+# One object to a line, from an answer that is a JSON array of flat objects.
+json_objects() { sed -e 's/^\[//' -e 's/\]$//' -e 's/},{"id"/}\n{"id"/g' "$WORK/body"; }
+
 # For a menu an older version of this step added without photos: finds each item by its name or
 # earlier name and gives it its name, price, description and photo.
 seed_dishes_for() {
-  local n=$1 prefix=$2 line name price image description earlier index=0 item id version
+  local n=$1 prefix=$2 line name price image description earlier index=0 item id version category
   local -a lines
   mapfile -t lines < <(seed_menu "$n")
   part "testdata: $(state_get "${prefix}TENANT_SLUG") dish photos"
+  IFS='|' read -r name earlier <<< "${lines[0]}"
+  if [ -n "$earlier" ]; then
+    category="$(state_get "${prefix}MENU_CATEGORY_ID")"
+    expect 200 "List the menu categories" GET \
+      "/api/v1/menu/categories?locationId=$(state_get "${prefix}LOCATION_ID")"
+    item="$(json_objects | grep -F "{\"id\":\"$category\"," | head -n 1 || true)"
+    if [[ "$item" == *"\"name\":$(json_string "$earlier"),"* ]]; then
+      version="$(printf '%s' "$item" | sed -n 's/.*"version":\([0-9]*\).*/\1/p')"
+      [ -n "$version" ] || die "Can't read the version of the $earlier menu"
+      with_header "If-Match: \"$version\""
+      with_header "Content-Type: application/merge-patch+json"
+      expect 200 "Rename the menu" PATCH "/api/v1/menu/categories/$category" \
+        "{\"name\":$(json_string "$name")}"
+    fi
+  fi
   expect 200 "List the menu items" GET \
     "/api/v1/menu/items?categoryId=$(state_get "${prefix}MENU_CATEGORY_ID")"
-  # One item to a line; the answer is a JSON array of flat objects.
-  sed -e 's/^\[//' -e 's/\]$//' -e 's/},{"id"/}\n{"id"/g' "$WORK/body" > "$WORK/items"
+  json_objects > "$WORK/items"
   for line in "${lines[@]:1}"; do
     index=$((index + 1))
     IFS='|' read -r name price image description earlier <<< "$line"

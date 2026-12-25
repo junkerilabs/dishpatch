@@ -291,6 +291,13 @@ case "$method $path" in
       list+="${list:+,}{\"id\":\"a0-$k\",\"name\":\"$name\",\"price\":\"1.00\",\"tags\":[],\"version\":3}"
     done
     answer 200 "[$list]" ;;
+  # Every restaurant's menu has the id cat-1 here; one name an older version used is enough.
+  "GET /api/v1/menu/categories?locationId="*)
+    answer 200 '[{"id":"cat-0","name":"Other","position":0,"archived":false,"version":1},{"id":"cat-1","locationId":"l","name":"Tacos and sides","description":null,"offeredFor":"EVERYDAY","position":1,"archived":false,"version":5}]' ;;
+  "PATCH /api/v1/menu/categories/cat-1")
+    if [[ "$auth" != *'If-Match: "5"|'* ]]; then answer 412 '{"detail":"stale"}'
+    elif [[ "$auth" != *'Content-Type: application/merge-patch+json|'* ]]; then answer 415 ''
+    else printf '%s\n' "$sent" >> "$FAKE_DIR/patches"; answer 200 '{"id":"cat-1"}'; fi ;;
   "PATCH /api/v1/menu/items/a0-"*)
     if [[ "$auth" != *'If-Match: "3"|'* ]]; then answer 412 '{"detail":"stale"}'
     elif [[ "$auth" != *'Content-Type: application/merge-patch+json|'* ]]; then answer 415 ''
@@ -382,7 +389,7 @@ fail_unless "testdata publishes five home pages as their owners" \
 fail_unless "testdata features the dishes it added" grep -q '"menuItemId":"item-19"' "$dir/drafts"
 fail_unless "testdata fills the gallery with photos" \
   test "$(grep -c '"type":"GALLERY".*"imageUrl":"https://raw.githubusercontent.com/' "$dir/drafts")" = 5
-fail_unless "testdata changes no dish it just added" not_called 'PATCH /api/v1/menu/items/'
+fail_unless "testdata changes no dish it just added" not_called 'PATCH /api/v1/menu/'
 fail_unless "testdata gives the manager the location as the owner" \
   called 'PUT /api/v1/locations/loc-1/staff/user-1 Authorization: Bearer owner-token|'
 fail_unless "testdata gives the staff member the location with their own id" \
@@ -431,18 +438,23 @@ testdata_run testdata-upgraded 0 "$STAGING"
 fail_unless "testdata-upgraded adds no restaurant or dish" not_called 'POST /api/v1/platform/tenants|'
 fail_unless "testdata-upgraded adds no dish" not_called 'POST /api/v1/menu/items'
 fail_unless "testdata-upgraded updates every dish with the version it read" \
-  test "$(calls 'Content-Type: application/merge-patch+json|')" = 19
+  test "$(calls 'PATCH /api/v1/menu/items/')" = 19
+fail_unless "testdata-upgraded renames a menu it had called something else, and only that one" \
+  test "$(calls 'PATCH /api/v1/menu/categories/cat-1 Authorization: Bearer owner-token|If-Match: "5"|Content-Type: application/merge-patch+json|')" = 1
+fail_unless "testdata-upgraded gives the menu its new name" grep -q '^{"name":"Burritos and sides"}$' "$dir/patches"
+fail_unless "testdata-upgraded swaps a dish for one its photo shows" grep -q '"name":"Salmon sashimi"' "$dir/patches"
 fail_unless "testdata-upgraded renames a dish it had called something else" \
   grep -q '"name":"Chicken burrito"' "$dir/patches"
 fail_unless "testdata-upgraded gives every dish a photo" \
   test "$(grep -c '"imageUrl":"https://raw.githubusercontent.com/' "$dir/patches")" = 19
+fail_unless "testdata-upgraded leaves no staging words on a home page" not grep -qi 'staging\|test kitchen' "$dir/drafts"
 fail_unless "testdata-upgraded features the dishes it found" grep -q '"menuItemId":"a0-9"' "$dir/drafts"
 fail_unless "testdata-upgraded picks the five looks" \
   test "$(calls '/site-design/look Authorization: Bearer operator-token')" = 5
 fail_unless "testdata-upgraded publishes the five home pages" \
   test "$(calls 'POST /api/v1/admin/site-design/publish')" = 5
 testdata_run testdata-upgraded-again 0 "$STAGING"
-fail_unless "testdata-upgraded-again changes nothing" not_called 'PATCH /api/v1/menu/items/'
+fail_unless "testdata-upgraded-again changes nothing" not_called 'PATCH /api/v1/menu/'
 fail_unless "testdata-upgraded-again leaves the home pages" not_called /site-design
 
 # A run that stopped after creating a restaurant but before inviting its owner, then stops at the

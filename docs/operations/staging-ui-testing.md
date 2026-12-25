@@ -115,7 +115,7 @@ Only an operator creates restaurants and picks their look, so `testdata` asks fo
 password and authenticator code while either is left to do. Owners publish their own home pages
 with the sign-ins the step saved. Each part runs once, and a later run does only what is missing:
 on restaurants an earlier version of the step made, it adds the photos to the dishes already
-there (renaming the few it called something else), then picks the looks and publishes the home
+there (renaming the few dishes and menus it called something else, so nothing is doubled), then picks the looks and publishes the home
 pages. It also renames the rehearsal restaurant to Momo House; its slug stays the same.
 
 | Restaurant | Slug | Look (theme, header, top, footer) | Sign-ins |
@@ -152,7 +152,6 @@ repository.
 | 0000004 | Chicken Burrito | https://www.pexels.com/photo/461198 |
 | 0000024 | Spaghetti Bolognese | https://www.pexels.com/photo/8500 |
 | 0000032 | Free stock photo of alcohol, blur, cuisine | https://www.pexels.com/photo/390403 |
-| 0000043 | Iced Cake Doughnuts | https://www.pexels.com/photo/273773 |
 | 0000064 | Person Holding Pastry Dishes on White Ceramic Plates | https://www.pexels.com/photo/262978 |
 | 0000079 | Green Brown and Black Bar B Q | https://www.pexels.com/photo/72160 |
 | 0000111 | California Maki on Black Plate | https://www.pexels.com/photo/359993 |
@@ -176,12 +175,14 @@ repository.
 | 0000694 | Person Holding a Chopsticks and Picking a Noodles in Black B | https://www.pexels.com/photo/74153 |
 | 0000743 | Free stock photo of cheese, dish, food | https://www.pexels.com/photo/58722 |
 | 0000749 | White Ceramic Bowl and Plate | https://www.pexels.com/photo/213939 |
+| 0000767 | Burrito | https://www.pexels.com/photo/580611 |
+| 0000781 | Fried Spring Rolls and Dumplings | https://www.pexels.com/photo/218769 |
 | 0000806 | Green Tea | https://www.pexels.com/photo/229493 |
 | 0000837 | Red Ceramic Mug on Gray Wooden Surface | https://www.pexels.com/photo/261568 |
 | 0000902 | Lunch | https://www.pexels.com/photo/5944 |
 | 0001758 | Cooked Rice and Curry Food Served on White Plate | https://www.pexels.com/photo/674574 |
-| 0001769 | Three Tacos on Black And White Ceramic Bowl | https://www.pexels.com/photo/674578 |
 | 0001777 | Person Holding Chopsticks and White Ceramic Bowl | https://www.pexels.com/photo/674576 |
+| 0001843 | Salmon sashimi | https://www.pexels.com/photo/629093 |
 | 0001955 | Red Vegetable Fruit Juice | https://www.pexels.com/photo/236416 |
 
 ## What staging can't do yet
