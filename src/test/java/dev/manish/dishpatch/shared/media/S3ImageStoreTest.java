@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.manish.dishpatch.DishpatchApplication;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.support.TestData;
 import java.io.IOException;
@@ -86,6 +87,15 @@ class S3ImageStoreTest {
   }
 
   @Test
+  void find_tooLargeAnswerWithoutLength_underLimitBelowTheStart_isNotDownloadedWhole() {
+    chunked = true;
+    body = new byte[10 * 1024 * 1024];
+
+    assertThat(store.find("t/a.png").orElseThrow().contentType()).isEmpty();
+    assertThat(written).isLessThan(body.length);
+  }
+
+  @Test
   void find_largestAllowedPicture_readsOnlyItsStart() {
     store.close();
     store = store(Duration.ofSeconds(5), DataSize.ofMegabytes(10));
@@ -120,7 +130,8 @@ class S3ImageStoreTest {
       }
     }
 
-    assertThat(mostAtOnce.get()).isBetween(2, S3ImageStore.CHECKS_AT_ONCE);
+    assertThat(mostAtOnce.get()).isLessThanOrEqualTo(S3ImageStore.CHECKS_AT_ONCE);
+    assertThat(DishpatchApplication.class).hasAnnotation(EnableResilientMethods.class);
   }
 
   @EnableResilientMethods

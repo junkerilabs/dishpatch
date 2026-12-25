@@ -119,7 +119,7 @@ class S3ImageStore implements ImageStore, AutoCloseable {
         s3.getObject(get -> get.bucket(bucket).key(publicId))) {
       byte[] start = file.readNBytes(START_BYTES);
       long bytes = length(file, start.length);
-      if (bytes > start.length) {
+      if (bytes > start.length || bytes > maxBytes) {
         // The rest is not needed; closing alone would download it.
         file.abort();
       }
@@ -157,7 +157,10 @@ class S3ImageStore implements ImageStore, AutoCloseable {
     }
   }
 
-  /** The file's length: the provider's word, or counted up to the limit when it gives none. */
+  /**
+   * The file's length: the provider's word, or counted when it gives none, until it is known to be
+   * past the limit.
+   */
   private long length(ResponseInputStream<GetObjectResponse> file, int alreadyRead)
       throws IOException {
     Long declared = file.response().contentLength();
@@ -168,8 +171,8 @@ class S3ImageStore implements ImageStore, AutoCloseable {
     long counted = alreadyRead;
     int read = 0;
     while (read >= 0 && counted <= maxBytes) {
-      counted += read;
       read = file.read(buffer);
+      counted += Math.max(read, 0);
     }
     return counted;
   }
