@@ -15,8 +15,11 @@ import org.springframework.security.oauth2.jwt.Jwt;
  * @param userId the worker
  * @param everyLocation whether they act at every location, as an owner does
  * @param locationIds the locations they act at when not every one
+ * @param manager whether they hold the manager role or the owner's, and so may decide on money that
+ *     goes back to a customer
  */
-public record StaffMember(UUID userId, boolean everyLocation, Set<UUID> locationIds) {
+public record StaffMember(
+    UUID userId, boolean everyLocation, Set<UUID> locationIds, boolean manager) {
 
   /**
    * Checks the parts and keeps a copy of the locations.
@@ -30,6 +33,9 @@ public record StaffMember(UUID userId, boolean everyLocation, Set<UUID> location
 
   /** The role that acts at every location. */
   static final String OWNER_ROLE = "OWNER";
+
+  /** The role that runs its own locations. */
+  static final String MANAGER_ROLE = "MANAGER";
 
   /**
    * The signed-in worker: an owner when the token carries the owner role, otherwise a staff member
@@ -45,7 +51,10 @@ public record StaffMember(UUID userId, boolean everyLocation, Set<UUID> location
     if (roles != null && roles.contains(OWNER_ROLE)) {
       return owner(userId);
     }
-    return at(userId, managedLocations.of(userId));
+    Set<UUID> locations = managedLocations.of(userId);
+    return roles != null && roles.contains(MANAGER_ROLE)
+        ? managerAt(userId, locations)
+        : at(userId, locations);
   }
 
   /**
@@ -55,18 +64,29 @@ public record StaffMember(UUID userId, boolean everyLocation, Set<UUID> location
    * @return the worker
    */
   public static StaffMember owner(UUID userId) {
-    return new StaffMember(userId, true, Set.of());
+    return new StaffMember(userId, true, Set.of(), true);
   }
 
   /**
-   * A staff member or manager who acts at the given locations.
+   * A manager of the given locations.
+   *
+   * @param userId the manager
+   * @param locationIds their locations
+   * @return the worker
+   */
+  public static StaffMember managerAt(UUID userId, Set<UUID> locationIds) {
+    return new StaffMember(userId, false, locationIds, true);
+  }
+
+  /**
+   * A staff member who acts at the given locations, without a manager's rights.
    *
    * @param userId the worker
    * @param locationIds their locations
    * @return the worker
    */
   public static StaffMember at(UUID userId, Set<UUID> locationIds) {
-    return new StaffMember(userId, false, locationIds);
+    return new StaffMember(userId, false, locationIds, false);
   }
 
   /**

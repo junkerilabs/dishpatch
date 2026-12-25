@@ -63,6 +63,15 @@ class RateLimitFilterTest {
   }
 
   @Test
+  void oneIpv6Network_sharesOneBucket() throws Exception {
+    send("POST", LOGIN, "2001:db8:1:2::1");
+    send("POST", LOGIN, "2001:db8:1:2::2");
+
+    assertThat(send("POST", LOGIN, "2001:db8:1:2:ffff::3").getStatus()).isEqualTo(429);
+    assertThat(send("POST", LOGIN, "2001:db8:1:3::1").getStatus()).isEqualTo(200);
+  }
+
+  @Test
   void otherMethodsAndPaths_areNotLimited() throws Exception {
     for (int i = 0; i < 5; i++) {
       assertThat(send("GET", LOGIN, client).getStatus()).isEqualTo(200);
@@ -96,6 +105,8 @@ class RateLimitFilterTest {
     assertThat(send(global, "GET", "/api/v1/locations", client).getStatus()).isEqualTo(200);
     assertThat(send(global, "GET", "/api/v1/me", client).getStatus()).isEqualTo(429);
     assertThat(send(global, "GET", "/api/v1/me", otherClient).getStatus()).isEqualTo(200);
+    // An escaped letter is still the same path to Spring MVC, so it counts too.
+    assertThat(send(global, "GET", "/%61pi/v1/me", client).getStatus()).isEqualTo(429);
     // Webhooks are not API paths and are not counted.
     assertThat(send(global, "POST", "/webhooks/stripe", client).getStatus()).isEqualTo(200);
 
