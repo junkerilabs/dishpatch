@@ -1,0 +1,51 @@
+name: Image rescan
+
+# KAN-289: a vulnerability published after an image was deployed is caught without waiting for the
+# next merge. Every day this scans the image staging runs with the same Trivy gate as CI and the
+# deploy pipeline, and fails (so GitHub emails the workflow's owner) when a high or critical
+# vulnerability with a fix available turns up. The fix is a dependency or base-image update through
+# the usual pull request.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+# Least privilege: no permission at workflow level; the job grants only what it uses.
+permissions: {}
+
+jobs:
+  rescan:
+    name: Rescan the deployed image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: read
+      packages: read
+    steps:
+      # The commit of staging's latest deployment, or main's head where there is none yet. The
+      # deploy pipeline tags each image it publishes with its commit.
+      - name: Find the deployed image
+        id: image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=staging&per_page=1" \
+            --jq '.[0].sha // empty')"
+          if [ -z "$commit" ]; then
+            commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$commit"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "Scanning $image" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan image for vulnerabilities
+        env:
+          TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          IMAGE: ${{ steps.image.outputs.image }}
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD "$TRIVY_IMAGE" image
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+          "$IMAGE"
