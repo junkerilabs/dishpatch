@@ -33,9 +33,11 @@ class SupplyChainControlsTest {
     assertThat(Files.readString(Path.of(".mvn/wrapper/maven-wrapper.properties")))
         .containsPattern("(?m)^distributionUrl=\\S+-bin\\.zip$");
     String dockerfile = Files.readString(Path.of("Dockerfile"));
-    assertThat(dockerfile.indexOf("install -y --no-install-recommends unzip"))
-        .isPositive()
-        .isLessThan(dockerfile.indexOf("./mvnw"));
+    int wrapperRun = dockerfile.indexOf("./mvnw");
+    assertThat(wrapperRun).isPositive();
+    // In the same stage as the wrapper, between that stage's FROM and the wrapper's run.
+    assertThat(dockerfile.substring(dockerfile.lastIndexOf("\nFROM ", wrapperRun), wrapperRun))
+        .contains("install -y --no-install-recommends unzip");
   }
 
   @Test
