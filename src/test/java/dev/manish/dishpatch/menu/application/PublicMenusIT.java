@@ -16,6 +16,7 @@ import dev.manish.dishpatch.menu.application.MenuModifiers.Limits;
 import dev.manish.dishpatch.menu.application.PublicMenu.PublicCategory;
 import dev.manish.dishpatch.menu.application.PublicMenu.PublicChoice;
 import dev.manish.dishpatch.menu.application.PublicMenu.PublicItem;
+import dev.manish.dishpatch.menu.application.PublicMenu.PublicModifierGroup;
 import dev.manish.dishpatch.menu.application.PublicMenus.TaggedMenu;
 import dev.manish.dishpatch.menu.domain.Availability;
 import dev.manish.dishpatch.menu.domain.MenuCategory;
@@ -176,6 +177,34 @@ class PublicMenusIT {
     assertThat(read(uptown).menu().modifierGroups().get(0).choices())
         .extracting(PublicChoice::available)
         .containsExactly(true, true);
+  }
+
+  @Test
+  void read_listsOnlyTheModifierGroupsOfTheItemsItShows() {
+    MenuCategory mains = category(null, "Mains");
+    ModifierGroup spice = spiceLevels();
+    ModifierGroup secret =
+        as(() ->
+            modifiers.create(
+                owner,
+                null,
+                "Chef's trial",
+                new Limits(0, 1),
+                List.of(new ChoiceDraft("New sauce", null))));
+    MenuItem dal = item(mains, null, "Dal", "9.00");
+    MenuItem trial = item(mains, null, "Trial dish", "9.00");
+    as(() -> modifiers.offer(owner, dal.getId(), anyVersion(), List.of(spice.getId())));
+    as(() -> modifiers.offer(owner, trial.getId(), anyVersion(), List.of(secret.getId())));
+    as(() ->
+        items.setLocationSettings(
+            owner, trial.getId(), main, new LocationSettings(null, Availability.HIDDEN, null)));
+
+    assertThat(read(main).menu().modifierGroups())
+        .extracting(PublicModifierGroup::id)
+        .containsExactly(spice.getId());
+    assertThat(read(uptown).menu().modifierGroups())
+        .extracting(PublicModifierGroup::id)
+        .containsExactlyInAnyOrder(spice.getId(), secret.getId());
   }
 
   @Test
