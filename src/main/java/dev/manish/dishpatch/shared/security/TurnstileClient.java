@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.shared.security;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -37,11 +38,13 @@ interface TurnstileClient {
   }
 
   /**
-   * The parts of Cloudflare's answer the check uses.
+   * The parts of Cloudflare's answer the check uses. Cloudflare sends more, such as {@code
+   * challenge_ts}, and may add to it; the application's own JSON rule would refuse those.
    *
    * @param success whether the token is valid
    * @param errorCodes why it is not, such as {@code timeout-or-duplicate}
    */
+  @JsonIgnoreProperties(ignoreUnknown = true)
   record Verdict(boolean success, @JsonProperty("error-codes") List<String> errorCodes) {
 
     /** Treats a missing list as empty. */
