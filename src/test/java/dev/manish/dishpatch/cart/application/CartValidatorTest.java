@@ -20,6 +20,7 @@ import dev.manish.dishpatch.location.LocationOrdering.OrderingStatus;
 import dev.manish.dishpatch.location.LocationOrdering.PickupCheck;
 import dev.manish.dishpatch.location.LocationOrdering.ScheduleCheck;
 import dev.manish.dishpatch.location.LocationOrdering.ScheduleRefusal;
+import dev.manish.dishpatch.location.LocationOrdering.ZoneTerms;
 import dev.manish.dishpatch.location.LocationProfiles;
 import dev.manish.dishpatch.menu.OrderableMenu;
 import dev.manish.dishpatch.menu.OrderableMenu.Choice;
@@ -180,7 +181,7 @@ class CartValidatorTest {
   void deliveryToPoint_carriesTheZonesFee() {
     UUID zone = UUID.randomUUID();
     when(locations.checkDelivery(LOCATION, 30.27, -97.74))
-        .thenReturn(new DeliveryCheck(true, null, zone, "Downtown", usd("2.50"), usd("10.00")));
+        .thenReturn(zones(new ZoneTerms(zone, "Downtown", usd("2.50"), usd("10.00"))));
 
     CheckedCart cart = validator.check(delivery(POINT, lassi(3)));
 
@@ -189,11 +190,40 @@ class CartValidatorTest {
     assertThat(cart.subtotal()).isEqualTo(usd("12.00"));
   }
 
+  /** Overlapping zones: the cheapest one whose minimum the order reaches applies (KAN-281). */
+  @ParameterizedTest
+  @CsvSource({"1, 3.00", "3, 2.50"})
+  void deliveryWhereZonesOverlap_paysTheCheapestFeeTheOrderQualifiesFor(int lassis, String fee) {
+    when(locations.checkDelivery(LOCATION, 30.27, -97.74))
+        .thenReturn(
+            zones(
+                new ZoneTerms(UUID.randomUUID(), "Wide", usd("2.50"), usd("10.00")),
+                new ZoneTerms(UUID.randomUUID(), "Near", usd("3.00"), usd("4.00"))));
+
+    assertThat(validator.check(delivery(POINT, lassi(lassis))).deliveryFee()).isEqualTo(usd(fee));
+  }
+
+  @Test
+  void deliveryBelowEveryZonesMinimum_isRefusedWithTheLowest() {
+    when(locations.checkDelivery(LOCATION, 30.27, -97.74))
+        .thenReturn(
+            zones(
+                new ZoneTerms(UUID.randomUUID(), "Wide", usd("2.50"), usd("10.00")),
+                new ZoneTerms(UUID.randomUUID(), "Near", usd("3.00"), usd("6.00"))));
+
+    DomainException e = assertRefused(delivery(POINT, lassi(1)), CartErrorCode.BELOW_MINIMUM_ORDER);
+
+    assertThat(e.getBody().getProperties()).containsEntry("minOrderAmount", "6.00");
+  }
+
+  private static DeliveryCheck zones(ZoneTerms... zones) {
+    return new DeliveryCheck(true, null, List.of(zones));
+  }
+
   @Test
   void deliveryToAnAddressAlone_isLookedUpByAddress() {
     when(locations.checkDelivery(LOCATION, ADDRESS))
-        .thenReturn(
-            new DeliveryCheck(true, null, UUID.randomUUID(), "Downtown", usd("2.50"), usd("0")));
+        .thenReturn(zones(new ZoneTerms(UUID.randomUUID(), "Downtown", usd("2.50"), usd("0"))));
 
     CheckedCart cart = validator.check(delivery(new Cart.Delivery(ADDRESS, null, null), lassi(1)));
 
@@ -204,8 +234,7 @@ class CartValidatorTest {
   @Test
   void deliveryWithPointAndAddress_checksThePoint() {
     when(locations.checkDelivery(LOCATION, 30.27, -97.74))
-        .thenReturn(
-            new DeliveryCheck(true, null, UUID.randomUUID(), "Downtown", usd("2.50"), usd("0")));
+        .thenReturn(zones(new ZoneTerms(UUID.randomUUID(), "Downtown", usd("2.50"), usd("0"))));
 
     validator.check(delivery(new Cart.Delivery(ADDRESS, 30.27, -97.74), lassi(1)));
 
@@ -266,8 +295,7 @@ class CartValidatorTest {
   @Test
   void delivery_whereTheLocationDeliversNone_isRefused() {
     when(locations.checkDelivery(LOCATION, 30.27, -97.74))
-        .thenReturn(
-            new DeliveryCheck(false, DeliveryRefusal.DELIVERY_NOT_OFFERED, null, null, null, null));
+        .thenReturn(new DeliveryCheck(false, DeliveryRefusal.DELIVERY_NOT_OFFERED, List.of()));
 
     assertRefused(delivery(POINT, lassi(1)), CartErrorCode.DELIVERY_NOT_OFFERED);
   }
@@ -275,9 +303,7 @@ class CartValidatorTest {
   @Test
   void delivery_outsideEveryZone_isRefused() {
     when(locations.checkDelivery(LOCATION, 30.27, -97.74))
-        .thenReturn(
-            new DeliveryCheck(
-                false, DeliveryRefusal.OUTSIDE_DELIVERY_ZONES, null, null, null, null));
+        .thenReturn(new DeliveryCheck(false, DeliveryRefusal.OUTSIDE_DELIVERY_ZONES, List.of()));
 
     assertRefused(delivery(POINT, lassi(1)), CartErrorCode.OUTSIDE_DELIVERY_ZONES);
   }

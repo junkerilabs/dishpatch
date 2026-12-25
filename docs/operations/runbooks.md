@@ -537,6 +537,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
+| `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access

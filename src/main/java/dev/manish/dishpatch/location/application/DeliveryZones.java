@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.application;
 
+import dev.manish.dishpatch.location.LocationOrdering.ZoneTerms;
 import dev.manish.dishpatch.location.domain.Coordinates;
 import dev.manish.dishpatch.location.domain.DeliveryZone;
 import dev.manish.dishpatch.location.domain.Location;
@@ -214,15 +215,19 @@ public class DeliveryZones {
     Map<UUID, DeliveryZone> byId =
         zones.findByIdIn(covering).stream()
             .collect(Collectors.toMap(DeliveryZone::getId, Function.identity()));
-    DeliveryZone zone = byId.get(covering.getFirst());
+    return new DeliveryQuote(
+        true,
+        null,
+        covering.stream().map(byId::get).map(zone -> terms(zone, location, rules)).toList());
+  }
+
+  private static ZoneTerms terms(DeliveryZone zone, Location location, OrderingRules rules) {
     BigDecimal fee = zone.getDeliveryFee().orElse(rules.deliveryFee());
     BigDecimal minimum =
         zone.getMinOrderAmount()
             .or(() -> Optional.ofNullable(rules.deliveryMinOrderAmount()))
             .orElse(rules.minOrderAmount());
-    return new DeliveryQuote(
-        true,
-        null,
+    return new ZoneTerms(
         zone.getId(),
         zone.getName(),
         new Money(fee, location.getCurrency()),

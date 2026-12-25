@@ -31,9 +31,22 @@ class CsvExportTest {
   }
 
   @Test
-  void cell_quotesTabAndCarriageReturnStarts_butLeavesNumbersAndNulls() {
+  void cell_quotesTabAndLineBreakStarts() {
     assertThat(CsvExport.cell("\tx")).isEqualTo("'\tx");
     assertThat(CsvExport.cell("\rx")).isEqualTo("'\rx");
+    assertThat(CsvExport.cell("\nx")).isEqualTo("'\nx");
+  }
+
+  @Test
+  void cell_quotesFormulasBehindSpaces_butLeavesOtherSpacedText() {
+    assertThat(CsvExport.cell("  =1+1")).isEqualTo("'  =1+1");
+    assertThat(CsvExport.cell(" \n@SUM(A1)")).isEqualTo("' \n@SUM(A1)");
+    assertThat(CsvExport.cell("  Ana")).isEqualTo("  Ana");
+    assertThat(CsvExport.cell("   ")).isEqualTo("   ");
+  }
+
+  @Test
+  void cell_leavesNumbersAndNulls() {
     assertThat(CsvExport.cell(-120)).isEqualTo(-120);
     assertThat(CsvExport.cell("")).isEqualTo("");
     assertThat(CsvExport.cell(null)).isNull();
