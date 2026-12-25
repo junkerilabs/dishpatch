@@ -393,6 +393,35 @@ class StripePaymentIntentsTest {
     return aResponse().withHeader("Content-Type", "application/json").withBody(body);
   }
 
+  @Test
+  void anAmountBelowStripesMinimum_isTheOrdersProblem_notTheProviders() {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents"))
+            .willReturn(
+                aResponse()
+                    .withStatus(400)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"error":{"type":"invalid_request_error","code":"amount_too_small",\
+                        "message":"Amount must be at least $0.50 usd"}}\
+                        """)));
+
+    assertThatThrownBy(() ->
+            intents.create(
+                new NewIntent(
+                    tenantId,
+                    order,
+                    location,
+                    "MS-7",
+                    Money.of("0.40", "USD"),
+                    Money.of("0.00", "USD")),
+                "k"))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_AMOUNT_TOO_SMALL));
+  }
+
   private static void assertProviderFailure(Runnable call) {
     assertThatThrownBy(call::run)
         .isInstanceOfSatisfying(

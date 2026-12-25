@@ -19,8 +19,8 @@ import org.hibernate.type.SqlTypes;
 /**
  * Loyalty's record of one member order (KAN-123, KAN-124): what the member spent on it, what it
  * takes off, and the points it promised at placement, so the order table needs no loyalty columns.
- * The breakdown is kept as worked out at placement; later changes to the program never change what
- * the order earns.
+ * The breakdown and the signup bonus offered are kept as they were at placement; later changes to
+ * the program never change what the order earns.
  *
  * <p>Moves from {@link Status#PLACED} to {@link Status#EARNED} once, and to {@link Status#REVERSED}
  * once a cancel, abandonment or refund took back what it earned or means it never will. The ledger
@@ -47,6 +47,9 @@ public class LoyaltyOrder extends TenantOwnedEntity {
 
   @Column(nullable = false, updatable = false)
   private int pointsPromised;
+
+  @Column(nullable = false, updatable = false)
+  private int signupBonus;
 
   @Column(nullable = false, updatable = false)
   private boolean firstOrder;
@@ -81,6 +84,7 @@ public class LoyaltyOrder extends TenantOwnedEntity {
     this.locationId = placement.locationId();
     this.earnBreakdown = placement.earn();
     this.pointsPromised = placement.earn().total();
+    this.signupBonus = placement.signupBonus();
     this.firstOrder = placement.firstOrder();
     this.pointsRedeemed = placement.pointsRedeemed();
     this.rewardId = placement.rewardId();
@@ -133,6 +137,16 @@ public class LoyaltyOrder extends TenantOwnedEntity {
    */
   public EarnBreakdown getEarnBreakdown() {
     return earnBreakdown;
+  }
+
+  /**
+   * The signup bonus the program offered when the order was placed. The order pays it only when it
+   * is the member's first to earn points.
+   *
+   * @return the points, zero when it offered none
+   */
+  public int getSignupBonus() {
+    return signupBonus;
   }
 
   /**
@@ -233,6 +247,7 @@ public class LoyaltyOrder extends TenantOwnedEntity {
    * @param memberId the member
    * @param locationId the location
    * @param earn the points it will earn
+   * @param signupBonus the signup bonus the program offers now, zero or more
    * @param firstOrder whether it was the member's first order
    * @param pointsRedeemed the points spent, zero or more
    * @param rewardId the reward bought, or {@code null}
@@ -243,6 +258,7 @@ public class LoyaltyOrder extends TenantOwnedEntity {
       UUID memberId,
       UUID locationId,
       EarnBreakdown earn,
+      int signupBonus,
       boolean firstOrder,
       int pointsRedeemed,
       UUID rewardId,
@@ -261,10 +277,11 @@ public class LoyaltyOrder extends TenantOwnedEntity {
       Objects.requireNonNull(earn, "earn");
       Objects.requireNonNull(discount, "discount");
       if (pointsRedeemed < 0
+          || signupBonus < 0
           || discount.isNegative()
           || (rewardId != null && pointsRedeemed == 0)) {
         throw new IllegalArgumentException(
-            "Spent points and the discount are zero or more, and a reward costs points");
+            "Points and the discount are zero or more, and a reward costs points");
       }
     }
   }

@@ -18,6 +18,9 @@ public enum OrderErrorCode implements ErrorCode {
   /** The customer asked to cancel after the kitchen started the order. */
   ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
 
+  /** Cancelling a card-paid order gives the money back, which only managers and owners decide. */
+  ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel a paid order"),
+
   /** An order for as soon as possible has no time to move (KAN-301). */
   ORDER_NOT_SCHEDULED(HttpStatus.UNPROCESSABLE_CONTENT, "Order is not scheduled"),
 
@@ -39,6 +42,12 @@ public enum OrderErrorCode implements ErrorCode {
    * cash on delivery for pickup (KAN-193).
    */
   PAYMENT_METHOD_NOT_ACCEPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Payment method not accepted"),
+
+  /**
+   * An online order whose total is above zero but below the smallest amount a card can be charged
+   * in the location's currency (KAN-279).
+   */
+  ORDER_BELOW_CARD_MINIMUM(HttpStatus.UNPROCESSABLE_CONTENT, "Total too small for a card payment"),
 
   /**
    * The customer's loyalty balance or reward changed between pricing the order and spending the

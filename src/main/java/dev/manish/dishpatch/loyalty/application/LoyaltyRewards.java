@@ -37,6 +37,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LoyaltyRewards {
 
+  /** The most rewards that are not archived a program may have: as many as the rules read. */
+  public static final int MAX_REWARDS = ProgramReads.CATALOG_LIMIT;
+
   private static final String TARGET = "loyalty_reward";
   private static final String ITEM_KEY = "fk_loyalty_rewards_tenant_id_menu_item_id";
 
@@ -142,12 +145,13 @@ public class LoyaltyRewards {
    *
    * @param details the reward
    * @return the new reward
-   * @throws DomainException {@code LOYALTY_TIER_UNKNOWN}, {@code LOYALTY_LOCATION_UNKNOWN} or
-   *     {@code LOYALTY_MENU_ITEM_UNKNOWN}
+   * @throws DomainException {@code LOYALTY_REWARD_LIMIT}, {@code LOYALTY_TIER_UNKNOWN}, {@code
+   *     LOYALTY_LOCATION_UNKNOWN} or {@code LOYALTY_MENU_ITEM_UNKNOWN}
    */
   @Transactional
   @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public RewardView create(LoyaltyReward.Details details) {
+    requireRoom();
     check(details);
     return changed("LOYALTY_REWARD_CREATED", save(LoyaltyReward.create(details)));
   }
@@ -200,7 +204,8 @@ public class LoyaltyRewards {
    * @param id the reward's id
    * @param precondition the version the caller read
    * @return the reward after the change
-   * @throws DomainException {@code NOT_FOUND} or {@code PRECONDITION_FAILED}
+   * @throws DomainException {@code NOT_FOUND}, {@code PRECONDITION_FAILED} or {@code
+   *     LOYALTY_REWARD_LIMIT}
    */
   @Transactional
   @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
@@ -210,8 +215,22 @@ public class LoyaltyRewards {
     if (!reward.isArchived()) {
       return counted(reward);
     }
+    requireRoom();
     reward.restore();
     return changed("LOYALTY_REWARD_RESTORED", save(reward));
+  }
+
+  /**
+   * Refuses one more reward once the rules would no longer read them all (KAN-280). A guard, not an
+   * invariant: two owners adding one at the same moment can leave one over the limit, so the count
+   * is not locked.
+   */
+  private void requireRoom() {
+    if (rewards.countByArchivedAtIsNull() >= MAX_REWARDS) {
+      throw new DomainException(
+          LoyaltyErrorCode.LOYALTY_REWARD_LIMIT,
+          "A program can have at most %d rewards. Archive one first.".formatted(MAX_REWARDS));
+    }
   }
 
   private void check(LoyaltyReward.Details details) {

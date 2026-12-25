@@ -63,9 +63,10 @@ earns. The rules:
    Qualifying points, which decide the tier: earns, campaign and birthday bonuses, reversed earns
    and points owed paid back, within the tier window. A reversed signup bonus
    (`SIGNUP_BONUS_REVERSAL`) leaves them alone, as the bonus never counted.
-7. **Catalog rows are archived, not deleted.** Tiers, rewards and campaigns have an `archived_at`
-   and a `version`, so the ledger, members and orders keep pointing at them. Types and states are
-   `text` with a `CHECK`.
+7. **Catalog rows are archived, not deleted.** A program has at most 100 rewards and 100 campaigns
+   that are not archived, as many as the rules read (`ProgramReads.CATALOG_LIMIT`, KAN-280).
+   Tiers, rewards and campaigns have an `archived_at` and a `version`, so the ledger, members and
+   orders keep pointing at them. Types and states are `text` with a `CHECK`.
 8. **A row is reversed at most once.** A reversal row names the row it reverses in
    `reverses_entry_id`, and a partial unique index on that column (V442.1) refuses a second one,
    whichever cancel or refund tries.
@@ -83,6 +84,9 @@ earns. The rules:
    `floor(points x m) - points`, on top of the tier multiplier.
 3. `ItemCampaignBonus`: each item campaign that applies adds its bonus per unit of its items.
 4. `FirstOrderCampaignBonus`: the biggest first-order bonus, on the member's first order only.
+
+An order whose paid amount is zero, because a coupon, reward or points covered the food, earns
+nothing: no campaign adds a bonus to it, and it does not pay the signup bonus (KAN-280).
 
 A campaign applies when it is active at the order's time, runs on that ISO day of the week in the
 location's time zone and at the order's location, and the member meets its minimum tier. Ties go
@@ -300,8 +304,8 @@ the provider both take points back.
   campaign), pays the signup bonus with the member's first earning order, pays back points owed,
   refreshes the member's tier (`TierRefresh.refreshMember`) and marks the order `EARNED`, all in
   one transaction. Promised points are kept even if the program changes or is switched off before
-  the order earns; the signup bonus is paid only while the program still offers one at the
-  order's location. A member who left by then earns nothing and the order stays `PLACED`. An order
+  the order earns, and so is the signup bonus offered at placement (`loyalty_orders.signup_bonus`,
+  V572, KAN-280). A member who left by then earns nothing and the order stays `PLACED`. An order
   already `EARNED` or `REVERSED` earns nothing more.
 - **`cancel` (cancel or abandonment) and `refund(orderId, refundId, fullRefund)`.** BR-015,
   approved 2026-12-21: any refund, partial or full, and a cancel or abandonment take back
@@ -326,7 +330,7 @@ the provider both take points back.
 - **Placing an order twice.** A second `place` for the same order returns what the first recorded
   and spends nothing more; the member lock makes a repeat wait for the first call.
 - **Signup bonus.** Paid once per member, with their first order that earns points (key: the
-  member), and taken back with that order. A bonus taken back is not paid again.
+  member), as large as the program offered when that order was placed, and taken back with it. A bonus taken back is not paid again.
 
 ### Nightly job (KAN-132)
 

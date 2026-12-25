@@ -268,11 +268,11 @@ class EarnRulesTest {
             List.of(25, 20),
             45),
         Arguments.of(
-            "order fully paid with points earns only item bonuses",
+            "order fully paid with points earns nothing, campaigns included",
             new EarnRules.Input(
-                order("25.00", "25.00"), terms("1", false), Optional.empty(), all, false),
-            List.of(20),
-            20),
+                order("25.00", "25.00"), terms("1", false), Optional.empty(), all, true),
+            List.of(),
+            0),
         Arguments.of(
             "no campaigns, no tier",
             new EarnRules.Input(

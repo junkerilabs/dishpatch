@@ -9,6 +9,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
@@ -18,9 +19,11 @@ import dev.manish.dishpatch.platform.domain.TenantDomain;
 import dev.manish.dishpatch.platform.infrastructure.TenantDomainRepository;
 import dev.manish.dishpatch.support.TestData;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Setting a location up for card payments through Stripe Connect over real HTTP (KAN-214), with
@@ -32,6 +35,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
   private static final String ONBOARDING_URL = "https://connect.stripe.com/setup/e/e2e";
 
   @Autowired private WireMockServer stripeApi;
+  @Autowired private DataSource dataSource;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private TenantDomainRepository tenantDomains;
 
@@ -49,7 +53,7 @@ class PaymentAccountE2eIT extends ApiE2eTest {
     String host = "order-%s.pasta.example".formatted(TestData.hex(8));
     tenantDomains.save(new TenantDomain(tenant, host));
     String email = newEmail();
-    saveUser(tenant, email, Role.OWNER);
+    final UUID ownerId = saveUser(tenant, email, Role.OWNER).getId();
     ApiSession owner = browser(tenant);
     owner.signIn(email, PASSWORD);
 
@@ -99,6 +103,19 @@ class PaymentAccountE2eIT extends ApiE2eTest {
                     equalTo(
                         "http://localhost:5173/settings/payments?location=%s"
                             .formatted(location)))));
+
+    // The audit log names the owner who started it (KAN-278).
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    """
+                    select actor_id from audit_events
+                     where tenant_id = :tenant and action = 'PAYMENT_ACCOUNT_CREATED'
+                    """)
+                .param("tenant", tenant.getId())
+                .query(UUID.class)
+                .list())
+        .containsExactly(ownerId);
 
     // Right after the first link, the owner has not submitted anything yet.
     stubAccount(accountId, false, false, "[\"business_profile.url\"]");

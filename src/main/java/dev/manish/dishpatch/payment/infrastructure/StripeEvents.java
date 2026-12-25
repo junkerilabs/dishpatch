@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.payment.infrastructure;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
 import com.stripe.exception.EventDataObjectDeserializationException;
 import com.stripe.model.Account;
 import com.stripe.model.ApplicationFee;
@@ -223,6 +225,12 @@ public class StripeEvents {
   }
 
   private static <T extends StripeObject> T dataObject(Event event, Class<T> type) {
+    // The SDK fails with a NullPointerException, not a parse error, on an object with no type.
+    JsonObject raw =
+        ApiResource.GSON.fromJson(event.getDataObjectDeserializer().getRawJson(), JsonObject.class);
+    if (raw == null || !(raw.get("object") instanceof JsonPrimitive)) {
+      throw new IllegalArgumentException("The stored Stripe event's object has no type");
+    }
     try {
       StripeObject object = event.getDataObjectDeserializer().deserializeUnsafe();
       if (!type.isInstance(object)) {

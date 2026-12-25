@@ -1,6 +1,5 @@
 package dev.manish.dishpatch.coupon;
 
-import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,15 +14,16 @@ public interface CouponUsage {
    * Holds one use of a coupon for a new order. Call it in the transaction that saves the order,
    * after {@link CouponChecks#check}, so a refusal rolls the order back too.
    *
-   * @param couponId the coupon the check accepted
+   * @param quote what the check accepted: the coupon as it was then, and what the order gets off
    * @param orderId the new order
    * @param customerId the signed-in customer, or empty for a guest
-   * @param discount what the order gets off, from the check
    * @throws DomainException with {@link CouponErrorCode#COUPON_NOT_VALID} when the last use was
-   *     taken meanwhile, or {@link CouponErrorCode#COUPON_ALREADY_USED} or {@link
-   *     CouponErrorCode#COUPON_CUSTOMER_LIMIT} when the customer's own limit was reached meanwhile
+   *     taken or the coupon was changed or archived meanwhile, {@link
+   *     CouponErrorCode#COUPON_ALREADY_USED} or {@link CouponErrorCode#COUPON_CUSTOMER_LIMIT} when
+   *     the customer's own limit was reached meanwhile, or {@link
+   *     CouponErrorCode#COUPON_FIRST_ORDER_ONLY} when the customer's first order used it meanwhile
    */
-  void reserve(UUID couponId, UUID orderId, Optional<UUID> customerId, Money discount);
+  void reserve(CouponQuote quote, UUID orderId, Optional<UUID> customerId);
 
   /**
    * Keeps an order's coupon use for good once the order is paid. Nothing happens for an order that
