@@ -253,10 +253,14 @@ class TurnstileE2eIT extends ApiE2eTest {
       exchange.close();
       return;
     }
+    // Every field Cloudflare documents, not only the ones the application reads.
     String answer =
-        "good".equals(token)
-            ? "{\"success\":true,\"error-codes\":[]}"
-            : "{\"success\":false,\"error-codes\":[\"invalid-input-response\"]}";
+        """
+        {"success": %s, "error-codes": [%s], "challenge_ts": "2026-12-25T00:00:00.000Z",
+         "hostname": "example.com", "action": "", "cdata": "", "metadata": {"interactive": false}}
+        """
+            .formatted(
+                "good".equals(token), "good".equals(token) ? "" : "\"invalid-input-response\"");
     byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
     exchange.getResponseHeaders().set("Content-Type", "application/json");
     try {
