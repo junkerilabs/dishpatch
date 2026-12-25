@@ -62,8 +62,11 @@ public final class SensitiveDataMasker {
       Pattern.compile(
           "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@"
               + "(?:[A-Za-z0-9-]++\\.(?=[A-Za-z0-9-]))++[A-Za-z]{2,}");
-  private static final Pattern CARD =
-      Pattern.compile("(?<![\\d-])\\d(?:[ -]?\\d){12,18}(?![\\d-])");
+  // A UUID is matched whole first, and kept: the digits inside one can pass for a card number.
+  private static final Pattern UUID_OR_CARD =
+      Pattern.compile(
+          "\\b\\p{XDigit}{8}(?:-\\p{XDigit}{4}){3}-\\p{XDigit}{12}\\b"
+              + "|(?<card>(?<![\\d-])\\d(?:[ -]?\\d){12,18}(?![\\d-]))");
   // A plus sign and 7 to 15 digits (the E.164 range). Each repetition takes exactly one digit after
   // at most one separator, so no run of digits can be split in more than one way.
   private static final Pattern INTERNATIONAL_PHONE =
@@ -149,10 +152,11 @@ public final class SensitiveDataMasker {
    * @return the text with card numbers masked
    */
   private static String maskCards(String text) {
-    Matcher matcher = CARD.matcher(text);
+    Matcher matcher = UUID_OR_CARD.matcher(text);
     StringBuilder result = new StringBuilder(text.length());
     while (matcher.find()) {
-      String replacement = passesLuhn(matcher.group()) ? REPLACEMENT : matcher.group();
+      String card = matcher.group("card");
+      String replacement = card != null && passesLuhn(card) ? REPLACEMENT : matcher.group();
       matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
     }
     matcher.appendTail(result);

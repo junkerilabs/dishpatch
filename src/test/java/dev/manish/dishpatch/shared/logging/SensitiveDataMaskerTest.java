@@ -179,6 +179,7 @@ class SensitiveDataMaskerTest {
         "Request completed in 1234 ms",
         "created at 2026-12-18T14:05:00.000Z",
         "order 0193b7a2-1c4e-7b1a-9f00-000000000001 placed",
+        "digits that pass for a card: 4d90f551-8568-4935-821b-8cb9fa50ecd7",
         "id 1234567890123 is not a card because it fails the Luhn check",
         "version 4.2.1 on port 8080",
         "SELECT * FROM orders WHERE id = ?",
