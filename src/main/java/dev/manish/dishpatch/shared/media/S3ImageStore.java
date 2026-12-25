@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Optional;
+import org.springframework.resilience.annotation.ConcurrencyLimit;
 import org.springframework.util.StringUtils;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -30,6 +31,15 @@ class S3ImageStore implements ImageStore, AutoCloseable {
 
   /** How long a signed upload works; enough for a slow phone, short enough not to be passed on. */
   static final Duration UPLOAD_WINDOW = Duration.ofMinutes(10);
+
+  /**
+   * How much of a file is read to find its type and size. A camera's JPEG has them within its first
+   * 200 KB; a picture whose embedded data pushes them past this is refused.
+   */
+  static final int START_BYTES = 1024 * 1024;
+
+  /** Files checked at once, across all restaurants. */
+  static final int CHECKS_AT_ONCE = 4;
 
   private final S3Client s3;
   private final S3Presigner presigner;
@@ -95,27 +105,38 @@ class S3ImageStore implements ImageStore, AutoCloseable {
         publicId, signed.url().toString(), format.contentType(), signed.expiration());
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Reads only the start of the file, and a few files at a time, so checks use a small, fixed
+   * amount of memory however large the pictures are (KAN-332). A further check waits its turn; each
+   * lasts at most the store's timeout.
+   */
   @Override
+  @ConcurrencyLimit(CHECKS_AT_ONCE)
   public Optional<StoredImage> find(String publicId) {
     try (ResponseInputStream<GetObjectResponse> file =
         s3.getObject(get -> get.bucket(bucket).key(publicId))) {
-      // Counted here, not taken from the answer's headers, which may leave the length out.
-      byte[] content = file.readNBytes(maxBytes + 1);
-      if (content.length > maxBytes) {
+      byte[] start = file.readNBytes(START_BYTES);
+      long bytes = length(file, start.length);
+      if (bytes > start.length) {
+        // The rest is not needed; closing alone would download it.
         file.abort();
-        return Optional.of(unreadable(publicId, content.length));
+      }
+      if (bytes > maxBytes) {
+        return Optional.of(unreadable(publicId, bytes));
       }
       return Optional.of(
-          PictureHeader.read(content)
+          PictureHeader.read(start)
               .map(header ->
                   new StoredImage(
                       publicId,
                       url(publicId),
                       header.format().contentType(),
-                      content.length,
+                      bytes,
                       header.width(),
                       header.height()))
-              .orElseGet(() -> unreadable(publicId, content.length)));
+              .orElseGet(() -> unreadable(publicId, bytes)));
     } catch (SdkException | IOException e) {
       if (isMissingFile(e)) {
         return Optional.empty();
@@ -134,6 +155,23 @@ class S3ImageStore implements ImageStore, AutoCloseable {
         throw unavailable("delete", e);
       }
     }
+  }
+
+  /** The file's length: the provider's word, or counted up to the limit when it gives none. */
+  private long length(ResponseInputStream<GetObjectResponse> file, int alreadyRead)
+      throws IOException {
+    Long declared = file.response().contentLength();
+    if (declared != null) {
+      return declared;
+    }
+    byte[] buffer = new byte[8192];
+    long counted = alreadyRead;
+    int read = 0;
+    while (read >= 0 && counted <= maxBytes) {
+      counted += read;
+      read = file.read(buffer);
+    }
+    return counted;
   }
 
   /** A 404 is a missing file, unless the provider says that the bucket itself is missing. */
