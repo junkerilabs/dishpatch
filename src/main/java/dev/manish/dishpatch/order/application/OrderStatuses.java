@@ -88,12 +88,13 @@ public class OrderStatuses {
       throw notFound();
     }
     precondition.check(order.getVersion());
+    OrderStatus from = order.moveTo(to);
+    // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
     if (to == OrderStatus.CANCELLED && order.holdsCardPayment() && !staff.manager()) {
       throw new DomainException(
           OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
           "Cancelling a paid order refunds the customer. Ask a manager or an owner to cancel it.");
     }
-    OrderStatus from = order.moveTo(to);
     return record(
         order,
         OrderStatusChange.byUser(orderId, from, to, staff.userId(), reason, CLOCK.instant()));

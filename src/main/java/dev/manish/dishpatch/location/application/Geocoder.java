@@ -103,7 +103,13 @@ public class Geocoder {
     client.ifPresent(budget::spendForClient);
     UUID tenant = budgeted ? TenantContext.require() : null;
     if (budgeted) {
-      budget.spend(tenant);
+      try {
+        budget.spend(tenant);
+      } catch (DomainException refused) {
+        // No lookup follows, so the visitor keeps theirs for another restaurant's checkout.
+        client.ifPresent(budget::giveBackToClient);
+        throw refused;
+      }
     }
     Optional<Coordinates> found;
     try {

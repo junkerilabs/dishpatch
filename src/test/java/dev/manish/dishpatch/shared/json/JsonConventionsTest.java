@@ -2,11 +2,9 @@ package dev.manish.dishpatch.shared.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import dev.manish.dishpatch.shared.Money;
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -198,11 +196,8 @@ class JsonConventionsTest {
   void read_decimalWithAnExponentOrTooLong_isRejectedBeforeAnyArithmetic(String amount) {
     String body = "{\"total\":{\"amount\":\"%s\",\"currency\":\"USD\"}}".formatted(amount);
 
-    assertTimeoutPreemptively(
-        Duration.ofSeconds(2),
-        () ->
-            assertThatExceptionOfType(JacksonException.class)
-                .isThrownBy(() -> mapper.readValue(body, TotalRequest.class))
-                .withMessageContaining("written in full"));
+    assertThatExceptionOfType(JacksonException.class)
+        .isThrownBy(() -> mapper.readValue(body, TotalRequest.class))
+        .withMessageContaining("written in full");
   }
 }

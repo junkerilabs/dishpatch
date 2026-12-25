@@ -43,6 +43,13 @@ class GeocoderTest {
   private final GeocodeBudget budget = mock(GeocodeBudget.class);
   private final Geocoder geocoder = geocoder(TestData.secret("AIza", 35));
 
+  private static String inRequest() {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setRemoteAddr(TestData.ipv4());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    return request.getRemoteAddr();
+  }
+
   @AfterEach
   void leaveTheRequest() {
     RequestContextHolder.resetRequestAttributes();
@@ -155,24 +162,23 @@ class GeocoderTest {
 
   @Test
   void locate_inRequest_spendsThatClientsBudget_andGivesItBackWhenGoogleFails() {
-    MockHttpServletRequest request = new MockHttpServletRequest();
-    request.setRemoteAddr(TestData.ipv4());
-    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    String client = inRequest();
     given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
     given(google.lookUp(KEY))
         .willReturn(Optional.of(AT))
         .willThrow(new GoogleGeocoding.MapsUnavailableException("Google Maps refused the request"));
 
     assertThat(geocoder.locate(KEY)).contains(AT);
-    verify(budget).spendForClient(request.getRemoteAddr());
+    verify(budget).spendForClient(client);
     verify(budget, never()).giveBackToClient(any());
 
     assertThatThrownBy(() -> geocoder.locate(KEY)).isInstanceOf(DomainException.class);
-    verify(budget).giveBackToClient(request.getRemoteAddr());
+    verify(budget).giveBackToClient(client);
   }
 
   @Test
   void locateWithinBudget_budgetExhausted_neverCallsGoogleOrStoresTheAddress() {
+    final String client = inRequest();
     given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
     willThrow(
             new DomainException(LocationErrorCode.MAPS_BUDGET_EXHAUSTED, "Today's budget is spent"))
@@ -187,6 +193,8 @@ class GeocoderTest {
     }
     verify(google, never()).lookUp(any());
     verify(stored, never()).saveAndFlush(any());
+    // The visitor keeps their lookup, since none was made for them.
+    verify(budget).giveBackToClient(client);
   }
 
   @Test

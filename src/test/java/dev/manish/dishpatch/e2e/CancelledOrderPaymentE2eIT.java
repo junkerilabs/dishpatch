@@ -160,6 +160,22 @@ class CancelledOrderPaymentE2eIT extends ApiE2eTest {
         .isEqualTo("ORDER_CANCEL_NEEDS_MANAGER");
     cancel(staff, cash, 0).expectStatus().isOk();
     assertThat(refunds(paid)).isZero();
+    // An order nobody can cancel any more says so, instead of sending staff to a manager.
+    UUID collected =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-3"));
+    stripeOrders.paid(tenant, collected, intentId());
+    JdbcClient.create(dataSource)
+        .sql("update orders set status = 'PICKED_UP' where id = ?")
+        .param(collected)
+        .update();
+    cancel(staff, collected, 1)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ORDER_STATUS_NOT_ALLOWED");
 
     cancel(worker(tenant, location, Role.MANAGER), paid, 1).expectStatus().isOk();
     await()
