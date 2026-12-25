@@ -2,6 +2,7 @@ package dev.manish.dishpatch.shared.web;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.data.autoconfigure.web.DataWebProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.MethodParameter;
@@ -32,7 +33,9 @@ import org.springframework.web.util.UriUtils;
  * a sort Spring Data can read; {@link SortAllowlist} still decides which properties each endpoint
  * accepts.
  */
+// Spring Data's resolvers exist only in the web application, not when it runs as a command.
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class MalformedSortConfiguration implements WebMvcConfigurer {
 
   private final PageableHandlerMethodArgumentResolver pageableResolver;
