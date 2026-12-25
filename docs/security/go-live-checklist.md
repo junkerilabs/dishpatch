@@ -166,6 +166,5 @@ before go-live.
 | Picture replaced while its upload address is valid | For up to 10 minutes, the manager who uploaded a picture can replace it after it was checked ([picture storage](../operations/picture-storage.md)) | Short lifetime of the address | Dec 25, 2026 |
 | Full ASVS 4.0.3 Level 2 matrix after launch | This checklist covers the main areas, not every requirement of the standard | After launch, KAN-180 | Dec 25, 2026 |
 
-The Medium and Low findings of the manual review are not accepted risks. They were fixed the same
-day, except who may add managers: KAN-336 changes that and has to merge before go-live
-([review](reviews/2026-12-25-go-live-review.md#findings-on-their-own-cards)).
+The Medium and Low findings of the manual review are not accepted risks. They were all fixed
+the same day ([review](reviews/2026-12-25-go-live-review.md#findings-on-their-own-cards)).

@@ -54,8 +54,7 @@ points are in KAN-285 and KAN-293.
 
 ## Findings on their own cards
 
-They were fixed later on December 25, 2026. One part of KAN-276 is left, who may add managers, and
-KAN-336 changes it.
+They were all fixed later on December 25, 2026.
 
 | Severity | Subject | Card |
 |---|---|---|
