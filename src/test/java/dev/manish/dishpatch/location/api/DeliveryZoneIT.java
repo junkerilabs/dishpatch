@@ -4,6 +4,8 @@ import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -26,9 +28,12 @@ import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
+import java.time.DayOfWeek;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +51,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Delivery zones and the storefront's delivery check against PostGIS (KAN-79). */
@@ -77,6 +83,8 @@ class DeliveryZoneIT {
        "postalCode": "10036", "countryCode": "US"}
       """;
 
+  private static final String PAYMENT = ", \"paymentMethod\": \"ONLINE\"";
+
   @Autowired private MockMvc mvc;
   @Autowired private TenantRepository tenants;
   @Autowired private AccessTokenIssuer tokens;
@@ -89,6 +97,7 @@ class DeliveryZoneIT {
 
   private Tenant tenant;
   private String location;
+  private String visitor;
 
   @DynamicPropertySource
   static void mapsSettings(DynamicPropertyRegistry registry) {
@@ -96,10 +105,13 @@ class DeliveryZoneIT {
     registry.add("dishpatch.location.maps.server-key", () -> serverKey);
     // A small restaurant budget so the budget test reaches it; each test has its own restaurant.
     registry.add("dishpatch.location.maps.daily-tenant-budget", () -> "3");
+    // The same for one visitor (KAN-167); each test comes from its own address.
+    registry.add("dishpatch.location.maps.daily-client-budget", () -> "6");
   }
 
   @BeforeEach
   void setUp() throws Exception {
+    visitor = TestData.publicIpv4();
     deliveringRestaurant();
   }
 
@@ -385,6 +397,32 @@ class DeliveryZoneIT {
   }
 
   @Test
+  void cartChecksAndQuotes_pastOneVisitorsDailyLookups_areRefused_whileOtherVisitorsGoOn()
+      throws Exception {
+    create(area("Square", SQUARE, null, null));
+    openAllDay();
+    given(google.lookUp(any())).willReturn(Optional.of(new Coordinates(LAT, LNG)));
+    // Anyone may ask these two without signing in, so a made-up item is enough to reach the lookup.
+    for (int number = 1; number <= 3; number++) {
+      delivery("cart-check", "%d Cart St".formatted(number), "")
+          .andExpect(jsonPath("$.code").value("ITEM_NOT_ON_MENU"));
+      delivery("order-quotes", "%d Quote St".formatted(number), PAYMENT)
+          .andExpect(jsonPath("$.code").value("ITEM_NOT_ON_MENU"));
+    }
+
+    for (String route : List.of("cart-check", "order-quotes")) {
+      delivery(route, "7 New St", "cart-check".equals(route) ? "" : PAYMENT)
+          .andExpect(status().isTooManyRequests())
+          .andExpect(jsonPath("$.code").value("MAPS_BUDGET_EXHAUSTED"));
+    }
+    verify(google, times(6)).lookUp(any());
+    // An address already looked up stays free, and another visitor has their own budget.
+    delivery("cart-check", "1 Cart St", "").andExpect(jsonPath("$.code").value("ITEM_NOT_ON_MENU"));
+    visitor = TestData.publicIpv4();
+    delivery("cart-check", "7 New St", "").andExpect(jsonPath("$.code").value("ITEM_NOT_ON_MENU"));
+  }
+
+  @Test
   void check_bothOrNeitherPlace_isValidationFailed() throws Exception {
     String both =
         """
@@ -420,7 +458,46 @@ class DeliveryZoneIT {
             .header("X-Tenant", tenant.getSlug())
             .contentType(MediaType.APPLICATION_JSON)
             .content(body)
+            .with(fromVisitor())
             .with(csrf()));
+  }
+
+  private ResultActions delivery(String route, String line1, String more) throws Exception {
+    String body =
+        """
+        {"fulfillment": "DELIVERY", "delivery": %s,
+         "lines": [{"itemId": "%s", "quantity": 1}]%s}
+        """
+            .formatted(address(line1, "10036"), UUID.randomUUID(), more);
+    return mvc.perform(
+        post("/api/v1/locations/{id}/{route}", location, route)
+            .header("X-Tenant", tenant.getSlug())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body)
+            .with(fromVisitor())
+            .with(csrf()));
+  }
+
+  private RequestPostProcessor fromVisitor() {
+    return request -> {
+      request.setRemoteAddr(visitor);
+      return request;
+    };
+  }
+
+  private void openAllDay() throws Exception {
+    String windows =
+        Arrays.stream(DayOfWeek.values())
+            .map(day ->
+                "{\"day\": \"%s\", \"opensAt\": \"00:00:00\", \"closesAt\": \"00:00:00\"}"
+                    .formatted(day))
+            .collect(Collectors.joining(", "));
+    as(
+            "OWNER",
+            put("/api/v1/admin/locations/%s/hours".formatted(location))
+                .header(HttpHeaders.IF_MATCH, "*")
+                .content("{\"windows\": [%s]}".formatted(windows)))
+        .andExpect(status().isOk());
   }
 
   private MvcResult create(String body) throws Exception {

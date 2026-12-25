@@ -18,6 +18,9 @@ public enum OrderErrorCode implements ErrorCode {
   /** The customer asked to cancel after the kitchen started the order. */
   ORDER_CANCEL_TOO_LATE(HttpStatus.UNPROCESSABLE_CONTENT, "Order can no longer be cancelled"),
 
+  /** Cancelling a card-paid order gives the money back, which only managers and owners decide. */
+  ORDER_CANCEL_NEEDS_MANAGER(HttpStatus.FORBIDDEN, "A manager has to cancel a paid order"),
+
   /** An order for as soon as possible has no time to move (KAN-301). */
   ORDER_NOT_SCHEDULED(HttpStatus.UNPROCESSABLE_CONTENT, "Order is not scheduled"),
 

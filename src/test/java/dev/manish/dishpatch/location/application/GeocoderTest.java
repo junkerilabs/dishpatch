@@ -24,9 +24,13 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 class GeocoderTest {
 
@@ -38,6 +42,18 @@ class GeocoderTest {
   private final GoogleGeocoding google = mock(GoogleGeocoding.class);
   private final GeocodeBudget budget = mock(GeocodeBudget.class);
   private final Geocoder geocoder = geocoder(TestData.secret("AIza", 35));
+
+  private static String inRequest() {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setRemoteAddr(TestData.ipv4());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    return request.getRemoteAddr();
+  }
+
+  @AfterEach
+  void leaveTheRequest() {
+    RequestContextHolder.resetRequestAttributes();
+  }
 
   @Test
   void normalize_foldsCaseSpacesAndCompatibilityCharacters() {
@@ -145,7 +161,24 @@ class GeocoderTest {
   }
 
   @Test
+  void locate_inRequest_spendsThatClientsBudget_andGivesItBackWhenGoogleFails() {
+    String client = inRequest();
+    given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
+    given(google.lookUp(KEY))
+        .willReturn(Optional.of(AT))
+        .willThrow(new GoogleGeocoding.MapsUnavailableException("Google Maps refused the request"));
+
+    assertThat(geocoder.locate(KEY)).contains(AT);
+    verify(budget).spendForClient(client);
+    verify(budget, never()).giveBackToClient(any());
+
+    assertThatThrownBy(() -> geocoder.locate(KEY)).isInstanceOf(DomainException.class);
+    verify(budget).giveBackToClient(client);
+  }
+
+  @Test
   void locateWithinBudget_budgetExhausted_neverCallsGoogleOrStoresTheAddress() {
+    final String client = inRequest();
     given(stored.findByNormalizedAddress(KEY)).willReturn(Optional.empty());
     willThrow(
             new DomainException(LocationErrorCode.MAPS_BUDGET_EXHAUSTED, "Today's budget is spent"))
@@ -160,6 +193,8 @@ class GeocoderTest {
     }
     verify(google, never()).lookUp(any());
     verify(stored, never()).saveAndFlush(any());
+    // The visitor keeps their lookup, since none was made for them.
+    verify(budget).giveBackToClient(client);
   }
 
   @Test
@@ -197,7 +232,7 @@ class GeocoderTest {
         stored,
         google,
         budget,
-        new MapsProperties(serverKey, null, Duration.ofDays(30), 1000, 10000),
+        new MapsProperties(serverKey, null, Duration.ofDays(30), 1000, 10000, 100),
         Clock.fixed(NOW, ZoneOffset.UTC));
   }
 }
