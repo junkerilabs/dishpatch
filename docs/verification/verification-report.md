@@ -14,7 +14,7 @@ rows marked **Open** are done, and every row is then filled in again for that co
 | Unit, integration, contract, security and golden scenario suites pass in CI | All green on `013ac044` (below) | Met on `013ac044`; repeat on the release candidate |
 | Reconciliation of the last rehearsal shows no unexplained differences | No rehearsal yet (KAN-170) | **Open** |
 | Performance budgets met | Met on the owner's Mac at production size; not yet on a production-size Linux host (KAN-194) | **Open** |
-| Security review closed | Go-live checklist mostly met; manual review and owner's sign-off still to do (KAN-167) | **Open** |
+| Security review closed | Manual review done on Dec 25 and its three High findings fixed; the owner's sign-off on the accepted risks is still to do (KAN-167) | **Open** until signed off |
 | Coverage and quality gates pass | SonarCloud passed; DeepSource reports only its secrets analyzer | **Open** for DeepSource |
 | Results published here | This page | Filled in on the release candidate |
 
@@ -63,12 +63,17 @@ on Dec 24 (KAN-166, [performance](../operations/performance.md#measured-on-dec-2
 
 ## 4. Security review
 
-The [go-live security checklist](../security/go-live-checklist.md) (KAN-167) is the record. On
-Dec 24 most items were met with evidence in CI. Still open: the manual review by someone other
-than the author, and the owner's sign-off on every item marked after launch. The ZAP scan, listed
-there as open until its first clean run, passed on staging on Dec 24.
+The [go-live security checklist](../security/go-live-checklist.md) (KAN-167) is the record.
 
-**On the release candidate:** the date of the manual review and of the owner's sign-off.
+- **Manual review:** done on Dec 25, 2026, on `main` at `013ac04`, by a reviewer who wrote none of
+  the code ([go-live security review](../security/reviews/2026-12-25-go-live-review.md)). Its three
+  High findings were fixed with it; each smaller finding has its own card.
+- **Automated items:** met, with their evidence in CI, the staging ZAP scan included (first clean
+  run Dec 24, 22:31 UTC).
+- **Accepted risks:** listed in the checklist, each waiting for the owner's sign-off. This is what
+  keeps the review open.
+
+**On the release candidate:** the date of the owner's sign-off.
 
 ## 5. Quality gates
 
