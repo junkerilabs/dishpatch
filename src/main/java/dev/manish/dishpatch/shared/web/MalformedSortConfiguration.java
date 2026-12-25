@@ -1,6 +1,8 @@
 package dev.manish.dishpatch.shared.web;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.boot.data.autoconfigure.web.DataWebProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.MethodParameter;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
@@ -12,6 +14,7 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Answers a {@code sort} value that Spring Data can't read with 400 instead of 500.
@@ -23,38 +26,45 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * handler as an unexpected error. The security scan on staging found it with values like {@code
  * zj<%=4841*8391%>zj} (KAN-335).
  *
- * <p>This puts a thin wrapper in front of Spring Data's own page and sort resolvers. It changes
- * nothing for a sort Spring Data can read; {@link SortAllowlist} still decides which properties
- * each endpoint accepts.
+ * <p>This puts a thin wrapper in front of Spring Data's own page and sort resolvers. It tries that
+ * same second decoding on each {@code sort} value first, and refuses the request only when that
+ * fails, so any other error from Spring Data's resolvers stays what it was. It changes nothing for
+ * a sort Spring Data can read; {@link SortAllowlist} still decides which properties each endpoint
+ * accepts.
  */
 @Configuration(proxyBeanMethods = false)
 class MalformedSortConfiguration implements WebMvcConfigurer {
 
   private final PageableHandlerMethodArgumentResolver pageableResolver;
   private final SortHandlerMethodArgumentResolver sortResolver;
+  private final String sortParameter;
 
   MalformedSortConfiguration(
       PageableHandlerMethodArgumentResolver pageableResolver,
-      SortHandlerMethodArgumentResolver sortResolver) {
+      SortHandlerMethodArgumentResolver sortResolver,
+      DataWebProperties properties) {
     this.pageableResolver = pageableResolver;
     this.sortResolver = sortResolver;
+    this.sortParameter = properties.getSort().getSortParameter();
   }
 
   @Override
   public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
     // First in the list, whichever configurer runs first, so the wrappers are asked before
     // Spring Data's own resolvers, which they delegate to.
-    resolvers.add(0, new MalformedSortAsBadRequest(sortResolver));
-    resolvers.add(0, new MalformedSortAsBadRequest(pageableResolver));
+    resolvers.add(0, new MalformedSortAsBadRequest(sortResolver, sortParameter));
+    resolvers.add(0, new MalformedSortAsBadRequest(pageableResolver, sortParameter));
   }
 
-  /** Delegates to one of Spring Data's resolvers and turns its decoding failure into a 400. */
+  /** Refuses a sort value Spring Data can't decode, then delegates to one of its resolvers. */
   static final class MalformedSortAsBadRequest implements HandlerMethodArgumentResolver {
 
     private final HandlerMethodArgumentResolver delegate;
+    private final String sortParameter;
 
-    MalformedSortAsBadRequest(HandlerMethodArgumentResolver delegate) {
+    MalformedSortAsBadRequest(HandlerMethodArgumentResolver delegate, String sortParameter) {
       this.delegate = delegate;
+      this.sortParameter = sortParameter;
     }
 
     @Override
@@ -69,9 +79,20 @@ class MalformedSortConfiguration implements WebMvcConfigurer {
         NativeWebRequest webRequest,
         WebDataBinderFactory binderFactory)
         throws Exception {
+      String[] sorts = webRequest.getParameterValues(sortParameter);
+      if (sorts != null) {
+        for (String sort : sorts) {
+          requireDecodable(sort);
+        }
+      }
+      return delegate.resolveArgument(parameter, mavContainer, webRequest, binderFactory);
+    }
+
+    /** The same decoding Spring Data's sort resolver applies to each value. */
+    private static void requireDecodable(String sort) {
       try {
-        return delegate.resolveArgument(parameter, mavContainer, webRequest, binderFactory);
-      } catch (IllegalArgumentException malformed) {
+        UriUtils.decode(sort, StandardCharsets.UTF_8);
+      } catch (IllegalArgumentException notDecodable) {
         // Neither the value nor the decoder's message, which quotes it, goes into the answer.
         throw new ResponseStatusException(
             HttpStatus.BAD_REQUEST,

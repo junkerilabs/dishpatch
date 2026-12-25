@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -87,6 +88,14 @@ class PagingConventionsTest {
     mockMvc.perform(get("/sorted").param("sort", sort)).andExpect(status().isBadRequest());
   }
 
+  /** Only an undecodable sort becomes a 400; a broken default stays the server error it is. */
+  @Test
+  void brokenPageDefault_staysServerError() throws Exception {
+    mockMvc
+        .perform(get("/broken-default").param("sort", "name"))
+        .andExpect(status().isInternalServerError());
+  }
+
   @Test
   void bareSort_sortSpringDataCanRead_isAccepted() throws Exception {
     mockMvc.perform(get("/sorted").param("sort", "name,desc")).andExpect(status().isOk());
@@ -104,6 +113,11 @@ class PagingConventionsTest {
       int from = (int) Math.min(checked.getOffset(), ITEMS.size());
       int to = Math.min(from + checked.getPageSize(), ITEMS.size());
       return new PagedModel<>(new PageImpl<>(ITEMS.subList(from, to), checked, ITEMS.size()));
+    }
+
+    @GetMapping("/broken-default")
+    String brokenDefault(@PageableDefault(size = 0) Pageable pageable) {
+      return pageable.toString();
     }
 
     @GetMapping("/sorted")
