@@ -16,8 +16,12 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -280,5 +284,38 @@ class StripeEventsTest {
                     {"id":"fee_1","object":"application_fee","charge":"ch_1","amount":100}\
                     """)))
         .isEqualTo(new StripeEvents.Data.ApplicationFeeCreated("ch_1", "fee_1"));
+  }
+
+  static Stream<String> typesReadFromTheirObject() {
+    return Stream.of(
+            StripeEvents.PAYMENT_INTENT_EVENTS,
+            StripeEvents.DISPUTE_EVENTS,
+            StripeEvents.REFUND_EVENTS,
+            Set.of(StripeEvents.APPLICATION_FEE_CREATED, StripeEvents.ACCOUNT_UPDATED))
+        .flatMap(Set::stream)
+        .sorted();
+  }
+
+  /** An event whose object lacks its fields is unreadable, never a crash that is retried. */
+  @ParameterizedTest
+  @MethodSource("typesReadFromTheirObject")
+  void anObjectWithoutItsFields_cannotBeRead(String type) {
+    String object = objectOf(type);
+
+    for (String body : List.of("{}", "{\"object\":\"%s\"}".formatted(object))) {
+      assertThatThrownBy(() -> events.read(type, payload(body)))
+          .as(body)
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  private static String objectOf(String type) {
+    if (type.startsWith("payment_intent")) {
+      return "payment_intent";
+    }
+    if (type.startsWith("charge.dispute")) {
+      return "dispute";
+    }
+    return type.contains("refund") ? "refund" : type.substring(0, type.lastIndexOf('.'));
   }
 }

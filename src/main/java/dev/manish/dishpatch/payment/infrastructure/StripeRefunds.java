@@ -2,11 +2,15 @@ package dev.manish.dishpatch.payment.infrastructure;
 
 import com.stripe.exception.StripeException;
 import com.stripe.param.RefundCreateParams;
+import com.stripe.param.RefundListParams;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
 import dev.manish.dishpatch.payment.domain.PaymentVerification;
 import dev.manish.dishpatch.payment.domain.Refund;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
 import dev.manish.dishpatch.shared.error.DomainException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +19,9 @@ import org.springframework.stereotype.Component;
 /**
  * Sends refunds to Stripe through the location's own account (KAN-117). Each refund carries an
  * idempotency key made from its id, so a retried send never gives the money back twice.
+ *
+ * <p>Stripe forgets a key once it is 24 hours old. A refund older than that, such as one whose kept
+ * task is run again by hand, is first looked for among the payment's refunds at Stripe (KAN-278).
  */
 @Component
 public class StripeRefunds {
@@ -22,17 +29,26 @@ public class StripeRefunds {
   /** The refund's id in the Stripe refund's metadata, read back when settling it. */
   public static final String REFUND_ID = "refundId";
 
+  /** How long Stripe is trusted to know a key: its 24 hours, less an hour for clocks and delays. */
+  static final Duration KEY_LIFETIME = Duration.ofHours(23);
+
+  /** Stripe's largest page; one payment never has as many refunds. */
+  private static final long MAX_REFUNDS = 100L;
+
   private static final Logger LOG = LoggerFactory.getLogger(StripeRefunds.class);
 
   private final StripeClients clients;
+  private final Clock clock;
 
   /**
    * Creates the gateway.
    *
    * @param clients each location's Stripe client
+   * @param clock tells whether Stripe may have forgotten a refund's key
    */
-  public StripeRefunds(StripeClients clients) {
+  public StripeRefunds(StripeClients clients, Clock clock) {
     this.clients = clients;
+    this.clock = clock;
   }
 
   /**
@@ -61,13 +77,20 @@ public class StripeRefunds {
     }
     StripeClients.StripeAccount account = clients.account(refund.getLocationId());
     try {
+      if (refund.getCreatedAt().plus(KEY_LIFETIME).isBefore(clock.instant())) {
+        Optional<com.stripe.model.Refund> earlier = sentEarlier(account, refund, paymentIntentId);
+        if (earlier.isPresent()) {
+          LOG.info("Refund {} had already reached Stripe; not sent again", refund.getId());
+          return provider(earlier.get());
+        }
+      }
       com.stripe.model.Refund created =
           account
               .client()
               .v1()
               .refunds()
               .create(params.build(), account.options(idempotencyKey(refund.getId())));
-      return new ProviderRefund(created.getId(), created.getStatus(), created.getFailureReason());
+      return provider(created);
     } catch (StripeException e) {
       LOG.warn(
           "Stripe could not refund {} (request {}, code {})",
@@ -79,6 +102,31 @@ public class StripeRefunds {
           PaymentErrorCode.PAYMENT_PROVIDER_FAILED,
           "The payment provider did not answer. The refund will be sent again.");
     }
+  }
+
+  /** The payment's refund at Stripe that carries this refund's id, when an earlier send made it. */
+  private static Optional<com.stripe.model.Refund> sentEarlier(
+      StripeClients.StripeAccount account, Refund refund, String paymentIntentId)
+      throws StripeException {
+    String id = refund.getId().toString();
+    return account
+        .client()
+        .v1()
+        .refunds()
+        .list(
+            RefundListParams.builder()
+                .setPaymentIntent(paymentIntentId)
+                .setLimit(MAX_REFUNDS)
+                .build(),
+            account.options())
+        .getData()
+        .stream()
+        .filter(sent -> sent.getMetadata() != null && id.equals(sent.getMetadata().get(REFUND_ID)))
+        .findFirst();
+  }
+
+  private static ProviderRefund provider(com.stripe.model.Refund refund) {
+    return new ProviderRefund(refund.getId(), refund.getStatus(), refund.getFailureReason());
   }
 
   /**
