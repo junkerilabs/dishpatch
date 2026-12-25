@@ -5,8 +5,10 @@ import dev.manish.dishpatch.menu.infrastructure.MenuRevisions;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.ChangeSummary;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.tenancy.TenantJdbc;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -128,6 +130,37 @@ class MenuAccess {
             staff.userId(),
             targetType,
             targetId.toString()));
+  }
+
+  /**
+   * Puts a changed price in the audit log (KAN-274). Nothing is written when the price is the same.
+   *
+   * @param staff the signed-in owner or manager
+   * @param targetType what is priced, such as {@code menu_item}
+   * @param targetId its id
+   * @param label what an owner reads, such as the item's name
+   * @param before the old price, or {@code null} for none of its own
+   * @param after the new price, or {@code null} for none of its own
+   */
+  void auditPrice(
+      StaffMember staff,
+      String targetType,
+      UUID targetId,
+      String label,
+      BigDecimal before,
+      BigDecimal after) {
+    if (before == null ? after == null : after != null && before.compareTo(after) == 0) {
+      return;
+    }
+    events.publishEvent(
+        new AuditEvent(
+                "MENU_PRICE_CHANGED",
+                AuditEvent.Outcome.SUCCESS,
+                staff.userId(),
+                targetType,
+                targetId.toString())
+            .withDetail(
+                "%s. %s".formatted(label, new ChangeSummary().add("Price", before, after).text())));
   }
 
   /**

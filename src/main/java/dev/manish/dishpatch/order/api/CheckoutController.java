@@ -9,6 +9,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.idempotency.IdempotentResponse;
 import dev.manish.dishpatch.shared.security.RateLimitedResponse;
+import dev.manish.dishpatch.shared.security.RequiresTurnstile;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -72,7 +73,11 @@ public class CheckoutController {
           """
           An online order needs a total a card can be charged: a total above zero but below the \
           currency's smallest card charge (0.50 USD) is refused with ORDER_BELOW_CARD_MINIMUM. A \
-          total of zero needs no payment, so the order goes to the restaurant at once.\
+          total of zero needs no payment, so the order goes to the restaurant at once.
+
+          A guest's order needs a Turnstile token (action guest-order) once the bot check at \
+          checkout is switched on; a storefront can send it from today. A signed-in customer \
+          never needs one.\
           """)
   @ApiResponse(
       responseCode = "201",
@@ -80,6 +85,7 @@ public class CheckoutController {
       headers = @Header(name = IdempotentResponse.REPLAYED_HEADER, description = "true on a retry"),
       content = @Content(schema = @Schema(implementation = OrderResponse.class)))
   @RateLimitedResponse
+  @RequiresTurnstile(action = "guest-order", value = RequiresTurnstile.When.GUEST_CHECKOUT)
   public ResponseEntity<OrderResponse> placeOrder(
       @PathVariable UUID locationId,
       @RequestHeader(name = IdempotentRequest.HEADER, required = false) String idempotencyKey,
@@ -98,9 +104,9 @@ public class CheckoutController {
         accessToken == null
             // The guest has no account, so the order's link is what lets them pay for it and see
             // it again (KAN-229).
-            ? OrderResponse.forGuest(placed.detail())
+            ? OrderResponse.withoutStaff(placed.detail())
                 .withGuestToken(links.issueLink(placed.detail().order().id()))
-            : OrderResponse.of(placed.detail()));
+            : OrderResponse.withoutStaff(placed.detail()));
   }
 
   private static OrderCustomer customer(PlaceOrderRequest request, Jwt accessToken) {

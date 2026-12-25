@@ -204,10 +204,14 @@ public class OrderController {
       content = @Content(schema = @Schema(implementation = OrderResponse.class)))
   public ResponseEntity<OrderResponse> getOrder(
       @PathVariable UUID orderId, @AuthenticationPrincipal Jwt accessToken) {
-    Detail detail = queries.detail(viewer(accessToken), orderId);
+    OrderViewer viewer = viewer(accessToken);
+    Detail detail = queries.detail(viewer, orderId);
     return ResponseEntity.ok()
         .eTag(IfMatch.etag(detail.version()).formattedTag())
-        .body(OrderResponse.of(detail));
+        .body(
+            viewer instanceof OrderViewer.Customer
+                ? OrderResponse.withoutStaff(detail)
+                : OrderResponse.of(detail));
   }
 
   /**

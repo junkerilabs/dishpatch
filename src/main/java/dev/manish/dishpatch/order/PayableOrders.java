@@ -70,11 +70,14 @@ public interface PayableOrders {
    * (KAN-108).
    *
    * @param placedBefore only orders placed before this
+   * @param holdingPlacedBefore for orders that hold a catering place or a coupon use, only those
+   *     placed before this
    * @param now only orders due for a check at this time
    * @param limit the most to return
    * @return the orders
    */
-  List<PayableOrder> awaitingPaymentSince(Instant placedBefore, Instant now, int limit);
+  List<PayableOrder> awaitingPaymentSince(
+      Instant placedBefore, Instant holdingPlacedBefore, Instant now, int limit);
 
   /**
    * Defers the next abandoned-order check of an order the sweep left or skipped (KAN-258), so stuck

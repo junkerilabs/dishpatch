@@ -7,21 +7,40 @@ import java.util.regex.Pattern;
  * Removes secrets and personal data from text before it is written to a log.
  *
  * <p>This is the safety net behind the rule that such data is never logged in the first place. It
- * masks bearer tokens and JWTs, values of secret-looking keys ({@code password=...}), email
- * addresses, payment card numbers (digit runs that pass the Luhn check) and phone numbers written
- * in international ({@code +44 20 7946 0958}) or North American ({@code (212) 555-0100}) form.
- * Dates, times, durations and UUIDs are left alone.
+ * masks bearer tokens and JWTs, values of secret-looking keys ({@code password=...}, {@code
+ * "newPassword": "..."}), Stripe secrets, the login in a connection address, email addresses,
+ * payment card numbers (digit runs that pass the Luhn check) and phone numbers written in
+ * international ({@code +44 20 7946 0958}) or North American ({@code (212) 555-0100}) form. Dates,
+ * times, durations and UUIDs are left alone.
  */
 public final class SensitiveDataMasker {
 
   /** What a masked value is replaced with. */
   public static final String REPLACEMENT = "[masked]";
 
+  // A name that ends in a secret-looking word, whatever comes before it: password, dbPassword,
+  // X-Turnstile-Token, STRIPE_SECRET_KEY. The lookbehind starts each name once, so a long run of
+  // name characters is read once.
+  private static final String SECRET_KEY_NAME =
+      "(?i)(?<![\\w.-])([\\w.-]*?(?:password|passwd|pwd|secret|token|authorization"
+          + "|(?:api|access|secret|private|signing|encryption)[_-]?key))";
+  // In JSON and other quoted text the value runs to its closing quote, spaces and escaped quotes
+  // included. Possessive, so a long value never recurses.
+  private static final Pattern QUOTED_SECRET =
+      Pattern.compile(
+          SECRET_KEY_NAME + "(\"?\\s*[=:]\\s*\")[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+(?=\")");
   private static final Pattern SECRET_ASSIGNMENT =
       Pattern.compile(
-          "(?i)\\b(password|passwd|pwd|secret|token|access_token|refresh_token|api[_-]?key"
-              + "|authorization|client_secret)(\"?\\s*[=:]\\s*\"?)"
-              + "((?:(?:bearer|basic)\\s+)?[^\\s\",;&]+)");
+          SECRET_KEY_NAME + "(\"?\\s*[=:]\\s*\"?)((?:(?:bearer|basic)\\s+)?[^\\s\",;&]+)");
+  // Stripe's secret and restricted keys, webhook signing secrets and the client secrets that let a
+  // browser finish a payment: known by their shape, whatever name they are logged under.
+  private static final Pattern STRIPE_SECRET =
+      Pattern.compile(
+          "\\b(?:(?:sk|rk)_(?:live|test)_\\w+|whsec_[\\w+/=]+|(?:pi|seti|cs)_\\w+_secret_\\w+)");
+
+  /** The login in an address such as {@code postgresql://user:password@host}. */
+  private static final Pattern URL_LOGIN = Pattern.compile("://[^\\s/@:]*+:[^\\s/@]++@");
+
   // Spring Boot's report for a setting that failed validation prints the value raw, quotes and
   // line breaks included, between the property name and its "Origin:" and "Reason:" lines. Those
   // lines can be faked from inside the value, so the mask runs from the value to the report's
@@ -43,8 +62,11 @@ public final class SensitiveDataMasker {
       Pattern.compile(
           "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@"
               + "(?:[A-Za-z0-9-]++\\.(?=[A-Za-z0-9-]))++[A-Za-z]{2,}");
-  private static final Pattern CARD =
-      Pattern.compile("(?<![\\d-])\\d(?:[ -]?\\d){12,18}(?![\\d-])");
+  // A UUID is matched whole first, and kept: the digits inside one can pass for a card number.
+  private static final Pattern UUID_OR_CARD =
+      Pattern.compile(
+          "\\b\\p{XDigit}{8}(?:-\\p{XDigit}{4}){3}-\\p{XDigit}{12}\\b"
+              + "|(?<card>(?<![\\d-])\\d(?:[ -]?\\d){12,18}(?![\\d-]))");
   // A plus sign and 7 to 15 digits (the E.164 range). Each repetition takes exactly one digit after
   // at most one separator, so no run of digits can be split in more than one way.
   private static final Pattern INTERNATIONAL_PHONE =
@@ -66,6 +88,10 @@ public final class SensitiveDataMasker {
       return text;
     }
     String masked = maskRejectedSecret(text);
+    masked = STRIPE_SECRET.matcher(masked).replaceAll(Matcher.quoteReplacement(REPLACEMENT));
+    masked = URL_LOGIN.matcher(masked).replaceAll("://" + REPLACEMENT + "@");
+    masked =
+        QUOTED_SECRET.matcher(masked).replaceAll("$1$2" + Matcher.quoteReplacement(REPLACEMENT));
     masked =
         SECRET_ASSIGNMENT
             .matcher(masked)
@@ -126,10 +152,11 @@ public final class SensitiveDataMasker {
    * @return the text with card numbers masked
    */
   private static String maskCards(String text) {
-    Matcher matcher = CARD.matcher(text);
+    Matcher matcher = UUID_OR_CARD.matcher(text);
     StringBuilder result = new StringBuilder(text.length());
     while (matcher.find()) {
-      String replacement = passesLuhn(matcher.group()) ? REPLACEMENT : matcher.group();
+      String card = matcher.group("card");
+      String replacement = card != null && passesLuhn(card) ? REPLACEMENT : matcher.group();
       matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
     }
     matcher.appendTail(result);

@@ -1,6 +1,7 @@
 package dev.manish.dishpatch.review.api;
 
 import static dev.manish.dishpatch.support.OpenApiContract.matchesContract;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -14,6 +15,8 @@ import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
 import dev.manish.dishpatch.support.TestLocations;
 import dev.manish.dishpatch.support.TestStaff;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -159,6 +162,55 @@ class ReviewControllerIT {
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
         .andExpect(jsonPath("$.detail").value(Matchers.startsWith("rating")))
         .andExpect(matchesContract());
+  }
+
+  @Test
+  void add_futureDate_isRefused_soNoReviewStaysOnTop() throws Exception {
+    add(owner, "OWNER", review("Pinned", 5, Instant.now().plus(Duration.ofHours(1)).toString()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+        .andExpect(jsonPath("$.detail").value(Matchers.startsWith("reviewedAt")))
+        .andExpect(matchesContract());
+
+    mvc.perform(anonymous(owner, get(reviews(owner))))
+        .andExpect(jsonPath("$.page.totalElements").value(0));
+  }
+
+  @Test
+  void eachModerationStep_isAudited_withoutTheWritersNameOrWords() throws Exception {
+    String id = addedId(owner, review("Ana", 1, "2026-11-01T12:00:00Z"));
+    setHidden(id, 0, true);
+    setHidden(id, 1, true);
+    setHidden(id, 1, false);
+    mvc.perform(as(owner, "MANAGER", delete(REVIEW, owner.locationId(), id)))
+        .andExpect(status().isNoContent());
+
+    assertThat(
+            jdbc.sql(
+                    """
+                    select action || ' ' || detail from audit_events
+                    where tenant_id = ? and target_type = 'review' and target_id = ?
+                      and actor_id is not null
+                    order by created_at, id
+                    """)
+                .params(owner.id(), id)
+                .query(String.class)
+                .list())
+        .extracting(line -> line.replace("1 of 5 stars, from GOOGLE, written ", ""))
+        .containsExactly(
+            "REVIEW_ADDED 2026-11-01T12:00:00Z",
+            "REVIEW_HIDDEN 2026-11-01T12:00:00Z",
+            "REVIEW_SHOWN 2026-11-01T12:00:00Z",
+            "REVIEW_REMOVED 2026-11-01T12:00:00Z");
+  }
+
+  private void setHidden(String id, int version, boolean hidden) throws Exception {
+    mvc.perform(
+            as(owner, "MANAGER", patch(REVIEW, owner.locationId(), id))
+                .contentType(MERGE_PATCH)
+                .header(HttpHeaders.IF_MATCH, "\"%d\"".formatted(version))
+                .content("{\"hidden\": %s}".formatted(hidden)))
+        .andExpect(status().isOk());
   }
 
   @Test

@@ -16,6 +16,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.ChangeSummary;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.time.Clock;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
@@ -146,15 +148,25 @@ public class LocationManagement {
    * @param id the location id
    * @param precondition the version the caller read
    * @param details the new details
+   * @param asOwner whether the caller may change what only owners do: the tax rate, the restaurant
+   *     fee and the legal text (KAN-276). Without it those must be sent back as they are
    * @return the location after the change
+   * @throws DomainException with {@code OWNERS_ONLY} when one of them differs without the right to
+   *     change it
    */
   @Transactional
   @CacheEvict(
       cacheNames = {PublicLocationCache.LOCATIONS, PublicLocationCache.PAGES},
       allEntries = true)
-  public AdminLocation update(UUID id, IfMatch precondition, LocationDetails details) {
+  public AdminLocation update(
+      UUID id, IfMatch precondition, LocationDetails details, boolean asOwner) {
     Location location = load(id);
     precondition.check(location.getVersion());
+    if (!asOwner && changesOwnersPart(location, details)) {
+      throw new DomainException(
+          LocationScopeErrorCode.OWNERS_ONLY,
+          "Only owners change the tax rate, the restaurant fee, the terms and the privacy policy");
+    }
     String name = location.getName();
     OrderingRules rules = location.getOrderingRules();
     location.relocate(details.name(), details.address(), details.phone(), zone(details.timeZone()));
@@ -369,6 +381,15 @@ public class LocationManagement {
     Location restored = load(id);
     audit("LOCATION_RESTORED", restored);
     return AdminLocation.of(restored);
+  }
+
+  /** Whether the new details change what customers are charged by law or agree to. */
+  private static boolean changesOwnersPart(Location location, LocationDetails details) {
+    OrderingRules rules = location.getOrderingRules();
+    return rules.taxRate().compareTo(details.rules().taxRate()) != 0
+        || rules.restaurantFee().compareTo(details.rules().restaurantFee()) != 0
+        || !location.getTermsOfService().equals(Optional.ofNullable(details.termsOfService()))
+        || !location.getPrivacyPolicy().equals(Optional.ofNullable(details.privacyPolicy()));
   }
 
   private void removeSpecialHoursRow(UUID id, LocalDate date) {

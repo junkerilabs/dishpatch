@@ -66,6 +66,25 @@ public interface ReservationRepository extends Repository<Reservation, UUID> {
       UUID locationId, Collection<ReservationStatus> statuses, Instant from, Instant to);
 
   /**
+   * Counts the coming bookings a guest has at a location, by either way to reach them (KAN-329).
+   *
+   * @param locationId the location
+   * @param now only bookings that start after this
+   * @param email the guest's email, in any case
+   * @param phone the guest's phone
+   * @return how many are booked
+   */
+  @Query(
+      """
+      select count(r) from Reservation r
+      where r.locationId = :locationId
+          and r.status = dev.manish.dishpatch.reservation.ReservationStatus.BOOKED
+          and r.startsAt > :now
+          and (lower(r.guestEmail) = lower(:email) or r.guestPhone = :phone)
+      """)
+  long countComing(UUID locationId, Instant now, String email, String phone);
+
+  /**
    * Finds a location's reservation.
    *
    * @param id the reservation

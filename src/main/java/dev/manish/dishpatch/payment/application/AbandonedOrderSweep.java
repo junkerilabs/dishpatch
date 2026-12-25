@@ -122,7 +122,11 @@ public class AbandonedOrderSweep {
    */
   public Map<Outcome, Integer> sweep(Instant now) {
     List<PayableOrder> due =
-        orders.awaitingPaymentSince(now.minus(properties.after()), now, properties.batchSize());
+        orders.awaitingPaymentSince(
+            now.minus(properties.after()),
+            now.minus(properties.afterHolding()),
+            now,
+            properties.batchSize());
     Map<Outcome, Integer> counts = new EnumMap<>(Outcome.class);
     Set<UUID> unreachable = new HashSet<>();
     for (PayableOrder order : due) {

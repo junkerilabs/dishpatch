@@ -60,6 +60,9 @@ public class Customers {
   /** Fewer digits than this in a search are not looked for in phone numbers. */
   private static final int MIN_PHONE_DIGITS = 3;
 
+  /** The digits of a phone number without its country code; no fewer count as a whole number. */
+  private static final int WHOLE_PHONE_DIGITS = 10;
+
   private final CustomerQueries queries;
   private final ReportRanges ranges;
   private final LocationProfiles locations;
@@ -210,13 +213,17 @@ public class Customers {
     return busiest(locationIds)
         .map(busiest -> {
           ZonedDateTime now = now().withZoneSameInstant(zoneOf(busiest.locationId()));
-          String text = filter.search().map(String::strip).orElse("");
+          String text = filter.search().orElse("").strip().toLowerCase(Locale.ROOT);
+          final boolean anyPart = staff.everyLocation() || text.isEmpty();
           String digits = text.replaceAll("\\D", "");
           return new CustomerSearch(
               new Scope(locationIds, busiest.currency()),
               filter.segment().name(),
-              containing(text.toLowerCase(Locale.ROOT)),
-              digits.length() < MIN_PHONE_DIGITS ? "" : containing(digits),
+              containing(text),
+              // Managers see emails and phone numbers masked, so only whole ones match for them:
+              // repeated searches for a part would spell out what the mask hides (KAN-276).
+              anyPart ? containing(text) : escaped(text),
+              phonePattern(digits, anyPart),
               now.withDayOfMonth(1).truncatedTo(ChronoUnit.DAYS).toInstant(),
               regularSince(now),
               REGULAR_ORDERS,
@@ -249,9 +256,21 @@ public class Customers {
     return now.minusMonths(REGULAR_MONTHS).toInstant();
   }
 
+  private static String phonePattern(String digits, boolean anyPart) {
+    if (anyPart) {
+      return digits.length() < MIN_PHONE_DIGITS ? "" : containing(digits);
+    }
+    // The end of the number, so that it is found without its country code.
+    return digits.length() < WHOLE_PHONE_DIGITS ? "" : "%%%s".formatted(digits);
+  }
+
   /** A {@code LIKE} pattern that finds the text anywhere, with its wildcards as themselves. */
   private static String containing(String text) {
-    return "%%%s%%".formatted(text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"));
+    return "%%%s%%".formatted(escaped(text));
+  }
+
+  private static String escaped(String text) {
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 
   /** Which customers to list. */

@@ -97,6 +97,13 @@ public class AddressController {
         @Header(name = HttpHeaders.ETAG, description = "Send it back in If-Match")
       },
       content = @Content(schema = @Schema(implementation = AddressResponse.class)))
+  @ApiResponse(
+      responseCode = "422",
+      description = "The customer already saved the most addresses they may",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+              schema = @Schema(implementation = ProblemSchema.class)))
   public ResponseEntity<AddressResponse> create(
       @AuthenticationPrincipal Jwt accessToken, @Valid @RequestBody AddressRequest request) {
     SavedAddress saved =

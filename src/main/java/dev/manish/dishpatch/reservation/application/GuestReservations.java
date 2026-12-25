@@ -49,6 +49,12 @@ public class GuestReservations implements Reservations {
   /** How long after the visit a link keeps working, as long as a guest order's link does. */
   static final Duration LINK_VALIDITY = Duration.ofDays(30);
 
+  /**
+   * The most coming bookings one email or phone may hold at a location (KAN-329). A guest who needs
+   * more calls the restaurant, whose staff have no such limit.
+   */
+  static final int MAX_OPEN_PER_GUEST = 5;
+
   private final ReservationSettingsRepository settings;
   private final ReservationRepository reservations;
   private final ReservationLinkRepository links;
@@ -136,8 +142,9 @@ public class GuestReservations implements Reservations {
    * @param idempotencyKey the client's key for this request
    * @return the booking, with a token for its private link
    * @throws DomainException as {@link #times} does, with {@link
-   *     ReservationErrorCode#RESERVATION_TIME_UNAVAILABLE} when the party cannot have the time, or
-   *     with the idempotency codes for a missing, reused or unfinished key
+   *     ReservationErrorCode#RESERVATION_TIME_UNAVAILABLE} when the party cannot have the time,
+   *     with {@link ReservationErrorCode#TOO_MANY_OPEN_RESERVATIONS} when the guest holds the most,
+   *     or with the idempotency codes for a missing, reused or unfinished key
    */
   @Transactional
   public Booked book(Booking request, Optional<UUID> customerId, String idempotencyKey) {
@@ -177,6 +184,13 @@ public class GuestReservations implements Reservations {
       throw new DomainException(
           ReservationErrorCode.RESERVATION_TIME_UNAVAILABLE,
           "This time is not available for your party. Pick another time.");
+    }
+    if (reservations.countComing(locationId, clock.instant(), request.email(), request.phone())
+        >= MAX_OPEN_PER_GUEST) {
+      throw new DomainException(
+          ReservationErrorCode.TOO_MANY_OPEN_RESERVATIONS,
+          "You already have %d reservations coming up here. Call %s to book another."
+              .formatted(MAX_OPEN_PER_GUEST, location.phone()));
     }
     Instant to = from.plus(Duration.ofMinutes(open.getRules().stayMinutes()));
     Reservation saved =

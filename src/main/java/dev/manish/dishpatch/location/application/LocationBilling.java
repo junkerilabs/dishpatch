@@ -15,6 +15,7 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.ChangeSummary;
+import dev.manish.dishpatch.shared.security.StaffMember;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -146,14 +147,22 @@ public class LocationBilling {
   }
 
   /**
-   * The plan and billing state of each of the bound tenant's locations, for its staff.
+   * The plan and billing state of each location the worker acts at: every one for an owner, their
+   * own for a manager (KAN-276).
    *
+   * @param staff the signed-in owner or manager
    * @param pageable the page of locations
    * @return one status per location
    */
   @Transactional(readOnly = true)
-  public Page<LocationPlanStatus> statuses(Pageable pageable) {
-    Page<Location> page = locations.findAllBy(pageable);
+  public Page<LocationPlanStatus> statuses(StaffMember staff, Pageable pageable) {
+    if (!staff.everyLocation() && staff.locationIds().isEmpty()) {
+      return Page.empty(pageable);
+    }
+    Page<Location> page =
+        staff.everyLocation()
+            ? locations.findAllBy(pageable)
+            : locations.findAllByIdIn(staff.locationIds(), pageable);
     Map<UUID, LocationSubscription> byLocation =
         subscriptions.findByLocationIdIn(page.map(Location::getId).getContent()).stream()
             .collect(Collectors.toMap(LocationSubscription::getLocationId, Function.identity()));

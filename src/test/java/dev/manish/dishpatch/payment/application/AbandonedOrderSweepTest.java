@@ -61,7 +61,8 @@ class AbandonedOrderSweepTest {
           payments,
           stripe,
           settlement,
-          new AbandonedOrderProperties(Duration.ofHours(12), 50, Duration.ofMinutes(5), true),
+          new AbandonedOrderProperties(
+              Duration.ofHours(12), Duration.ofMinutes(30), 50, Duration.ofMinutes(5), true),
           Clock.fixed(NOW, ZoneOffset.UTC),
           meters,
           mock(PlatformTransactionManager.class));
@@ -329,7 +330,8 @@ class AbandonedOrderSweepTest {
             true,
             Money.of("2.50", "USD"));
     queue.add(order);
-    when(orders.awaitingPaymentSince(CUTOFF, NOW, 50)).thenReturn(List.copyOf(queue));
+    when(orders.awaitingPaymentSince(CUTOFF, NOW.minus(Duration.ofMinutes(30)), NOW, 50))
+        .thenReturn(List.copyOf(queue));
     return order;
   }
 

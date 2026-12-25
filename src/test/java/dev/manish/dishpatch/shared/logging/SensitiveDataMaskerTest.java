@@ -3,6 +3,7 @@ package dev.manish.dishpatch.shared.logging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import dev.manish.dishpatch.support.TestData;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,6 +21,14 @@ class SensitiveDataMaskerTest {
           sign-in failed for jane.doe+test@example.co.uk                | sign-in failed for [masked]
           password=hunter2 rejected                                     | password=[masked] rejected
           {"password": "hunter2"}                                       | {"password": "[masked]"}
+          {"newPassword": "two words", "name": "Ana"}                   | {"newPassword": "[masked]", "name": "Ana"}
+          {"password": "a\\"b c", "x": 1}                               | {"password": "[masked]", "x": 1}
+          STRIPE_SECRET_KEY=placeholder-value set                       | STRIPE_SECRET_KEY=[masked] set
+          X-Turnstile-Token: placeholder.value                          | X-Turnstile-Token: [masked]
+          db.password=hunter2 rejected                                  | db.password=[masked] rejected
+          accessToken=placeholder&page=2                                | accessToken=[masked]&page=2
+          secretKey: placeholder-value                                  | secretKey: [masked]
+          postgresql://app:hunter2@db:5432/x failed                     | postgresql://[masked]@db:5432/x failed
           api_key: placeholder-value                                    | api_key: [masked]
           Authorization: Bearer abc.def-ghi                             | Authorization: [masked]
           sent Bearer abc.def-ghi upstream                              | sent Bearer [masked] upstream
@@ -38,6 +47,22 @@ class SensitiveDataMaskerTest {
           """)
   void mask_sensitiveValue_isReplaced(String input, String expected) {
     assertThat(SensitiveDataMasker.mask(input)).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"sk_live_", "sk_test_", "rk_live_", "whsec_", "pi_3Abc_secret_"})
+  void mask_stripeSecret_isMaskedUnderAnyName(String prefix) {
+    String secret = TestData.secret(prefix, 24);
+
+    assertThat(SensitiveDataMasker.mask("value %s here".formatted(secret)))
+        .isEqualTo("value [masked] here");
+  }
+
+  @Test
+  void mask_longQuotedSecretFullOfEscapes_isMaskedWithoutOverflowingTheStack() {
+    String text = "{\"password\": \"" + "\\\"".repeat(100_000) + "\"}";
+
+    assertThat(SensitiveDataMasker.mask(text)).isEqualTo("{\"password\": \"[masked]\"}");
   }
 
   @Test
@@ -115,7 +140,17 @@ class SensitiveDataMaskerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"Property: app.key key", "+1", "a.b-c_d%e+f", "+1-", "Property: "})
+  @ValueSource(
+      strings = {
+        "Property: app.key key",
+        "token",
+        "a.password-",
+        "://a:",
+        "+1",
+        "a.b-c_d%e+f",
+        "+1-",
+        "Property: "
+      })
   void mask_longRepeatedInput_finishesQuickly(String unit) {
     String text = unit.repeat(20_000) + "!";
 
@@ -144,10 +179,13 @@ class SensitiveDataMaskerTest {
         "Request completed in 1234 ms",
         "created at 2026-12-18T14:05:00.000Z",
         "order 0193b7a2-1c4e-7b1a-9f00-000000000001 placed",
+        "digits that pass for a card: 4d90f551-8568-4935-821b-8cb9fa50ecd7",
         "id 1234567890123 is not a card because it fails the Luhn check",
         "version 4.2.1 on port 8080",
         "SELECT * FROM orders WHERE id = ?",
         "tokens remaining: 5",
+        "tokenVersion=3",
+        "see https://example.com:8443/a@b",
         "dial +1 2 3 for support"
       })
   void mask_ordinaryText_isUnchanged(String input) {

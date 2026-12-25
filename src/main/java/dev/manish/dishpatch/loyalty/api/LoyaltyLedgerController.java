@@ -89,7 +89,7 @@ public class LoyaltyLedgerController {
    *
    * @param query the filters
    * @param userId only this member's rows
-   * @param search part of the member's name or email
+   * @param search part of the member's name, or their whole email
    * @param cursor the previous page's {@code nextCursor}
    * @param size the most rows on the page
    * @param authentication the caller; only an owner sees full email addresses
@@ -112,7 +112,7 @@ public class LoyaltyLedgerController {
       @Valid @ParameterObject LedgerQuery query,
       @Parameter(description = "Only this member's rows") @RequestParam(required = false)
           UUID userId,
-      @Parameter(description = "Part of the member's name or email")
+      @Parameter(description = "Part of the member's name, or their whole email")
           @RequestParam(required = false)
           @Size(max = 100) String search,
       @Parameter(description = "The previous page's nextCursor")
@@ -135,7 +135,7 @@ public class LoyaltyLedgerController {
    *
    * @param query the filters
    * @param userId only this member's rows
-   * @param search part of the member's name or email
+   * @param search part of the member's name, or their whole email
    * @return the file
    */
   @GetMapping("/transactions/export")
@@ -158,7 +158,7 @@ public class LoyaltyLedgerController {
       @Valid @ParameterObject LedgerQuery query,
       @Parameter(description = "Only this member's rows") @RequestParam(required = false)
           UUID userId,
-      @Parameter(description = "Part of the member's name or email")
+      @Parameter(description = "Part of the member's name, or their whole email")
           @RequestParam(required = false)
           @Size(max = 100) String search) {
     LedgerFilter filter = query.filter(userId, search);
@@ -312,7 +312,7 @@ public class LoyaltyLedgerController {
    * @param kind rewards or pay with points; absent for both
    * @param rewardId only redemptions of this reward
    * @param userId only this member's redemptions
-   * @param search part of the member's name or email
+   * @param search part of the member's name, or their whole email
    * @param includeReversed whether to include redemptions given back; false when absent
    */
   public record RedemptionQuery(
@@ -324,7 +324,7 @@ public class LoyaltyLedgerController {
       @Parameter(description = "Rewards or pay with points; absent for both") Redemption.Kind kind,
       @Parameter(description = "Only redemptions of this reward") UUID rewardId,
       @Parameter(description = "Only this member's redemptions") UUID userId,
-      @Parameter(description = "Part of the member's name or email") @Size(max = 100) String search,
+      @Parameter(description = MemberEmails.SEARCH) @Size(max = 100) String search,
       @Parameter(description = "Include redemptions given back; false when absent")
           @Schema(defaultValue = "false")
           Boolean includeReversed) {
