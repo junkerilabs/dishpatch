@@ -4352,6 +4352,7 @@
     },
     "/api/v1/admin/users/invitations" : {
       "post" : {
+        "description" : "A manager invites staff only. Inviting a manager or an owner takes an owner; anyone else gets 403 ROLE_CHANGE_NOT_ALLOWED.",
         "operationId" : "inviteUser",
         "requestBody" : {
           "content" : {
@@ -4478,6 +4479,7 @@
     },
     "/api/v1/admin/users/{userId}/role" : {
       "put" : {
+        "description" : "Only an owner makes someone a manager or an owner; anyone else gets 403 ROLE_CHANGE_NOT_ALLOWED.",
         "operationId" : "changeUserRole",
         "parameters" : [ {
           "in" : "path",
@@ -4546,6 +4548,7 @@
     },
     "/api/v1/admin/users/{userId}/status" : {
       "put" : {
+        "description" : "A manager can disable another manager, but only an owner enables one again; a manager who tries gets 403 ROLE_CHANGE_NOT_ALLOWED.",
         "operationId" : "changeUserStatus",
         "parameters" : [ {
           "in" : "path",

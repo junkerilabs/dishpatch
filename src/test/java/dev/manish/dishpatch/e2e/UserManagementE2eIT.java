@@ -8,8 +8,12 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
-/** An owner invites a manager, who joins and signs in, over real HTTP (KAN-70). */
+/**
+ * An owner invites a manager, who joins and signs in, over real HTTP (KAN-70). The manager can
+ * invite staff but add no other manager (KAN-336).
+ */
 class UserManagementE2eIT extends ApiE2eTest {
 
   private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
@@ -46,6 +50,13 @@ class UserManagementE2eIT extends ApiE2eTest {
         .isNoContent();
     nina.signIn(invited, chosenPassword);
     nina.get("/api/v1/admin/locations").expectStatus().isOk();
+    invite(nina, "MANAGER")
+        .expectStatus()
+        .isForbidden()
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("ROLE_CHANGE_NOT_ALLOWED");
+    invite(nina, "STAFF").expectStatus().isCreated();
 
     owner
         .send(
@@ -59,5 +70,11 @@ class UserManagementE2eIT extends ApiE2eTest {
         .post("/api/v1/auth/login", Map.of("email", invited, "password", chosenPassword))
         .expectStatus()
         .isUnauthorized();
+  }
+
+  private static ResponseSpec invite(ApiSession caller, String role) {
+    return caller.post(
+        "/api/v1/admin/users/invitations",
+        Map.of("email", newEmail(), "name", TestData.fullName(), "role", role));
   }
 }

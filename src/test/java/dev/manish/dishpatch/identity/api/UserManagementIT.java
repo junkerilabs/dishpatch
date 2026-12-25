@@ -78,6 +78,7 @@ class UserManagementIT {
   private static final String USERS = "/api/v1/admin/users";
   private static final String INVITATIONS = "/api/v1/admin/users/invitations";
   private static final String ACCOUNT_PASSWORD = TestData.password();
+  private static final String ACTIVE = "{\"status\": \"ACTIVE\"}";
   private static final Pattern TOKEN_PARAM = Pattern.compile("\\?token=([A-Za-z0-9_-]+)");
 
   @RegisterExtension
@@ -200,8 +201,8 @@ class UserManagementIT {
     assign(manager, mine);
     assign(staff, mine);
 
-    as(manager, put(rolePath(staff.getId())).content("{\"role\": \"MANAGER\"}"))
-        .andExpect(status().isOk());
+    as(manager, put(statusPath(staff.getId())).content(disabled())).andExpect(status().isOk());
+    as(manager, put(statusPath(staff.getId())).content(ACTIVE)).andExpect(status().isOk());
 
     assign(staff, elsewhere);
     as(manager, put(rolePath(staff.getId())).content("{\"role\": \"STAFF\"}"))
@@ -249,6 +250,31 @@ class UserManagementIT {
     login(email, chosenPassword).andExpect(status().isOk());
     as(owner, get(userPath(id))).andExpect(jsonPath("$.emailVerified").value(true));
     assertThat(auditActions(id)).contains("USER_INVITED");
+  }
+
+  @Test
+  void manager_cannotMakeManager_byAnyRoute() throws Exception {
+    final String email = TestData.email();
+    User formerManager = save(TestData.email(), "Fay Former", Role.MANAGER);
+    as(manager, put(statusPath(formerManager.getId())).content(disabled()))
+        .andExpect(status().isOk());
+
+    for (MockHttpServletRequestBuilder attempt :
+        List.of(
+            post(INVITATIONS).content(invite(email, "New", "MANAGER")),
+            put(rolePath(staff.getId())).content("{\"role\": \"MANAGER\"}"),
+            put(statusPath(formerManager.getId())).content(ACTIVE))) {
+      as(manager, attempt)
+          .andExpect(status().isForbidden())
+          .andExpect(matchesContract())
+          .andExpect(jsonPath("$.code").value("ROLE_CHANGE_NOT_ALLOWED"));
+    }
+
+    as(owner, get(USERS).param("role", "MANAGER").param("status", "ACTIVE"))
+        .andExpect(jsonPath("$.content[*].email").value(contains(managerEmail)));
+    as(manager, post(INVITATIONS).content(invite(email, "New", "STAFF")))
+        .andExpect(status().isCreated());
+    as(owner, put(statusPath(formerManager.getId())).content(ACTIVE)).andExpect(status().isOk());
   }
 
   @Test
@@ -377,8 +403,7 @@ class UserManagementIT {
         .andExpect(jsonPath("$.status").value("DISABLED"));
     login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isUnauthorized());
 
-    as(owner, put(statusPath(customer.getId())).content("{\"status\": \"ACTIVE\"}"))
-        .andExpect(status().isOk());
+    as(owner, put(statusPath(customer.getId())).content(ACTIVE)).andExpect(status().isOk());
     login(customerEmail, ACCOUNT_PASSWORD).andExpect(status().isOk());
     assertThat(auditActions(customer.getId().toString()))
         .filteredOn(action -> action.startsWith("USER_"))
