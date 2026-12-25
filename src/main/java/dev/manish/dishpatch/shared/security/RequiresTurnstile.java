@@ -26,7 +26,7 @@ import org.springframework.http.MediaType;
     description =
         "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that"
             + " sets an action must use the one of its form: sign-up, sign-in, password-forgot,"
-            + " guest-order, reservation, catering-inquiry or contact-message",
+            + " guest-order-lookup, reservation, catering-inquiry or contact-message",
     schema = @Schema(type = "string", maxLength = 2048))
 @ApiResponse(
     responseCode = "400",

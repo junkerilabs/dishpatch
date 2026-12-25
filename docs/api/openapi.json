@@ -4822,7 +4822,7 @@
       "post" : {
         "operationId" : "login",
         "parameters" : [ {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {
@@ -5057,7 +5057,7 @@
       "post" : {
         "operationId" : "forgotPassword",
         "parameters" : [ {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {
@@ -5253,7 +5253,7 @@
       "post" : {
         "operationId" : "register",
         "parameters" : [ {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {
@@ -6480,7 +6480,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {
@@ -6909,7 +6909,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {
@@ -9024,7 +9024,7 @@
             "type" : "string"
           }
         }, {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {
@@ -16646,7 +16646,7 @@
       "post" : {
         "operationId" : "lookUpGuestOrder",
         "parameters" : [ {
-          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order, reservation, catering-inquiry or contact-message",
+          "description" : "The Cloudflare Turnstile widget token, when the endpoint asks for one. A widget that sets an action must use the one of its form: sign-up, sign-in, password-forgot, guest-order-lookup, reservation, catering-inquiry or contact-message",
           "in" : "header",
           "name" : "X-Turnstile-Token",
           "schema" : {

@@ -366,7 +366,7 @@ the full rules and the reasoning.
   refused token gets 400 `TURNSTILE_REQUIRED` or `TURNSTILE_FAILED`. A token counts only when the
   widget ran on a host in `CORS_ALLOWED_ORIGINS` or on the restaurant's own domain, and, if the
   widget sets an `action`, when it is this form's (`sign-up`, `sign-in`, `password-forgot`,
-  `guest-order`, `reservation`, `catering-inquiry`, `contact-message`). Cloudflare's test keys
+  `guest-order-lookup`, `reservation`, `catering-inquiry`, `contact-message`). Cloudflare's test keys
   answer for a made-up site, so with them neither is checked. When Cloudflare can't be reached the
   answer is 503, unless `TURNSTILE_FAIL_OPEN` is on. Tests switch the checks off; `TurnstileIT`
   shows how to stub Cloudflare.
