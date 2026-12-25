@@ -181,6 +181,9 @@ customer, take a test payment and print a kitchen ticket. Run the commands in th
    4. Save the id as the `staging` environment's `STAGING_PRINTER_CPU_ID` secret on GitHub, and the
       password as `STAGING_PRINTER_PASSWORD`.
 
+To try the web apps against staging, with test sign-ins for every role, see
+staging-ui-testing.md.
+
 ## Proxy trust and CORS
 
 The application reads the client's address and the original scheme from `X-Forwarded-For` and

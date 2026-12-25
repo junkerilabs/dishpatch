@@ -20,6 +20,8 @@ readonly WAIT_SECONDS="${WAIT_SECONDS:-120}"
 readonly READY_SECONDS="${READY_SECONDS:-300}"
 readonly DELETE_FLAG=--yes-delete-staging-data
 readonly IMAGE_REPOSITORY=ghcr.io/junkerilabs/dishpatch
+# Cloudflare's documented dummy response, which only its public test keys accept (staging's).
+readonly TURNSTILE_TEST_RESPONSE=XXXX.DUMMY.TOKEN.XXXX
 
 usage() {
   cat <<EOF
@@ -44,6 +46,10 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
   all IMAGE EMAIL [CPUID...] fresh, deploy, migrations, operator, location, smoke, backup,
                              rollback, smoke (needs $DELETE_FLAG)
   report                     Show today's timing record
+  testdata                   After location: open the test location around the clock, add a
+                             small menu, and add a manager, a staff member and a customer who can
+                             sign in; their emails and passwords go to .rehearsal-state. Each part
+                             runs once (docs/operations/staging-ui-testing.md)
 
 Options:
   $DELETE_FLAG   Allow fresh and rollback to delete data; refused unless .env says
@@ -556,6 +562,149 @@ step_payments() {
   start_onboarding "$location_id"
 }
 
+# Test sign-ins and a menu for trying the web apps against staging (docs/operations/staging-ui-testing.md).
+# Each part runs once: a later run skips what .rehearsal-state already records.
+step_testdata() {
+  local slug location_id owner_email owner_password owner_token stamp category role
+  [ "$(env_value DEPLOY_ENVIRONMENT)" = staging ] \
+    || die "Refusing: testdata adds test accounts, and .env does not say DEPLOY_ENVIRONMENT=staging" 2
+  case ",$(env_value COMPOSE_PROFILES)," in
+    *,mailpit,*) ;;
+    *) die "testdata reads its emails from Mailpit, and COMPOSE_PROFILES in .env has no mailpit" 2 ;;
+  esac
+  slug="$(state_get TENANT_SLUG)"
+  location_id="$(state_get LOCATION_ID)"
+  owner_email="$(state_get OWNER_EMAIL)"
+  owner_password="$(state_get OWNER_PASSWORD)"
+  if [ -z "$slug" ] || [ -z "$location_id" ] || [ -z "$owner_email" ] || [ -z "$owner_password" ]; then
+    die "No test restaurant; run the location step first" 2
+  fi
+  open_session
+  TENANT="$slug"
+  stamp="$(date -u +%Y%m%d%H%M%S)"
+
+  part "testdata: owner sign-in"
+  expect 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
+  expect 200 "Owner sign-in" POST /api/v1/auth/login \
+    "{\"email\":$(json_string "$owner_email"),\"password\":$(json_string "$owner_password")}"
+  owner_token="$(field accessToken)"
+  use_token "$owner_token"
+  part_done
+
+  if [ -z "$(state_get OPEN_ALL_WEEK)" ]; then
+    part "testdata: open around the clock"
+    expect 200 "Read the location" GET "/api/v1/admin/locations/$location_id"
+    # The If-Match line rides in the header file with the token, for this one call.
+    printf 'If-Match: %s\n' "$(response_header ETag)" >> "$WORK/auth"
+    expect 200 "Open every day, all day" PUT "/api/v1/admin/locations/$location_id/hours" \
+      "{\"windows\":[$(open_all_week_windows)]}"
+    use_token "$owner_token"
+    state_set OPEN_ALL_WEEK yes
+    part_done
+  fi
+
+  if [ -z "$(state_get MENU_CATEGORY_ID)" ]; then
+    part "testdata: menu"
+    expect 201 "Add a menu category" POST /api/v1/menu/categories \
+      "{\"name\":\"Staging menu\",\"locationId\":\"$location_id\"}"
+    category="$(field id)"
+    [ -n "$category" ] || die "No id in the new category's answer"
+    add_menu_item "$category" "$location_id" "Chicken momo" 9.00
+    add_menu_item "$category" "$location_id" "Vegetable chow mein" 8.50
+    add_menu_item "$category" "$location_id" "Masala tea" 2.50
+    state_set MENU_CATEGORY_ID "$category"
+    part_done "3 items"
+  fi
+
+  for role in MANAGER STAFF; do
+    if [ -z "$(state_get "${role}_EMAIL")" ]; then
+      invite_member "$role" "$stamp" "$location_id"
+      TENANT="$slug"
+      use_token "$owner_token"
+    fi
+  done
+
+  if [ -z "$(state_get CUSTOMER_EMAIL)" ]; then
+    sign_up_customer "$stamp"
+  fi
+
+  echo "Sign-ins for the owner, manager, staff and customer are in $PWD/$STATE_FILE (readable"
+  echo "only by $(id -un)); the restaurant is $slug. The operator signs in as $(state_get OPERATOR_EMAIL)."
+}
+
+# A response header from the last call, without the line ending.
+response_header() {
+  sed -n "s/^$1:[[:space:]]*//Ip" "$WORK/headers" | tail -n 1 | tr -d '\r'
+}
+
+# Opening hours of 00:00 to 00:00 on every day: open around the clock.
+open_all_week_windows() {
+  local day sep=""
+  for day in MONDAY TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY SUNDAY; do
+    printf '%s{"day":"%s","opensAt":"00:00:00","closesAt":"00:00:00"}' "$sep" "$day"
+    sep=","
+  done
+}
+
+add_menu_item() {
+  expect 201 "Add $3" POST /api/v1/menu/items \
+    "{\"categoryId\":\"$1\",\"locationId\":\"$2\",\"name\":$(json_string "$3"),\"price\":\"$4\"}"
+}
+
+# Invites a manager or staff member as the owner, gives them the test location, and sets their
+# password from the invitation email, as the accept-invite page does.
+invite_member() {
+  local role=$1 stamp=$2 location_id=$3 lower email password user_id token
+  lower="$(printf '%s' "$role" | tr '[:upper:]' '[:lower:]')"
+  email="$lower-$stamp@staging-rehearsal.example"
+  part "testdata: $lower"
+  expect 201 "Invite the $lower" POST /api/v1/admin/users/invitations \
+    "{\"email\":\"$email\",\"name\":\"Staging ${role:0:1}${lower:1}\",\"role\":\"$role\"}"
+  user_id="$(field id)"
+  [ -n "$user_id" ] || die "No id in the $lower's invitation answer"
+  expect 204 "Give the $lower the location" PUT "/api/v1/locations/$location_id/staff/$user_id"
+  token="$(invitation_token "$email")"
+  [ -n "$token" ] || die "No token in the $lower's invitation email"
+  password="$(openssl rand -base64 24)"
+  use_token ""
+  : > "$WORK/jar"
+  expect 204 "CSRF cookie" GET /api/v1/auth/csrf
+  expect 204 "The $lower sets a password from the invitation" POST /api/v1/auth/password/reset \
+    "{\"token\":\"$token\",\"password\":\"$password\"}"
+  expect 200 "The $lower signs in" POST /api/v1/auth/login \
+    "{\"email\":\"$email\",\"password\":\"$password\"}"
+  state_set "${role}_EMAIL" "$email"
+  state_set "${role}_PASSWORD" "$password"
+  # Back to the owner's session for the next part.
+  : > "$WORK/jar"
+  expect 204 "Owner CSRF cookie" GET /api/v1/auth/csrf
+  part_done "$email"
+}
+
+# Signs a customer up with Cloudflare's test response, which only the test keys accept, and
+# confirms the email from Mailpit, as the storefront's pages do.
+sign_up_customer() {
+  local email password token
+  email="customer-$1@staging-rehearsal.example"
+  password="$(openssl rand -base64 24)"
+  part "testdata: customer"
+  use_token ""
+  : > "$WORK/jar"
+  expect 204 "CSRF cookie" GET /api/v1/auth/csrf
+  printf 'X-Turnstile-Token: %s\n' "$TURNSTILE_TEST_RESPONSE" > "$WORK/auth"
+  expect 202 "Customer sign-up" POST /api/v1/auth/register \
+    "{\"email\":\"$email\",\"password\":\"$password\",\"name\":\"Staging Customer\"}"
+  use_token ""
+  token="$(invitation_token "$email")"
+  [ -n "$token" ] || die "No token in the customer's confirmation email"
+  expect 204 "Customer confirms the email" POST /api/v1/auth/email/verify "{\"token\":\"$token\"}"
+  expect 200 "Customer signs in" POST /api/v1/auth/login \
+    "{\"email\":\"$email\",\"password\":\"$password\"}"
+  state_set CUSTOMER_EMAIL "$email"
+  state_set CUSTOMER_PASSWORD "$password"
+  part_done "$email"
+}
+
 step_smoke() {
   open_session
   local failures=0 slug location_id email password
@@ -716,7 +865,7 @@ case "$STEP" in
     require_staging_delete "$STEP"
     timed "$STEP"
     ;;
-  deploy | migrations | operator | location | payments | smoke | backup)
+  deploy | migrations | operator | location | payments | smoke | backup | testdata)
     timed "$STEP" ${ARGS[@]+"${ARGS[@]}"}
     ;;
   report)
