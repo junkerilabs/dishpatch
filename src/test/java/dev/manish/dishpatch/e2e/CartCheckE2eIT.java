@@ -146,6 +146,40 @@ class CartCheckE2eIT extends ApiE2eTest {
         .exists();
   }
 
+  /** Downtown costs 2.50 from 10.00 up; the second zone takes any order, for more (KAN-281). */
+  @Test
+  void whereZonesOverlap_theCartPaysTheCheapestOneItIsBigEnoughFor() {
+    owner
+        .post(
+            "/api/v1/admin/locations/%s/delivery-zones".formatted(location),
+            Map.of(
+                "name", "Small orders",
+                "kind", "AREA",
+                "deliveryFee", "6.00",
+                "minOrderAmount", "0.00",
+                "boundary",
+                    List.of(
+                        Map.of("latitude", 30.26, "longitude", -97.75),
+                        Map.of("latitude", 30.26, "longitude", -97.73),
+                        Map.of("latitude", 30.28, "longitude", -97.73),
+                        Map.of("latitude", 30.28, "longitude", -97.75))))
+        .expectStatus()
+        .isCreated();
+
+    check(delivery(30.27, line(lassi, 1, List.of())))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.deliveryFee.amount")
+        .isEqualTo("6.00");
+    check(delivery(30.27, line(lassi, 3, List.of())))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.deliveryFee.amount")
+        .isEqualTo("2.50");
+  }
+
   @Test
   void brokenCarts_areRefused_eachWithItsOwnCode() {
     refused(delivery(30.40, line(lassi, 3, List.of())), 422, "OUTSIDE_DELIVERY_ZONES");

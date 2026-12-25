@@ -344,4 +344,29 @@ class SchemaConventionsIT {
         .query(String.class)
         .list();
   }
+
+  /** A location's or an order's history is never deleted with it (ADR 0011, KAN-292). */
+  @Test
+  void history_isNeverDeletedWithItsLocationOrOrder() {
+    List<String> cascades =
+        jdbc.sql(
+                """
+                select conrelid::regclass || '.' || conname
+                  from pg_constraint
+                 where contype = 'f'
+                   and confdeltype = 'c'
+                   and confrelid in ('tenants'::regclass, 'locations'::regclass, 'orders'::regclass)
+                   and conrelid in (
+                       'orders'::regclass, 'payments'::regclass, 'refunds'::regclass,
+                       'disputes'::regclass, 'loyalty_orders'::regclass,
+                       'loyalty_ledger_entries'::regclass, 'coupon_redemptions'::regclass,
+                       'integration_events'::regclass, 'location_subscriptions'::regclass,
+                       'location_subscription_events'::regclass, 'reviews'::regclass,
+                       'print_jobs'::regclass)
+                """)
+            .query(String.class)
+            .list();
+
+    assertThat(cascades).isEmpty();
+  }
 }

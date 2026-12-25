@@ -33,11 +33,15 @@ import org.springframework.transaction.annotation.Transactional;
  * match anything here and is ignored at once instead of being retried. Each outcome counts in
  * {@value #UNKNOWN_EVENTS}, and so does a retried event that the task gives up on, which is the
  * alert to watch.
+ *
+ * <p>An event of a handled type whose payload cannot be read is set aside as failed at once, since
+ * no retry can fix it. It counts as {@code unreadable} in the same meter and raises the same alert
+ * (KAN-278).
  */
 @Service
 public class StripeEventProcessor {
 
-  /** Counts events naming a payment or refund not stored here, tagged by what happened. */
+  /** Counts events that could not be applied as they arrived, tagged by what happened. */
   public static final String UNKNOWN_EVENTS = "dishpatch.stripe.events.unknown";
 
   private static final Logger LOG = LoggerFactory.getLogger(StripeEventProcessor.class);
@@ -111,6 +115,7 @@ public class StripeEventProcessor {
       data = stripeEvents.read(event.getEventType(), event.getPayload());
     } catch (IllegalArgumentException unreadable) {
       LOG.error("Stripe event {} cannot be read", event.getId(), unreadable);
+      count("unreadable");
       event.markFailed("The event's payload cannot be read", clock.instant());
       return;
     }

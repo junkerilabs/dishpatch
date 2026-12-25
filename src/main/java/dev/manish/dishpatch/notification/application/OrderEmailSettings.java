@@ -10,10 +10,12 @@ import dev.manish.dishpatch.notification.infrastructure.LocationEmailSettingsRep
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.security.StaffMember;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ public class OrderEmailSettings {
   private final CustomerEmailPreferenceRepository preferences;
   private final LocationProfiles locations;
   private final CustomerContacts customers;
+  private final ApplicationEventPublisher events;
 
   /**
    * Creates the service.
@@ -37,16 +40,19 @@ public class OrderEmailSettings {
    * @param preferences the customers' choices
    * @param locations tells whether a location exists
    * @param customers tells whether a customer's account is still on
+   * @param events publishes the audit events
    */
   OrderEmailSettings(
       LocationEmailSettingsRepository locationSettings,
       CustomerEmailPreferenceRepository preferences,
       LocationProfiles locations,
-      CustomerContacts customers) {
+      CustomerContacts customers,
+      ApplicationEventPublisher events) {
     this.locationSettings = locationSettings;
     this.preferences = preferences;
     this.locations = locations;
     this.customers = customers;
+    this.events = events;
   }
 
   /**
@@ -91,11 +97,19 @@ public class OrderEmailSettings {
     // Two first writes at once both find no row; the unique constraint lets one win, and the other
     // reads again. A clash on an existing row fails the version check, which the shared handler
     // answers the same way.
-    return versioned(
+    LocationEmailSettings saved =
         UniqueConstraints.save(
             () -> locationSettings.saveAndFlush(settings),
             "uq_location_email_settings_tenant_id_location_id",
-            OrderEmailSettings::changedMeanwhile));
+            OrderEmailSettings::changedMeanwhile);
+    events.publishEvent(
+        new AuditEvent(
+            "ORDER_EMAIL_SETTINGS_CHANGED",
+            AuditEvent.Outcome.SUCCESS,
+            staff.userId(),
+            "location",
+            locationId.toString()));
+    return versioned(saved);
   }
 
   /**

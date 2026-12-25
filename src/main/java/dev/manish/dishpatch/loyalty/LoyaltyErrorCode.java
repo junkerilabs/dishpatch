@@ -66,6 +66,13 @@ public enum LoyaltyErrorCode implements ErrorCode {
   /** The program already has as many tiers as it may. */
   LOYALTY_TIER_LIMIT(HttpStatus.UNPROCESSABLE_CONTENT, "The program has the most tiers it may"),
 
+  /** A program with the most rewards that are not archived cannot get another (KAN-280). */
+  LOYALTY_REWARD_LIMIT(HttpStatus.UNPROCESSABLE_CONTENT, "The program has the most rewards it may"),
+
+  /** A program with the most campaigns that are not archived cannot get another (KAN-280). */
+  LOYALTY_CAMPAIGN_LIMIT(
+      HttpStatus.UNPROCESSABLE_CONTENT, "The program has the most campaigns it may"),
+
   /** The tier a change names does not exist, or is archived. */
   LOYALTY_TIER_UNKNOWN(HttpStatus.UNPROCESSABLE_CONTENT, "That tier doesn't exist"),
 

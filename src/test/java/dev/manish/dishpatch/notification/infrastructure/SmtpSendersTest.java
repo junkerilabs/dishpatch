@@ -76,7 +76,22 @@ class SmtpSendersTest {
         "192.168.1.1",
         "169.254.169.254",
         "0.0.0.0",
-        "224.0.0.251"
+        "224.0.0.251",
+        "192.0.0.8",
+        "198.18.0.1",
+        "255.255.255.255",
+        // The same private addresses written as IPv6: mapped, compatible, NAT64 and 6to4.
+        "::1",
+        "::",
+        "::ffff:10.1.2.3",
+        "::ffff:127.0.0.1",
+        "0:0:0:0:0:ffff:a9fe:a9fe",
+        "::10.1.2.3",
+        "64:ff9b::10.1.2.3",
+        "2002:a01:203::1",
+        "fd12:3456:789a::1",
+        "fe80::1",
+        "ff02::1"
       })
   void forAccount_onPrivateNetwork_isRefused(String host) {
     SmtpAccount account = account(host, TlsMode.STARTTLS);

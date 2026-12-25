@@ -310,6 +310,7 @@ the event once, answers 200 straight away, and processes it in a background task
    | Answer | Meaning | What to do |
    |---|---|---|
    | 400 `WEBHOOK_SIGNATURE_INVALID` | Wrong signing secret, a body changed on the way, or a signature older than Stripe's five-minute tolerance | Compare the endpoint's secret with `STRIPE_CONNECT_WEBHOOK_SECRET` or `STRIPE_WEBHOOK_SECRET`; check the reverse proxy passes the body unchanged; check the host's clock is synchronized (NTP) |
+   | 400 `WEBHOOK_SIGNATURE_INVALID` with `Refused a Stripe webhook: its body is over` in the log | A body over 1 MB, which Stripe never sends | Nothing, unless Stripe shows the failed delivery; then raise `StripeWebhooks.MAX_BODY_BYTES` |
    | 413, timeout, connection error | The reverse proxy or the host refused or dropped it | Check the proxy's body limit (8 MB) and that the API domain is reachable |
    | 5xx | The app failed to store it | Incident triage; Stripe retries on its own |
 
@@ -430,7 +431,9 @@ until then.
    One with no `external_id` hasn't reached Stripe: its task is waiting or failing (the log shows
    `Stripe could not refund ...`); see [background task backlog](#background-task-backlog). If the
    location's account is disconnected, see [above](#an-account-can-no-longer-take-payments). One
-   with an `external_id` waits on Stripe.
+   with an `external_id` waits on Stripe. Running a kept refund task again is safe at any age: once
+   Stripe's idempotency key has expired (24 hours), the task first looks for the refund among the
+   payment's refunds at Stripe and sends it only when it is not there (KAN-278).
 2. **Waiting on Stripe.** In the restaurant's Stripe Dashboard, or in Dishpatch's under Connected
    accounts, the refund's page says why. For a low
    balance the restaurant adds funds or waits for incoming payments; Stripe completes it on its own
@@ -534,6 +537,7 @@ user when signed in (`dishpatch.rate-limit` in `application.yml`). Over the limi
 | `RATE_LIMIT_PRINTER_ADD` | 10 an hour | adding a printer, which prints a claim code on it |
 | `RATE_LIMIT_PRINTER_CLAIM_CODE` | 10 an hour | printing a new claim code |
 | `RATE_LIMIT_PRINTER_CLAIM` | 20 an hour | typing in a printer's claim code |
+| `RATE_LIMIT_IMAGE_UPLOAD` | 300 an hour | asking to upload a picture, per person and kind of picture |
 
 - **Real users get 429.** Count them per endpoint from the app's `Request completed` lines
   (`"status":429` with the `route`), and find the client addresses in the reverse proxy's access

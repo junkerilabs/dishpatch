@@ -151,12 +151,14 @@ public class MenuItems {
   public MenuItem update(
       StaffMember staff, UUID itemId, IfMatch precondition, ItemChanges changes) {
     MenuItem item = editable(staff, itemId, precondition);
+    BigDecimal price = item.getPrice();
     item.describe(
         changes.name().orElse(item.getName()),
         changes.description().orElseGet(() -> item.getDescription().orElse("")));
     changes.price().ifPresent(item::reprice);
     changes.tags().ifPresent(item::tag);
     changes.imageUrl().flatMap(item::showImage).ifPresent(uploads::scheduleDelete);
+    access.auditPrice(staff, "menu_item", itemId, item.getName(), price, item.getPrice());
     return save(item);
   }
 
@@ -361,6 +363,7 @@ public class MenuItems {
         overrides
             .findByItemIdAndLocationId(itemId, locationId)
             .orElseGet(() -> new MenuItemLocationOverride(item, locationId));
+    BigDecimal price = override.getPrice().orElse(null);
     if (settings.price() == null) {
       override.clearPrice();
     } else {
@@ -376,6 +379,7 @@ public class MenuItems {
       override.soldOutUntil(settings.soldOutUntil());
     }
     MenuItemLocationOverride saved = overrides.saveAndFlush(override);
+    auditLocationPrice(staff, item, locationId, price, saved.getPrice().orElse(null));
     access.changed(locationId);
     return saved;
   }
@@ -390,15 +394,23 @@ public class MenuItems {
    */
   @Transactional
   public void clearLocationSettings(StaffMember staff, UUID itemId, UUID locationId) {
-    item(itemId);
+    MenuItem item = item(itemId);
     access.requireEditorOf(staff, locationId);
     access.lock(locationId);
     overrides
         .findByItemIdAndLocationId(itemId, locationId)
         .ifPresent(override -> {
           overrides.delete(override);
+          auditLocationPrice(staff, item, locationId, override.getPrice().orElse(null), null);
           access.changed(locationId);
         });
+  }
+
+  /** One location's own price for a shared item; without one it charges the item's price. */
+  private void auditLocationPrice(
+      StaffMember staff, MenuItem item, UUID locationId, BigDecimal before, BigDecimal after) {
+    String label = "%s at location %s".formatted(item.getName(), locationId);
+    access.auditPrice(staff, "menu_item", item.getId(), label, before, after);
   }
 
   private void checkAvailability(Availability availability, Instant soldOutUntil) {

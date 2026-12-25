@@ -197,6 +197,23 @@ class StripeWebhooksTest {
     verifyNoInteractions(inbox, unrouted);
   }
 
+  @Test
+  void refusesBodiesOverTheLimit_evenWhenSigned_likeWrongSignatures() {
+    String atLimit = padded(StripeWebhooks.MAX_BODY_BYTES);
+    String over = padded(StripeWebhooks.MAX_BODY_BYTES + 1);
+
+    assertRefused(() -> webhooks.receiveConnect(bytes(over), signed(over, NOW, CONNECT_SECRET)));
+    verifyNoInteractions(inbox, unrouted);
+
+    webhooks.receiveConnect(bytes(atLimit), signed(atLimit, NOW, CONNECT_SECRET));
+    verify(inbox).store(eq(location), eq("evt_1"), eq("payment_intent.succeeded"), any());
+  }
+
+  /** The event with spaces after it, up to a number of bytes; JSON ignores them. */
+  private static String padded(int length) {
+    return EVENT + " ".repeat(length - bytes(EVENT).length);
+  }
+
   /** A Stripe-Signature header as Stripe builds it, with the SDK's own HMAC helper. */
   static String signed(String payload, Instant at, String secret) {
     try {

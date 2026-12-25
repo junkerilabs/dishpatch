@@ -439,13 +439,16 @@ public class LocationManagement {
   private static Currency currency(String code) {
     try {
       Currency currency = Currency.getInstance(code);
-      if (currency.getDefaultFractionDigits() < 0) {
+      // Prices, fees and every money column keep two decimals, so a currency without cents, such as
+      // JPY, or with three decimals, such as KWD, would be charged wrongly (KAN-279).
+      if (currency.getDefaultFractionDigits() != 2) {
         throw new IllegalArgumentException(code);
       }
       return currency;
     } catch (IllegalArgumentException e) {
       throw new DomainException(
-          LocationErrorCode.INVALID_CURRENCY, "Unknown currency %s".formatted(code));
+          LocationErrorCode.INVALID_CURRENCY,
+          "%s is not a currency with two decimals, such as USD".formatted(code));
     }
   }
 }

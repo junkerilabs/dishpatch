@@ -9,7 +9,9 @@ import java.util.UUID;
  * coupon that takes nothing off is refused instead of spending a use (BR-024).
  *
  * @param couponId the coupon
+ * @param version the coupon's version when it was checked, so a use is only held while the coupon
+ *     is still the one the check accepted (KAN-280)
  * @param code the code as the coupon stores it, for the order's record
  * @param discount the amount taken off the subtotal, always more than zero (BR-024)
  */
-public record CouponQuote(UUID couponId, String code, Money discount) {}
+public record CouponQuote(UUID couponId, long version, String code, Money discount) {}

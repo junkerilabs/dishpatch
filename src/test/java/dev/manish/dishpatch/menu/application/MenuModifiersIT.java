@@ -170,6 +170,34 @@ class MenuModifiersIT {
   }
 
   @Test
+  void choicePriceChange_isAudited() {
+    ModifierGroup group = shared(new Limits(0, null));
+    ModifierChoice hot = group.getChoices().get(1);
+    as(() ->
+        modifiers.changeChoice(
+            owner,
+            group.getId(),
+            hot.getId(),
+            ifMatch(group.getVersion()),
+            new ChoiceChanges(
+                Optional.of("Extra hot"), Optional.of(new BigDecimal("2.75")), Optional.empty())));
+
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    """
+                    select detail from audit_events
+                    where action = 'MENU_PRICE_CHANGED' and target_type = 'modifier_choice'
+                      and target_id = ?
+                    """)
+                .param(hot.getId().toString())
+                .query(String.class)
+                .single())
+        .startsWith("Extra hot. Price: ")
+        .endsWith(" to 2.75");
+  }
+
+  @Test
   void archiveAndRestore_flipTheGroup() {
     ModifierGroup group = shared(new Limits(0, null));
 
