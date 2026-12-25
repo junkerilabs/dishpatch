@@ -50,14 +50,14 @@ final class FailedAuthenticationRateLimitFilter extends OncePerRequestFilter {
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    return !request.getRequestURI().startsWith("/api/");
+    return !RateLimitFilter.API.matches(request);
   }
 
   @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    Bucket bucket = buckets.get(request.getRemoteAddr(), ignored -> newBucket());
+    Bucket bucket = buckets.get(ClientAddress.of(request), ignored -> newBucket());
     if (request.getHeader(HttpHeaders.AUTHORIZATION) == null && bucket.getAvailableTokens() <= 0) {
       long waitNanos = bucket.estimateAbilityToConsume(1).getNanosToWaitForRefill();
       long seconds = Math.max(1, TimeUnit.NANOSECONDS.toSeconds(waitNanos - 1) + 1);

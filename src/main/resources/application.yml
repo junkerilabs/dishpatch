@@ -157,6 +157,9 @@ dishpatch:
       # still works. Checkout and staff lookups never spend or wait on these budgets.
       daily-tenant-budget: ${GOOGLE_MAPS_DAILY_TENANT_BUDGET:1000}
       daily-global-budget: ${GOOGLE_MAPS_DAILY_GLOBAL_BUDGET:10000}
+      # Google lookups a day one client address may cause by any route, checkout included (KAN-167).
+      # It stops only that visitor. Also set a daily quota on the key in the Google Cloud console.
+      daily-client-budget: ${GOOGLE_MAPS_DAILY_CLIENT_BUDGET:100}
     fees:
       # Whether operators may set option 3, where the customer pays the service fee and a credit
       # card surcharge (KAN-228, KAN-238). Off by default; turning it off changes no location.

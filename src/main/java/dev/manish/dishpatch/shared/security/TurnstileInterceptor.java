@@ -57,7 +57,7 @@ final class TurnstileInterceptor implements HandlerInterceptor {
   public boolean preHandle(
       HttpServletRequest request, HttpServletResponse response, Object handler) {
     RequiresTurnstile rule = rule(handler);
-    if (rule != null && needsToken(rule, request.getRemoteAddr())) {
+    if (rule != null && needsToken(rule, ClientAddress.of(request))) {
       verify(request.getHeader(RequiresTurnstile.HEADER), request.getRemoteAddr());
     }
     return true;
@@ -70,7 +70,7 @@ final class TurnstileInterceptor implements HandlerInterceptor {
     if (rule != null
         && rule.value() == RequiresTurnstile.When.AFTER_FAILED_SIGN_INS
         && response.getStatus() == HttpStatus.UNAUTHORIZED.value()) {
-      failedSignIns.asMap().merge(request.getRemoteAddr(), 1, Integer::sum);
+      failedSignIns.asMap().merge(ClientAddress.of(request), 1, Integer::sum);
     }
   }
 
@@ -90,7 +90,7 @@ final class TurnstileInterceptor implements HandlerInterceptor {
    * Whether this request must carry a token.
    *
    * @param rule the handler's rule
-   * @param address the client address
+   * @param address the client, as {@link ClientAddress} counts them
    * @return true for an always-checked handler, or once the address has too many refused sign-ins
    */
   private boolean needsToken(RequiresTurnstile rule, String address) {
