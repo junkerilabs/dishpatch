@@ -96,6 +96,14 @@ fail_unless "rollback-in-production runs no docker" no_docker
 run_case all-without-flag 2 "$STAGING" all sha256:0 ops@example.com
 fail_unless "all-without-flag runs no docker" no_docker
 
+# Steps that delete nothing still refuse anywhere but staging.
+for step in deploy migrations operator location payments smoke backup; do
+  run_case "$step-in-production" 2 'DEPLOY_ENVIRONMENT=production' "$step"
+  fail_unless "$step-in-production runs no docker" no_docker
+done
+run_case smoke-without-environment 2 'COMPOSE_PROFILES=local-db' smoke
+fail_unless "smoke-without-environment runs no docker" no_docker
+
 NO_COMPOSE=1 run_case no-deploy-directory 2 "$STAGING" smoke
 fail_unless "no-deploy-directory runs no docker" no_docker
 # A VAR=value prefix on a function call stays set afterwards in bash.

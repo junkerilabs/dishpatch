@@ -19,6 +19,12 @@ env_value() {
 state_value() {
   sed -n "s/^$1=//p" "$state_file" | tail -n 1
 }
+# The staging check and scan sign in and write test data, so they run only against staging, even
+# if this host's .env were ever a production one (KAN-291).
+if [ "$(env_value DEPLOY_ENVIRONMENT)" != staging ]; then
+  echo "::error::$env_file does not say DEPLOY_ENVIRONMENT=staging; refusing to check or scan it"
+  exit 1
+fi
 app_port="$(env_value APP_PORT || true)"
 export STAGING_URL="http://127.0.0.1:${app_port:-8080}"
 mail_port="$(env_value MAIL_UI_PORT || true)"

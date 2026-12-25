@@ -54,12 +54,19 @@ jobs:
 
       # Flyway refuses a migration numbered below one a database has already applied, so a new
       # migration must be numbered above every migration on the branch it merges into, and no two
-      # migrations may share a number. Fails fast, before the build.
+      # migrations may share a number. A migration already on that branch may have been applied, so
+      # editing or removing it fails too, unless the pull request has the migration-edit label
+      # (re-run the job after adding it). Only pull requests check edits: the merged commit was
+      # checked as a pull request first. Fails fast, before the build.
       - name: Check migrations are numbered above the base branch's latest
         env:
           BASE_SHA: >-
             ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha
             || github.event.before }}
+          MIGRATION_EDITS: >-
+            ${{ (github.event_name != 'pull_request'
+            || contains(github.event.pull_request.labels.*.name, 'migration-edit'))
+            && 'allow' || 'refuse' }}
         run: |
           scripts/check-migration-order-test.sh
           scripts/check-migration-order.sh "$BASE_SHA"

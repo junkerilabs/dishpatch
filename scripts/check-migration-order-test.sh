@@ -11,9 +11,10 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 
 # Makes a repository whose first commit holds V1 and V400, then runs the case's changes as a second
-# commit and checks the script's exit code against the expected one.
+# commit and checks the script's exit code against the expected one. A fifth argument sets
+# MIGRATION_EDITS.
 run_case() {
-  local name=$1 expected=$2 change=$3 base=${4:-}
+  local name=$1 expected=$2 change=$3 base=${4:-} edits=${5:-refuse}
   local repo="$work/$name"
   mkdir -p "$repo/$DIR"
   git -C "$repo" init -q
@@ -27,7 +28,7 @@ run_case() {
   git -C "$repo" add -A
   git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -qm change --allow-empty
   local actual=0
-  (cd "$repo" && "$CHECK" "${base:-$base_sha}" >/dev/null 2>&1) || actual=$?
+  (cd "$repo" && MIGRATION_EDITS="$edits" "$CHECK" "${base:-$base_sha}" >/dev/null 2>&1) || actual=$?
   if [ "$actual" -eq "$expected" ]; then
     echo "ok   $name"
   else
@@ -46,5 +47,8 @@ run_case dotted-version-above-latest 0 "echo 'select 1;' > $DIR/V400_1__point.sq
 run_case renamed-to-lower 1 "git mv $DIR/V400__latest.sql $DIR/V5__renamed.sql"
 run_case missing-base 1 'true' 1111111111111111111111111111111111111111
 run_case no-base 0 'true' 0000000000000000000000000000000000000000
+run_case edited-applied 1 "echo '-- changed' >> $DIR/V400__latest.sql"
+run_case removed-applied 1 "git rm -q $DIR/V1__first.sql"
+run_case edited-applied-allowed 0 "echo '-- changed' >> $DIR/V400__latest.sql" '' allow
 
 [ "$failures" -eq 0 ]
