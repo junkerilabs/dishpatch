@@ -42,7 +42,10 @@ for added in $(git diff --no-renames --name-only --diff-filter=A "$BASE_SHA" HEA
 done
 # Edits are read from where the branch left the base, so migrations the base gained since then are
 # not mistaken for ones this branch removed.
-since=$(git merge-base "$BASE_SHA" HEAD)
+if ! since=$(git merge-base "$BASE_SHA" HEAD); then
+  echo "::error::Base commit $BASE_SHA shares no history with HEAD; cannot check migration edits."
+  exit 1
+fi
 for changed in $(git diff --no-renames --name-only --diff-filter=MDT "$since" HEAD -- "$DIR"); do
   if [ "${MIGRATION_EDITS:-refuse}" = allow ]; then
     echo "::notice file=$changed::$changed was on the base branch and is edited or removed; allowed by the migration-edit label."

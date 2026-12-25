@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      # Reads the pull request's labels for the migration-edit check.
+      pull-requests: read
     steps:
       # Every action is pinned to a full commit SHA, with the release it came from in a comment.
       # Dependabot updates the SHA and the comment together.
@@ -56,19 +58,26 @@ jobs:
       # migration must be numbered above every migration on the branch it merges into, and no two
       # migrations may share a number. A migration already on that branch may have been applied, so
       # editing or removing it fails too, unless the pull request has the migration-edit label
-      # (re-run the job after adding it). Only pull requests check edits: the merged commit was
-      # checked as a pull request first. Fails fast, before the build.
+      # (re-run the job after adding it). The labels are read when the step runs, because a re-run
+      # reuses the event as it was when the run started. Only pull requests check edits: the merged
+      # commit was checked as a pull request first. Fails fast, before the build.
       - name: Check migrations are numbered above the base branch's latest
         env:
           BASE_SHA: >-
             ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha
             || github.event.before }}
-          MIGRATION_EDITS: >-
-            ${{ (github.event_name != 'pull_request'
-            || contains(github.event.pull_request.labels.*.name, 'migration-edit'))
-            && 'allow' || 'refuse' }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           scripts/check-migration-order-test.sh
+          MIGRATION_EDITS=refuse
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            MIGRATION_EDITS=allow
+          elif gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' \
+              | grep -qx migration-edit; then
+            MIGRATION_EDITS=allow
+          fi
+          export MIGRATION_EDITS
           scripts/check-migration-order.sh "$BASE_SHA"
 
       # The launch rehearsal script deletes staging data, so its guards are tested on every build

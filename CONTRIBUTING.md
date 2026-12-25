@@ -404,10 +404,12 @@ records the reasoning, and `SchemaConventionsIT` checks the rules a query can ch
     which checks the rows without blocking writes.
   - Make a column `NOT NULL` by first adding `CHECK (column IS NOT NULL) NOT VALID`, validating it,
     then `SET NOT NULL`, which uses the validated check instead of scanning the table.
-  - Build an index on a large table with `CREATE INDEX CONCURRENTLY` in a migration of its own,
-    since it can't run inside a transaction with other statements. No migration uses it yet, and
-    Flyway's PostgreSQL lock can make it wait forever (`spring.flyway.postgresql.transactional-lock`),
-    so try the first one against a copy of the database before it merges.
+  - Build an index on a large table with `CREATE INDEX CONCURRENTLY` in a migration of its own
+    that starts with `-- flyway:executeInTransaction=false`. PostgreSQL refuses it inside any
+    transaction, and Flyway wraps each SQL migration in one unless told not to. No migration uses
+    it yet, and Flyway's PostgreSQL lock can make it wait forever
+    (`spring.flyway.postgresql.transactional-lock`), so try the first one against a copy of the
+    database before it merges.
   - Never change a column's type in place on a large table; add a new column and use expand and
     contract.
 - Tables are plural `snake_case` (`orders`, `order_items`), columns `snake_case`.
