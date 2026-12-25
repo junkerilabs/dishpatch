@@ -76,15 +76,22 @@ need_deploy_dir() {
   fi
 }
 
+# Every step that changes or signs in to the deployment runs only where .env says this is
+# staging, so the script can't create restaurants or accounts in production (KAN-291).
+require_staging() {
+  local environment
+  environment="$(env_value DEPLOY_ENVIRONMENT)"
+  [ "$environment" = staging ] \
+    || die "Refusing: .env says DEPLOY_ENVIRONMENT=${environment:-<unset>}, not staging" 2
+}
+
 # Deleting data happens only with the flag, and only where .env says twice that this is staging:
 # DEPLOY_ENVIRONMENT=staging names the Compose project, and only staging sends mail to Mailpit.
 require_staging_delete() {
   [ "$YES_DELETE" = 1 ] || die "$1 deletes staging data; run it again with $DELETE_FLAG" 2
-  local environment profiles
-  environment="$(env_value DEPLOY_ENVIRONMENT)"
+  require_staging
+  local profiles
   profiles="$(env_value COMPOSE_PROFILES)"
-  [ "$environment" = staging ] \
-    || die "Refusing: .env says DEPLOY_ENVIRONMENT=${environment:-<unset>}, not staging" 2
   case ",$profiles," in
     *,mailpit,*) ;;
     *) die "Refusing: COMPOSE_PROFILES in .env has no mailpit, so this does not look like staging" 2 ;;
@@ -717,6 +724,7 @@ case "$STEP" in
     timed "$STEP"
     ;;
   deploy | migrations | operator | location | payments | smoke | backup)
+    require_staging
     timed "$STEP" ${ARGS[@]+"${ARGS[@]}"}
     ;;
   report)
