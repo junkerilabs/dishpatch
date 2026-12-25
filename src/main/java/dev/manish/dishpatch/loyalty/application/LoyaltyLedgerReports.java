@@ -9,10 +9,12 @@ import dev.manish.dishpatch.loyalty.infrastructure.LedgerReports.LedgerSearch;
 import dev.manish.dishpatch.loyalty.infrastructure.LedgerReports.RedemptionSearch;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberDirectory;
 import dev.manish.dishpatch.loyalty.infrastructure.MemberDirectory.MemberIdentity;
+import dev.manish.dishpatch.loyalty.infrastructure.MemberText;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -241,7 +243,7 @@ public class LoyaltyLedgerReports {
         days.to(),
         filter.campaignId(),
         filter.rewardId(),
-        pattern(filter.search()));
+        memberText(filter.search()));
   }
 
   /** The search for a redemption filter, for every member until one is named. */
@@ -253,13 +255,16 @@ public class LoyaltyLedgerReports {
         days.to(),
         filter.kind(),
         filter.rewardId(),
-        pattern(filter.search()),
+        memberText(filter.search()),
         filter.includeReversed());
   }
 
-  /** A name or email search as a {@code LIKE} pattern, or {@code null} for no search. */
-  static String pattern(String search) {
-    return search == null || search.isBlank() ? null : CatalogReferences.containing(search);
+  /** Who a search for part of a name or a whole email looks for, or {@code null} for no search. */
+  static MemberText memberText(String search) {
+    return search == null || search.isBlank()
+        ? null
+        : new MemberText(
+            CatalogReferences.containing(search), search.strip().toLowerCase(Locale.ROOT));
   }
 
   /**
@@ -272,7 +277,7 @@ public class LoyaltyLedgerReports {
    * @param timeZone the IANA time zone the days are counted in
    * @param campaignId only rows naming this campaign, or {@code null}
    * @param rewardId only rows naming this reward, or {@code null}
-   * @param search part of the member's name or email, or {@code null}
+   * @param search part of the member's name, or their whole email, or {@code null}
    */
   public record LedgerFilter(
       UUID userId,
@@ -316,7 +321,7 @@ public class LoyaltyLedgerReports {
    * @param timeZone the IANA time zone the days are counted in
    * @param kind only rewards or only pay with points, or {@code null} for both
    * @param rewardId only redemptions of this reward, or {@code null}
-   * @param search part of the member's name or email, or {@code null}
+   * @param search part of the member's name, or their whole email, or {@code null}
    * @param includeReversed whether to include redemptions given back
    */
   public record RedemptionFilter(

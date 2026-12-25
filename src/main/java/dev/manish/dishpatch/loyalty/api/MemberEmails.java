@@ -15,6 +15,9 @@ import org.springframework.security.core.authority.AuthorityUtils;
  */
 final class MemberEmails {
 
+  /** What a member search looks at; part of an email would reveal what the mask hides (KAN-276). */
+  static final String SEARCH = "Part of the member's name, or their whole email";
+
   private static final String OWNER_AUTHORITY = "ROLE_OWNER";
 
   private MemberEmails() {}

@@ -413,7 +413,7 @@
             "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
           }
         }, {
-          "description" : "Part of a name, email or phone",
+          "description" : "Part of a name, email or phone. For a manager, who sees emails and phone numbers masked, only a whole email or a phone number of at least 10 digits matches.",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -526,7 +526,7 @@
             "enum" : [ "ALL", "NEW_THIS_MONTH", "REGULARS", "NOT_SEEN_LATELY", "MEMBERS" ]
           }
         }, {
-          "description" : "Part of a name, email or phone",
+          "description" : "Part of a name, email or phone. For a manager, who sees emails and phone numbers masked, only a whole email or a phone number of at least 10 digits matches.",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -10915,7 +10915,7 @@
       "get" : {
         "operationId" : "listLoyaltyMembers",
         "parameters" : [ {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -11033,7 +11033,7 @@
       "get" : {
         "operationId" : "exportLoyaltyMembers",
         "parameters" : [ {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -11929,7 +11929,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -12076,7 +12076,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -13314,7 +13314,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
@@ -13465,7 +13465,7 @@
             "format" : "uuid"
           }
         }, {
-          "description" : "Part of the member's name or email",
+          "description" : "Part of the member's name, or their whole email",
           "in" : "query",
           "name" : "search",
           "required" : false,
