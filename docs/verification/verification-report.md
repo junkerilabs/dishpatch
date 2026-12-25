@@ -5,13 +5,13 @@ rehearsal, performance budgets met, the security review closed and the quality g
 This page holds the results. It is filled in as each result arrives and finished on the release
 candidate, the commit that is deployed to production.
 
-**Release candidate: not chosen yet.** The evidence below is from `main` at `013ac044` (Dec 24,
-2026), the newest commit with every launch card merged. The release candidate is chosen once the
+**Release candidate: not chosen yet.** The evidence below is from `main` at `87d59976` (Dec 25, 2026),
+the newest commit whose CI, deploy and staging scan had all finished when this page was updated. The release candidate is chosen once the
 rows marked **Open** are done, and every row is then filled in again for that commit.
 
 | Criterion | Result | Status |
 |---|---|---|
-| Unit, integration, contract, security and golden scenario suites pass in CI | All green on `013ac044` (below) | Met on `013ac044`; repeat on the release candidate |
+| Unit, integration, contract, security and golden scenario suites pass in CI | All green on `87d59976` (below) | Met on `87d59976`; repeat on the release candidate |
 | Reconciliation of the last rehearsal shows no unexplained differences | No rehearsal yet (KAN-170) | **Open** |
 | Performance budgets met | Met on the owner's Mac at production size; not yet on a production-size Linux host (KAN-194) | **Open** |
 | Security review closed | Manual review done on Dec 25 and its three High findings fixed; the owner's sign-off on the accepted risks is still to do (KAN-167) | **Open** until signed off |
@@ -23,20 +23,20 @@ instead of 400. It is waiting for review and has to be on the release candidate.
 
 ## 1. Test suites
 
-On `main` at `013ac044`
-([CI](https://github.com/junkerilabs/dishpatch/actions/runs/51673474796),
-[integration](https://github.com/junkerilabs/dishpatch/actions/runs/51673474813),
-[deploy and staging scan](https://github.com/junkerilabs/dishpatch/actions/runs/51677551703)):
+On `main` at `87d59976`
+([CI](https://github.com/junkerilabs/dishpatch/actions/runs/51777218003),
+[integration](https://github.com/junkerilabs/dishpatch/actions/runs/51777218073),
+[deploy and staging scan](https://github.com/junkerilabs/dishpatch/actions/runs/51780708711)):
 
 | Suite | Where it runs | Result |
 |---|---|---|
-| Unit and integration tests (JUnit, Testcontainers PostgreSQL), API end-to-end tests (`*E2eIT`) and the authorization matrix (`AuthorizationMatrixIT`) | `Build, test and analyze` | 13,532 run, 13,523 passed, 9 skipped, 0 failed |
-| Integration tests against the managed PostgreSQL used in CI | `Aiven integration tests` | Passed |
+| Unit and integration tests (JUnit, Testcontainers PostgreSQL), API end-to-end tests (`*E2eIT`) and the authorization matrix (`AuthorizationMatrixIT`) | `Build, test and analyze` | 14,000 run, 13,991 passed, 9 skipped, 0 failed |
+| Integration tests against the managed PostgreSQL used in CI | `Aiven integration tests` | Passed on the pull request of every change in it (#304 the last). The run on this commit itself was cancelled when the next merge started its own |
 | Golden business scenarios ([golden scenarios](golden-scenarios.md)), including the rows that deliberately differ from legacy | `Corrected scenarios` | 19 corrected-expectation tests, 19 passed; the other scenario tests run in the suite above |
-| API contract: no breaking change against `main` unless labelled | `Breaking changes` (oasdiff) on every pull request | Passed on every pull request merged on Dec 24 |
+| API contract: no breaking change against `main` unless labelled | `Breaking changes` (oasdiff) on every pull request | Passed on every pull request merged to this commit |
 | Secrets in the full history | `Scan history for secrets` (Gitleaks) | Passed |
 | Container image | `Build and scan container image` (Trivy) | Passed |
-| OWASP ZAP API scan of staging, signed in as an owner and an operator | `Scan staging for security problems` | Passed (no high-risk alert) |
+| OWASP ZAP API scan of staging, signed in as an owner and an operator | `Scan staging for security problems` | Passed (no high-risk alert) at 12:00 UTC on Dec 25. The scan at 09:58 UTC failed: a bad sort value on paged lists answered with a server error, which KAN-335 fixes. The scan at 10:28 UTC passed |
 
 **On the release candidate:** link its CI, integration and deploy runs here and copy the counts.
 
@@ -80,7 +80,7 @@ The [go-live security checklist](../security/go-live-checklist.md) (KAN-167) is 
 
 ## 5. Quality gates
 
-| Gate | Result on `013ac044` | Status |
+| Gate | Result on `87d59976` | Status |
 |---|---|---|
 | SonarCloud quality gate | Passed (a required check on `main`) | Met |
 | DeepSource | The secrets analyzer passed. Its Java analyzer, configured in `.deepsource.toml`, reported nothing on `main` or on any pull request checked from Dec 24, and DeepSource is not a required check ([branch protection](../operations/branch-protection.md)) | **Open** |
