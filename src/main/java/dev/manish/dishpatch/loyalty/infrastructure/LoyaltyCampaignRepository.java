@@ -92,6 +92,13 @@ public interface LoyaltyCampaignRepository extends Repository<LoyaltyCampaign, U
   boolean existsByMinTierIdAndArchivedAtIsNull(UUID minTierId);
 
   /**
+   * How many campaigns are not archived, paused and ended ones included.
+   *
+   * @return the count
+   */
+  long countByArchivedAtIsNull();
+
+  /**
    * Some campaigns by id, archived ones included, to name them in a member's history.
    *
    * @param ids the campaigns, from one page of history

@@ -165,10 +165,7 @@ public class LocationOrderingService implements LocationOrdering {
     return new DeliveryCheck(
         quote.deliverable(),
         quote.reason() == null ? null : DeliveryRefusal.valueOf(quote.reason().name()),
-        quote.zoneId(),
-        quote.zoneName(),
-        quote.deliveryFee(),
-        quote.minOrderAmount());
+        quote.zones());
   }
 
   @Override

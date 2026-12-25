@@ -161,7 +161,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, environment: production}
             exp_annotations:
-              summary: "A Stripe event could not be matched and its retries ran out in production"
+              summary: "A Stripe event could not be read or matched, and nothing will retry it, in production"
               runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
       - eval_time: 24m
         alertname: DishpatchPrintJobsFailing
@@ -178,6 +178,20 @@ tests:
               summary: "The application is not subscribed to the printer broker in production"
               runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#printer-or-broker-outage
       - {eval_time: 40m, alertname: DishpatchPaymentFlagged, exp_alerts: []}
+
+  # A Stripe event that could not be read is never retried, so it alerts like one given up on.
+  - interval: 1m
+    input_series:
+      - series: 'dishpatch_stripe_events_unknown_total{job="dishpatch", environment="staging", outcome="unreadable"}'
+        values: '_x20 1x20'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: DishpatchStripeEventDeadLetter
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: staging}
+            exp_annotations:
+              summary: "A Stripe event could not be read or matched, and nothing will retry it, in staging"
+              runbook_url: https://github.com/junkerilabs/dishpatch/blob/main/docs/operations/runbooks.md#stripe-connect
 
   # Print jobs failing on a counter that already existed.
   - interval: 1m

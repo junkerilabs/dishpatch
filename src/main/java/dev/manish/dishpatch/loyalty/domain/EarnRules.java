@@ -24,7 +24,8 @@ import java.util.stream.Stream;
  *
  * <p>Rounding: every step rounds down to a whole point, so a member never gets a fraction of a
  * point and the rows always add up to the total. The paid amount is the subtotal after the coupon
- * less the loyalty discount, never below zero; tax, tip and fees never earn points.
+ * less the loyalty discount, never below zero; tax, tip and fees never earn points. An order a
+ * coupon or reward paid for in full earns nothing, campaign bonuses included (KAN-280).
  */
 public final class EarnRules {
 
@@ -45,6 +46,9 @@ public final class EarnRules {
    */
   public static EarnBreakdown calculate(Input input) {
     EarnBreakdown breakdown = EarnBreakdown.NONE;
+    if (input.order().paidAmount().amount().signum() == 0) {
+      return breakdown;
+    }
     for (EarnRule rule : RULES) {
       breakdown = breakdown.plus(rule.award(input, breakdown));
     }

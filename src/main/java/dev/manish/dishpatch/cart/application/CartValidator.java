@@ -23,6 +23,7 @@ import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Currency;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -80,14 +81,16 @@ class CartValidator implements CartChecks {
     } else {
       kitchenAt = checkTime(locationId, cart.fulfillment(), cart.requestedTime());
     }
-    Terms terms = terms(cart);
+    List<Terms> offered = terms(cart);
     if (catering != null) {
       // Catering has its own smallest order in place of the pickup or delivery one.
-      terms = new Terms(catering.minOrderAmount(), terms.deliveryFee(), terms.zoneId());
+      Terms cheapest = offered.getFirst();
+      offered =
+          List.of(new Terms(catering.minOrderAmount(), cheapest.deliveryFee(), cheapest.zoneId()));
     }
     Map<UUID, Item> items =
         cart.catering() ? menu.cateringItems(locationId) : menu.items(locationId);
-    Currency currency = terms.minimum().currency();
+    Currency currency = offered.getFirst().minimum().currency();
     List<CheckedCart.Line> lines = new ArrayList<>();
     Money subtotal = Money.zero(currency);
     for (Cart.Line line : cart.lines()) {
@@ -98,6 +101,7 @@ class CartValidator implements CartChecks {
     if (catering != null) {
       requireCateringLimits(cart, items, subtotal, catering.maxOrderAmount());
     }
+    Terms terms = best(offered, subtotal);
     if (terms.minimum().isGreaterThan(subtotal)) {
       DomainException below =
           new DomainException(
@@ -232,7 +236,7 @@ class CartValidator implements CartChecks {
   }
 
   /** The fulfillment's terms at the location, or the refusal when it is not offered there. */
-  private Terms terms(Cart cart) {
+  private List<Terms> terms(Cart cart) {
     UUID locationId = cart.locationId();
     if (cart.fulfillment() == Fulfillment.PICKUP) {
       PickupCheck pickup = locations.checkPickup(locationId);
@@ -241,7 +245,7 @@ class CartValidator implements CartChecks {
             CartErrorCode.PICKUP_NOT_OFFERED, "The location takes no pickup orders");
       }
       Money minimum = pickup.minOrderAmount();
-      return new Terms(minimum, Money.zero(minimum.currency()), null);
+      return List.of(new Terms(minimum, Money.zero(minimum.currency()), null));
     }
     Cart.Delivery place = cart.delivery();
     if (place == null || (!place.hasPoint() && place.address() == null)) {
@@ -259,7 +263,23 @@ class CartValidator implements CartChecks {
       throw new DomainException(
           CartErrorCode.OUTSIDE_DELIVERY_ZONES, "The location does not deliver to that place");
     }
-    return new Terms(delivery.minOrderAmount(), delivery.deliveryFee(), delivery.zoneId());
+    return delivery.zones().stream()
+        .map(zone -> new Terms(zone.minOrderAmount(), zone.deliveryFee(), zone.zoneId()))
+        .toList();
+  }
+
+  /**
+   * The terms an order of this size gets where delivery zones overlap: the cheapest zone whose
+   * minimum it reaches, or, when it reaches none, the zone it is closest to (KAN-281).
+   */
+  private static Terms best(List<Terms> cheapestFirst, Money subtotal) {
+    return cheapestFirst.stream()
+        .filter(terms -> !terms.minimum().isGreaterThan(subtotal))
+        .findFirst()
+        .orElseGet(() ->
+            cheapestFirst.stream()
+                .min(Comparator.comparing(terms -> terms.minimum().amount()))
+                .orElseThrow());
   }
 
   /** Checks one line against the item it names and returns it with names and prices. */

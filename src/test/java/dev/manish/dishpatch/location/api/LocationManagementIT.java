@@ -30,6 +30,8 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -101,10 +103,16 @@ class LocationManagementIT {
         .andExpect(jsonPath("$.code").value("INVALID_TIME_ZONE"));
   }
 
-  @Test
-  void create_unknownCurrency_isBadRequest() throws Exception {
-    as("OWNER", post(ADMIN).content(newLocation("main").replace("\"USD\"", "\"XXX\"")))
+  /** Unknown, without cents and with three decimals: money here keeps two (KAN-279). */
+  @ParameterizedTest
+  @ValueSource(strings = {"XXX", "JPY", "KWD"})
+  void create_currencyWithoutTwoDecimals_isBadRequest(String currency) throws Exception {
+    as(
+            "OWNER",
+            post(ADMIN)
+                .content(newLocation("main").replace("\"USD\"", "\"%s\"".formatted(currency))))
         .andExpect(status().isBadRequest())
+        .andExpect(matchesContract())
         .andExpect(jsonPath("$.code").value("INVALID_CURRENCY"));
   }
 
