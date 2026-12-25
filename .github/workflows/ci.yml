@@ -73,7 +73,7 @@ jobs:
           MIGRATION_EDITS=refuse
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             MIGRATION_EDITS=allow
-          elif gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' \
+          elif gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.labels[].name' \
               | grep -qx migration-edit; then
             MIGRATION_EDITS=allow
           fi
