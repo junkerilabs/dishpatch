@@ -31,11 +31,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The guard rails, in one place: every use case reads the caller's own account from the
  * database, never from the access token, and needs it active with a manager or owner role, so a
- * demotion or a disable counts at once. Nobody acts on their own account here. Nobody gives a role
- * above their own or acts on a user who ranks above them. The restaurant always keeps one active
- * owner, checked under a lock on the owners' rows so two owners cannot demote each other at the
- * same moment. A role change or a disable ends the user's sessions (through {@link User}) and is
- * written to the audit log.
+ * demotion or a disable counts at once. Nobody acts on their own account here. Only an owner makes
+ * someone a manager or an owner, whether by inviting them, changing their role or enabling their
+ * account again (KAN-336). Nobody acts on a user who ranks above them. The restaurant always keeps
+ * one active owner, checked under a lock on the owners' rows so two owners cannot demote each other
+ * at the same moment. A role change or a disable ends the user's sessions (through {@link User})
+ * and is written to the audit log.
  *
  * <p>A manager sees owners, and the staff and managers who work at one of their own locations or
  * have none yet. They change a person only when that person works nowhere else, since a role and a
@@ -153,16 +154,16 @@ public class StaffManagement {
    * @param callerId the signed-in owner or manager
    * @param email the person's email
    * @param name the person's name
-   * @param role staff, manager or owner, no higher than the caller's
+   * @param role staff; from an owner, manager or owner too
    * @return the new user
    * @throws DomainException with {@code USER_ALREADY_EXISTS} when the email has an account with a
    *     confirmed address or staff access (an unconfirmed customer account is taken over, see
-   *     {@link User#claimForInvitation}), or {@code ROLE_CHANGE_NOT_ALLOWED} when the role is above
-   *     the caller's
+   *     {@link User#claimForInvitation}), or {@code ROLE_CHANGE_NOT_ALLOWED} when the role is not
+   *     the caller's to give
    */
   @Transactional
   public User invite(UUID callerId, String email, String name, Role role) {
-    requireStaffRoleWithin(role, callerRole(callerId));
+    requireMayGive(callerRole(callerId), role);
     return createInvitation(email, name, role, false);
   }
 
@@ -179,7 +180,7 @@ public class StaffManagement {
    */
   @Transactional
   public User inviteForPlatform(String email, String name, Role role) {
-    requireStaffRoleWithin(role, Role.OWNER);
+    requireMayGive(Role.OWNER, role);
     return createInvitation(email, name, role, true);
   }
 
@@ -268,7 +269,7 @@ public class StaffManagement {
    *
    * @param callerId the signed-in owner or manager
    * @param id the user
-   * @param role staff, manager or owner, no higher than the caller's
+   * @param role staff; from an owner, manager or owner too
    * @return the user after the change
    * @throws DomainException with {@code ROLE_CHANGE_NOT_ALLOWED}, {@code LAST_OWNER}, or {@code
    *     EMAIL_NOT_VERIFIED} when the user never confirmed their email
@@ -295,7 +296,7 @@ public class StaffManagement {
   }
 
   private User applyRole(Role authority, UUID id, Role role) {
-    requireStaffRoleWithin(role, authority);
+    requireMayGive(authority, role);
     User user = load(id);
     requireWithin(user, authority);
     if (!user.mayHoldStaffRole()) {
@@ -311,7 +312,8 @@ public class StaffManagement {
   }
 
   /**
-   * Disables or enables a user's account.
+   * Disables or enables a user's account. Enabling gives the person their role back, so it needs a
+   * caller who may give that role.
    *
    * @param callerId the signed-in owner or manager
    * @param id the user
@@ -332,6 +334,7 @@ public class StaffManagement {
       }
       user.disable();
     } else {
+      user.getStaffRole().ifPresent(role -> requireMayGive(callerRole, role));
       user.enable();
     }
     return users.saveAndFlush(user);
@@ -384,8 +387,9 @@ public class StaffManagement {
     }
   }
 
-  private static void requireStaffRoleWithin(Role role, Role callerRole) {
-    if (!role.isStaff() || !callerRole.covers(role)) {
+  /** Owners give any staff role; a manager, only the staff role. */
+  private static void requireMayGive(Role callerRole, Role role) {
+    if (!role.isStaff() || (callerRole != Role.OWNER && role != Role.STAFF)) {
       throw notAllowed("A %s cannot give the role %s".formatted(callerRole, role));
     }
   }
