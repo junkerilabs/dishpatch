@@ -92,7 +92,7 @@ final class TurnstileInterceptor implements HandlerInterceptor {
     if (rule != null
         && rule.value() == RequiresTurnstile.When.AFTER_FAILED_SIGN_INS
         && response.getStatus() == HttpStatus.UNAUTHORIZED.value()) {
-      failedSignIns.asMap().merge(request.getRemoteAddr(), 1, Integer::sum);
+      failedSignIns.asMap().merge(ClientAddress.of(request), 1, Integer::sum);
     }
   }
 
@@ -121,7 +121,7 @@ final class TurnstileInterceptor implements HandlerInterceptor {
       case ALWAYS -> true;
       case GUEST_CHECKOUT -> properties.guestCheckout() && request.getUserPrincipal() == null;
       case AFTER_FAILED_SIGN_INS -> {
-        Integer failures = failedSignIns.getIfPresent(request.getRemoteAddr());
+        Integer failures = failedSignIns.getIfPresent(ClientAddress.of(request));
         yield failures != null && failures >= properties.failedSignInsBeforeCheck();
       }
     };

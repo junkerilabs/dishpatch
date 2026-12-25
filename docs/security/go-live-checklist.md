@@ -24,7 +24,7 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Sign-in, sign-up, password reset and email change give the same answer whether or not an account exists | `SignInIT.login_wrongPasswordAndUnknownEmail_getTheSameRefusal`, `SignInIT.register_takenEmail_answersTheSameAndKeepsTheFirstAccount`, `PasswordResetIT.forgot_unknownEmail_answersLikeKnownEmail_andSendsNothing`, `EmailChangeIT.request_forAnAddressWithAnAccount_answersTheSameAndSendsNothing` | Met |
 | Five wrong passwords lock the account for a while, per tenant | `SignInIT.login_fiveWrongPasswords_locksTheAccountUntilTheLockRunsOut`, `SignInIT.login_wrongPasswords_leaveTheSameEmailInAnotherTenantAlone`, `FailedSignInsTest` | Met |
 | Sign-in endpoints are rate limited and answer 429 with `Retry-After` | `RateLimitIT`, `RateLimitFilterTest`, `RateLimitE2eIT` | Met |
-| The public delivery check validates the location before geocoding, and its Google lookups are capped at 1,000 a day per restaurant and 10,000 for the platform (over the cap it answers 429 and a point still works); a per-address rate limit keeps one visitor from spending the day. Checkout and staff lookups never wait on the cap, so it cannot stop an order | `GeocodeBudgetTest`, `GeocoderTest`, `DeliveryZoneIT.check_addressesPastTheDailyBudget_areRefused_whileCheckoutAndOtherRestaurantsGoOn`, `DeliveryE2eIT` (KAN-266) | Met |
+| Google address lookups can't be run up by strangers. Each visitor gets 100 lookups of new addresses a day over every route that looks one up: the delivery check, cart check, quote, checkout and staff pages (KAN-167). The public delivery check also validates the location first and is capped at 1,000 a day per restaurant and 10,000 for the platform (KAN-266). Over a cap it answers 429, and an address already looked up, or a point, still works | `GeocodeBudgetTest`, `GeocoderTest`, `DeliveryZoneIT.check_addressesPastTheDailyBudget_areRefused_whileCheckoutAndOtherRestaurantsGoOn`, `DeliveryZoneIT.cartChecksAndQuotes_pastOneVisitorsDailyLookups_areRefused_whileOtherVisitorsGoOn`, `DeliveryE2eIT` | Met |
 | Sign-up and password reset always need a Turnstile bot check, and sign-in needs one after repeated failures from an address; an unreachable Cloudflare fails closed; a token made on another site or for another form is refused (KAN-275) | `TurnstileIT`, `TurnstileInterceptorTest`, `TurnstileE2eIT` | Met. Production needs its own `TURNSTILE_SECRET_KEY` at deploy time |
 | Booking a table online needs a Turnstile check and is rate limited, simultaneous bookings never pass a location's guest limit, and a booking opens only by its private link, kept as a hash and dead 30 days after the visit | `TurnstileE2eIT.bookingTable_*`, `GuestReservationE2eIT`, `GuestReservationsTest` (KAN-303) | Met |
 | An online booking counts toward a limit of 5 coming ones per email or phone at a location, an unpaid order gives a catering place or coupon use back after 30 minutes, and emails to a guest carry nothing the guest typed, since nobody has confirmed the address (KAN-329) | `GuestReservationE2eIT`, `AbandonedOrderE2eIT`, `OrderConfirmationE2eIT` | Met |
@@ -68,7 +68,8 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Errors reveal no internals: unexpected errors return a generic 500 with the request id, and no response names the server or framework | `GlobalExceptionHandlerTest.unexpectedException_returnsGeneric500WithRequestIdOnly`, `HttpEdgeIT.responses_nameNoServerOrFramework`, `HttpEdgeIT.malformedRequest_errorPageNamesNoServerVersion` | Met |
 | Every end-to-end response matches the published API contract | `ApiSession` (each `*E2eIT` checks against `docs/api/openapi.json`) | Met |
 | Stripe webhooks are refused when the body is tampered with, the signature is missing or the delivery is a replay | `StripeWebhooksTest.refusesTamperedBodiesMissingSignaturesAndReplays`, `StripeWebhookE2eIT` | Met |
-| Queries use bound parameters only, never text built from input. Raw SQL must go through the tenant-checked JDBC helper; the few queries that splice text (loyalty member and ledger filters, sort columns) splice only fixed fragments and allow-listed column names, with every value bound | `ArchitectureRules.rawSqlGoesThroughTenantJdbc`, `ArchitectureRules.nativeQueriesGoThroughTenantJdbc`; the manual review below confirms none takes input | Open until the manual review |
+| Queries use bound parameters only, never text built from input. Raw SQL must go through the tenant-checked JDBC helper; the few queries that splice text (loyalty member and ledger filters, sort columns) splice only fixed fragments and allow-listed column names, with every value bound | `ArchitectureRules.rawSqlGoesThroughTenantJdbc`, `ArchitectureRules.nativeQueriesGoThroughTenantJdbc`; the [manual review](reviews/2026-12-25-go-live-review.md) read every one and none takes input | Met |
+| Amounts in requests are plain decimals of bounded length, so none can be too large to calculate with (KAN-167) | `JsonConventionsTest.read_decimalWithAnExponentOrTooLong_isRejectedBeforeAnyArithmetic`, `CheckoutE2eIT.tipTooLargeOrWithAnExponent_isRefusedBeforePricing` | Met |
 
 ## Secrets
 
@@ -113,7 +114,8 @@ once the owner signs it off below) or **Open** (still to do before go-live).
 | Payouts are for owners only (a manager gets 403, another restaurant's location 404); refunds across orders and sales reports show managers only their own locations, and staff nothing (KAN-315, KAN-316, KAN-319) | `PayoutE2eIT.managers_andLocationsWithoutStripe_areRefusedClearly`, `PayoutE2eIT.refundsAcrossOrders_arePagedNewestFirst_andManagersSeeOnlyTheirLocations`, `SalesReportE2eIT.managersSeeOnlyTheirLocations_andStaffNothing` | Met |
 | Refused calls by signed-in users are audited, and the audit log can't be changed | `AuditLogIT`, `AuthorizationDeniedLoggerTest`, `RuntimeLoginIT` (KAN-209) | Met |
 | Password reset and invitation links are separate pools, and the reset email cap is reserved atomically | `PasswordResetIT.forgot_concurrentRequests_respectTheHourlyCap`, `PasswordResetIT.forgot_doesNotInvalidatePendingInvitation`, `PasswordResetIT.resetThroughTheForgotLink_endsThePendingInvitationLinkToo`, `PasswordResetIT.passwordSetThroughTheInvitation_endsThePendingResetLinkToo` (KAN-251) | Met |
-| Every API call takes from an aggregate limit, per signed-in user or per address for anonymous calls, and refused credentials are counted per address, after which that address's anonymous requests get 429 while signed-in requests keep working; invitation emails are capped per restaurant per day and per invitation per hour; audit flooding is bounded. Limits are in memory for the single go-live instance (shared across instances is KAN-294) | `RateLimitIT`, `RateLimitFilterTest`, `FailedAuthenticationRateLimitFilterTest`, `InvitationLimitsTest`, `PlatformMemberE2eIT.resendingOneInvitationTooOften_isRefusedWith429`, `AuditFloodGuardTest` (KAN-252) | Met |
+| Only a manager or an owner cancels an order that holds a card payment, because that refunds it in full; staff still cancel cash and unpaid orders (KAN-167) | `CancelledOrderPaymentE2eIT.cancellingPaidOrder_takesManager_whileStaffStillCancelCashOrders`, `StaffMemberTest` | Met |
+| Every API call takes from an aggregate limit, per signed-in user or per address for anonymous calls, and refused credentials are counted per address, after which that address's anonymous requests get 429 while signed-in requests keep working; invitation emails are capped per restaurant per day and per invitation per hour; audit flooding is bounded. An IPv6 caller counts by its network, not by single address (KAN-167). Limits are in memory for the single go-live instance (shared across instances is KAN-294) | `RateLimitIT`, `RateLimitFilterTest`, `ClientAddressTest`, `FailedAuthenticationRateLimitFilterTest`, `InvitationLimitsTest`, `PlatformMemberE2eIT.resendingOneInvitationTooOften_isRefusedWith429`, `AuditFloodGuardTest` (KAN-252) | Met |
 
 ## Transport and browser
 
@@ -131,24 +133,30 @@ Owned by KAN-198; listed here so the checklist shows the whole picture.
 | Item | Evidence | Status |
 |---|---|---|
 | Container image (Trivy), secrets in history (Gitleaks), dependencies (Dependabot), code (SonarCloud, DeepSource) on every pull request | Required checks on `main` (`docs/operations/branch-protection.md`) | Met |
-| OWASP ZAP API scan against staging, signed in as a tenant user and an operator | KAN-198: `Scan staging for security problems` in `deploy.yml` (`docs/operations/security-scanning.md`); turned on once the staging operator's authenticator is set up | Open until its first clean run |
+| OWASP ZAP API scan against staging, signed in as a tenant user and an operator | KAN-198: `Scan staging for security problems` in `deploy.yml`, after every deploy to staging (`docs/operations/security-scanning.md`). First clean run: Dec 24, 2026, 22:31 UTC, with no high-risk alert and one accepted risk, listed below | Met |
 
 ## Manual review before go-live
 
-To be done and dated just before launch, by someone other than the author of the code reviewed:
+Done on December 25, 2026, on `main` at `013ac04`, by a reviewer who wrote none of the code:
+[go-live security review](reviews/2026-12-25-go-live-review.md). It covered business logic abuse,
+authorization on every route, tenant isolation of every table, secrets, uploads and queries built
+from text. It found three High problems, fixed with it, and smaller ones that each have a card.
 
-- Business logic abuse in ordering, coupons, refunds and payments: price tampering, coupon reuse,
-  refunds above the amount paid, and steps done out of order.
-- Authorization on every route added in phases 3 to 10 and by the launch cards that merged on
-  Dec 24 (scheduled orders, catering, reservations, pictures, operator console, payouts, reports,
-  site design), checked against `AuthorizationMatrixIT`.
-- Tenant isolation of every table added after phase 2, including reports and exports.
-- Secret handling for Stripe, DoorDash and Google Maps keys, and webhook signature checks.
-- Uploaded files: type and content checks, and where they are stored
-  ([picture storage](../operations/picture-storage.md)).
-- Queries built from text: none take user input.
+Whatever merges after `013ac04` is covered by the automated checks above and by review of its own
+pull request, not by this review.
 
 ## Accepted risks
 
-None yet. Each entry names the item, the reason, the story that closes it, and the owner's
-sign-off with its date.
+Each entry needs the owner's sign-off before go-live. None is signed off yet.
+
+| Item | What it means | Closed by | Sign-off |
+|---|---|---|---|
+| Operator console reachable from any network | While `PLATFORM_ALLOWED_NETWORKS` is empty, anyone can open the operator sign-in, and startup only logs a warning. Getting in still takes a password and an authenticator code, with a lock after repeated wrong tries. Listing the operators' networks closes it | Setting the list, KAN-275 | Waiting |
+| Anti-forgery cookie readable by the web app | The web app has to read this cookie to send it back, so the scan flags it. It is not a sign-in and opens nothing by itself | Stays by design; KAN-327 tightens it | Waiting |
+| Second factor for owners and staff after launch | A stolen owner or staff password is enough to sign in. Leaked passwords are refused, and wrong tries lock the account | KAN-182 | Waiting |
+| Database row-level security after launch | Restaurants are kept apart by the application and its tests, without a second guard inside the database | KAN-181 | Waiting |
+| Limits kept in memory | Rate limits and lookup budgets start again when the application restarts, and count per instance. Launch runs one instance | KAN-294 | Waiting |
+| Managers cancel paid orders of any size | A manager's daily refund limit does not count refunds that come from cancelling an order (decided in KAN-253). Each one is in the order's history and the audit log | Owner's decision | Waiting |
+| Picture replaced while its upload address is valid | For up to 10 minutes, the manager who uploaded a picture can replace it after it was checked ([picture storage](../operations/picture-storage.md)) | Short lifetime of the address | Waiting |
+| Full ASVS 4.0.3 Level 2 matrix after launch | This checklist covers the main areas, not every requirement of the standard | After launch, KAN-180 | Waiting |
+| Medium findings of the review not fixed by launch | KAN-276 and KAN-328 to KAN-334, whichever are still open at go-live | Their cards | Waiting |

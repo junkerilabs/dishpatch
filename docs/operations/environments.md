@@ -246,8 +246,12 @@ fake those headers.
   is deployed: adding an operator then answers 503 `OPERATOR_INVITATIONS_NOT_CONFIGURED`, and the
   [setup command](../../README.md#first-platform-operator) still works.
 - `PLATFORM_ALLOWED_NETWORKS` limits the platform operator routes to the listed networks; empty
-  allows any address. `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without
-  them address lookups answer 503.
+  allows any address, and production logs a warning at startup. List the operators' networks where
+  they are known.
+- `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY` are optional; without them address lookups
+  answer 503. `GOOGLE_MAPS_DAILY_CLIENT_BUDGET` (100) is how many new addresses one visitor may
+  look up a day. Set a daily quota on the server key in Google Cloud as well, which holds
+  whatever the application does.
 - `MEDIA_BUCKET_ENDPOINT`, `MEDIA_BUCKET_REGION`, `MEDIA_BUCKET_NAME`, `MEDIA_BUCKET_ACCESS_KEY_ID`,
   `MEDIA_BUCKET_SECRET_ACCESS_KEY` and `MEDIA_PUBLIC_URL` are the bucket pictures live in, at any
   S3-compatible provider. They are optional together: with none, picture uploads answer 503; with
