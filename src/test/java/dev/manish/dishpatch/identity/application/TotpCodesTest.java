@@ -18,7 +18,7 @@ class TotpCodesTest {
   private static final byte[] RFC_SECRET =
       "12345678901234567890".getBytes(StandardCharsets.US_ASCII);
 
-  private final TotpCodes totp = new TotpCodes();
+  private final TotpCodes totp = new TotpCodes("Coneeko");
 
   /**
    * The RFC lists eight-digit codes; a six-digit code is the same number's last six digits, as HOTP
@@ -69,10 +69,27 @@ class TotpCodesTest {
     assertThat(totp.otpauthUri("ops+1@example.com", RFC_SECRET))
         .isEqualTo(
             """
-            otpauth://totp/Dishpatch%%3Aops%%2B1%%40example.com?secret=%s\
-            &issuer=Dishpatch&algorithm=SHA1&digits=6&period=30\
+            otpauth://totp/Coneeko%%3Aops%%2B1%%40example.com?secret=%s\
+            &issuer=Coneeko&algorithm=SHA1&digits=6&period=30\
             """
                 .formatted(totp.encode(RFC_SECRET)));
+  }
+
+  @Test
+  void otpauthUri_encodesNameWithSpace() {
+    assertThat(new TotpCodes("Two Words").otpauthUri("ops@example.com", RFC_SECRET))
+        .startsWith("otpauth://totp/Two%20Words%3Aops%40example.com?")
+        .contains("&issuer=Two%20Words&");
+  }
+
+  @Test
+  void entryAddedUnderAnEarlierName_keepsWorking() {
+    byte[] secret = totp.newSecret();
+    String earlierLink = new TotpCodes("Dishpatch").otpauthUri(TestData.email(), secret);
+    byte[] inTheApp = totp.decode(earlierLink.replaceFirst(".*[?&]secret=([A-Z2-7]+).*", "$1"));
+    Instant now = Instant.now();
+
+    assertThat(totp.matchingStep(secret, totp.codeAt(inTheApp, now), now)).isPresent();
   }
 
   @Test

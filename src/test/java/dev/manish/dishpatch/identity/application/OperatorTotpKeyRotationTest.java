@@ -16,6 +16,7 @@ import com.github.kagkarlsson.scheduler.task.schedule.CronSchedule;
 import dev.manish.dishpatch.identity.domain.OperatorTotpEnrolment;
 import dev.manish.dishpatch.identity.infrastructure.OperatorRecoveryCodeRepository;
 import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentRepository;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.support.ThrowawayKeysets;
 import java.time.Clock;
@@ -119,7 +120,8 @@ class OperatorTotpKeyRotationTest {
         mock(OperatorRecoveryCodeRepository.class),
         cipher,
         new BCryptPasswordEncoder(4),
-        Clock.systemUTC());
+        Clock.systemUTC(),
+        new Branding("Coneeko"));
   }
 
   // Matches OperatorAuthenticators: each secret is bound to its column and operator.

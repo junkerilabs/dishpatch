@@ -166,7 +166,7 @@ public class Dispute extends TenantOwnedEntity {
    */
   public boolean settleFee(Money returned, Optional<String> refundId, Instant at) {
     if (outcome != DisputeOutcome.LOST) {
-      throw new IllegalStateException("Only a lost dispute returns the Dishpatch fee");
+      throw new IllegalStateException("Only a lost dispute returns the platform fee");
     }
     if (feeSettledAt != null) {
       return false;

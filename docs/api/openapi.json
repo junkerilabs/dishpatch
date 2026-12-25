@@ -2,7 +2,7 @@
   "openapi" : "3.1.0",
   "info" : {
     "description" : "Online ordering, menus and kitchen printing for restaurants.",
-    "title" : "Dishpatch API",
+    "title" : "Coneeko API",
     "version" : "0.1.0-SNAPSHOT"
   },
   "servers" : [ {
@@ -769,7 +769,7 @@
                 }
               }
             },
-            "description" : "Sent to Dishpatch"
+            "description" : "Sent to the platform"
           },
           "409" : {
             "content" : {
@@ -802,7 +802,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Ask Dishpatch for a design change",
+        "summary" : "Ask the platform for a design change",
         "tags" : [ "design-request-controller" ]
       }
     },
@@ -19049,7 +19049,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "List Dishpatch fee tiers",
+        "summary" : "List platform fee tiers",
         "tags" : [ "platform-fee-controller" ]
       },
       "post" : {
@@ -19112,7 +19112,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Add a Dishpatch fee tier",
+        "summary" : "Add a platform fee tier",
         "tags" : [ "platform-fee-controller" ]
       }
     },
@@ -19177,7 +19177,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Correct a Dishpatch fee tier that has not taken effect",
+        "summary" : "Correct a platform fee tier that has not taken effect",
         "tags" : [ "platform-fee-controller" ]
       }
     },
@@ -22369,7 +22369,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "List a location's own Dishpatch fee tiers",
+        "summary" : "List a location's own fee tiers",
         "tags" : [ "platform-fee-controller" ]
       },
       "put" : {
@@ -22436,7 +22436,7 @@
             "description" : "Any other error, as a problem document. The code member names the error."
           }
         },
-        "summary" : "Set a location's own Dishpatch fee table from a start",
+        "summary" : "Set a location's own fee table from a start",
         "tags" : [ "platform-fee-controller" ]
       }
     },
@@ -29652,7 +29652,7 @@
           },
           "publishableKey" : {
             "type" : "string",
-            "description" : "Dishpatch's Stripe.js key"
+            "description" : "The platform's Stripe.js key"
           },
           "status" : {
             "type" : "string",

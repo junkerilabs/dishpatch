@@ -134,7 +134,7 @@ services:
       MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
       MAIL_IMPLICIT_TLS: ${MAIL_IMPLICIT_TLS:-false}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?Set MAIL_FROM_ADDRESS in deploy/.env}
-      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Dishpatch}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Coneeko}
       SECRETS_KEYSET: ${SECRETS_KEYSET:?Set SECRETS_KEYSET in deploy/.env}
       # The printers' MQTT broker (KAN-205) and the worker account on it. Printing stays off until
       # PRINTING_ENABLED=true; TLS on 8883 is required, so the app refuses to start with

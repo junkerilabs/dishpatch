@@ -267,7 +267,7 @@ public class PlatformFees implements FeeSchedules {
               location.locationId(),
               new ChangeSummary()
                   .add(
-                      "Dishpatch fee",
+                      "Platform fee",
                       FeeText.table(before),
                       FeeText.table(saved.stream().flatMap(PlatformFees::asFeeTier).toList()))
                   .note(starts(first)));

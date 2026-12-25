@@ -32,6 +32,7 @@ import dev.manish.dishpatch.printing.domain.TestPrinters;
 import dev.manish.dishpatch.printing.infrastructure.PrintJobRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrinterRepository;
 import dev.manish.dishpatch.printing.infrastructure.PrintingSettings;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import dev.manish.dishpatch.support.TestData;
@@ -105,7 +106,8 @@ class OrderPrinterTest {
           PRINTING,
           Clock.fixed(NOW, ZoneOffset.UTC),
           mock(PlatformTransactionManager.class),
-          CODES);
+          CODES,
+          new Branding("Coneeko"));
   private final Printer kitchen =
       TestPrinters.claimed(new Printer(LOCATION, "kitchen-1", "Kitchen", PrinterRole.KITCHEN));
   private final Printer counter =
@@ -344,7 +346,9 @@ class OrderPrinterTest {
     verify(printers).saveAndFlush(unclaimed);
     verify(jobs, never()).save(any());
     String printed = printedText();
-    assertThat(printed).doesNotContainIgnoringCase("Thai Garden");
+    assertThat(printed)
+        .contains("adding this printer in Coneeko")
+        .doesNotContainIgnoringCase("Thai Garden");
     Matcher code = Pattern.compile("\\b[0-9]{8}\\b").matcher(printed);
     assertThat(code.find()).isTrue();
     String printedCode = code.group();

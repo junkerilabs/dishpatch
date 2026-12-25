@@ -32,9 +32,6 @@ import org.apache.commons.codec.binary.Base32;
  */
 final class TotpCodes {
 
-  /** The name an authenticator app shows above the code. */
-  static final String ISSUER = "Dishpatch";
-
   /** A code is accepted for the current step and one step either side, for clock drift. */
   private static final int DRIFT_STEPS = 1;
 
@@ -47,6 +44,17 @@ final class TotpCodes {
       new TimeBasedOneTimePasswordGenerator();
   private final SecureRandom random = new SecureRandom();
   private final Base32 base32 = new Base32();
+  private final String issuer;
+
+  /**
+   * Creates the codes.
+   *
+   * @param issuer the name an authenticator app shows above the code; a label only, so an entry
+   *     added under an earlier name keeps working
+   */
+  TotpCodes(String issuer) {
+    this.issuer = issuer;
+  }
 
   /**
    * A new random shared secret.
@@ -124,14 +132,17 @@ final class TotpCodes {
    * @return the link
    */
   String otpauthUri(String account, byte[] secret) {
-    String label = URLEncoder.encode("%s:%s".formatted(ISSUER, account), StandardCharsets.UTF_8);
     return "otpauth://totp/%s?secret=%s&issuer=%s&algorithm=SHA1&digits=%d&period=%d"
         .formatted(
-            label.replace("+", "%20"),
+            encodeText("%s:%s".formatted(issuer, account)),
             encode(secret),
-            ISSUER,
+            encodeText(issuer),
             generator.getPasswordLength(),
             generator.getTimeStep().toSeconds());
+  }
+
+  private static String encodeText(String text) {
+    return URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
   }
 
   /**

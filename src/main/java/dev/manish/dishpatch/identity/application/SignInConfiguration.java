@@ -9,6 +9,7 @@ import dev.manish.dishpatch.identity.infrastructure.OperatorTotpEnrolmentReposit
 import dev.manish.dishpatch.identity.infrastructure.RefreshTokenRepository;
 import dev.manish.dishpatch.identity.infrastructure.SignInLockouts;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
+import dev.manish.dishpatch.shared.Branding;
 import dev.manish.dishpatch.shared.secrets.SecretCipher;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.AccessTokenProperties;
@@ -34,7 +35,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * any other and a wrong password still extends the lock.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({SignInProperties.class, OperatorSignInProperties.class})
+@EnableConfigurationProperties({
+  SignInProperties.class,
+  OperatorSignInProperties.class,
+  Branding.class
+})
 public class SignInConfiguration {
 
   private static final Clock CLOCK = Clock.systemUTC();
@@ -247,6 +252,7 @@ public class SignInConfiguration {
    * @param recoveryCodes the recovery code table
    * @param cipher encrypts the shared secrets
    * @param passwordEncoder hashes the recovery codes
+   * @param branding the name an authenticator app shows above the code
    * @return the store
    */
   @Bean
@@ -254,8 +260,10 @@ public class SignInConfiguration {
       OperatorTotpEnrolmentRepository enrolments,
       OperatorRecoveryCodeRepository recoveryCodes,
       SecretCipher cipher,
-      PasswordEncoder passwordEncoder) {
-    return new OperatorAuthenticators(enrolments, recoveryCodes, cipher, passwordEncoder, CLOCK);
+      PasswordEncoder passwordEncoder,
+      Branding branding) {
+    return new OperatorAuthenticators(
+        enrolments, recoveryCodes, cipher, passwordEncoder, CLOCK, branding);
   }
 
   /**

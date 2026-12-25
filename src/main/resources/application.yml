@@ -127,6 +127,10 @@ spring:
       max-request-size: 8MB
 
 dishpatch:
+  branding:
+    # The platform's name wherever people see it: email sender, authenticator apps, the page a new
+    # printer prints, the API documentation's title.
+    name: Coneeko
   media:
     # Pictures live in a bucket at any S3-compatible provider (KAN-317). Set all of its settings, or
     # none: without them picture uploads answer 503.
@@ -583,7 +587,7 @@ dishpatch:
   mail:
     # Sender of platform mail and of restaurants without their own SMTP account.
     from-address: ${MAIL_FROM_ADDRESS:no-reply@dishpatch.localhost}
-    from-name: ${MAIL_FROM_NAME:Dishpatch}
+    from-name: ${MAIL_FROM_NAME:${dishpatch.branding.name}}
     # Lets a restaurant's account send unencrypted or to a private network address, such as
     # Mailpit on localhost. Local development only; always off under the prod profile.
     allow-unsafe-tenant-servers: ${MAIL_ALLOW_UNSAFE_TENANT_SERVERS:false}
@@ -725,7 +729,7 @@ springdoc:
   writer-with-order-by-keys: true
   open-api:
     info:
-      title: Dishpatch API
+      title: ${dishpatch.branding.name} API
       version: "@project.version@"
       description: Online ordering, menus and kitchen printing for restaurants.
     # Relative to wherever the API is served, so the document is the same in every environment.

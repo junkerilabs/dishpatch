@@ -220,7 +220,9 @@ fake those headers.
   account, used for platform mail and for restaurants without their own account. STARTTLS on
   port 587 is required by default; for TLS from the first byte set `MAIL_SMTP_PORT=465`,
   `MAIL_IMPLICIT_TLS=true` and `MAIL_STARTTLS=false`. `MAIL_FROM_ADDRESS` and `MAIL_FROM_NAME`
-  are the sender. A missing host or sender address stops the application at startup.
+  are the sender. A missing host or sender address stops the application at startup. Without
+  `MAIL_FROM_NAME` the sender is the platform's public name, `dishpatch.branding.name` in
+  `application.yml`; an environment set up before KAN-337 still sets the old name there.
 - `SECRETS_KEYSET` is a Tink key set in JSON that encrypts secrets stored in the database, such as
   restaurants' SMTP passwords. Use a different key set per environment and keep it in the secret
   store; a missing or unreadable key set stops the application at startup. How to make and rotate
