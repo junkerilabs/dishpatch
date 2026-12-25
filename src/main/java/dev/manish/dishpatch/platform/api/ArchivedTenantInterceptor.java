@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.http.HttpMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
@@ -27,14 +28,14 @@ class ArchivedTenantInterceptor implements HandlerInterceptor {
   private static final Set<HttpMethod> READS =
       Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS);
 
-  private final TenantLifecycle lifecycle;
+  private final Supplier<TenantLifecycle> lifecycle;
 
   /**
    * Creates the interceptor.
    *
    * @param lifecycle knows which tenants are archived
    */
-  ArchivedTenantInterceptor(TenantLifecycle lifecycle) {
+  ArchivedTenantInterceptor(Supplier<TenantLifecycle> lifecycle) {
     this.lifecycle = lifecycle;
   }
 
@@ -57,6 +58,6 @@ class ArchivedTenantInterceptor implements HandlerInterceptor {
     } catch (IllegalArgumentException notAnId) {
       return; // the controller answers 400 for it
     }
-    lifecycle.requireNotArchived(id);
+    lifecycle.get().requireNotArchived(id);
   }
 }
