@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -117,8 +118,25 @@ class PublicMenuLoader {
         revisions,
         lastPassed,
         validUntil,
-        new PublicMenu(locationId, everyday, List.copyOf(offered.values())),
-        new PublicMenu(locationId, catering, List.copyOf(offered.values())));
+        menu(locationId, everyday, offered),
+        menu(locationId, catering, offered));
+  }
+
+  /**
+   * A menu with only the groups its own items offer, so a group of a hidden item, or of the other
+   * menu, is not shown (KAN-281).
+   */
+  private static PublicMenu menu(
+      UUID locationId, List<PublicCategory> shown, Map<UUID, PublicModifierGroup> offered) {
+    Set<UUID> used =
+        shown.stream()
+            .flatMap(category -> category.items().stream())
+            .flatMap(item -> item.modifierGroupIds().stream())
+            .collect(Collectors.toSet());
+    return new PublicMenu(
+        locationId,
+        shown,
+        offered.values().stream().filter(group -> used.contains(group.id())).toList());
   }
 
   /** Adds a category to a menu, unless none of its items are on that menu. */

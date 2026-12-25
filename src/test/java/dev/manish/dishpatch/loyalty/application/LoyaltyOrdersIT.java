@@ -338,6 +338,25 @@ class LoyaltyOrdersIT {
     assertThat(as(() -> ledger.balanceMismatches(10))).isEmpty();
   }
 
+  /** Points held by an unpaid order cannot shelter what an earlier refund took back (KAN-331). */
+  @Test
+  void pointsGivenBackByCancel_firstPayBackWhatTheMemberOwes_once() {
+    UUID member = user();
+    Order first = place(member, "100.00", null, 0);
+    as(() -> loyaltyOrders.earn(first.id()));
+    Order second = place(member, "100.00", null, 100);
+    as(() -> loyaltyOrders.refund(first.id(), UUID.randomUUID(), true));
+    assertThat(as(() -> membership.me(member).pointsOwed())).isEqualTo(100);
+
+    assertThat(as(() -> loyaltyOrders.cancel(second.id()))).isEqualTo(new Reversed(0, 0, 100));
+
+    assertThat(balance(member)).isZero();
+    assertThat(as(() -> membership.me(member).pointsOwed())).isZero();
+    as(() -> loyaltyOrders.cancel(second.id()));
+    assertThat(balance(member)).isZero();
+    assertThat(as(() -> ledger.balanceMismatches(10))).isEmpty();
+  }
+
   @Test
   void owedSignupBonus_isPaidBackWithoutLoweringQualifyingPoints() {
     UUID member = user();
@@ -431,6 +450,34 @@ class LoyaltyOrdersIT {
     assertThat(as(() -> loyaltyOrders.cancel(unknownOrder))).isEqualTo(Reversed.NONE);
     assertThat(as(() -> loyaltyOrders.refund(unknownOrder, UUID.randomUUID(), true)))
         .isEqualTo(Reversed.NONE);
+  }
+
+  @Test
+  void signupBonus_isTheOneOfferedWhenTheOrderWasPlaced() {
+    UUID early = user();
+    UUID late = user();
+    final Order before = place(early, "10.00", null, 0);
+    as(() -> settings.replace(IfMatch.require("\"1\""), true, 0, TERMS, Set.of()));
+    final Order after = place(late, "10.00", null, 0);
+    as(() -> settings.replace(IfMatch.require("\"2\""), true, 500, TERMS, Set.of()));
+
+    assertThat(as(() -> loyaltyOrders.earn(before.id())))
+        .isEqualTo(new Earned(10 + SIGNUP_BONUS, 0));
+    assertThat(as(() -> loyaltyOrders.earn(after.id()))).isEqualTo(new Earned(10, 0));
+  }
+
+  @Test
+  void anOrderPaidInFullByCoupon_earnsNothing_andLeavesTheSignupBonusForTheNext() {
+    as(() -> campaign(Campaign.Type.FIRST_ORDER, 50));
+    UUID member = user();
+
+    Order free = place(member, "0.00", null, 0);
+
+    assertThat(free.placed().earn().total()).isZero();
+    assertThat(as(() -> loyaltyOrders.earn(free.id()))).isEqualTo(Earned.NONE);
+    assertThat(balance(member)).isZero();
+    Order paid = place(member, "10.00", null, 0);
+    assertThat(as(() -> loyaltyOrders.earn(paid.id()))).isEqualTo(new Earned(10 + SIGNUP_BONUS, 0));
   }
 
   @Test

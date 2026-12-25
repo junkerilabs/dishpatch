@@ -30,7 +30,8 @@ class OrderStatusE2eIT extends ApiE2eTest {
     saveUser(tenant, ownerEmail, Role.OWNER);
     ApiSession owner = browser(tenant);
     owner.signIn(ownerEmail, PASSWORD);
-    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    String customerEmail = newEmail();
+    UUID customer = saveUser(tenant, customerEmail, Role.CUSTOMER).getId();
     UUID order =
         stripeOrders.save(
             tenant, cola -> OrderFixtures.customerDelivery(location, customer, cola, number()));
@@ -73,6 +74,27 @@ class OrderStatusE2eIT extends ApiE2eTest {
         .expectBody()
         .jsonPath("$.code")
         .isEqualTo("ORDER_STATUS_NOT_ALLOWED");
+
+    // Staff see which of them made a change; the customer sees the change alone.
+    ApiSession customerSession = browser(tenant);
+    customerSession.signIn(customerEmail, PASSWORD);
+    String detail = path(order).replace("/status", "");
+    owner
+        .get(detail)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.history[-1].changedBy")
+        .isNotEmpty();
+    customerSession
+        .get(detail)
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.history[-1].to")
+        .isEqualTo("PREPARING")
+        .jsonPath("$..changedBy")
+        .isEmpty();
   }
 
   @Test

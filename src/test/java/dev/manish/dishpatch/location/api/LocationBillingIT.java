@@ -14,6 +14,7 @@ import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import dev.manish.dishpatch.support.PostgresContainerConfiguration;
+import dev.manish.dishpatch.support.TestStaff;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -42,7 +43,7 @@ class LocationBillingIT {
 
   private static final String LOCATION =
       """
-      {"slug": "main", "name": "Main",
+      {"slug": "%s", "name": "Main",
        "address": {"line1": "1 Main St", "city": "Austin", "region": "TX",
                    "postalCode": "78701", "countryCode": "US"},
        "phone": "+15125550123", "timeZone": "America/Chicago",
@@ -72,7 +73,7 @@ class LocationBillingIT {
   @BeforeEach
   void setUp() throws Exception {
     tenant = tenants.save(new Tenant("bill-%s".formatted(UUID.randomUUID()), "Billing"));
-    location = createLocation();
+    location = createLocation("main");
     trialPlan = createPlan("Trial plan", 14);
     paidPlan = createPlan("Paid plan", 0);
   }
@@ -215,7 +216,7 @@ class LocationBillingIT {
     asOperator(put(billing()).content(TRIAL_ENDING.formatted(trialPlan, expired)))
         .andExpect(status().isOk());
 
-    asStaff("MANAGER", get("/api/v1/admin/billing"))
+    asManagerOf(location, get("/api/v1/admin/billing"))
         .andExpect(status().isOk())
         .andExpect(matchesContract())
         .andExpect(jsonPath("$.content.length()").value(1))
@@ -227,9 +228,25 @@ class LocationBillingIT {
 
   @Test
   void manager_seesLocationsWithoutBilling() throws Exception {
-    asStaff("MANAGER", get("/api/v1/admin/billing"))
+    asManagerOf(location, get("/api/v1/admin/billing"))
         .andExpect(jsonPath("$.content[0].plan").doesNotExist())
         .andExpect(jsonPath("$.content[0].state.state").value("NONE"));
+  }
+
+  @Test
+  void manager_seesOnlyTheirOwnLocations_andOwnersEveryOne() throws Exception {
+    String other = createLocation("other");
+
+    asManagerOf(other, get("/api/v1/admin/billing"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].locationId").value(other));
+    asStaff("MANAGER", get("/api/v1/admin/billing"))
+        .andExpect(status().isOk())
+        .andExpect(matchesContract())
+        .andExpect(jsonPath("$.content").isEmpty());
+    asStaff("OWNER", get("/api/v1/admin/billing"))
+        .andExpect(jsonPath("$.content.length()").value(2));
   }
 
   private String billing() {
@@ -279,9 +296,9 @@ class LocationBillingIT {
     return json.readTree(body).get("id").asString();
   }
 
-  private String createLocation() throws Exception {
+  private String createLocation(String slug) throws Exception {
     String body =
-        asStaff("OWNER", post("/api/v1/admin/locations").content(LOCATION))
+        asStaff("OWNER", post("/api/v1/admin/locations").content(LOCATION.formatted(slug)))
             .andExpect(status().isCreated())
             .andReturn()
             .getResponse()
@@ -300,10 +317,23 @@ class LocationBillingIT {
 
   private ResultActions asStaff(String role, MockHttpServletRequestBuilder request)
       throws Exception {
+    return perform(role, UUID.randomUUID(), request);
+  }
+
+  /** A manager who works at the location. */
+  private ResultActions asManagerOf(String locationId, MockHttpServletRequestBuilder request)
+      throws Exception {
+    UUID userId =
+        TestStaff.assignedTo(
+            JdbcClient.create(dataSource), tenant.getId(), UUID.fromString(locationId));
+    return perform("MANAGER", userId, request);
+  }
+
+  private ResultActions perform(String role, UUID userId, MockHttpServletRequestBuilder request)
+      throws Exception {
     String token =
         tokens
-            .issueForTenant(
-                TokenAudience.STAFF, UUID.randomUUID(), tenant.getId(), List.of(role), true)
+            .issueForTenant(TokenAudience.STAFF, userId, tenant.getId(), List.of(role), true)
             .value();
     return mvc.perform(
         request

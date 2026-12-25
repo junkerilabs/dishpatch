@@ -740,9 +740,7 @@ public class Order extends TenantOwnedEntity {
    * @throws IllegalArgumentException if a line is not on this order or has too few units left
    */
   public boolean recordRefund(Money amount, Map<UUID, Integer> units) {
-    if (paymentMethod != PaymentMethod.ONLINE
-        || (paymentStatus != PaymentStatus.PAID
-            && paymentStatus != PaymentStatus.PARTIALLY_REFUNDED)) {
+    if (!holdsCardPayment()) {
       throw new IllegalStateException(
           "Only a paid online order can be refunded, not a %s %s"
               .formatted(paymentMethod, paymentStatus));
@@ -764,6 +762,19 @@ public class Order extends TenantOwnedEntity {
     boolean paidBackInFull = refunded.equals(getTotal());
     paymentStatus = paidBackInFull ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
     return paidBackInFull;
+  }
+
+  /**
+   * Whether the restaurant holds money the customer paid online, all or part of it, so cancelling
+   * the order gives that money back.
+   *
+   * @return true for a paid or partly refunded online order whose total was not zero
+   */
+  public boolean holdsCardPayment() {
+    return paymentMethod == PaymentMethod.ONLINE
+        && total.signum() > 0
+        && (paymentStatus == PaymentStatus.PAID
+            || paymentStatus == PaymentStatus.PARTIALLY_REFUNDED);
   }
 
   /** Whether this is an online order whose money has not arrived (BR-023). */

@@ -63,9 +63,10 @@ earns. The rules:
    Qualifying points, which decide the tier: earns, campaign and birthday bonuses, reversed earns
    and points owed paid back, within the tier window. A reversed signup bonus
    (`SIGNUP_BONUS_REVERSAL`) leaves them alone, as the bonus never counted.
-7. **Catalog rows are archived, not deleted.** Tiers, rewards and campaigns have an `archived_at`
-   and a `version`, so the ledger, members and orders keep pointing at them. Types and states are
-   `text` with a `CHECK`.
+7. **Catalog rows are archived, not deleted.** A program has at most 100 rewards and 100 campaigns
+   that are not archived, as many as the rules read (`ProgramReads.CATALOG_LIMIT`, KAN-280).
+   Tiers, rewards and campaigns have an `archived_at` and a `version`, so the ledger, members and
+   orders keep pointing at them. Types and states are `text` with a `CHECK`.
 8. **A row is reversed at most once.** A reversal row names the row it reverses in
    `reverses_entry_id`, and a partial unique index on that column (V442.1) refuses a second one,
    whichever cancel or refund tries.
@@ -83,6 +84,9 @@ earns. The rules:
    `floor(points x m) - points`, on top of the tier multiplier.
 3. `ItemCampaignBonus`: each item campaign that applies adds its bonus per unit of its items.
 4. `FirstOrderCampaignBonus`: the biggest first-order bonus, on the member's first order only.
+
+An order whose paid amount is zero, because a coupon, reward or points covered the food, earns
+nothing: no campaign adds a bonus to it, and it does not pay the signup bonus (KAN-280).
 
 A campaign applies when it is active at the order's time, runs on that ISO day of the week in the
 location's time zone and at the order's location, and the member meets its minimum tier. Ties go
@@ -300,8 +304,8 @@ the provider both take points back.
   campaign), pays the signup bonus with the member's first earning order, pays back points owed,
   refreshes the member's tier (`TierRefresh.refreshMember`) and marks the order `EARNED`, all in
   one transaction. Promised points are kept even if the program changes or is switched off before
-  the order earns; the signup bonus is paid only while the program still offers one at the
-  order's location. A member who left by then earns nothing and the order stays `PLACED`. An order
+  the order earns, and so is the signup bonus offered at placement (`loyalty_orders.signup_bonus`,
+  V572, KAN-280). A member who left by then earns nothing and the order stays `PLACED`. An order
   already `EARNED` or `REVERSED` earns nothing more.
 - **`cancel` (cancel or abandonment) and `refund(orderId, refundId, fullRefund)`.** BR-015,
   approved 2026-12-21: any refund, partial or full, and a cancel or abandonment take back
@@ -312,6 +316,10 @@ the provider both take points back.
   a refund's name the refund. A refund before the order earned means it never earns. A second
   refund takes nothing more; a full refund after a partial one still gives the spent points back,
   once.
+- **Lost dispute (KAN-331).** The payment module calls `refund(orderId, disputeId, false)` when
+  Stripe reports a dispute as lost: what the order earned goes back, as after any refund, and the
+  points spent on it stay spent. A dispute that is open or won changes no points. Cash paid back in
+  the restaurant is not recorded in the app, so staff take those points back with an adjustment.
 - **Points owed.** A take-back never takes the balance below zero: each reversal row records what
   was actually taken, and the rest is added to `loyalty_members.points_owed` (and recorded on the
   order's `points_owed`). The signup bonus is taken back first, so what cannot be covered is
@@ -319,14 +327,15 @@ the provider both take points back.
   `loyalty_members.bonus_points_owed`. The next orders that earn post their rows in full and then
   pay back what is owed: earned points first, as `OWED_RECOVERY`, which counts toward the tier
   like the reversed earn it completes, then the bonus part, as a `SIGNUP_BONUS_REVERSAL` with no
-  row to point at, which leaves the qualifying points alone as the bonus never counted. The member
+  row to point at, which leaves the qualifying points alone as the bonus never counted. Points a
+  cancel or refund gives back pay what is owed the same way (KAN-331). The member
   list, a member's page and `/me` show `pointsOwed`. Known shortcut: while points are owed,
   qualifying points still include the earned points that could not be taken back, until earnings
   pay them back.
 - **Placing an order twice.** A second `place` for the same order returns what the first recorded
   and spends nothing more; the member lock makes a repeat wait for the first call.
 - **Signup bonus.** Paid once per member, with their first order that earns points (key: the
-  member), and taken back with that order. A bonus taken back is not paid again.
+  member), as large as the program offered when that order was placed, and taken back with it. A bonus taken back is not paid again.
 
 ### Nightly job (KAN-132)
 

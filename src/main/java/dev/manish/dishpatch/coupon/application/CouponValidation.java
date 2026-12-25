@@ -61,7 +61,10 @@ public class CouponValidation implements CouponChecks {
       throw refused(refusal.get());
     }
     return new CouponQuote(
-        coupon.getId(), coupon.getCode(), CouponRules.discount(terms, scopes, check.lines()));
+        coupon.getId(),
+        coupon.getVersion(),
+        coupon.getCode(),
+        CouponRules.discount(terms, scopes, check.lines()));
   }
 
   private static DomainException refused(CouponErrorCode code) {

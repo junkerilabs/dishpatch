@@ -43,7 +43,8 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 
 | Endpoint | Staff | Manager | Owner |
 | --- | --- | --- | --- |
-| `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes | yes |
+| `GET /api/v1/admin/locations`, `GET`/`PUT /api/v1/admin/locations/{id}` | no | yes, own locations; the tax rate, restaurant fee, terms and privacy policy must stay as they are (`OWNERS_ONLY`) | yes |
+| `GET /api/v1/admin/billing` (plan and billing state) | no | yes, own locations | yes |
 | `POST /api/v1/admin/locations` (open a location) | no | no | yes |
 | `DELETE /api/v1/admin/locations/{id}` (archive) | no | no | yes |
 | Location hours, special hours, closure, geocode, maps config | no | yes | yes |
@@ -51,19 +52,20 @@ is removed after `UNVERIFIED_ACCOUNT_LIFETIME` (7 days) unless an order or loyal
 | `GET`/`PUT /api/v1/admin/locations/{id}/catering-settings` | no | yes, own locations | yes |
 | `PUT /api/v1/menu/items/{id}/catering`, `/menu/categories/{id}/catering` | no | yes, own locations' menu | yes |
 | `GET /api/v1/orders/upcoming`, `PATCH /api/v1/orders/{id}/requested-time` | yes, own locations | yes, own locations | yes |
+| `PATCH /api/v1/orders/{id}/status` | yes, own locations; not cancelling an order that holds a card payment | yes, own locations | yes |
 | Location reservation settings and blocked times | no | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/reservations`, `POST /api/v1/locations/{id}/phone-reservations`, `GET`/`PUT /api/v1/locations/{id}/reservations/{id}`, `PATCH .../status` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/contact-messages` | yes, own locations | yes, own locations | yes |
 | `GET /api/v1/locations/{id}/catering-inquiries`, `GET .../{id}`, `PATCH .../{id}/status` | yes, own locations | yes, own locations | yes |
-| `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes | yes |
+| `GET /api/v1/admin/users`, `GET /api/v1/admin/users/{id}` | no | yes: owners, and people at their own locations or at none yet; never customers | yes |
 | `POST /api/v1/admin/users/invitations` | no | yes, as staff or manager | yes, any staff role |
-| `PUT /api/v1/admin/users/{id}/role` | no | yes, up to manager | yes, any staff role |
-| `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners | yes |
+| `PUT /api/v1/admin/users/{id}/role` | no | yes, up to manager, for people who work only at their locations | yes, any staff role |
+| `PUT /api/v1/admin/users/{id}/status` | no | yes, not on owners, for people who work only at their locations | yes |
 | `GET /api/v1/audit-events` | no | no | yes |
 | `GET /api/v1/orders/analytics`, `GET /api/v1/orders/analytics/summary` | no | yes, own locations | yes |
 | `GET /api/v1/admin/locations/{id}/payments/payouts`, `…/payouts/{id}`, `…/payments/overview` | no | no | yes |
 | `GET /api/v1/refunds` | no | yes, own locations | yes |
-| `GET /api/v1/admin/customers`, `GET /api/v1/admin/customers/{id}` | no | yes, own locations; email and phone masked, no address | yes |
+| `GET /api/v1/admin/customers`, `GET /api/v1/admin/customers/{id}` | no | yes, own locations; email and phone masked and found only when searched for whole, no address | yes |
 | `GET /api/v1/admin/customers/export` | no | no | yes, audited |
 | `GET /api/v1/admin/site-design`, `POST .../preview-links` | no | yes | yes |
 | `PUT /api/v1/admin/site-design/draft`, `POST .../publish`, `POST .../image-uploads`, `POST .../images` | no | no | yes |
@@ -72,13 +74,18 @@ The website's theme, header, home page top and footer are Dishpatch's to set: an
 and previews them at `/api/v1/platform/tenants/{id}/site-design`, and an operator administrator
 changes them with `PUT .../look`, live at once. No restaurant role can (KAN-311).
 
-Managers act on every location until per-location assignments come back with KAN-77.
+Managers and staff act only at the locations an owner assigned them (KAN-77); owners act at every
+one.
 
 ## Rules on users (KAN-70)
 
 - Nobody gives a role above their own: a manager invites or promotes up to manager; only an owner
   makes another owner.
 - Nobody changes a user who ranks above them, so a manager cannot demote or disable an owner.
+- A manager sees owners, and the staff and managers who share one of their locations or have none
+  yet; anyone else, customers included, answers 404. A role and a disable count at every location,
+  so changing someone who also works elsewhere is refused with `LOCATION_NOT_ASSIGNED` and left to
+  an owner. An owner, not a manager, makes a customer's account a staff account (KAN-276).
 - Nobody changes their own role or status through these endpoints.
 - Only an account whose owner confirmed the email, or a pending invitation, gets a staff role;
   otherwise the change is refused with `STAFF_EMAIL_NOT_VERIFIED` (KAN-241). Inviting the address of an
@@ -92,3 +99,9 @@ Managers act on every location until per-location assignments come back with KAN
   token, so a demotion counts at once.
 - A role change or a disable ends every session of that user and is written to the audit log
   (`ROLE_GRANTED`, `ROLE_REVOKED`, `USER_DISABLED`, `USER_ENABLED`, `USER_INVITED`).
+
+## Archived restaurants
+
+An archived restaurant is read-only for platform operators too: every change under
+`/api/v1/platform/tenants/{id}/` answers 409 `TENANT_ARCHIVED` until an operator administrator
+reactivates it. A suspended one can still be changed, so its setup can be fixed first (KAN-276).

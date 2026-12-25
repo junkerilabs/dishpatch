@@ -105,7 +105,7 @@ public class SignInController {
   // 202 whether or not the email already has an account, so the answer reveals nothing.
   @ApiResponse(responseCode = "202", description = "Accepted")
   @RateLimitedResponse
-  @RequiresTurnstile
+  @RequiresTurnstile(action = "sign-up")
   public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
     signIns.register(request.email(), request.password(), request.name());
     return ResponseEntity.accepted().build();
@@ -125,7 +125,7 @@ public class SignInController {
       description = "OK",
       content = @Content(schema = @Schema(implementation = TokenResponse.class)))
   @RateLimitedResponse
-  @RequiresTurnstile(RequiresTurnstile.When.AFTER_FAILED_SIGN_INS)
+  @RequiresTurnstile(action = "sign-in", value = RequiresTurnstile.When.AFTER_FAILED_SIGN_INS)
   public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request) {
     return session(signIns.signIn(request.email(), request.password()));
   }
@@ -193,7 +193,7 @@ public class SignInController {
   @Operation(summary = "Email a password reset link")
   @ApiResponse(responseCode = "202", description = "Accepted")
   @RateLimitedResponse
-  @RequiresTurnstile
+  @RequiresTurnstile(action = "password-forgot")
   public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
     passwordResets.requestReset(request.email());
     return ResponseEntity.accepted().build();

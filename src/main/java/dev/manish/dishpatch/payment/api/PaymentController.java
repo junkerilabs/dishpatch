@@ -67,7 +67,9 @@ public class PaymentController {
    * reports whether the card is a credit card first, so the order adds the credit card surcharge
    * its checkout disclosed only for a credit card; the amount in the answer is the total charged.
    * When the status is {@code REQUIRES_ACTION}, the checkout page finishes with Stripe.js's {@code
-   * handleNextAction} and the client secret.
+   * handleNextAction} and the client secret. When it is then {@code REQUIRES_CONFIRMATION}, as for
+   * an order that offers the surcharge, the page calls this once more with the same token to charge
+   * the approved card (KAN-330).
    *
    * @param orderId the order
    * @param body the confirmation token Stripe.js made

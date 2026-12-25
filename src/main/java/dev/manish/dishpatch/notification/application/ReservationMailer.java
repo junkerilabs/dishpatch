@@ -131,6 +131,7 @@ public class ReservationMailer {
         .of(at.id())
         .map(address -> {
           Map<String, Object> variables = variables(email, reservation, at);
+          variables.put("name", reservation.guest().name());
           variables.put("phone", reservation.guest().phone());
           variables.put("note", reservation.guest().note());
           return new MailMessage(
@@ -146,7 +147,6 @@ public class ReservationMailer {
       ReservationEmail email, ReservationView reservation, LocationProfile at) {
     Map<String, Object> variables = new LinkedHashMap<>();
     variables.put("update", email.name());
-    variables.put("name", reservation.guest().name());
     variables.put("locationName", at.name());
     variables.put("partySize", reservation.partySize());
     variables.put("startsAt", EmailTimes.format(reservation.startsAt(), at.timeZone()));

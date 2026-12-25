@@ -14,11 +14,16 @@ COPY mvnw pom.xml ./
 COPY config/ config/
 COPY src/main/ src/main/
 # Tests and coverage run in the CI build job; this stage only packages the application.
+# -Dproduction leaves out the Swagger UI (pom.xml, api-docs-ui profile), and the build stops if
+# any of it is still in the extracted layers.
 RUN --mount=type=cache,target=/root/.m2 \
     --mount=type=bind,from=maven-home,target=/maven-home \
     cp -a /maven-home/. /root/.m2/ \
-    && sh ./mvnw -B -ntp -DskipTests package \
-    && java -Djarmode=tools -jar target/dishpatch-*.jar extract --layers --launcher --destination /extracted
+    && sh ./mvnw -B -ntp -DskipTests -Dproduction package \
+    && java -Djarmode=tools -jar target/dishpatch-*.jar extract --layers --launcher --destination /extracted \
+    && if find /extracted -name '*swagger-ui*' -o -name 'springdoc-openapi-starter-webmvc-ui*' | grep -q .; then \
+         echo "The production image must not carry the Swagger UI (KAN-289)" >&2; exit 1; \
+       fi
 
 FROM gcr.io/distroless/java21-debian13:nonroot@sha256:249e69f52732caa6fe4d316fbad209a624ca9652f9c3f61a0dfc91105bdee0e3
 WORKDIR /app

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -38,6 +40,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
@@ -52,8 +56,9 @@ class RefundSettlementTest {
   private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final StripeApplicationFees fees = mock(StripeApplicationFees.class);
+  private final PaymentSettlement flags = mock(PaymentSettlement.class);
   private final RefundSettlement settlement =
-      new RefundSettlement(refunds, payments, fees, orders, coupons, events);
+      new RefundSettlement(refunds, payments, fees, orders, coupons, flags, events);
 
   @Test
   void success_recordsTheMoneyOnTheOrderOnce_andReleasesTheCouponOfFullRefunds() {
@@ -145,7 +150,89 @@ class RefundSettlementTest {
 
     assertThat(refund.getFailureReason()).contains("lost_or_stolen_card");
     verify(orders, never()).recordRefund(any(), any(), any());
+    ArgumentCaptor<String> told = ArgumentCaptor.forClass(String.class);
+    verify(flags).refundFailed(eq(refund.getPaymentId()), told.capture());
+    assertThat(told.getValue())
+        .contains(refund.getAmount().amount().toPlainString(), "lost_or_stolen_card")
+        .contains(refund.getId().toString())
+        .doesNotContain("\n")
+        .hasSizeLessThan(500);
     assertThat(audits()).containsExactly("REFUND_FAILED");
+  }
+
+  /** A refund Stripe refuses never left, so it no longer counts as on its way back (KAN-334). */
+  @Test
+  void refusal_failsThePendingRefundOnce_andTellsStaff() {
+    Refund refund = stored(RefundKind.FULL, Map.of(), true);
+
+    settlement.refused(refund.getId(), "charge_disputed");
+    settlement.refused(refund.getId(), "charge_disputed");
+
+    assertThat(refund.getStatus()).isEqualTo(RefundStatus.FAILED);
+    assertThat(refund.getFailureReason()).contains("charge_disputed");
+    verify(flags, times(1)).refundFailed(eq(refund.getPaymentId()), anyString());
+    verify(orders, never()).recordRefund(any(), any(), any());
+    assertThat(audits()).containsExactly("REFUND_FAILED");
+  }
+
+  /** Staff are never told to pay money back that may have gone back already (KAN-334). */
+  @ParameterizedTest
+  @CsvSource({
+    "charge_already_refunded, already went back",
+    "charge_disputed, while the dispute is open",
+    "resource_missing, pay them back another way"
+  })
+  void refusal_tellsStaffWhatToDo_forItsReason(String code, String advice) {
+    Refund refund = stored(RefundKind.FULL, Map.of(), true);
+
+    settlement.refused(refund.getId(), code);
+
+    ArgumentCaptor<String> told = ArgumentCaptor.forClass(String.class);
+    verify(flags).refundFailed(eq(refund.getPaymentId()), told.capture());
+    assertThat(told.getValue()).contains(code, advice);
+    if (!"resource_missing".equals(code)) {
+      assertThat(told.getValue()).doesNotContain("does not have the money");
+    }
+  }
+
+  /** The refund's id alone, copied into another refund's metadata, settles nothing (KAN-334). */
+  @Test
+  void reportsOfAnotherPaymentAmountOrProviderRefund_changeNothing() {
+    Refund refund = stored(RefundKind.FULL, Map.of(), true);
+    Payment paid =
+        Payment.stripe(
+            refund.getOrderId(),
+            refund.getLocationId(),
+            1,
+            "pi_1",
+            PaymentStatus.SUCCEEDED,
+            refund.getAmount());
+    when(payments.findById(refund.getPaymentId())).thenReturn(Optional.of(paid));
+    Money other = refund.getAmount().plus(Money.of("0.01", "USD"));
+
+    assertThat(settlement.settle(charged(refund, "re_1", "pi_2", refund.getAmount())))
+        .isEqualTo(Outcome.MISMATCHED);
+    assertThat(settlement.settle(charged(refund, "re_1", "pi_1", other)))
+        .isEqualTo(Outcome.MISMATCHED);
+    assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
+    assertThat(refund.getExternalId()).isEmpty();
+
+    assertThat(settlement.settle(charged(refund, "re_1", "pi_1", refund.getAmount())))
+        .isEqualTo(Outcome.SUCCEEDED);
+    assertThat(settlement.settle(charged(refund, "re_2", "pi_1", refund.getAmount())))
+        .isEqualTo(Outcome.MISMATCHED);
+    assertThat(refund.getExternalId()).contains("re_1");
+    verify(orders, times(1)).recordRefund(any(), any(), any());
+  }
+
+  private static ReportedRefund charged(
+      Refund refund, String externalId, String paymentIntentId, Money amount) {
+    return new ReportedRefund(
+        Optional.of(refund.getId()),
+        externalId,
+        RefundStatus.SUCCEEDED,
+        Optional.empty(),
+        Optional.of(new ReportedRefund.Charged(paymentIntentId, "ch_1", amount)));
   }
 
   @Test
@@ -187,6 +274,7 @@ class RefundSettlementTest {
   void aRefundMadeInTheStripeDashboard_isRecordedOnce_andReturnsTheFeeShare() {
     Payment payment = payment();
     when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
     when(orders.refundable(payment.getOrderId()))
         .thenReturn(Optional.of(refundable(Money.of("10", "USD"), Money.of("0", "USD"))));
     // 4.00 settled of a 10.00 order: the order does not report full repayment (KAN-256).
@@ -231,6 +319,7 @@ class RefundSettlementTest {
   void aStripeDashboardRefundOfWhatIsLeft_paysTheCustomerBackInFull() {
     Payment payment = payment();
     when(payments.findByExternalId("pi_1")).thenReturn(Optional.of(payment));
+    when(payments.findById(payment.getId())).thenReturn(Optional.of(payment));
     when(orders.refundable(payment.getOrderId()))
         .thenReturn(Optional.of(refundable(Money.of("10", "USD"), Money.of("6", "USD"))));
     // The settled total reaches the 10.00 order total, so the order reports full repayment

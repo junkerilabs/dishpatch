@@ -25,10 +25,22 @@ public final class UniqueConstraints {
     try {
       return save.get();
     } catch (DataIntegrityViolationException e) {
-      if (String.valueOf(e.getMessage()).contains(constraint)) {
+      if (violates(e, constraint)) {
         throw taken.get();
       }
       throw e;
     }
+  }
+
+  /**
+   * Whether a failed save broke the named constraint, for a caller that answers with something
+   * other than an error.
+   *
+   * @param e the failure
+   * @param constraint the unique constraint's name
+   * @return true when it was that constraint
+   */
+  public static boolean violates(DataIntegrityViolationException e, String constraint) {
+    return String.valueOf(e.getMessage()).contains(constraint);
   }
 }

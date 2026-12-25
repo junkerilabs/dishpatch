@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderPaid;
@@ -42,6 +43,7 @@ public class OrderStatuses {
   private final OrderStatusChangeRepository history;
   private final ApplicationEventPublisher events;
   private final LoyaltyOrders loyalty;
+  private final CouponUsage coupons;
 
   /**
    * Creates the service.
@@ -50,21 +52,28 @@ public class OrderStatuses {
    * @param history writes status history
    * @param events publishes the changes
    * @param loyalty earns, gives back and takes back the order's loyalty points as it changes
+   * @param coupons keeps the order's coupon use or gives it back as it changes
    */
   OrderStatuses(
       OrderRepository orders,
       OrderStatusChangeRepository history,
       ApplicationEventPublisher events,
-      LoyaltyOrders loyalty) {
+      LoyaltyOrders loyalty,
+      CouponUsage coupons) {
     this.orders = orders;
     this.history = history;
     this.events = events;
     this.loyalty = loyalty;
+    this.coupons = coupons;
   }
 
   /**
    * Moves an order for a restaurant worker. Staff and managers act only at their own locations
    * (BR-007); an order elsewhere reads as not found, so its existence is not revealed.
+   *
+   * <p>Cancelling an order that was paid by card gives the customer's money back (KAN-253), so it
+   * takes a manager or an owner, as asking for a refund does. Staff still cancel cash and unpaid
+   * orders.
    *
    * @param orderId the order
    * @param to the status asked for
@@ -73,8 +82,8 @@ public class OrderStatuses {
    * @param staff who is asking and where they work
    * @return the order after the change
    * @throws DomainException with {@link OrderErrorCode#ORDER_NOT_FOUND}, {@link
-   *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED}, {@link OrderErrorCode#ORDER_NOT_PAID} or a
-   *     precondition code
+   *     OrderErrorCode#ORDER_STATUS_NOT_ALLOWED}, {@link OrderErrorCode#ORDER_NOT_PAID}, {@link
+   *     OrderErrorCode#ORDER_CANCEL_NEEDS_MANAGER} or a precondition code
    */
   @Transactional
   public Order changeByStaff(
@@ -85,6 +94,12 @@ public class OrderStatuses {
     }
     precondition.check(order.getVersion());
     OrderStatus from = order.moveTo(to);
+    // Checked after the move, so an order nobody can cancel says so instead of naming a manager.
+    if (to == OrderStatus.CANCELLED && order.holdsCardPayment() && !staff.manager()) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_CANCEL_NEEDS_MANAGER,
+          "Cancelling a paid order refunds the customer. Ask a manager or an owner to cancel it.");
+    }
     return record(
         order,
         OrderStatusChange.byUser(orderId, from, to, staff.userId(), reason, CLOCK.instant()));
@@ -170,6 +185,7 @@ public class OrderStatuses {
     Order saved = orders.saveAndFlush(order);
     if (changed && saved.getStatus() != OrderStatus.CANCELLED) {
       // An online order earns its loyalty points when it is paid (ADR 0018).
+      coupons.markUsed(saved.getId());
       loyalty.earn(saved.getId());
       events.publishEvent(new OrderPaid(saved.getId(), saved.getLocationId()));
     }
@@ -190,7 +206,7 @@ public class OrderStatuses {
     }
     Order saved = orders.saveAndFlush(order);
     history.save(change);
-    updateLoyalty(saved, change.getToStatus());
+    updateRewards(saved, change.getToStatus());
     events.publishEvent(
         new OrderStatusChanged(
             saved.getId(),
@@ -206,12 +222,21 @@ public class OrderStatuses {
    * cancel, including an abandoned online order, gives back the points it spent and takes back what
    * it earned. A cash order earns when it is delivered or picked up; an online order earned when it
    * was paid. Each call is safe to repeat, so a status reached twice changes nothing more.
+   *
+   * <p>The order's coupon use follows the same steps (BR-014, KAN-333): it is kept for good when
+   * the order earns, and given back when it is cancelled. While the restaurant still holds a card
+   * payment the refund that follows gives the use back, once the customer has their money. The
+   * coupon always comes before the points, as at checkout, so the two never wait for each other.
    */
-  private void updateLoyalty(Order order, OrderStatus to) {
+  private void updateRewards(Order order, OrderStatus to) {
     if (to == OrderStatus.CANCELLED) {
+      if (!order.holdsCardPayment()) {
+        coupons.release(order.getId());
+      }
       loyalty.cancel(order.getId());
     } else if ((to == OrderStatus.DELIVERED || to == OrderStatus.PICKED_UP)
         && order.getPaymentMethod() != PaymentMethod.ONLINE) {
+      coupons.markUsed(order.getId());
       loyalty.earn(order.getId());
     }
   }

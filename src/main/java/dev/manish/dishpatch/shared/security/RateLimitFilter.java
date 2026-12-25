@@ -31,8 +31,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <p>A request that matches a policy takes one token from the bucket for its client address and,
  * when the caller is signed in, one from the bucket for its user. When either bucket is empty the
  * request gets 429 with a {@code Retry-After} header and a problem document, and goes no further.
- * The client address is the one Tomcat's remote IP valve settled on, so forwarded headers count
- * only from trusted proxies.
+ * {@link ClientAddress} says what counts as one client address.
  *
  * <p>Above the per-endpoint policies, every API request also takes from one aggregate bucket
  * (KAN-252): the signed-in user's {@code authenticated} bucket, or the client address's {@code
@@ -47,6 +46,9 @@ final class RateLimitFilter extends OncePerRequestFilter {
 
   /** Most buckets kept at once; the least recently used go first beyond this. */
   private static final long MAX_BUCKETS = 100_000;
+
+  /** Matches the decoded path, as Spring MVC does, so an escaped letter does not skip a limit. */
+  static final RequestMatcher API = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
 
   private final List<Rule> rules;
   private final Cache<String, Bucket> buckets;
@@ -107,14 +109,14 @@ final class RateLimitFilter extends OncePerRequestFilter {
    * @return 0 when a token was taken, otherwise nanoseconds to wait for one
    */
   private long consumeAggregate(HttpServletRequest request) {
-    if (!request.getRequestURI().startsWith("/api/")) {
+    if (!API.matches(request)) {
       return 0;
     }
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
     if (trustResolver.isAuthenticated(caller)) {
       return take("authenticated|user:%s".formatted(caller.getName()), authenticated);
     }
-    return take("global|ip:%s".formatted(request.getRemoteAddr()), global);
+    return take("global|ip:%s".formatted(ClientAddress.of(request)), global);
   }
 
   private long take(String key, RateLimitProperties.Limit limit) {
@@ -142,7 +144,7 @@ final class RateLimitFilter extends OncePerRequestFilter {
    */
   private List<String> keys(HttpServletRequest request) {
     List<String> keys = new ArrayList<>(2);
-    keys.add("ip:" + request.getRemoteAddr());
+    keys.add("ip:" + ClientAddress.of(request));
     Authentication caller = SecurityContextHolder.getContext().getAuthentication();
     if (trustResolver.isAuthenticated(caller)) {
       keys.add("user:" + caller.getName());

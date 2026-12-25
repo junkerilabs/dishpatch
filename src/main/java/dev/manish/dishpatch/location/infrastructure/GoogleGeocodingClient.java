@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.location.infrastructure;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,12 +23,14 @@ interface GoogleGeocodingClient {
   Answer geocode(@RequestParam String address, @RequestParam String key);
 
   /**
-   * The parts of Google's answer the lookup uses.
+   * The parts of Google's answer the lookup uses. Google sends more in every part, such as {@code
+   * formatted_address}; the application's own JSON rule would refuse those.
    *
    * @param status {@code OK}, {@code ZERO_RESULTS} or why the request failed
    * @param results the matches, best first
    * @param errorMessage Google's explanation when the request failed
    */
+  @JsonIgnoreProperties(ignoreUnknown = true)
   record Answer(
       String status, List<Result> results, @JsonProperty("error_message") String errorMessage) {
 
@@ -42,6 +45,7 @@ interface GoogleGeocodingClient {
    *
    * @param geometry where it is
    */
+  @JsonIgnoreProperties(ignoreUnknown = true)
   record Result(Geometry geometry) {}
 
   /**
@@ -49,6 +53,7 @@ interface GoogleGeocodingClient {
    *
    * @param location the point
    */
+  @JsonIgnoreProperties(ignoreUnknown = true)
   record Geometry(LatLng location) {}
 
   /**
@@ -57,5 +62,6 @@ interface GoogleGeocodingClient {
    * @param lat degrees north
    * @param lng degrees east
    */
+  @JsonIgnoreProperties(ignoreUnknown = true)
   record LatLng(double lat, double lng) {}
 }

@@ -463,14 +463,14 @@ public class LoyaltyMemberAdminController {
   /**
    * The member filters and sort a list and its export share.
    *
-   * @param search part of the member's name or email
+   * @param search part of the member's name, or their whole email
    * @param tierId only members whose tier in force, as of the last tier refresh, is this one
    * @param withoutTier only members with no tier in force
    * @param hasBalance only members with points, or only those with none
    * @param sort the property and direction to sort by; balance, largest first, when absent
    */
   public record MemberQuery(
-      @Parameter(description = "Part of the member's name or email") @Size(max = 100) String search,
+      @Parameter(description = MemberEmails.SEARCH) @Size(max = 100) String search,
       @Parameter(description = "Only members in this tier") UUID tierId,
       @Parameter(description = "Only members with no tier") @Schema(defaultValue = "false")
           Boolean withoutTier,

@@ -14,6 +14,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -160,7 +161,7 @@ public class PaymentSettlement {
     }
     Payment payment = stored.get();
     boolean newlyFlagged =
-        payment.flagDispute(
+        payment.flagInFront(
             "The customer disputed this payment with their bank (reason: %s).".formatted(reason),
             clock.instant());
     if (newlyFlagged) {
@@ -168,6 +169,22 @@ public class PaymentSettlement {
       audit("PAYMENT_DISPUTED", AuditEvent.Outcome.FAILURE, payment);
     }
     return Settlement.FLAGGED;
+  }
+
+  /**
+   * Flags a payment whose refund did not go through, in front of any flag already open, such as its
+   * dispute's, so staff still see it once that one is dealt with (KAN-334).
+   *
+   * @param paymentId the payment
+   * @param reason what staff read
+   */
+  @Transactional
+  public void refundFailed(UUID paymentId, String reason) {
+    Payment payment = payments.findById(paymentId).orElseThrow();
+    if (payment.flagInFront(reason, clock.instant())) {
+      payments.saveAndFlush(payment);
+      audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+    }
   }
 
   private void audit(String action, AuditEvent.Outcome outcome, Payment payment) {

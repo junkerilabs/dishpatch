@@ -3,6 +3,8 @@ package dev.manish.dishpatch.order.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.manish.dishpatch.coupon.domain.CouponRedemption;
+import dev.manish.dishpatch.coupon.infrastructure.CouponRedemptionRepository;
 import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
@@ -25,6 +27,7 @@ import dev.manish.dishpatch.order.domain.PaymentStatus;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.order.infrastructure.OrderStatusChangeRepository;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
+import dev.manish.dishpatch.shared.Money;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.ErrorCode;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
@@ -74,6 +77,7 @@ class OrderStatusesIT {
   private static final List<String> TABLES =
       Stream.of(
               List.of(
+                  "coupon_redemptions",
                   "order_status_history",
                   "order_item_modifiers",
                   "order_items",
@@ -91,6 +95,7 @@ class OrderStatusesIT {
   @Autowired private MenuItemRepository items;
   @Autowired private ModifierGroupRepository groups;
   @Autowired private OrderRepository orders;
+  @Autowired private CouponRedemptionRepository redemptions;
   @Autowired private OrderStatusChangeRepository history;
   @Autowired private LocationRepository locations;
   @Autowired private UserRepository users;
@@ -311,6 +316,37 @@ class OrderStatusesIT {
     assertThat(inOwner(() -> history.findByOrderIdOrderByChangedAtAscIdAsc(mine, Limit.of(10))))
         .singleElement()
         .satisfies(change -> assertThat(change.getReason()).contains("changed mind"));
+  }
+
+  /** Cancelling gives the coupon use back unless a refund still has to (BR-014, KAN-333). */
+  @Test
+  void couponUse_followsTheOrder_andWaitsForTheRefundOfPaidOne() {
+    UUID byCustomer = cashDelivery("MS-1");
+    UUID unpaid = cardPickup("MS-2", false);
+    UUID paid = cardPickup("MS-3", false);
+    for (UUID order : List.of(byCustomer, unpaid, paid)) {
+      inOwner(() ->
+          redemptions.save(
+              CouponRedemption.reserve(couponId, order, customerId, Money.of("2.00", "USD"))));
+    }
+
+    inOwner(() -> statuses.cancelByCustomer(byCustomer, customerId, version(0), "Changed plans"));
+    inOwner(() ->
+        statuses.changeByStaff(unpaid, OrderStatus.CANCELLED, version(0), "Never paid", staff));
+    inOwner(() -> statuses.recordPaymentReceived(paid));
+    assertThat(couponUse(paid)).isEqualTo("USED");
+    inOwner(() -> statuses.changeBySystem(paid, OrderStatus.CANCELLED, "Closed early"));
+
+    assertThat(couponUse(byCustomer)).isEqualTo("RELEASED");
+    assertThat(couponUse(unpaid)).isEqualTo("RELEASED");
+    assertThat(couponUse(paid)).isEqualTo("USED");
+  }
+
+  private String couponUse(UUID orderId) {
+    return jdbc.sql("select status from coupon_redemptions where order_id = ?")
+        .param(orderId)
+        .query(String.class)
+        .single();
   }
 
   @Test

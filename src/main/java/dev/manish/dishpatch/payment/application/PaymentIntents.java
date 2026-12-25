@@ -37,6 +37,7 @@ public class PaymentIntents {
   private final PayableOrders orders;
   private final PaymentRepository payments;
   private final StripePaymentIntents stripe;
+  private final PaymentSettlement settlement;
   private final TransactionTemplate transactions;
 
   /**
@@ -45,16 +46,19 @@ public class PaymentIntents {
    * @param orders reads orders
    * @param payments reads and saves payment attempts
    * @param stripe calls Stripe
+   * @param settlement applies what Stripe answers, as it does for a webhook
    * @param transactionManager writes each payment in its own short transaction
    */
   PaymentIntents(
       PayableOrders orders,
       PaymentRepository payments,
       StripePaymentIntents stripe,
+      PaymentSettlement settlement,
       PlatformTransactionManager transactionManager) {
     this.orders = orders;
     this.payments = payments;
     this.stripe = stripe;
+    this.settlement = settlement;
     this.transactions = new TransactionTemplate(transactionManager);
   }
 
@@ -80,7 +84,9 @@ public class PaymentIntents {
       // An intent the location's account no longer has can never be paid, so it ends like a
       // cancelled one and the next attempt starts.
       Payment current =
-          refreshed(payment.getId(), intent.map(Intent::status).orElse(PaymentStatus.CANCELED));
+          intent
+              .map(found -> settled(payment.getId(), found))
+              .orElseGet(() -> refreshed(payment.getId(), PaymentStatus.CANCELED));
       if (current.isLive() && intent.isPresent()) {
         return started(current, intent.get());
       }
@@ -94,7 +100,8 @@ public class PaymentIntents {
                 order.locationId(),
                 order.orderNumber(),
                 order.total(),
-                order.dishpatchFee()),
+                order.dishpatchFee(),
+                orders.offersCreditCardSurcharge(orderId)),
             idempotencyKey(orderId, attempt));
     Payment payment = record(order, attempt, intent);
     endIfCancelledMeanwhile(payment);
@@ -108,6 +115,11 @@ public class PaymentIntents {
    * card included, and never for debit, prepaid or unknown funding. The intent's amount then
    * follows the order's total and the intent is confirmed. When the customer's bank still has to
    * approve, the answer's status says so and the checkout page finishes with the client secret.
+   *
+   * <p>An order that offers the surcharge is charged by this server alone (KAN-330), so after the
+   * bank's approval its payment waits here once more: the checkout page asks again with the same
+   * token, and the card already priced is charged. A new token is another card, which is priced and
+   * confirmed like the first.
    *
    * @param orderId the order
    * @param payer the customer, or a manager or owner taking the payment for them
@@ -127,6 +139,17 @@ public class PaymentIntents {
           "This payment is already being confirmed or waits for the customer's bank.");
     }
     UUID locationId = payment.getLocationId();
+    if (payment.getStatus() == PaymentStatus.REQUIRES_CONFIRMATION
+        && orders.offersCreditCardSurcharge(orderId)
+        && stripe.confirmedWith(locationId, payment.getExternalId(), confirmationToken)) {
+      Intent finished =
+          stripe.confirmApproved(
+              locationId,
+              payment.getExternalId(),
+              "%s-approved-%s"
+                  .formatted(idempotencyKey(orderId, payment.getAttempt()), confirmationToken));
+      return started(settled(payment.getId(), finished), finished);
+    }
     CardFunding funding = stripe.funding(locationId, confirmationToken);
     Money total = orders.chargeCreditCardSurcharge(orderId, funding);
     inTransaction(() -> {
@@ -142,7 +165,7 @@ public class PaymentIntents {
             confirmationToken,
             "%s-confirm-%s"
                 .formatted(idempotencyKey(orderId, payment.getAttempt()), confirmationToken));
-    return started(refreshed(payment.getId(), intent.status()), intent);
+    return started(settled(payment.getId(), intent), intent);
   }
 
   /**
@@ -156,7 +179,7 @@ public class PaymentIntents {
       return;
     }
     Intent cancelled = stripe.cancel(payment.getLocationId(), payment.getExternalId());
-    refreshed(payment.getId(), cancelled.status());
+    settled(payment.getId(), cancelled);
     throw new DomainException(
         PaymentErrorCode.PAYMENT_NOT_NEEDED,
         "This order was cancelled, so it takes no card payment.");
@@ -189,6 +212,25 @@ public class PaymentIntents {
       throw new DomainException(
           PaymentErrorCode.ORDER_ALREADY_PAID, "This order's payment has already arrived.");
     }
+  }
+
+  /**
+   * Applies what Stripe answered through the settlement its webhooks use, so a payment Stripe says
+   * succeeded pays its order at once, even if the webhook never arrives (KAN-334). When another
+   * request changed the payment meanwhile, which may have been for something else such as its
+   * processing fee, the answer is applied once more to the row it left.
+   */
+  private Payment settled(UUID paymentId, Intent intent) {
+    try {
+      settlement.settle(intent.payment());
+    } catch (OptimisticLockingFailureException changedMeanwhile) {
+      try {
+        settlement.settle(intent.payment());
+      } catch (OptimisticLockingFailureException changedAgain) {
+        // Stripe's webhooks are settling it at this moment; their row is the answer.
+      }
+    }
+    return payments.findById(paymentId).orElseThrow(PaymentIntents::notFound);
   }
 
   /**

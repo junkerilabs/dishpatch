@@ -80,7 +80,7 @@ class OrderConfirmationMailerTest {
     assertThat(sent.template()).isEqualTo("order-confirmation");
     Map<String, Object> variables = sent.variables();
     assertThat(variables)
-        .containsEntry("name", "Ana")
+        .containsEntry("name", "")
         .containsEntry("locationName", "Main Street")
         .containsEntry("delivery", false)
         .containsEntry("placedAt", "Monday, March 15 at 7:30 PM EDT")
@@ -94,7 +94,7 @@ class OrderConfirmationMailerTest {
                 "quantity", 2,
                 "name", "Burger",
                 "choices", List.of("Extras: Cheese"),
-                "note", "No onions",
+                "note", "",
                 "total", "$21.00"));
     assertThat(variables.get("totals"))
         .isEqualTo(

@@ -41,6 +41,6 @@ class TurnstilePropertiesTest {
   }
 
   private static TurnstileProperties properties(boolean enabled, String secret, String site) {
-    return new TurnstileProperties(enabled, secret, false, 3, Duration.ofMinutes(15), site);
+    return new TurnstileProperties(enabled, secret, false, 3, Duration.ofMinutes(15), site, false);
   }
 }
