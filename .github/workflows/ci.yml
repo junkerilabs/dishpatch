@@ -20,7 +20,9 @@ jobs:
   build:
     name: Build, test and analyze
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The full test suite and SonarCloud now take 21 to 28 minutes on a hosted runner, so 30 left
+    # no room for a slow run (one timed out on main on Dec 25).
+    timeout-minutes: 45
     permissions:
       contents: read
       # Reads the pull request's labels for the migration-edit check.
