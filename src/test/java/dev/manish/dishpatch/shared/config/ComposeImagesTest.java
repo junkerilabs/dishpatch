@@ -18,9 +18,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  */
 class ComposeImagesTest {
 
-  // An anchor (&name) before the image lets other services reuse it by reference.
+  // An anchor (&name) before the image lets other services reuse it by reference. The deployment
+  // also pins it by digest after the tag (KAN-284), which this compares without.
   private static final Pattern POSTGIS_IMAGE =
-      Pattern.compile("(?m)^\\s+image:\\s*(?:&\\S+\\s+)?(postgis/\\S+)");
+      Pattern.compile("(?m)^\\s+image:\\s*(?:&\\S+\\s+)?(postgis/[^@\\s]+)");
 
   @ParameterizedTest
   @ValueSource(strings = {"docker-compose.yml", "deploy/compose.yaml"})
