@@ -61,23 +61,30 @@ jobs:
       # (re-run the job after adding it). The labels are read when the step runs, because a re-run
       # reuses the event as it was when the run started. Only pull requests check edits: the merged
       # commit was checked as a pull request first. Fails fast, before the build.
+      # The token is given only to this step, which runs nothing from the pull request.
+      - name: Read the migration-edit label
+        id: migration-edits
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          edits=refuse
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            edits=allow
+          elif gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.labels[].name' \
+              | grep -qx migration-edit; then
+            edits=allow
+          fi
+          echo "edits=$edits" >> "$GITHUB_OUTPUT"
+
       - name: Check migrations are numbered above the base branch's latest
         env:
           BASE_SHA: >-
             ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha
             || github.event.before }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MIGRATION_EDITS: ${{ steps.migration-edits.outputs.edits }}
         run: |
           scripts/check-migration-order-test.sh
-          MIGRATION_EDITS=refuse
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            MIGRATION_EDITS=allow
-          elif gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.labels[].name' \
-              | grep -qx migration-edit; then
-            MIGRATION_EDITS=allow
-          fi
-          export MIGRATION_EDITS
           scripts/check-migration-order.sh "$BASE_SHA"
 
       # The launch rehearsal script deletes staging data, so its guards are tested on every build
