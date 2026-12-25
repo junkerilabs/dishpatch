@@ -38,7 +38,8 @@ Run on the staging host, from the deploy directory. Steps, in the order "all" ru
   payments                   As the test owner, start Stripe onboarding again (a new link)
   smoke                      Health, access and storefront checks on the loopback port
   backup                     Take a logical export and record its row counts
-  rollback                   Out of traffic, restore the latest export, start, compare row counts
+  rollback                   Out of traffic, restore the latest export, compare row counts, start,
+                             and fail if the app logs an error while it starts
                              (needs $DELETE_FLAG)
   all IMAGE EMAIL [CPUID...] fresh, deploy, migrations, operator, location, smoke, backup,
                              rollback, smoke (needs $DELETE_FLAG)
@@ -667,10 +668,14 @@ step_rollback() {
   dc up -d --wait --wait-timeout "$READY_SECONDS" app
   wait_ready
   part_done
-  # grep reads all the logs (no -q), so dc never gets SIGPIPE and pipefail can't hide a match.
+  # "Starts clean" (KAN-170): an error logged while the app starts on the restored database fails
+  # the rollback, even though /readyz answers. grep reads all the logs (no -q), so dc never gets
+  # SIGPIPE and pipefail can't hide a match.
+  part "rollback: starts clean"
   if dc logs --no-log-prefix --since "$since" app 2>&1 | grep '"level":"ERROR"' > /dev/null; then
-    echo "Warning: the app logged errors since the rollback began; check: dc logs app" >&2
+    part_failed "the app logged errors since the rollback began; see: docker compose logs app"
   fi
+  part_done
 }
 
 step_report() {
