@@ -149,6 +149,10 @@ services:
     # API's domain to this port; nothing else reaches the application directly.
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
+    # The default network carries the proxy, the broker, Mailpit and the internet; the database
+    # network holds only the database (see networks below). The database network has no route out,
+    # so the default network keeps the default route and TRUSTED_PROXIES' gateway.
+    networks: [default, database]
     # Staging runs in 512 MB, the size the image was checked against; production may grow to 2 GB
     # with 512 MB kept for it (docs/operations/container-image.md). The JVM sizes its heap from
     # the limit.
@@ -193,9 +197,10 @@ services:
   postgres:
     # Same image as local development and the tests: PostgreSQL 18 with PostGIS. It runs only where
     # COMPOSE_PROFILES includes "local-db" in deploy/.env, which staging sets. Production uses a
-    # managed PostgreSQL cluster instead (KAN-196).
+    # managed PostgreSQL cluster instead (KAN-196). Helper images here are pinned by digest as well
+    # as tag, so a re-pushed tag can't change what runs; Dependabot updates both (KAN-284).
     profiles: [local-db]
-    image: &postgis-image postgis/postgis:18-3.7
+    image: &postgis-image postgis/postgis:18-3.7@sha256:5444531ee802df86c55f9c9b36f95b1c56b99768278c48105e9e927fe8359a7a
     restart: unless-stopped
     # pg_stat_statements only collects statistics when the server preloads it.
     command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
@@ -205,7 +210,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
       APP_DB_USERNAME: ${DATABASE_USERNAME:?Set DATABASE_USERNAME in deploy/.env}
       APP_DB_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in deploy/.env}
-    # No published ports: only containers in this project can reach the database.
+    # No published ports, and only on the internal database network: the app reaches it, and the
+    # broker, Mailpit and the Stripe forwarder can't (KAN-284).
+    networks: [database]
     volumes:
       # PostgreSQL 18 images keep their data under /var/lib/postgresql/18/docker.
       - postgres18-data:/var/lib/postgresql
@@ -213,6 +220,15 @@ services:
       - ./postgres/create-runtime-login.sh:/docker-entrypoint-initdb.d/10-create-runtime-login.sh:ro
     mem_limit: ${POSTGRES_MEMORY:-256m}
     memswap_limit: ${POSTGRES_MEMORY:-256m}
+    # Runs as the image's postgres user from the start, which the image supports and which owns the
+    # data volume already, so no capability is needed. Only the data volume and the socket and
+    # temporary directories are writable.
+    user: postgres
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/run/postgresql:rw,noexec,nosuid,size=8m
+    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
@@ -241,6 +257,10 @@ services:
     volumes:
       - ./postgres/create-runtime-login.sh:/scripts/create-runtime-login.sh:ro
       - ${DATABASE_CA_DIR:-./postgres/ca}:/etc/dishpatch/database-ca:ro
+    # On the default network, because the managed cluster is outside this host.
+    user: postgres
+    read_only: true
+    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     logging: *logging
 
@@ -292,12 +312,19 @@ services:
     # deploy/.env, set on staging and never in production. The application sends to mailpit:1025
     # inside this project's network; the web page is published on the host's loopback only.
     profiles: [mailpit]
-    image: axllent/mailpit:v1.35.1
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     restart: unless-stopped
     ports:
       - "127.0.0.1:${MAIL_UI_PORT:-8025}:8025"
     mem_limit: 64m
     memswap_limit: 64m
+    # Both ports are above 1024, so it needs no capability or root. Caught messages live in its
+    # database under /tmp, which a restart empties, as before.
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     logging: *logging
 
@@ -311,7 +338,7 @@ services:
     # STRIPE_WEBHOOK_SECRET and STRIPE_CONNECT_WEBHOOK_SECRET both take it (environments.md,
     # "Staging extras").
     profiles: [stripe-forward]
-    image: stripe/stripe-cli:v1.57.0
+    image: stripe/stripe-cli:v1.57.0@sha256:06cd14c5758daa6f7b5155b911a8d7b6c0499d069fdad5f3a05a6e4d11779585
     restart: unless-stopped
     command:
       - listen
@@ -327,8 +354,15 @@ services:
       # A fixed device name, so the one-off --print-secret run and the service are the same
       # device to Stripe.
       STRIPE_DEVICE_NAME: dishpatch-staging
+      # The CLI keeps its settings under the home directory, which is the temporary one here.
+      HOME: /tmp
     mem_limit: 64m
     memswap_limit: 64m
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     logging: *logging
 
@@ -338,6 +372,9 @@ networks:
     ipam:
       config:
         - subnet: ${DEPLOY_SUBNET:-172.31.250.0/24}
+  # No route out and nothing published: only the containers on it reach each other.
+  database:
+    internal: true
 
 volumes:
   postgres18-data:
