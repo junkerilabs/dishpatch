@@ -73,14 +73,21 @@ public class StripePaymentIntents {
         PaymentIntentCreateParams.builder()
             .setAmount(ReportedPayment.minorUnits(intent.amount()))
             .setCurrency(intent.amount().currency().getCurrencyCode().toLowerCase(Locale.ROOT))
-            .setAutomaticPaymentMethods(
-                PaymentIntentCreateParams.AutomaticPaymentMethods.builder()
-                    .setEnabled(true)
-                    .build())
             .setDescription("Order %s".formatted(intent.orderNumber()))
             .putMetadata(PaymentVerification.TENANT_ID, intent.tenantId().toString())
             .putMetadata(PaymentVerification.ORDER_ID, intent.orderId().toString())
             .putMetadata(PaymentVerification.LOCATION_ID, intent.locationId().toString());
+    if (intent.serverConfirmsOnly()) {
+      // Stripe then refuses a confirmation made with the browser's publishable key and client
+      // secret, so no card is charged before the server priced it (KAN-330). Only cards, their
+      // wallets included, can be surcharged, and Stripe documents this mode for cards.
+      params
+          .setConfirmationMethod(PaymentIntentCreateParams.ConfirmationMethod.MANUAL)
+          .addAllowedPaymentMethodType(PaymentIntentCreateParams.AllowedPaymentMethodType.CARD);
+    } else {
+      params.setAutomaticPaymentMethods(
+          PaymentIntentCreateParams.AutomaticPaymentMethods.builder().setEnabled(true).build());
+    }
     if (intent.applicationFee().amount().signum() > 0) {
       params.setApplicationFeeAmount(ReportedPayment.minorUnits(intent.applicationFee()));
     }
@@ -218,6 +225,36 @@ public class StripePaymentIntents {
   }
 
   /**
+   * Finishes a payment only this server may confirm, once the customer's bank approved it
+   * (KAN-330). It charges the card the last {@link #confirm} priced and takes no new one.
+   *
+   * @param locationId the location whose account owns it
+   * @param intentId the intent, waiting for its confirmation after the bank's approval
+   * @param idempotencyKey the same for every retry of this confirmation
+   * @return the intent after the confirmation
+   * @throws DomainException with the codes of {@link #confirm}
+   */
+  public Intent confirmApproved(UUID locationId, String intentId, String idempotencyKey) {
+    StripeAccount account = clients.chargingAccount(locationId);
+    try {
+      return view(
+          account
+              .client()
+              .v1()
+              .paymentIntents()
+              .confirm(
+                  intentId,
+                  PaymentIntentConfirmParams.builder().setUseStripeSdk(true).build(),
+                  account.options(idempotencyKey)));
+    } catch (CardException e) {
+      LOG.info("Stripe declined the card for payment {} (code {})", intentId, e.getCode());
+      throw refused();
+    } catch (StripeException e) {
+      throw failed("confirm payment %s".formatted(intentId), e);
+    }
+  }
+
+  /**
    * Cancels a PaymentIntent nobody paid, so a late payment cannot arrive for a cancelled order
    * (KAN-108). Stripe refuses to cancel one that succeeded or is processing.
    *
@@ -335,6 +372,8 @@ public class StripePaymentIntents {
    * @param amount the order's stored total
    * @param applicationFee the order's snapshot Dishpatch fee, sent as {@code
    *     application_fee_amount} (KAN-222); zero sends none
+   * @param serverConfirmsOnly whether only this server may confirm it, for an order whose card may
+   *     be surcharged (KAN-330)
    */
   public record NewIntent(
       UUID tenantId,
@@ -342,7 +381,8 @@ public class StripePaymentIntents {
       UUID locationId,
       String orderNumber,
       Money amount,
-      Money applicationFee) {}
+      Money applicationFee,
+      boolean serverConfirmsOnly) {}
 
   /**
    * A PaymentIntent as this application needs it.

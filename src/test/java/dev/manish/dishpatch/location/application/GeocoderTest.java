@@ -26,9 +26,12 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -41,6 +44,7 @@ class GeocoderTest {
   private final GeocodedAddressRepository stored = mock(GeocodedAddressRepository.class);
   private final GoogleGeocoding google = mock(GoogleGeocoding.class);
   private final GeocodeBudget budget = mock(GeocodeBudget.class);
+  private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final Geocoder geocoder = geocoder(TestData.secret("AIza", 35));
 
   private static String inRequest() {
@@ -112,6 +116,12 @@ class GeocoderTest {
 
     assertThat(geocoder.locate(KEY)).isEmpty();
     verify(stored).saveAndFlush(any(GeocodedAddress.class));
+    // Its own transaction, so a checkout that is refused later keeps the answer (KAN-328).
+    ArgumentCaptor<TransactionDefinition> own =
+        ArgumentCaptor.forClass(TransactionDefinition.class);
+    verify(transactions).getTransaction(own.capture());
+    assertThat(own.getValue().getPropagationBehavior())
+        .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
   }
 
   @Test
@@ -233,6 +243,7 @@ class GeocoderTest {
         google,
         budget,
         new MapsProperties(serverKey, null, Duration.ofDays(30), 1000, 10000, 100),
-        Clock.fixed(NOW, ZoneOffset.UTC));
+        Clock.fixed(NOW, ZoneOffset.UTC),
+        transactions);
   }
 }

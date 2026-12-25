@@ -3,6 +3,7 @@ package dev.manish.dishpatch.e2e;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.notContaining;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -170,6 +171,10 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
     stripeApi.verify(
         postRequestedFor(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(intent)))
             .withRequestBody(containing("confirmation_token=ctoken_")));
+    // Stripe refuses a card confirmed with the browser's own key (KAN-330).
+    stripeApi.verify(
+        postRequestedFor(urlPathEqualTo("/v1/payment_intents"))
+            .withRequestBody(containing("confirmation_method=manual")));
     Map<String, Object> snapshot = snapshot(order);
     assertThat((BigDecimal) snapshot.get("surcharge_rate")).isEqualByComparingTo("0.029");
     assertThat((BigDecimal) snapshot.get("surcharge_base")).isEqualByComparingTo("21.50");
@@ -177,6 +182,61 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
     assertThat(snapshot.get("card_funding")).isEqualTo("CREDIT");
     assertThat((BigDecimal) snapshot.get("total"))
         .isEqualByComparingTo(placed.add(new BigDecimal("0.62")));
+  }
+
+  /** After the bank's approval the server charges the card it priced, and nothing else. */
+  @Test
+  void creditCardItsBankApproved_isChargedWithTheSurcharge_onTheSecondAsk() {
+    JsonNode order = place("approved-1");
+    UUID orderId = UUID.fromString(order.get("id").asString());
+    String intent = stubIntent("credit");
+    String token = stubConfirmation("requires_action");
+    pay(order, token).expectBody().jsonPath("$.status").isEqualTo("REQUIRES_ACTION");
+
+    long charged = snapshotTotal(orderId).movePointRight(2).longValueExact();
+    String approved =
+        """
+        {"id":"%1$s","object":"payment_intent","amount":%2$d,"currency":"usd",\
+        "status":"%3$s","client_secret":"%1$s_secret_e2e",\
+        "metadata":{"tenantId":"%4$s","orderId":"%5$s","locationId":"%6$s"}}\
+        """;
+    stripeApi.stubFor(
+        get(urlPathEqualTo("/v1/payment_intents/%s".formatted(intent)))
+            .willReturn(
+                json(
+                    approved.formatted(
+                        intent,
+                        charged,
+                        "requires_confirmation",
+                        tenant.getId(),
+                        orderId,
+                        location))));
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(intent)))
+            .withRequestBody(notContaining("confirmation_token"))
+            .willReturn(
+                json(
+                    approved.formatted(
+                        intent, charged, "succeeded", tenant.getId(), orderId, location))));
+    pay(order, token)
+        .expectBody()
+        .jsonPath("$.status")
+        .isEqualTo("SUCCEEDED")
+        .jsonPath("$.amount")
+        .isEqualTo(
+            new BigDecimal(order.get("totals").get("total").asString())
+                .add(new BigDecimal("0.62"))
+                .toPlainString());
+
+    // Stripe's answer settled the order at once; no webhook was needed (KAN-334).
+    assertThat(
+            jdbc.sql("select payment_status from orders where id = :id")
+                .param("id", orderId)
+                .query(String.class)
+                .single())
+        .isEqualTo("PAID");
+    stripeApi.verify(
+        2, postRequestedFor(urlPathEqualTo("/v1/payment_intents/%s/confirm".formatted(intent))));
   }
 
   @Test
@@ -326,7 +386,10 @@ class CreditCardSurchargeE2eIT extends ApiE2eTest {
   }
 
   private ResponseSpec confirm(JsonNode order, String status) {
-    String token = stubConfirmation(status);
+    return pay(order, stubConfirmation(status));
+  }
+
+  private ResponseSpec pay(JsonNode order, String token) {
     return customer
         .post(
             "/api/v1/orders/%s/payment/confirmation".formatted(order.get("id").asString()),

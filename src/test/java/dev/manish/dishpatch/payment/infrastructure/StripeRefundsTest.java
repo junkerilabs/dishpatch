@@ -32,6 +32,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /** Refunds as they go to Stripe over HTTP, against an in-process stub of Stripe's API. */
@@ -121,6 +123,42 @@ class StripeRefundsTest {
         .isInstanceOfSatisfying(
             DomainException.class,
             error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_PROVIDER_FAILED));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"charge_disputed", "charge_already_refunded", "resource_missing"})
+  void refundsStripeRefusesForGood_areRefused_notRetried(String code) {
+    stubRefusal(code);
+
+    assertThatThrownBy(() -> refunds.create(tenantId, refund, "pi_1", false))
+        .isInstanceOfSatisfying(
+            StripeRefunds.RefundRefusedException.class,
+            refused -> assertThat(refused.reason()).isEqualTo(code));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"balance_insufficient", "anomalous_money_movement_request"})
+  void refundsStripeMayTakeLater_areProviderFailures_soTheyAreSentAgain(String code) {
+    stubRefusal(code);
+
+    assertThatThrownBy(() -> refunds.create(tenantId, refund, "pi_1", false))
+        .isInstanceOfSatisfying(
+            DomainException.class,
+            error -> assertThat(error.code()).isEqualTo(PaymentErrorCode.PAYMENT_PROVIDER_FAILED));
+  }
+
+  private static void stubRefusal(String code) {
+    STRIPE.stubFor(
+        post(urlPathEqualTo("/v1/refunds"))
+            .willReturn(
+                aResponse()
+                    .withStatus(400)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"error":{"type":"invalid_request_error","code":"%s","message":"no"}}\
+                        """
+                            .formatted(code))));
   }
 
   @Test

@@ -302,7 +302,7 @@ class StripeEventsTest {
   void anObjectWithoutItsFields_cannotBeRead(String type) {
     String object = objectOf(type);
 
-    for (String body : List.of("{}", "{\"object\":\"%s\"}".formatted(object))) {
+    for (String body : List.of("{}", "[]", "7", "\"x\"", "{\"object\":\"%s\"}".formatted(object))) {
       assertThatThrownBy(() -> events.read(type, payload(body)))
           .as(body)
           .isInstanceOf(IllegalArgumentException.class);

@@ -316,6 +316,10 @@ the provider both take points back.
   a refund's name the refund. A refund before the order earned means it never earns. A second
   refund takes nothing more; a full refund after a partial one still gives the spent points back,
   once.
+- **Lost dispute (KAN-331).** The payment module calls `refund(orderId, disputeId, false)` when
+  Stripe reports a dispute as lost: what the order earned goes back, as after any refund, and the
+  points spent on it stay spent. A dispute that is open or won changes no points. Cash paid back in
+  the restaurant is not recorded in the app, so staff take those points back with an adjustment.
 - **Points owed.** A take-back never takes the balance below zero: each reversal row records what
   was actually taken, and the rest is added to `loyalty_members.points_owed` (and recorded on the
   order's `points_owed`). The signup bonus is taken back first, so what cannot be covered is
@@ -323,7 +327,8 @@ the provider both take points back.
   `loyalty_members.bonus_points_owed`. The next orders that earn post their rows in full and then
   pay back what is owed: earned points first, as `OWED_RECOVERY`, which counts toward the tier
   like the reversed earn it completes, then the bonus part, as a `SIGNUP_BONUS_REVERSAL` with no
-  row to point at, which leaves the qualifying points alone as the bonus never counted. The member
+  row to point at, which leaves the qualifying points alone as the bonus never counted. Points a
+  cancel or refund gives back pay what is owed the same way (KAN-331). The member
   list, a member's page and `/me` show `pointsOwed`. Known shortcut: while points are owed,
   qualifying points still include the earned points that could not be taken back, until earnings
   pay them back.

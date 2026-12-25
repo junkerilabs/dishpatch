@@ -208,6 +208,105 @@ class RefundE2eIT extends ApiE2eTest {
     assertThat(paymentStatus(order)).isEqualTo("PAID");
   }
 
+  /** A refund Stripe will never take fails at once, and staff see its payment (KAN-334). */
+  @Test
+  void aRefundStripeRefusesForGood_fails_freesTheMoney_andFlagsThePayment() {
+    Tenant tenant = newTenant();
+    UUID order = paidOrder(tenant);
+    stripeApi.stubFor(
+        post(urlPathEqualTo("/v1/refunds"))
+            .willReturn(
+                aResponse()
+                    .withStatus(400)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"error":{"type":"invalid_request_error","code":"charge_disputed",\
+                        "message":"This charge has been charged back."}}\
+                        """)));
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+
+    refund(owner, order, "key-1", FULL).expectStatus().isAccepted();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            owner
+                .get(path(order))
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.refunds[0].status")
+                .isEqualTo("FAILED")
+                .jsonPath("$.refunds[0].failureReason")
+                .isEqualTo("charge_disputed")
+                .jsonPath("$.pending")
+                .isEqualTo("0.00")
+                .jsonPath("$.remaining")
+                .isEqualTo("2.50"));
+    owner
+        .get("/api/v1/payments/flagged")
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$..flagReason")
+        .value(reasons -> assertThat(reasons.toString()).contains("2.50 USD", "charge_disputed"));
+    stripeApi.verify(1, postRequestedFor(urlPathEqualTo("/v1/refunds")));
+  }
+
+  /** The refund's id in another refund's metadata settles nothing (KAN-334). */
+  @Test
+  void aRefundEventForAnotherPayment_leavesTheRefundPending() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID order = paidOrder(tenant, location);
+    stubRefund("pending");
+    ApiSession owner = signedIn(tenant, Role.OWNER);
+    String refundId =
+        JsonMapper.shared()
+            .readTree(
+                refund(owner, order, "key-1", FULL)
+                    .expectStatus()
+                    .isAccepted()
+                    .expectBody()
+                    .returnResult()
+                    .getResponseBody())
+            .get("id")
+            .asString();
+
+    StripeStub.deliverFrom(
+            browser(tenant),
+            location,
+            """
+            {"id":"evt_%s","object":"event","type":"refund.updated","data":{"object":\
+            {"id":"re_%s","object":"refund","status":"succeeded","payment_intent":"pi_%s",\
+            "charge":"ch_1","amount":250,"currency":"usd",\
+            "metadata":{"refundId":"%s","orderId":"%s"}}}}\
+            """
+                .formatted(TestData.hex(24), TestData.hex(24), TestData.hex(24), refundId, order))
+        .expectStatus()
+        .isOk();
+
+    await()
+        .atMost(Duration.ofSeconds(60))
+        .untilAsserted(() ->
+            assertThat(
+                    JdbcClient.create(dataSource)
+                        .sql("select status from integration_events where tenant_id = ?")
+                        .param(tenant.getId())
+                        .query(String.class)
+                        .single())
+                .isEqualTo("IGNORED"));
+    assertThat(paymentStatus(order)).isEqualTo("PAID");
+    owner
+        .get(path(order))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.refunds[0].status")
+        .isEqualTo("PENDING");
+  }
+
   /** Stripe answers a refund request with a new refund in this status; returns its id. */
   private String stubRefund(String status) {
     // Stripe refund ids are unique, and the refunds table holds each one once.

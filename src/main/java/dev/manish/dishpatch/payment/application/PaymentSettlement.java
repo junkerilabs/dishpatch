@@ -14,6 +14,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -168,6 +169,22 @@ public class PaymentSettlement {
       audit("PAYMENT_DISPUTED", AuditEvent.Outcome.FAILURE, payment);
     }
     return Settlement.FLAGGED;
+  }
+
+  /**
+   * Flags a payment whose refund did not go through, so staff pay the customer back another way
+   * (KAN-334).
+   *
+   * @param paymentId the payment
+   * @param reason what staff read
+   */
+  @Transactional
+  public void refundFailed(UUID paymentId, String reason) {
+    Payment payment = payments.findById(paymentId).orElseThrow();
+    if (payment.flag(reason, clock.instant())) {
+      payments.saveAndFlush(payment);
+      audit("PAYMENT_FLAGGED", AuditEvent.Outcome.FAILURE, payment);
+    }
   }
 
   private void audit(String action, AuditEvent.Outcome outcome, Payment payment) {

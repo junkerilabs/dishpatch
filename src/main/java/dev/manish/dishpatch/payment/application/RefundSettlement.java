@@ -19,6 +19,7 @@ import dev.manish.dishpatch.shared.security.AuditEvent;
 import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -46,6 +47,7 @@ public class RefundSettlement {
   private final StripeApplicationFees fees;
   private final PayableOrders orders;
   private final CouponUsage coupons;
+  private final PaymentSettlement paymentFlags;
   private final ApplicationEventPublisher events;
 
   /**
@@ -56,6 +58,7 @@ public class RefundSettlement {
    * @param fees returns the Dishpatch fee's share of a Stripe Dashboard refund
    * @param orders records refunds on orders
    * @param coupons gives coupon uses back
+   * @param paymentFlags shows staff a payment whose refund failed
    * @param events publishes audit and refund events
    */
   RefundSettlement(
@@ -64,12 +67,14 @@ public class RefundSettlement {
       StripeApplicationFees fees,
       PayableOrders orders,
       CouponUsage coupons,
+      PaymentSettlement paymentFlags,
       ApplicationEventPublisher events) {
     this.refunds = refunds;
     this.payments = payments;
     this.fees = fees;
     this.orders = orders;
     this.coupons = coupons;
+    this.paymentFlags = paymentFlags;
     this.events = events;
   }
 
@@ -99,15 +104,58 @@ public class RefundSettlement {
     // this change (KAN-259).
     payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(
         refund.getOrderId(), PaymentStatus.SUCCEEDED);
+    if (!isAbout(refund, reported)) {
+      // A refund's metadata can be copied to another one, so the id alone proves nothing (KAN-334).
+      LOG.warn(
+          "Provider refund {} names refund {} but not its payment and amount; ignored",
+          reported.externalId(),
+          refund.getId());
+      audit("REFUND_REPORT_MISMATCHED", AuditEvent.Outcome.FAILURE, refund);
+      return Outcome.MISMATCHED;
+    }
     refund.recordProviderId(reported.externalId());
     Outcome outcome =
         switch (reported.status()) {
           case SUCCEEDED -> succeed(refund);
-          case FAILED -> fail(refund, reported);
+          case FAILED -> fail(refund, reported.failureReason());
           case PENDING -> Outcome.UNCHANGED;
         };
     refunds.saveAndFlush(refund);
     return outcome;
+  }
+
+  /**
+   * Fails a pending refund the provider refused for good, so it never left (KAN-334).
+   *
+   * @param refundId the refund
+   * @param reason the provider's code, such as {@code charge_disputed}
+   */
+  @Transactional
+  public void refused(UUID refundId, String reason) {
+    Refund refund = refunds.findById(refundId).orElseThrow();
+    payments.findFirstByOrderIdAndStatusOrderByAttemptDesc(
+        refund.getOrderId(), PaymentStatus.SUCCEEDED);
+    fail(refund, Optional.of(reason));
+    refunds.saveAndFlush(refund);
+  }
+
+  /**
+   * Whether a report is about a refund: the provider's id is the one already kept, and what went
+   * back is this refund's amount from its payment, when the report says so.
+   */
+  private boolean isAbout(Refund refund, ReportedRefund reported) {
+    if (refund.getExternalId().filter(id -> !id.equals(reported.externalId())).isPresent()) {
+      return false;
+    }
+    return reported
+        .charged()
+        .map(charged ->
+            charged.amount().equals(refund.getAmount())
+                && payments
+                    .findById(refund.getPaymentId())
+                    .filter(paid -> paid.getExternalId().equals(charged.paymentIntentId()))
+                    .isPresent())
+        .orElse(true);
   }
 
   /**
@@ -180,11 +228,22 @@ public class RefundSettlement {
     return Outcome.SUCCEEDED;
   }
 
-  private Outcome fail(Refund refund, ReportedRefund reported) {
+  private Outcome fail(Refund refund, Optional<String> reason) {
     boolean wasSucceeded = refund.getStatus() == RefundStatus.SUCCEEDED;
-    if (!refund.fail(reported.failureReason())) {
+    if (!refund.fail(reason)) {
       return Outcome.UNCHANGED;
     }
+    paymentFlags.refundFailed(
+        refund.getPaymentId(),
+        """
+        A refund of %s %s did not go through (reason: %.100s), so the customer does not have the \
+        money. Refund it again or pay them back another way. Refund %s.\
+        """
+            .formatted(
+                refund.getAmount().amount().toPlainString(),
+                refund.getAmount().currency().getCurrencyCode(),
+                refund.getFailureReason().orElseThrow(),
+                refund.getId()));
     if (wasSucceeded) {
       // The order already counts this money as given back; staff must sort it out with the
       // customer, so this is logged and audited rather than undone on the order.
@@ -209,6 +268,8 @@ public class RefundSettlement {
     /** The money went back and the order records it. */
     SUCCEEDED,
     /** The provider could not give the money back. */
-    FAILED
+    FAILED,
+    /** It names a stored refund but another payment, amount or provider refund. */
+    MISMATCHED
   }
 }

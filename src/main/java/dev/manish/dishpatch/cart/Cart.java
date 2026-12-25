@@ -82,8 +82,10 @@ public record Cart(
   }
 
   /**
-   * Where to deliver: a point, an address, or both. A point is checked as it is; an address alone
-   * is looked up once and the answer stored by the location module.
+   * Where to deliver: a point, an address, or both. The address is where the driver goes, so it
+   * alone decides the zone whenever it is given (KAN-328): it is looked up once and the answer
+   * stored by the location module. A point counts only without an address, as when a customer
+   * browses before entering one.
    *
    * @param address the street address, or {@code null}
    * @param latitude degrees north, or {@code null}

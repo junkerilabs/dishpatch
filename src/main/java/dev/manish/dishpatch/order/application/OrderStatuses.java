@@ -1,5 +1,6 @@
 package dev.manish.dishpatch.order.application;
 
+import dev.manish.dishpatch.coupon.CouponUsage;
 import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderPaid;
@@ -42,6 +43,7 @@ public class OrderStatuses {
   private final OrderStatusChangeRepository history;
   private final ApplicationEventPublisher events;
   private final LoyaltyOrders loyalty;
+  private final CouponUsage coupons;
 
   /**
    * Creates the service.
@@ -50,16 +52,19 @@ public class OrderStatuses {
    * @param history writes status history
    * @param events publishes the changes
    * @param loyalty earns, gives back and takes back the order's loyalty points as it changes
+   * @param coupons keeps the order's coupon use or gives it back as it changes
    */
   OrderStatuses(
       OrderRepository orders,
       OrderStatusChangeRepository history,
       ApplicationEventPublisher events,
-      LoyaltyOrders loyalty) {
+      LoyaltyOrders loyalty,
+      CouponUsage coupons) {
     this.orders = orders;
     this.history = history;
     this.events = events;
     this.loyalty = loyalty;
+    this.coupons = coupons;
   }
 
   /**
@@ -181,6 +186,7 @@ public class OrderStatuses {
     if (changed && saved.getStatus() != OrderStatus.CANCELLED) {
       // An online order earns its loyalty points when it is paid (ADR 0018).
       loyalty.earn(saved.getId());
+      coupons.markUsed(saved.getId());
       events.publishEvent(new OrderPaid(saved.getId(), saved.getLocationId()));
     }
     return saved;
@@ -200,7 +206,7 @@ public class OrderStatuses {
     }
     Order saved = orders.saveAndFlush(order);
     history.save(change);
-    updateLoyalty(saved, change.getToStatus());
+    updateRewards(saved, change.getToStatus());
     events.publishEvent(
         new OrderStatusChanged(
             saved.getId(),
@@ -216,13 +222,21 @@ public class OrderStatuses {
    * cancel, including an abandoned online order, gives back the points it spent and takes back what
    * it earned. A cash order earns when it is delivered or picked up; an online order earned when it
    * was paid. Each call is safe to repeat, so a status reached twice changes nothing more.
+   *
+   * <p>The order's coupon use follows the same steps (BR-014, KAN-333): it is kept for good when
+   * the order earns, and given back when it is cancelled. While the restaurant still holds a card
+   * payment the refund that follows gives the use back, once the customer has their money.
    */
-  private void updateLoyalty(Order order, OrderStatus to) {
+  private void updateRewards(Order order, OrderStatus to) {
     if (to == OrderStatus.CANCELLED) {
       loyalty.cancel(order.getId());
+      if (!order.holdsCardPayment()) {
+        coupons.release(order.getId());
+      }
     } else if ((to == OrderStatus.DELIVERED || to == OrderStatus.PICKED_UP)
         && order.getPaymentMethod() != PaymentMethod.ONLINE) {
       loyalty.earn(order.getId());
+      coupons.markUsed(order.getId());
     }
   }
 

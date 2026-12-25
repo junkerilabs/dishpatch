@@ -11,12 +11,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import dev.manish.dishpatch.identity.domain.Role;
+import dev.manish.dishpatch.location.domain.Coordinates;
+import dev.manish.dishpatch.location.domain.GeocodedAddress;
 import dev.manish.dishpatch.location.domain.Location;
 import dev.manish.dishpatch.location.domain.LocationSettings;
 import dev.manish.dishpatch.location.domain.LocationSettings.ScheduledOrders;
 import dev.manish.dishpatch.location.domain.OpeningWindow;
 import dev.manish.dishpatch.location.domain.OrderingRules;
 import dev.manish.dishpatch.location.domain.PostalAddress;
+import dev.manish.dishpatch.location.infrastructure.GeocodedAddressRepository;
 import dev.manish.dishpatch.location.infrastructure.LocationRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuCategoryRepository;
 import dev.manish.dishpatch.menu.infrastructure.MenuItemRepository;
@@ -31,13 +34,16 @@ import dev.manish.dishpatch.support.TestData;
 import dev.manish.dishpatch.support.TwoTenants;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Currency;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +52,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -59,6 +66,7 @@ import tools.jackson.databind.json.JsonMapper;
  * when placing the order (KAN-229). A cash order is accepted as it is placed, unless its location
  * leaves orders to staff (KAN-306).
  */
+@TestPropertySource(properties = "dishpatch.location.maps.server-key=test-server-key")
 class CheckoutE2eIT extends ApiE2eTest {
 
   /** A location's editable details, as its settings page sends them, taking cash for pickup. */
@@ -98,6 +106,7 @@ class CheckoutE2eIT extends ApiE2eTest {
   @Autowired private TransactionTemplate transactions;
   @Autowired private StripeStub.StripeAccounts stripeAccounts;
   @Autowired private WireMockServer stripeApi;
+  @Autowired private GeocodedAddressRepository geocodes;
 
   private Tenant tenant;
   private UUID location;
@@ -280,23 +289,130 @@ class CheckoutE2eIT extends ApiE2eTest {
         .isCreated();
     Map<String, Object> delivery = new HashMap<>(guestOrder(TestData.email()));
     delivery.put("fulfillment", "DELIVERY");
-    delivery.put(
-        "delivery",
-        Map.of(
-            "address",
-            Map.of(
-                "line1", "5 Elm St",
-                "city", "New York",
-                "region", "NY",
-                "postalCode", "10002",
-                "countryCode", "US"),
-            "latitude",
-            40.7,
-            "longitude",
-            -74.0));
+    known("5 Elm St", 40.7, -74.0);
+    delivery.put("delivery", Map.of("address", address("5 Elm St")));
     JsonNode delivered = quote(guest, delivery);
     assertThat(delivered.get("deliveryFee").asString()).isEqualTo("2.50");
     assertSamePrice(delivered, place(guest, "quoted-2", delivery));
+
+    // A point beside the address changes nothing: the driver goes to the address (KAN-328).
+    known("90 Far Rd", 40.9, -74.0);
+    Map<String, Object> elsewhere = new HashMap<>(delivery);
+    elsewhere.put(
+        "delivery", Map.of("address", address("90 Far Rd"), "latitude", 40.7, "longitude", -74.0));
+    guest
+        .post(quotesPath(), elsewhere)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("OUTSIDE_DELIVERY_ZONES");
+    place(guest, "far-1", elsewhere)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("OUTSIDE_DELIVERY_ZONES");
+    elsewhere.put(
+        "delivery", Map.of("address", address("5 Elm St"), "latitude", 40.9, "longitude", -74.0));
+    assertSamePrice(quote(guest, elsewhere), place(guest, "near-1", elsewhere));
+  }
+
+  private static Map<String, String> address(String line1) {
+    return Map.of(
+        "line1", line1,
+        "city", "New York",
+        "region", "NY",
+        "postalCode", "10002",
+        "countryCode", "US");
+  }
+
+  /** Stores where Google said an address is, so the test makes no call. */
+  private void known(String line1, double latitude, double longitude) {
+    String line = new PostalAddress(line1, null, "New York", "NY", "10002", "US").singleLine();
+    TwoTenants.as(
+        tenant,
+        () ->
+            geocodes.saveAndFlush(
+                new GeocodedAddress(
+                    line.toLowerCase(Locale.ROOT),
+                    Optional.of(new Coordinates(latitude, longitude)),
+                    Instant.now())));
+  }
+
+  /** The coupon's only use comes back with a cancelled order, and stays with a sold one. */
+  @Test
+  void couponUse_comesBackWhenAnUnpaidOrCashOrderIsCancelled_andStaysOnceItIsPickedUp() {
+    changeLocation(CheckoutE2eIT::takeCash);
+    String ownerEmail = newEmail();
+    saveUser(tenant, ownerEmail, Role.OWNER);
+    ApiSession owner = browser(tenant);
+    owner.signIn(ownerEmail, PASSWORD);
+    final String couponId = singleUseCoupon(owner, "ONCE");
+    ApiSession guest = browser(tenant);
+    Map<String, Object> online = new HashMap<>(guestOrder(TestData.email()));
+    online.put("couponCode", "ONCE");
+    Map<String, Object> cash = new HashMap<>(cashOrder());
+    cash.put("couponCode", "ONCE");
+
+    String unpaid = placedId(place(guest, "once-1", online));
+    place(guest, "once-2", cash)
+        .expectStatus()
+        .isEqualTo(422)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("COUPON_NOT_VALID");
+    move(owner, unpaid, "CANCELLED").expectStatus().isOk();
+    move(owner, unpaid, "CANCELLED").expectStatus().isEqualTo(422);
+    String cancelled = placedId(place(guest, "once-3", cash));
+    move(owner, cancelled, "CANCELLED").expectStatus().isOk();
+    String sold = placedId(place(guest, "once-4", cash));
+    for (String status : List.of("PREPARING", "READY_FOR_PICKUP", "PICKED_UP")) {
+      move(owner, sold, status).expectStatus().isOk();
+    }
+
+    place(guest, "once-5", cash).expectStatus().isEqualTo(422);
+    owner
+        .get("/api/v1/coupons/%s/stats".formatted(couponId))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.used")
+        .isEqualTo(1);
+  }
+
+  private static ResponseSpec move(ApiSession owner, String order, String status) {
+    return owner.send(
+        HttpMethod.PATCH,
+        "/api/v1/orders/%s/status".formatted(order),
+        Map.of("status", status),
+        headers ->
+            headers.set(
+                HttpHeaders.IF_MATCH,
+                owner
+                    .get("/api/v1/orders/%s".formatted(order))
+                    .returnResult(byte[].class)
+                    .getResponseHeaders()
+                    .getETag()));
+  }
+
+  private static String placedId(ResponseSpec placed) {
+    return JsonMapper.shared()
+        .readTree(placed.expectStatus().isCreated().expectBody().returnResult().getResponseBody())
+        .get("id")
+        .asString();
+  }
+
+  private static String singleUseCoupon(ApiSession owner, String code) {
+    return placedId(
+        owner.post(
+            "/api/v1/coupons",
+            Map.of(
+                "code", code,
+                "type", "FIXED_AMOUNT",
+                "amountOff", "2.00",
+                "maxUses", 1,
+                "validFrom", "2026-01-01T00:00:00Z")));
   }
 
   @Test
