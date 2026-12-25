@@ -374,6 +374,17 @@ class CheckoutE2eIT extends ApiE2eTest {
     return "/api/v1/locations/%s/order-quotes".formatted(location);
   }
 
+  @Test
+  void tipTooLargeOrWithAnExponent_isRefusedBeforePricing() {
+    for (String tip : List.of("1E+500000000", "100000.00", "1.00000000001")) {
+      Map<String, Object> body = new HashMap<>(guestOrder(newEmail()));
+      body.put("tip", tip);
+
+      browser(tenant).post(quotesPath(), body).expectStatus().isBadRequest();
+      browser(tenant).post(path(location), body).expectStatus().isBadRequest();
+    }
+  }
+
   /** Every amount of the quote is the placed order's amount of the same name. */
   private static void assertSamePrice(JsonNode quote, ResponseSpec placed) {
     JsonNode totals =
