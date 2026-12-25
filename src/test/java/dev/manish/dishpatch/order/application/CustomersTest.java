@@ -107,6 +107,18 @@ class CustomersTest {
   }
 
   @Test
+  void managersSearch_matchesOnlyWholeEmailsAndPhones() {
+    StaffMember manager = StaffMember.managerAt(UUID.randomUUID(), Set.of(location));
+
+    CustomerSearch search = searched(manager, filter("Ana_1@Example.com"));
+    assertThat(search.pattern()).isEqualTo("%ana\\_1@example.com%");
+    assertThat(search.emailPattern()).isEqualTo("ana\\_1@example.com");
+    assertThat(searched(manager, filter("555-0187")).phonePattern()).isEmpty();
+    assertThat(searched(manager, filter("(212) 555-0187")).phonePattern()).isEqualTo("%2125550187");
+    assertThat(searched(owner, filter("ana")).emailPattern()).isEqualTo("%ana%");
+  }
+
+  @Test
   void aPage_givesMembersTheirPoints_andGuestsNone() {
     UUID member = UUID.randomUUID();
     UUID account = UUID.randomUUID();
@@ -182,8 +194,12 @@ class CustomersTest {
   }
 
   private CustomerSearch searched(CustomerFilter filter) {
+    return searched(owner, filter);
+  }
+
+  private CustomerSearch searched(StaffMember staff, CustomerFilter filter) {
     ArgumentCaptor<CustomerSearch> search = ArgumentCaptor.captor();
-    customers.page(owner, filter, 0, 25);
+    customers.page(staff, filter, 0, 25);
     verify(queries, atLeastOnce()).counts(search.capture());
     return search.getValue();
   }

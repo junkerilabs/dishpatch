@@ -1,8 +1,10 @@
 package dev.manish.dishpatch.payment.application;
 
+import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.domain.Dispute;
+import dev.manish.dishpatch.payment.domain.DisputeOutcome;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.ReportedDispute;
 import dev.manish.dishpatch.payment.infrastructure.DisputeRepository;
@@ -29,8 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Keeps each disputed payment's dispute as Stripe reports it (KAN-223). A new dispute also flags
  * the payment for staff. When a dispute closes as lost, Dishpatch returns what is left of its fee
  * to the restaurant: its fee less what refunds already returned, so the restaurant never gets it
- * twice. A won dispute keeps the fee, a closed inquiry changes nothing, and a returned fee is never
- * taken back.
+ * twice. The points the order earned are taken back too (KAN-331). A won dispute keeps the fee, a
+ * closed inquiry changes nothing, and a returned fee is never taken back.
  */
 @Service
 public class Disputes {
@@ -44,6 +46,7 @@ public class Disputes {
   private final PaymentSettlement settlement;
   private final StripeApplicationFees fees;
   private final PayableOrders orders;
+  private final LoyaltyOrders loyalty;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -55,15 +58,18 @@ public class Disputes {
    * @param settlement flags a payment when its dispute opens
    * @param fees returns the Dishpatch fee
    * @param orders finds an order staff ask about
+   * @param loyalty takes back what a charged-back order earned
    * @param events publishes audit events
    * @param clock when reports were applied
    */
+  @SuppressWarnings("checkstyle:ParameterNumber") // each collaborator is a separate concern
   Disputes(
       DisputeRepository disputes,
       PaymentRepository payments,
       PaymentSettlement settlement,
       StripeApplicationFees fees,
       PayableOrders orders,
+      LoyaltyOrders loyalty,
       ApplicationEventPublisher events,
       Clock clock) {
     this.disputes = disputes;
@@ -71,6 +77,7 @@ public class Disputes {
     this.settlement = settlement;
     this.fees = fees;
     this.orders = orders;
+    this.loyalty = loyalty;
     this.events = events;
     this.clock = clock;
   }
@@ -107,6 +114,12 @@ public class Disputes {
       returnFee(dispute);
     }
     disputes.saveAndFlush(dispute);
+    if (dispute.getOutcome().filter(DisputeOutcome.LOST::equals).isPresent()) {
+      // The bank gave the customer their money back, so what the order earned goes back as it does
+      // for a refund (BR-015, KAN-331). The points it spent stay spent: the restaurant did not
+      // agree to this one. A repeat takes nothing more.
+      loyalty.refund(dispute.getOrderId(), dispute.getId(), false);
+    }
     return true;
   }
 

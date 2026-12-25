@@ -1,4 +1,4 @@
-Hi [(${name})],
+[(${#strings.isEmpty(name)} ? 'Hi,' : 'Hi ' + ${name} + ',')]
 
 Thanks for your order. [(${locationName})] has it, and we will let you know when it is [(${delivery} ? 'on its way' : 'ready to pick up')].
 

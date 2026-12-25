@@ -217,7 +217,7 @@ public class CustomerController {
    * The filters and order the list and its export share.
    *
    * @param segment the kind of customer; everyone when left out
-   * @param search part of a name, email or phone number
+   * @param search part of a name, email or phone number; for a manager only a whole email or number
    * @param locationId only orders at this location
    * @param sort the order; latest order first when left out
    */
@@ -229,7 +229,12 @@ public class CustomerController {
                       + " MEMBERS: in the rewards program")
           @Schema(defaultValue = "ALL")
           Segment segment,
-      @Parameter(description = "Part of a name, email or phone") @Size(max = 100) String search,
+      @Parameter(
+              description =
+                  "Part of a name, email or phone. For a manager, who sees emails and phone numbers"
+                      + " masked, only a whole email or a phone number of at least 10 digits"
+                      + " matches.")
+          @Size(max = 100) String search,
       @Parameter(description = "Only orders at this location") UUID locationId,
       @Parameter(description = "Latest, highest or most first") @Schema(defaultValue = "LAST_ORDER")
           CustomerSort sort) {

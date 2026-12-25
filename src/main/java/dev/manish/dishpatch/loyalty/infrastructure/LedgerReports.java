@@ -45,7 +45,7 @@ public class LedgerReports {
       """;
 
   private static final String SEARCH =
-      "(lower(u.name) LIKE :pattern ESCAPE '\\' OR u.email LIKE :pattern ESCAPE '\\')";
+      "(lower(u.name) LIKE :namePattern ESCAPE '\\' OR u.email = :email)";
 
   private static final String AFTER = "(e.created_at, e.id) < (:afterAt, :afterId)";
 
@@ -129,7 +129,9 @@ public class LedgerReports {
     filters.add(time(search.to()), "e.created_at < :to", "to");
     filters.add(search.campaignId(), "e.campaign_id = :campaignId", "campaignId");
     filters.add(search.rewardId(), "e.reward_id = :rewardId", "rewardId");
-    filters.add(search.pattern(), SEARCH, "pattern");
+    if (search.text() != null) {
+      filters.add(SEARCH, search.text().params());
+    }
     if (afterAt != null) {
       filters.add(AFTER, Map.of("afterAt", time(afterAt), "afterId", afterId));
     }
@@ -183,7 +185,9 @@ public class LedgerReports {
           Map.of());
     }
     filters.add(search.rewardId(), "e.reward_id = :rewardId", "rewardId");
-    filters.add(search.pattern(), SEARCH, "pattern");
+    if (search.text() != null) {
+      filters.add(SEARCH, search.text().params());
+    }
     if (!search.includeReversed()) {
       filters.add(NOT_REVERSED, Map.of());
     }
@@ -281,8 +285,7 @@ public class LedgerReports {
    * @param to only those before this time, or {@code null}
    * @param kind only rewards or only pay with points, or {@code null} for both
    * @param rewardId only redemptions of this reward, or {@code null}
-   * @param pattern a {@code LIKE} pattern for the member's lower-case name or email, with {@code \}
-   *     escaping, or {@code null} for every member
+   * @param text who to look for, or {@code null} for every member
    * @param includeReversed whether to include redemptions given back
    */
   public record RedemptionSearch(
@@ -291,7 +294,7 @@ public class LedgerReports {
       Instant to,
       Redemption.Kind kind,
       UUID rewardId,
-      String pattern,
+      MemberText text,
       boolean includeReversed) {
 
     /**
@@ -301,7 +304,7 @@ public class LedgerReports {
      * @return the changed search
      */
     public RedemptionSearch withMember(UUID member) {
-      return new RedemptionSearch(member, from, to, kind, rewardId, pattern, includeReversed);
+      return new RedemptionSearch(member, from, to, kind, rewardId, text, includeReversed);
     }
   }
 
@@ -314,8 +317,7 @@ public class LedgerReports {
    * @param to only rows written before this time, or {@code null}
    * @param campaignId only rows naming this campaign, or {@code null}
    * @param rewardId only rows naming this reward, or {@code null}
-   * @param pattern a {@code LIKE} pattern for the member's lower-case name or email, with {@code \}
-   *     escaping, or {@code null} for every member
+   * @param text who to look for, or {@code null} for every member
    */
   public record LedgerSearch(
       UUID memberId,
@@ -324,7 +326,7 @@ public class LedgerReports {
       Instant to,
       UUID campaignId,
       UUID rewardId,
-      String pattern) {
+      MemberText text) {
 
     /** Copies the types. */
     public LedgerSearch {
@@ -338,7 +340,7 @@ public class LedgerReports {
      * @return the changed search
      */
     public LedgerSearch withMember(UUID member) {
-      return new LedgerSearch(member, types, from, to, campaignId, rewardId, pattern);
+      return new LedgerSearch(member, types, from, to, campaignId, rewardId, text);
     }
   }
 }

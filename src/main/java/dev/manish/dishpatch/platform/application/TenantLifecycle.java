@@ -2,11 +2,13 @@ package dev.manish.dishpatch.platform.application;
 
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.platform.domain.TenantErrorCode;
+import dev.manish.dishpatch.platform.domain.TenantStatus;
 import dev.manish.dishpatch.platform.infrastructure.TenantRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.tenancy.TenancyErrorCode;
 import dev.manish.dishpatch.shared.web.IfMatch;
 import java.util.Optional;
 import java.util.UUID;
@@ -94,6 +96,21 @@ public class TenantLifecycle {
   @Transactional
   public Tenant archive(UUID id, IfMatch precondition, Optional<String> reason) {
     return change(id, precondition, Tenant::archive, "TENANT_ARCHIVED", reason);
+  }
+
+  /**
+   * Refuses a change to a tenant that is archived. An unknown tenant passes, so the change itself
+   * answers for it.
+   *
+   * @param id the tenant
+   * @throws DomainException with {@code TENANT_ARCHIVED} when it is archived
+   */
+  @Transactional(readOnly = true)
+  public void requireNotArchived(UUID id) {
+    if (tenants.findById(id).filter(t -> t.getStatus() == TenantStatus.ARCHIVED).isPresent()) {
+      throw new DomainException(
+          TenancyErrorCode.TENANT_ARCHIVED, "Reactivate this restaurant before changing it");
+    }
   }
 
   /**

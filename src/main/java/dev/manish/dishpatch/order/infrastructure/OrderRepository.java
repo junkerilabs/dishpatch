@@ -75,6 +75,8 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
    * (KAN-108). Uses the partial index on unpaid online orders.
    *
    * @param placedBefore only orders placed before this
+   * @param holdingPlacedBefore for orders that hold a catering place or a coupon use, only those
+   *     placed before this (KAN-329)
    * @param now only orders due for a check at this time (KAN-258)
    * @param limit the most to return
    * @return the orders, without their lines
@@ -87,11 +89,14 @@ public interface OrderRepository extends Repository<Order, UUID>, OrderSearchRep
         and o.paymentStatus in (
           dev.manish.dishpatch.order.domain.PaymentStatus.PENDING,
           dev.manish.dishpatch.order.domain.PaymentStatus.FAILED)
-        and o.placedAt < :placedBefore
+        and (o.placedAt < :placedBefore
+          or (o.placedAt < :holdingPlacedBefore
+            and (o.cateringDate is not null or o.couponId is not null)))
         and (o.sweepNextCheckAt is null or o.sweepNextCheckAt <= :now)
       order by o.placedAt, o.id
       """)
-  List<Order> findAwaitingPaymentPlacedBefore(Instant placedBefore, Instant now, Limit limit);
+  List<Order> findAwaitingPaymentPlacedBefore(
+      Instant placedBefore, Instant holdingPlacedBefore, Instant now, Limit limit);
 
   /**
    * Orders for a later time that the kitchen has not started, the one wanted soonest first

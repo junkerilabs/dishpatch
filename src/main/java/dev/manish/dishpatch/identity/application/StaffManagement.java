@@ -10,10 +10,14 @@ import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
 import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AuditEvent;
+import dev.manish.dishpatch.shared.security.LocationScopeErrorCode;
+import dev.manish.dishpatch.shared.security.ManagedLocations;
 import dev.manish.dishpatch.shared.security.OpaqueTokens;
 import dev.manish.dishpatch.shared.tenancy.TenantContext;
 import java.time.Clock;
+import java.util.Collections;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -32,6 +36,10 @@ import org.springframework.transaction.annotation.Transactional;
  * owner, checked under a lock on the owners' rows so two owners cannot demote each other at the
  * same moment. A role change or a disable ends the user's sessions (through {@link User}) and is
  * written to the audit log.
+ *
+ * <p>A manager sees owners, and the staff and managers who work at one of their own locations or
+ * have none yet. They change a person only when that person works nowhere else, since a role and a
+ * disable count at every location. Customers' accounts are for owners (KAN-276).
  */
 public class StaffManagement {
 
@@ -44,6 +52,7 @@ public class StaffManagement {
   private final ApplicationEventPublisher events;
   private final Clock clock;
   private final UnverifiedAccountRows unverifiedAccounts;
+  private final ManagedLocations managedLocations;
 
   /**
    * Creates the use cases.
@@ -54,6 +63,8 @@ public class StaffManagement {
    * @param passwordEncoder hashes the random password an invited account starts with
    * @param events publishes audit events
    * @param clock the time source
+   * @param unverifiedAccounts tells whether an unconfirmed account already holds a customer's data
+   * @param managedLocations reads the locations a manager, and the person they act on, work at
    */
   public StaffManagement(
       UserRepository users,
@@ -62,7 +73,8 @@ public class StaffManagement {
       PasswordEncoder passwordEncoder,
       ApplicationEventPublisher events,
       Clock clock,
-      UnverifiedAccountRows unverifiedAccounts) {
+      UnverifiedAccountRows unverifiedAccounts,
+      ManagedLocations managedLocations) {
     this.users = users;
     this.limits = new InvitationLimits(invitations);
     this.emails = emails;
@@ -70,6 +82,7 @@ public class StaffManagement {
     this.events = events;
     this.clock = clock;
     this.unverifiedAccounts = unverifiedAccounts;
+    this.managedLocations = managedLocations;
   }
 
   /**
@@ -84,8 +97,8 @@ public class StaffManagement {
    */
   @Transactional(readOnly = true)
   public Page<User> list(UUID callerId, UserSearch search, Pageable pageable) {
-    callerRole(callerId);
-    return search(search, pageable);
+    boolean everyone = callerRole(callerId) == Role.OWNER;
+    return search(search, everyone, everyone ? Set.of() : managedLocations.of(callerId), pageable);
   }
 
   /**
@@ -97,12 +110,20 @@ public class StaffManagement {
    */
   @Transactional(readOnly = true)
   public Page<User> listForPlatform(UserSearch search, Pageable pageable) {
-    return search(search, pageable);
+    return search(search, true, Set.of(), pageable);
   }
 
-  private Page<User> search(UserSearch search, Pageable pageable) {
+  private Page<User> search(
+      UserSearch search, boolean everyone, Set<UUID> locationIds, Pageable pageable) {
     Page<User> page =
-        users.search(search.role(), search.status(), search.pattern(), search.invited(), pageable);
+        users.search(
+            search.role(),
+            search.status(),
+            search.pattern(),
+            search.invited(),
+            everyone,
+            locationIds,
+            pageable);
     // Loads the roles inside the transaction, in one batch, for the response.
     page.forEach(User::getRoles);
     return page;
@@ -114,13 +135,15 @@ public class StaffManagement {
    * @param callerId the signed-in owner or manager
    * @param id the user id
    * @return the user with their roles
-   * @throws DomainException with {@code NOT_FOUND} when there is none, or {@code
+   * @throws DomainException with {@code NOT_FOUND} when there is none the caller may see, or {@code
    *     ROLE_CHANGE_NOT_ALLOWED} when the caller is no longer an active owner or manager
    */
   @Transactional(readOnly = true)
   public User get(UUID callerId, UUID id) {
-    callerRole(callerId);
-    return load(id);
+    Role callerRole = callerRole(callerId);
+    User user = load(id);
+    requireVisible(callerId, callerRole, user);
+    return user;
   }
 
   /**
@@ -254,6 +277,7 @@ public class StaffManagement {
   public User changeRole(UUID callerId, UUID id, Role role) {
     Role callerRole = callerRole(callerId);
     requireNotSelf(callerId, id);
+    requireChangeable(callerId, callerRole, load(id));
     return applyRole(callerRole, id, role);
   }
 
@@ -300,6 +324,7 @@ public class StaffManagement {
     Role callerRole = callerRole(callerId);
     requireNotSelf(callerId, id);
     User user = load(id);
+    requireChangeable(callerId, callerRole, user);
     requireWithin(user, callerRole);
     if (status == UserStatus.DISABLED) {
       if (user.getStaffRole().filter(Role.OWNER::equals).isPresent()) {
@@ -322,6 +347,35 @@ public class StaffManagement {
         .flatMap(User::getStaffRole)
         .filter(role -> role.covers(Role.MANAGER))
         .orElseThrow(() -> notAllowed("Only active owners and managers manage users"));
+  }
+
+  /**
+   * Hides from a manager a customer, and a person who works only at other locations, as if there
+   * were no such user.
+   */
+  private void requireVisible(UUID callerId, Role callerRole, User user) {
+    if (callerRole == Role.OWNER) {
+      return;
+    }
+    Role role = user.getStaffRole().orElseThrow(() -> noUser(user.getId()));
+    if (role == Role.OWNER) {
+      return;
+    }
+    Set<UUID> theirs = managedLocations.of(user.getId());
+    if (!theirs.isEmpty() && Collections.disjoint(theirs, managedLocations.of(callerId))) {
+      throw noUser(user.getId());
+    }
+  }
+
+  /** Refuses a manager's change to someone who also works where the manager does not. */
+  private void requireChangeable(UUID callerId, Role callerRole, User user) {
+    requireVisible(callerId, callerRole, user);
+    if (callerRole != Role.OWNER
+        && !managedLocations.of(callerId).containsAll(managedLocations.of(user.getId()))) {
+      throw new DomainException(
+          LocationScopeErrorCode.LOCATION_NOT_ASSIGNED,
+          "This person also works at a location you do not; an owner can change them");
+    }
   }
 
   private static void requireNotSelf(UUID callerId, UUID id) {
@@ -360,10 +414,11 @@ public class StaffManagement {
   }
 
   private User load(UUID id) {
-    return users
-        .findWithRolesById(id)
-        .orElseThrow(
-            () -> new DomainException(PlatformErrorCode.NOT_FOUND, "No user %s".formatted(id)));
+    return users.findWithRolesById(id).orElseThrow(() -> noUser(id));
+  }
+
+  private static DomainException noUser(UUID id) {
+    return new DomainException(PlatformErrorCode.NOT_FOUND, "No user %s".formatted(id));
   }
 
   private static DomainException notAllowed(String detail) {

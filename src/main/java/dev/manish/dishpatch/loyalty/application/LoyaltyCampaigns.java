@@ -39,6 +39,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class LoyaltyCampaigns {
 
+  /** The most campaigns that are not archived a program may have: as many as the rules read. */
+  public static final int MAX_CAMPAIGNS = ProgramReads.CATALOG_LIMIT;
+
   private static final String TARGET = "loyalty_campaign";
   private static final String ITEM_KEY = "fk_loyalty_campaign_scopes_tenant_id_menu_item_id";
 
@@ -147,12 +150,13 @@ public class LoyaltyCampaigns {
    * @param details the campaign
    * @param createdBy the staff member creating it
    * @return the new campaign
-   * @throws DomainException {@code LOYALTY_TIER_UNKNOWN}, {@code LOYALTY_LOCATION_UNKNOWN} or
-   *     {@code LOYALTY_MENU_ITEM_UNKNOWN}
+   * @throws DomainException {@code LOYALTY_CAMPAIGN_LIMIT}, {@code LOYALTY_TIER_UNKNOWN}, {@code
+   *     LOYALTY_LOCATION_UNKNOWN} or {@code LOYALTY_MENU_ITEM_UNKNOWN}
    */
   @Transactional
   @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
   public CampaignView create(LoyaltyCampaign.Details details, UUID createdBy) {
+    requireRoom();
     check(details);
     return changed("LOYALTY_CAMPAIGN_CREATED", save(LoyaltyCampaign.create(details, createdBy)));
   }
@@ -205,7 +209,8 @@ public class LoyaltyCampaigns {
    * @param id the campaign's id
    * @param precondition the version the caller read
    * @return the campaign after the change
-   * @throws DomainException {@code NOT_FOUND} or {@code PRECONDITION_FAILED}
+   * @throws DomainException {@code NOT_FOUND}, {@code PRECONDITION_FAILED} or {@code
+   *     LOYALTY_CAMPAIGN_LIMIT}
    */
   @Transactional
   @CacheEvict(cacheNames = LoyaltyProgram.CACHE, allEntries = true)
@@ -215,8 +220,22 @@ public class LoyaltyCampaigns {
     if (!campaign.isArchived()) {
       return counted(campaign);
     }
+    requireRoom();
     campaign.restore();
     return changed("LOYALTY_CAMPAIGN_RESTORED", save(campaign));
+  }
+
+  /**
+   * Refuses one more campaign once the rules would no longer read them all (KAN-280). A guard, not
+   * an invariant: two owners adding one at the same moment can leave one over the limit, so the
+   * count is not locked.
+   */
+  private void requireRoom() {
+    if (campaigns.countByArchivedAtIsNull() >= MAX_CAMPAIGNS) {
+      throw new DomainException(
+          LoyaltyErrorCode.LOYALTY_CAMPAIGN_LIMIT,
+          "A program can have at most %d campaigns. Archive one first.".formatted(MAX_CAMPAIGNS));
+    }
   }
 
   private void check(LoyaltyCampaign.Details details) {

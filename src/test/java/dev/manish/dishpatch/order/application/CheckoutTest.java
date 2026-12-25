@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -198,7 +199,7 @@ class CheckoutTest {
     verify(idempotentRequests).run(key.capture(), any(), any(), any());
     assertThat(key.getValue().caller()).isEqualTo("guest:%s".formatted(GUEST_EMAIL));
     assertThat(key.getValue().key()).isEqualTo("k1");
-    verify(couponUsage, never()).reserve(any(), any(), any(), any());
+    verify(couponUsage, never()).reserve(any(), any(), any());
   }
 
   @Test
@@ -266,7 +267,7 @@ class CheckoutTest {
         .thenReturn(
             new Charges(new BigDecimal("0.08"), usd("1.00"), "MS-", true, false, true, true));
     UUID coupon = UUID.randomUUID();
-    when(coupons.check(any())).thenReturn(new CouponQuote(coupon, "SAVE2", usd("2.00")));
+    when(coupons.check(any())).thenReturn(new CouponQuote(coupon, 4, "SAVE2", usd("2.00")));
     when(orders.existsByCustomerId(CUSTOMER)).thenReturn(false);
 
     checkout.place(
@@ -298,13 +299,14 @@ class CheckoutTest {
     assertThat(check.getValue().customerId()).contains(CUSTOMER);
     assertThat(check.getValue().lines().getFirst().categoryId()).isEqualTo(CATEGORY);
     assertThat(check.getValue().lines().getFirst().basePrice()).isEqualTo(usd("9.00"));
-    verify(couponUsage).reserve(coupon, ORDER, Optional.of(CUSTOMER), usd("2.00"));
+    verify(couponUsage)
+        .reserve(new CouponQuote(coupon, 4, "SAVE2", usd("2.00")), ORDER, Optional.of(CUSTOMER));
   }
 
   @Test
   void customersPoints_comeOffBeforeTax_withTheCoupon_andAreSpentWithTheOrder() {
     UUID coupon = UUID.randomUUID();
-    when(coupons.check(any())).thenReturn(new CouponQuote(coupon, "SAVE2", usd("2.00")));
+    when(coupons.check(any())).thenReturn(new CouponQuote(coupon, 4, "SAVE2", usd("2.00")));
     when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
     doReturn(new LoyaltyOrders.Placed(usd("5.00"), 100, null, new LoyaltyQuotes.Earn(0, List.of())))
         .when(loyalty)
@@ -401,6 +403,57 @@ class CheckoutTest {
   }
 
   @Test
+  void onlineTotals_belowTheCardMinimum_areRefused_inQuotesAndOrders_butCashIsNot() {
+    charge("0.49");
+
+    PlaceOrder online = withCoupon(PaymentMethod.ONLINE);
+    assertCode(
+        () -> pricing.quote(online, Optional.empty()), OrderErrorCode.ORDER_BELOW_CARD_MINIMUM);
+    assertCode(() -> checkout.place(online, GUEST, "k40"), OrderErrorCode.ORDER_BELOW_CARD_MINIMUM);
+    verify(placement, never()).place(any());
+
+    checkout.place(withCoupon(PaymentMethod.CASH_ON_PICKUP), GUEST, "k41");
+    charge("0.50");
+    checkout.place(online, GUEST, "k42");
+    verify(statuses, never()).recordPaymentReceived(any());
+  }
+
+  @Test
+  void onlineTotalOfZero_needsNoCard_soTheOrderIsPaidAsItIsPlaced() {
+    charge("0.00");
+
+    checkout.place(withCoupon(PaymentMethod.ONLINE), GUEST, "k43");
+
+    InOrder steps = inOrder(loyalty, statuses);
+    steps.verify(loyalty).place(any());
+    steps.verify(statuses).recordPaymentReceived(ORDER);
+    steps.verify(statuses).acceptAutomatically(ORDER);
+  }
+
+  /** Makes the order's total this, by a coupon and a location with no tax and no fees. */
+  private void charge(String total) {
+    when(locations.charges(LOCATION))
+        .thenReturn(new Charges(BigDecimal.ZERO, usd("0.00"), "MS-", true, true, false, true));
+    when(coupons.check(any()))
+        .thenReturn(new CouponQuote(UUID.randomUUID(), 0, "SAVE", usd("20.00").minus(usd(total))));
+    doAnswer(
+            call -> {
+              DishpatchFee none = DishpatchFee.none(DishpatchFee.NoFee.CASH, usd("0.00"));
+              ProcessingFee rate = new ProcessingFee(new BigDecimal("0.029"), usd("0.30"));
+              return new OrderFees(
+                  ServiceFees.calculate(FeePayer.RESTAURANT, none, rate, call.getArgument(2)),
+                  Optional.of(PLAN));
+            })
+        .when(fees)
+        .fees(eq(LOCATION), any(), any(), anyBoolean());
+  }
+
+  private static PlaceOrder withCoupon(PaymentMethod method) {
+    return new PlaceOrder(
+        pickupCart(), method, BigDecimal.ZERO, Optional.of("SAVE"), "", null, null, 0);
+  }
+
+  @Test
   void placeOrder_refusesNegativePoints() {
     assertThatThrownBy(() ->
             new PlaceOrder(pickupCart(), PaymentMethod.ONLINE, null, null, null, null, null, -1))
@@ -409,7 +462,8 @@ class CheckoutTest {
 
   @Test
   void quote_isThePriceTheOrderIsWrittenWith_andUsesNothingUp() {
-    when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
+    when(coupons.check(any()))
+        .thenReturn(new CouponQuote(UUID.randomUUID(), 0, "SAVE2", usd("2.00")));
     when(loyaltyQuotes.quote(any())).thenReturn(quoteTakingOff(usd("5.00")));
 
     OrderQuote quote = pricing.quote(withPoints(100, "SAVE2"), Optional.of(CUSTOMER));
@@ -430,7 +484,8 @@ class CheckoutTest {
 
   @Test
   void quote_saysWhatCreditAdds_onTheFoodAfterDiscounts_andNothingForCash() {
-    when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
+    when(coupons.check(any()))
+        .thenReturn(new CouponQuote(UUID.randomUUID(), 0, "SAVE2", usd("2.00")));
     when(fees.creditCardSurchargeRate(LOCATION)).thenReturn(Optional.of(new BigDecimal("0.029")));
 
     OrderQuote online =
@@ -490,7 +545,8 @@ class CheckoutTest {
 
   @Test
   void guestsCoupon_isNeverFirstOrder() {
-    when(coupons.check(any())).thenReturn(new CouponQuote(UUID.randomUUID(), "SAVE2", usd("2.00")));
+    when(coupons.check(any()))
+        .thenReturn(new CouponQuote(UUID.randomUUID(), 0, "SAVE2", usd("2.00")));
 
     checkout.place(order(Fulfillment.PICKUP, PaymentMethod.ONLINE, "SAVE2"), GUEST, "k3");
 

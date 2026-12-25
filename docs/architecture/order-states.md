@@ -31,6 +31,8 @@ A scheduled order (KAN-298) keeps two times: `requestedTime`, when the customer 
 - The customer gets a reminder 24 hours before when the order was placed more than 48 hours ahead.
 - The abandoned-order job treats a scheduled order like any other, except that a recovered payment
   moves it to `CONFIRMED` instead of `PREPARING` while its `kitchenAt` is still ahead.
+- An unpaid online order that keeps something from others, a catering place or a use of a coupon, is
+  abandoned after 30 minutes instead of 12 hours (KAN-329).
 
 ## Accepting orders automatically
 
@@ -107,6 +109,7 @@ stateDiagram-v2
 | Who | Rule |
 |---|---|
 | Staff and managers | Only at the locations they work at (BR-007); an order elsewhere reads as not found. |
+| Staff | Can't cancel an order that holds a card payment, because the cancel refunds it in full. A manager or an owner does it (KAN-167). |
 | Owners | Every location. |
 | Customers | Cancel their own order while it is pending or confirmed; after that the restaurant decides. |
 | System | Accepting orders automatically (KAN-306), and jobs such as the abandoned-order job (KAN-108), in the caller's transaction. |

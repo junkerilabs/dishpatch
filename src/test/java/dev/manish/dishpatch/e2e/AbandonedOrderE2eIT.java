@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.aggregator.ArgumentsAccessor;
 import org.junit.jupiter.params.provider.CsvFileSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.event.ApplicationEvents;
@@ -62,6 +63,55 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
   @AfterEach
   void resetStripe() {
     stripeApi.resetAll();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "CATERING_PLACE, 31, CANCELLED",
+    "CATERING_PLACE, 30, PENDING",
+    "COUPON_USE, 31, CANCELLED",
+    "NOTHING, 31, PENDING"
+  })
+  void unpaidOrderHoldingSomethingFromOthers_isClosedAfterHalfAnHour(
+      String holding, int minutes, String status) {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola ->
+                OrderFixtures.customerPickupPaidOnline(
+                    location, saveUser(tenant, newEmail(), Role.CUSTOMER).getId(), cola, "MS-1"));
+    Instant now = Instant.now();
+    JdbcClient jdbc = JdbcClient.create(dataSource);
+    jdbc.sql("update orders set placed_at = ? where id = ?")
+        .params(Timestamp.from(now.minus(Duration.ofMinutes(minutes)).plus(SLACK)), order)
+        .update();
+    switch (holding) {
+      case "CATERING_PLACE" ->
+          jdbc.sql(
+                  """
+                  update orders set requested_time = placed_at + interval '9 days',
+                    kitchen_at = placed_at + interval '9 days',
+                    catering_date = cast(placed_at + interval '9 days' as date) where id = ?
+                  """)
+              .param(order)
+              .update();
+      case "COUPON_USE" ->
+          jdbc.sql("update orders set coupon_id = ?, coupon_code = 'SAVE' where id = ?")
+              .params(OrderFixtures.saveCoupon(jdbc, tenant.getId()), order)
+              .update();
+      default -> assertThat(holding).isEqualTo("NOTHING");
+    }
+
+    TwoTenants.as(tenant, () -> sweep.sweep(now));
+
+    assertThat(
+            jdbc.sql("select status from orders where id = ?")
+                .param(order)
+                .query(String.class)
+                .single())
+        .isEqualTo(status);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -172,9 +222,12 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
     jdbc.sql("update orders set placed_at = ? where id = ?")
         .params(Timestamp.from(now.minus(Duration.ofHours(13))), order)
         .update();
-    // A succeeded payment that never marked the order paid: the sweep leaves it for staff.
+    // A succeeded payment that didn't match the order was flagged: the sweep leaves it for staff.
     stripeOrders.started(
         tenant, order, "pi_%s".formatted(TestData.hex(24)), PaymentStatus.SUCCEEDED);
+    jdbc.sql("update payments set flag_reason = ?, flagged_at = ? where order_id = ?")
+        .params("Another amount was paid", Timestamp.from(now), order)
+        .update();
 
     var first = TwoTenants.as(tenant, () -> sweep.sweep(now));
     assertThat(first).containsEntry(AbandonedOrderSweep.Outcome.LEFT, 1);
@@ -212,6 +265,33 @@ class AbandonedOrderE2eIT extends ApiE2eTest {
 
   private long paidEvents(UUID order) {
     return events.stream(OrderPaid.class).filter(paid -> paid.orderId().equals(order)).count();
+  }
+
+  /** The payment row says it succeeded, but nothing settled its order (KAN-334). */
+  @Test
+  void aSuccessSavedWithoutSettlingItsOrder_isRecovered() {
+    Tenant tenant = newTenant();
+    UUID location = stripeAccounts.saveLocation(tenant);
+    UUID customer = saveUser(tenant, newEmail(), Role.CUSTOMER).getId();
+    UUID order =
+        stripeOrders.save(
+            tenant,
+            cola -> OrderFixtures.customerPickupPaidOnline(location, customer, cola, "MS-1"));
+    String intent = "pi_%s".formatted(TestData.hex(24));
+    stripeOrders.started(tenant, order, intent, PaymentStatus.SUCCEEDED);
+    stubIntent(tenant, location, order, intent, "succeeded");
+
+    TwoTenants.as(tenant, () -> sweep.sweep(Instant.now().plus(Duration.ofHours(13))));
+
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql("select status, payment_status from orders where id = ?")
+                .param(order)
+                .query()
+                .singleRow())
+        .containsEntry("payment_status", "PAID")
+        .containsEntry("status", "PREPARING");
+    assertThat(paidEvents(order)).isOne();
   }
 
   private void stubIntent(Tenant tenant, UUID location, UUID order, String intent, String status) {

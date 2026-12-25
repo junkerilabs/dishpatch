@@ -5,6 +5,7 @@ import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.domain.UserStatus;
 import dev.manish.dishpatch.shared.persistence.BoundedResult;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -153,6 +154,9 @@ public interface UserRepository extends Repository<User, UUID> {
    * @param pattern a lower-case {@code LIKE} pattern, with {@code \\} as the escape, that the name
    *     or email must match
    * @param invited only users whose invitation is pending ({@code true}) or not ({@code false})
+   * @param everyone whether the caller sees every user; otherwise only owners, and the staff and
+   *     managers who work at one of {@code locationIds} or have no location yet
+   * @param locationIds the caller's locations, used when {@code everyone} is off
    * @param pageable the page and sort
    * @return the page
    */
@@ -168,12 +172,22 @@ public interface UserRepository extends Repository<User, UUID> {
         and (:invited is null
           or (:invited = true and u.invitedAt is not null)
           or (:invited = false and u.invitedAt is null))
+        and (:everyone = true
+          or exists (select o from UserRole o where o.user = u
+            and o.role = dev.manish.dishpatch.identity.domain.Role.OWNER)
+          or (exists (select s from UserRole s where s.user = u
+              and s.role <> dev.manish.dishpatch.identity.domain.Role.CUSTOMER)
+            and (not exists (select a from UserLocation a where a.userId = u.id)
+              or exists (select w from UserLocation w
+                where w.userId = u.id and w.locationId in :locationIds))))
       """)
   Page<User> search(
       @Param("role") Role role,
       @Param("status") UserStatus status,
       @Param("pattern") String pattern,
       @Param("invited") Boolean invited,
+      @Param("everyone") boolean everyone,
+      @Param("locationIds") Collection<UUID> locationIds,
       Pageable pageable);
 
   /**

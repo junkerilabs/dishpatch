@@ -212,6 +212,8 @@ public class MenuModifiers {
       return group;
     }
     access.lock(group.getLocationId().orElse(null));
+    access.auditPrice(
+        staff, "modifier_choice", choiceId, newName, choice.getPriceDelta(), newPrice);
     choice.change(newName, newPrice);
     choice.makeAvailable(newAvailable);
     return save(group);

@@ -61,6 +61,14 @@ class LoyaltyMemberAdminE2eIT extends ApiE2eTest {
         .isEqualTo(0)
         .jsonPath("$.members[0].pointsOwed")
         .isEqualTo(0);
+    // The list masks the email, so part of one finds nobody.
+    manager
+        .get("%s?search=%s".formatted(MEMBERS, customerEmail.substring(1)))
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.members")
+        .isEmpty();
     byte[] adjusted =
         manager
             .post(

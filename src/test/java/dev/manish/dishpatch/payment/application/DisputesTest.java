@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import dev.manish.dishpatch.loyalty.LoyaltyOrders;
 import dev.manish.dishpatch.order.OrderErrorCode;
 import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
@@ -53,6 +54,7 @@ class DisputesTest {
   private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final StripeApplicationFees fees = mock(StripeApplicationFees.class);
   private final PayableOrders orders = mock(PayableOrders.class);
+  private final LoyaltyOrders loyalty = mock(LoyaltyOrders.class);
   private final List<Object> published = new ArrayList<>();
   private final Map<String, Dispute> stored = new HashMap<>();
   private final Disputes service =
@@ -62,6 +64,7 @@ class DisputesTest {
           settlement,
           fees,
           orders,
+          loyalty,
           (ApplicationEventPublisher) published::add,
           Clock.fixed(NOW, ZoneOffset.UTC));
   private Payment payment;
@@ -83,6 +86,9 @@ class DisputesTest {
     when(disputes.saveAndFlush(any()))
         .thenAnswer(call -> {
           Dispute dispute = call.getArgument(0);
+          if (dispute.getId() == null) {
+            ReflectionTestUtils.setField(dispute, "id", UUID.randomUUID());
+          }
           stored.put(dispute.getExternalId(), dispute);
           return dispute;
         });
@@ -129,6 +135,17 @@ class DisputesTest {
   }
 
   @Test
+  void aLostDispute_takesBackWhatTheOrderEarned_andLeavesSpentPointsSpent() {
+    when(fees.returnRemaining("ch_1", "dp_1")).thenReturn(FeeReturn.NONE);
+    service.report(reported(DisputeStatus.UNDER_REVIEW));
+    verifyNoInteractions(loyalty);
+
+    service.report(reported(DisputeStatus.LOST));
+
+    verify(loyalty).refund(payment.getOrderId(), stored.get("dp_1").getId(), false);
+  }
+
+  @Test
   void aLostDisputeWithNothingLeft_returnsNothing() {
     when(fees.returnRemaining("ch_1", "dp_1")).thenReturn(FeeReturn.NONE);
 
@@ -154,6 +171,7 @@ class DisputesTest {
             DisputeStatus.WARNING_CLOSED,
             Optional.empty()));
 
+    verifyNoInteractions(loyalty);
     assertThat(stored.get("dp_1").getOutcome()).contains(DisputeOutcome.WON);
     assertThat(stored.get("dp_2").getOutcome()).contains(DisputeOutcome.CLOSED);
     verifyNoInteractions(fees);

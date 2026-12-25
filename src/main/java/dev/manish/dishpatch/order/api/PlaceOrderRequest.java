@@ -14,6 +14,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -53,7 +54,7 @@ record PlaceOrderRequest(
     @Valid OrderDelivery delivery,
     @NotNull @Size(min = 1, max = Cart.MAX_LINES) List<@NotNull @Valid OrderLineRequest> lines,
     @NotNull PaymentMethod paymentMethod,
-    @Schema(type = "string") BigDecimal tip,
+    @Schema(type = "string") @Digits(integer = 5, fraction = MAX_TIP_DECIMALS) BigDecimal tip,
     @Size(max = 50) @Pattern(regexp = ONE_LINE) String couponCode,
     @Size(max = Cart.MAX_INSTRUCTIONS) @Pattern(regexp = LINES) String specialInstructions,
     @Valid GuestDetails guest,
@@ -75,6 +76,9 @@ record PlaceOrderRequest(
 
   /** More points than any balance holds, so a larger number is a mistake. */
   static final int MAX_REDEEM_POINTS = 10_000_000;
+
+  /** Wide enough that the pricing rules, which know the currency, name a tip with odd cents. */
+  static final int MAX_TIP_DECIMALS = 10;
 
   PlaceOrder toPlaceOrder(UUID locationId) {
     return new PlaceOrder(

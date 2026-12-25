@@ -165,8 +165,7 @@ public class Checkout {
                         new NewOrder.Schedule(time, priced.cart().kitchenAt(), cateringDate))));
     // The rate the quote disclosed now is the rate a credit card pays (KAN-238).
     priced.creditCardSurchargeRate().ifPresent(order::offerCreditCardSurcharge);
-    coupon.ifPresent(quote ->
-        couponUsage.reserve(quote.couponId(), order.getId(), customerId, quote.discount()));
+    coupon.ifPresent(quote -> couponUsage.reserve(quote, order.getId(), customerId));
     LoyaltyOrders.Placed spent =
         loyalty.place(
             new LoyaltyOrders.OrderLoyalty(
@@ -184,6 +183,12 @@ public class Checkout {
       throw new DomainException(
           OrderErrorCode.LOYALTY_DISCOUNT_CHANGED,
           "Your rewards changed while you checked out. Check your order and try again.");
+    }
+    if (request.paymentMethod() == PaymentMethod.ONLINE
+        && orderFees.breakdown().charge().amount().signum() == 0) {
+      // A coupon or reward covered everything, and a card cannot be charged nothing, so no payment
+      // will ever arrive to release the order to the kitchen (KAN-279).
+      statuses.recordPaymentReceived(order.getId());
     }
     // A cash order is accepted here, so the customer reads its final version; a card order waits
     // for its payment (AutoAcceptance).

@@ -19,6 +19,7 @@ import dev.manish.dishpatch.order.domain.DeliveryAddress;
 import dev.manish.dishpatch.order.domain.PaymentMethod;
 import dev.manish.dishpatch.order.infrastructure.OrderRepository;
 import dev.manish.dishpatch.pricing.CardFunding;
+import dev.manish.dishpatch.pricing.CardMinimum;
 import dev.manish.dishpatch.pricing.CreditCardSurcharge;
 import dev.manish.dishpatch.pricing.Fulfillment;
 import dev.manish.dishpatch.pricing.LocationCharges;
@@ -194,6 +195,9 @@ public class CheckoutPricing {
     OrderFees orderFees =
         fees.fees(
             locationId, breakdown.subtotal().minus(breakdown.discount()), breakdown.total(), card);
+    if (card) {
+      requireChargeable(orderFees.breakdown().charge());
+    }
     return new PricedCheckout(
         checked,
         address,
@@ -242,6 +246,20 @@ public class CheckoutPricing {
               .formatted(
                   method.name().toLowerCase(Locale.ROOT).replace('_', ' '),
                   fulfillment.name().toLowerCase(Locale.ROOT)));
+    }
+  }
+
+  /**
+   * Refuses a total a card cannot be charged, before an order is placed that could never be paid. A
+   * total of zero needs no card.
+   */
+  private static void requireChargeable(Money charge) {
+    Money minimum = CardMinimum.of(charge.currency());
+    if (charge.amount().signum() > 0 && minimum.isGreaterThan(charge)) {
+      throw new DomainException(
+          OrderErrorCode.ORDER_BELOW_CARD_MINIMUM,
+          "A card payment starts at %s %s. Add an item or choose another way to pay."
+              .formatted(minimum.amount().toPlainString(), charge.currency().getCurrencyCode()));
     }
   }
 

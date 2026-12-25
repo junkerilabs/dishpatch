@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.manish.dishpatch.identity.api.SignInController;
+import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.platform.domain.Tenant;
 import dev.manish.dishpatch.shared.idempotency.IdempotentRequest;
 import dev.manish.dishpatch.shared.security.RequiresTurnstile;
@@ -15,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -42,6 +44,9 @@ class TurnstileE2eIT extends ApiE2eTest {
 
   private static final String TURNSTILE_SECRET = TestData.secret("0x", 32);
 
+  /** Tokens Cloudflare finds valid: ours, one from another site and one from another form. */
+  private static final Set<String> SOLVED = Set.of("good", "elsewhere", "other-form");
+
   private static final List<JsonNode> SITEVERIFY_CALLS = new CopyOnWriteArrayList<>();
   private static final HttpServer CLOUDFLARE = startCloudflare();
 
@@ -49,6 +54,8 @@ class TurnstileE2eIT extends ApiE2eTest {
   static void turnstile(DynamicPropertyRegistry registry) {
     registry.add("dishpatch.security.turnstile.enabled", () -> "true");
     registry.add("dishpatch.security.turnstile.secret-key", () -> TURNSTILE_SECRET);
+    registry.add("dishpatch.security.turnstile.guest-checkout", () -> "true");
+    registry.add("dishpatch.cors.allowed-origins", () -> "https://example.com");
     registry.add("dishpatch.security.turnstile.failed-sign-ins-before-check", () -> "2");
     registry.add(
         "spring.http.serviceclient.turnstile.base-url",
@@ -99,6 +106,15 @@ class TurnstileE2eIT extends ApiE2eTest {
   }
 
   @Test
+  void forgotPassword_withTokenFromAnotherSiteOrForm_isRefused() {
+    for (String token : List.of("elsewhere", "other-form")) {
+      assertThat(problemCode(forgot(browser(newTenant()), token).expectStatus().isBadRequest()))
+          .as(token)
+          .isEqualTo("TURNSTILE_FAILED");
+    }
+  }
+
+  @Test
   void cloudflarePastTheReadTimeout_answers503() {
     assertThat(problemCode(forgot(browser(newTenant()), "slow").expectStatus().isEqualTo(503)))
         .isEqualTo("SERVICE_UNAVAILABLE");
@@ -129,6 +145,34 @@ class TurnstileE2eIT extends ApiE2eTest {
             headers -> headers.set(RequiresTurnstile.HEADER, "good"))
         .expectStatus()
         .isUnauthorized();
+  }
+
+  @Test
+  void checkout_asksGuestsForToken_andNeverSignedInCustomers() {
+    Tenant tenant = newTenant();
+    String path = "/api/v1/locations/%s/orders".formatted(UUID.randomUUID());
+    ApiSession guest = browser(tenant);
+    String email = newEmail();
+    saveUser(tenant, email, Role.CUSTOMER);
+    ApiSession customer = browser(tenant);
+    customer.signIn(email, PASSWORD);
+
+    assertThat(problemCode(guest.post(path, Map.of()).expectStatus().isBadRequest()))
+        .isEqualTo("TURNSTILE_REQUIRED");
+    // Past the bot check, the empty order itself is what is wrong.
+    assertThat(
+            problemCode(
+                guest
+                    .send(
+                        HttpMethod.POST,
+                        path,
+                        Map.of(),
+                        headers -> headers.set(RequiresTurnstile.HEADER, "good"))
+                    .expectStatus()
+                    .isBadRequest()))
+        .isEqualTo("VALIDATION_FAILED");
+    assertThat(problemCode(customer.post(path, Map.of()).expectStatus().isBadRequest()))
+        .isEqualTo("VALIDATION_FAILED");
   }
 
   @Test
@@ -253,10 +297,18 @@ class TurnstileE2eIT extends ApiE2eTest {
       exchange.close();
       return;
     }
+    boolean solved = SOLVED.contains(token);
+    // Every field Cloudflare documents, not only the ones the application reads.
     String answer =
-        "good".equals(token)
-            ? "{\"success\":true,\"error-codes\":[]}"
-            : "{\"success\":false,\"error-codes\":[\"invalid-input-response\"]}";
+        """
+        {"success": %s, "error-codes": [%s], "challenge_ts": "2026-12-25T00:00:00.000Z",
+         "hostname": "%s", "action": "%s", "cdata": "", "metadata": {"interactive": false}}
+        """
+            .formatted(
+                solved,
+                solved ? "" : "\"invalid-input-response\"",
+                "elsewhere".equals(token) ? "evil.example.net" : "example.com",
+                "other-form".equals(token) ? "contact-message" : "");
     byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
     exchange.getResponseHeaders().set("Content-Type", "application/json");
     try {

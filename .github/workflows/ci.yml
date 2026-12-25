@@ -102,6 +102,11 @@ jobs:
       - name: Test the deploy script
         run: scripts/deploy-test.sh
 
+      # The Maven wrapper checks the Maven download against the SHA-256 pinned in
+      # .mvn/wrapper/maven-wrapper.properties; a stand-in zip proves a mismatch stops it (KAN-289).
+      - name: Test the Maven wrapper's checksum check
+        run: scripts/maven-wrapper-checksum-test.sh
+
       # The alert rules Grafana Cloud imports must parse and pass their unit tests with Prometheus's
       # own promtool (docs/operations/alerts, KAN-169).
       - name: Test the alert rules

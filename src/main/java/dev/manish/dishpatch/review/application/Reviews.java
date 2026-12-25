@@ -6,30 +6,46 @@ import dev.manish.dishpatch.review.domain.ReviewSource;
 import dev.manish.dishpatch.review.infrastructure.ReviewRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
 import dev.manish.dishpatch.shared.error.PlatformErrorCode;
+import dev.manish.dishpatch.shared.security.AuditEvent;
 import dev.manish.dishpatch.shared.web.IfMatch;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The current tenant's reviews of its locations (KAN-148). */
+/**
+ * The current tenant's reviews of its locations (KAN-148). Adding, hiding, showing and removing one
+ * goes in the audit log, since each changes what customers read about the restaurant (KAN-282).
+ */
 @Service
 public class Reviews {
 
   private final ReviewRepository reviews;
   private final Locations locations;
+  private final ApplicationEventPublisher events;
+  private final Clock clock;
 
   /**
    * Creates the service.
    *
    * @param reviews reads and saves reviews
    * @param locations tells whether a location exists
+   * @param events publishes the audit events
+   * @param clock the time a new review may not be past
    */
-  public Reviews(ReviewRepository reviews, Locations locations) {
+  Reviews(
+      ReviewRepository reviews,
+      Locations locations,
+      ApplicationEventPublisher events,
+      Clock clock) {
     this.reviews = reviews;
     this.locations = locations;
+    this.events = events;
+    this.clock = clock;
   }
 
   /**
@@ -70,7 +86,8 @@ public class Reviews {
    * @param reviewerName who wrote it
    * @param rating stars from 1 to 5
    * @param body what they wrote
-   * @param reviewedAt when they wrote it
+   * @param reviewedAt when they wrote it; not in the future, or the review would stay on top of the
+   *     list until then
    * @param source where they posted it
    * @return the saved review
    * @throws DomainException {@code NOT_FOUND} when the tenant has no such active location, and
@@ -85,8 +102,14 @@ public class Reviews {
       Instant reviewedAt,
       ReviewSource source) {
     requireLocation(locationId);
-    return reviews.saveAndFlush(
-        new Review(locationId, reviewerName, rating, body, reviewedAt, source));
+    Review review = new Review(locationId, reviewerName, rating, body, reviewedAt, source);
+    if (reviewedAt.isAfter(clock.instant())) {
+      throw new DomainException(
+          PlatformErrorCode.VALIDATION_FAILED, "reviewedAt must not be in the future.");
+    }
+    Review saved = reviews.saveAndFlush(review);
+    audit("REVIEW_ADDED", saved);
+    return saved;
   }
 
   /**
@@ -104,8 +127,9 @@ public class Reviews {
   public Review update(UUID locationId, UUID reviewId, IfMatch precondition, Boolean hidden) {
     Review review = find(locationId, reviewId);
     precondition.check(review.getVersion());
-    if (hidden != null) {
+    if (hidden != null && hidden != review.isHidden()) {
       review.setHidden(hidden);
+      audit(hidden ? "REVIEW_HIDDEN" : "REVIEW_SHOWN", review);
     }
     return reviews.saveAndFlush(review);
   }
@@ -120,7 +144,19 @@ public class Reviews {
    */
   @Transactional
   public void remove(UUID locationId, UUID reviewId) {
-    reviews.delete(find(locationId, reviewId));
+    Review review = find(locationId, reviewId);
+    reviews.delete(review);
+    audit("REVIEW_REMOVED", review);
+  }
+
+  /** Names the review by its stars and source, never by its writer or their words. */
+  private void audit(String action, Review review) {
+    events.publishEvent(
+        new AuditEvent(
+                action, AuditEvent.Outcome.SUCCESS, null, "review", review.getId().toString())
+            .withDetail(
+                "%d of 5 stars, from %s, written %s"
+                    .formatted(review.getRating(), review.getSource(), review.getReviewedAt())));
   }
 
   /** The review of an active location, or {@code NOT_FOUND}. */

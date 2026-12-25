@@ -115,6 +115,7 @@ class LocationConfiguration {
    * @param stored the stored answers
    * @param google looks addresses up
    * @param properties the Google Maps settings
+   * @param transactionManager stores each answer in its own transaction
    * @return the geocoder
    */
   @Bean
@@ -122,8 +123,9 @@ class LocationConfiguration {
       GeocodedAddressRepository stored,
       GoogleGeocoding google,
       GeocodeBudget budget,
-      MapsProperties properties) {
-    return new Geocoder(stored, google, budget, properties, CLOCK);
+      MapsProperties properties,
+      PlatformTransactionManager transactionManager) {
+    return new Geocoder(stored, google, budget, properties, CLOCK, transactionManager);
   }
 
   /**

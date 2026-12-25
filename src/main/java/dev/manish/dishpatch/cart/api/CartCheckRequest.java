@@ -94,10 +94,11 @@ record CartCheckRequest(
   }
 
   /**
-   * Where to deliver: a point, an address, or both. A point is checked as it is.
+   * Where to deliver: a point, an address, or both. The address decides the delivery zone whenever
+   * it is given, and an order always has one.
    *
-   * @param point a point on the map
-   * @param address a street address, looked up when no point is given
+   * @param point a point on the map, used only without an address
+   * @param address a street address
    */
   @Schema(name = "CartDeliveryRequest")
   record CartDelivery(@Valid CartPoint point, @Valid CartAddress address) {

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -17,6 +18,7 @@ import dev.manish.dishpatch.order.OrderStatus;
 import dev.manish.dishpatch.order.PayableOrder;
 import dev.manish.dishpatch.order.PayableOrders;
 import dev.manish.dishpatch.payment.PaymentErrorCode;
+import dev.manish.dishpatch.payment.application.PaymentSettlement.Settlement;
 import dev.manish.dishpatch.payment.domain.Payment;
 import dev.manish.dishpatch.payment.domain.PaymentStatus;
 import dev.manish.dishpatch.payment.domain.ReportedPayment;
@@ -60,8 +62,10 @@ class PaymentIntentsTest {
   private final PayableOrders orders = mock(PayableOrders.class);
   private final PaymentRepository payments = mock(PaymentRepository.class);
   private final StripePaymentIntents stripe = mock(StripePaymentIntents.class);
+  private final PaymentSettlement settlement = mock(PaymentSettlement.class);
   private final PaymentIntents intents =
-      new PaymentIntents(orders, payments, stripe, mock(PlatformTransactionManager.class));
+      new PaymentIntents(
+          orders, payments, stripe, settlement, mock(PlatformTransactionManager.class));
   private final Payer customer = new Payer.Customer(customerId);
   private TenantContext.Scope tenant;
 
@@ -70,6 +74,12 @@ class PaymentIntentsTest {
     tenant = TenantContext.open(tenantId);
     when(payments.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
     when(stripe.publishableKey(locationId)).thenReturn(PUBLISHABLE_KEY);
+    when(settlement.settle(any()))
+        .thenAnswer(call -> {
+          ReportedPayment reported = call.getArgument(0);
+          payments.findById(null).ifPresent(payment -> payment.update(reported.status()));
+          return Settlement.UPDATED;
+        });
   }
 
   @AfterEach
@@ -89,7 +99,8 @@ class PaymentIntentsTest {
     verify(stripe).create(created.capture(), eq("order-%s-payment-1".formatted(orderId)));
     assertThat(created.getValue())
         .isEqualTo(
-            new NewIntent(tenantId, orderId, locationId, "MS-1", TOTAL, Money.of("0.00", "USD")));
+            new NewIntent(
+                tenantId, orderId, locationId, "MS-1", TOTAL, Money.of("0.00", "USD"), false));
     assertThat(start.clientSecret()).isEqualTo("pi_1_secret");
     assertThat(start.publishableKey()).isEqualTo(PUBLISHABLE_KEY);
     assertThat(start.status()).isEqualTo(PaymentStatus.REQUIRES_PAYMENT_METHOD);
@@ -155,19 +166,17 @@ class PaymentIntentsTest {
     Payment savedMeanwhile =
         Payment.stripe(orderId, locationId, 1, "pi_1", PaymentStatus.PROCESSING, TOTAL);
     ReflectionTestUtils.setField(savedMeanwhile, "id", paymentId);
-    when(payments.findById(paymentId))
-        .thenReturn(Optional.of(live))
-        .thenReturn(Optional.of(savedMeanwhile));
+    when(payments.findById(paymentId)).thenReturn(Optional.of(savedMeanwhile));
     when(stripe.retrieve(locationId, "pi_1"))
         .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_ACTION)));
-    when(payments.saveAndFlush(live))
-        .thenThrow(new ObjectOptimisticLockingFailureException(Payment.class, paymentId));
+    doThrow(new ObjectOptimisticLockingFailureException(Payment.class, paymentId))
+        .when(settlement)
+        .settle(any());
 
     PaymentStart start = intents.start(orderId, customer);
 
     assertThat(start.paymentId()).isEqualTo(paymentId);
     assertThat(start.status()).isEqualTo(PaymentStatus.PROCESSING);
-    verify(payments, times(2)).findById(paymentId);
     verify(stripe, never()).create(any(), anyString());
   }
 
@@ -451,6 +460,95 @@ class PaymentIntentsTest {
     steps.verify(stripe).funding(locationId, "ctoken_1");
     steps.verify(orders).chargeCreditCardSurcharge(orderId, CardFunding.CREDIT);
     steps.verify(stripe).confirm(locationId, "pi_1", surcharged, "ctoken_1", key);
+  }
+
+  /** Stripe's own answer settles the payment, so a webhook that never comes is not missed. */
+  @Test
+  void whatStripeAnswers_isSettledAsItsWebhookWouldBe() {
+    order(OrderStatus.PENDING, true, true);
+    stored(1, PaymentStatus.REQUIRES_PAYMENT_METHOD);
+    Intent paid = intent("pi_1", PaymentStatus.SUCCEEDED);
+    when(stripe.retrieve(locationId, "pi_1")).thenReturn(Optional.of(paid));
+
+    assertThat(intents.start(orderId, customer).status()).isEqualTo(PaymentStatus.SUCCEEDED);
+
+    verify(settlement).settle(paid.payment());
+  }
+
+  @Test
+  void ordersThatMaySurchargeTheirCard_areConfirmedByTheServerOnly() {
+    order(OrderStatus.PENDING, true, true);
+    when(orders.offersCreditCardSurcharge(orderId)).thenReturn(true);
+    when(stripe.create(any(), anyString()))
+        .thenReturn(intent("pi_1", PaymentStatus.REQUIRES_PAYMENT_METHOD));
+
+    intents.start(orderId, customer);
+
+    ArgumentCaptor<NewIntent> created = ArgumentCaptor.forClass(NewIntent.class);
+    verify(stripe).create(created.capture(), anyString());
+    assertThat(created.getValue().serverConfirmsOnly()).isTrue();
+  }
+
+  @Test
+  void confirmation_afterTheBanksApproval_chargesTheCardAlreadyPriced() {
+    order(OrderStatus.PENDING, true, true);
+    stored(1, PaymentStatus.REQUIRES_ACTION);
+    when(orders.offersCreditCardSurcharge(orderId)).thenReturn(true);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_CONFIRMATION)));
+    String key = "order-%s-payment-1-approved-ctoken_1".formatted(orderId);
+    Intent paid = intent("pi_1", PaymentStatus.SUCCEEDED);
+    when(stripe.confirmedWith(locationId, "pi_1", "ctoken_1")).thenReturn(true);
+    when(stripe.confirmApproved(locationId, "pi_1", key)).thenReturn(paid);
+
+    PaymentStart start = intents.confirm(orderId, customer, "ctoken_1");
+
+    assertThat(start.status()).isEqualTo(PaymentStatus.SUCCEEDED);
+    verify(settlement).settle(paid.payment());
+    verify(stripe, never()).funding(any(), anyString());
+    verify(orders, never()).chargeCreditCardSurcharge(any(), any());
+  }
+
+  /** A card entered after another one was approved is priced and charged itself (KAN-330). */
+  @Test
+  void confirmation_withAnotherCardAfterTheBanksApproval_chargesThatCard() {
+    order(OrderStatus.PENDING, true, true);
+    final Payment live = stored(1, PaymentStatus.REQUIRES_ACTION);
+    when(orders.offersCreditCardSurcharge(orderId)).thenReturn(true);
+    when(stripe.retrieve(locationId, "pi_1"))
+        .thenReturn(Optional.of(intent("pi_1", PaymentStatus.REQUIRES_CONFIRMATION)));
+    when(stripe.funding(locationId, "ctoken_2")).thenReturn(CardFunding.DEBIT);
+    when(orders.chargeCreditCardSurcharge(orderId, CardFunding.DEBIT)).thenReturn(TOTAL);
+    when(stripe.confirm(
+            locationId,
+            "pi_1",
+            TOTAL,
+            "ctoken_2",
+            "order-%s-payment-1-confirm-ctoken_2".formatted(orderId)))
+        .thenReturn(intent("pi_1", PaymentStatus.SUCCEEDED));
+
+    PaymentStart start = intents.confirm(orderId, customer, "ctoken_2");
+
+    assertThat(start.status()).isEqualTo(PaymentStatus.SUCCEEDED);
+    assertThat(live.getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    verify(stripe, never()).confirmApproved(any(), anyString(), anyString());
+  }
+
+  /** The payment row can change for something else, such as its processing fee (KAN-334). */
+  @Test
+  void aSuccessThatMeetsAnotherChange_isSettledAgain() {
+    order(OrderStatus.PENDING, true, true);
+    stored(1, PaymentStatus.PROCESSING);
+    Intent paid = intent("pi_1", PaymentStatus.SUCCEEDED);
+    when(stripe.retrieve(locationId, "pi_1")).thenReturn(Optional.of(paid));
+    doThrow(new ObjectOptimisticLockingFailureException(Payment.class, orderId))
+        .doReturn(Settlement.PAID)
+        .when(settlement)
+        .settle(paid.payment());
+
+    intents.start(orderId, customer);
+
+    verify(settlement, times(2)).settle(paid.payment());
   }
 
   @Test

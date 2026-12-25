@@ -5,16 +5,19 @@ import dev.manish.dishpatch.identity.domain.Role;
 import dev.manish.dishpatch.identity.domain.User;
 import dev.manish.dishpatch.identity.infrastructure.UserRepository;
 import dev.manish.dishpatch.shared.error.DomainException;
+import dev.manish.dishpatch.shared.persistence.UniqueConstraints;
 import dev.manish.dishpatch.shared.security.AccessTokenIssuer;
 import dev.manish.dishpatch.shared.security.IssuedAccessToken;
 import dev.manish.dishpatch.shared.security.TokenAudience;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Customer sign-up and sign-in for the request's tenant. Staff accounts are invited, not
@@ -27,6 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class SignInService {
 
+  private static final String EMAIL_CONSTRAINT = "uq_users_tenant_id_email";
+
   private final UserRepository users;
   private final SignInAccounts accounts;
   private final PasswordPolicy passwordPolicy;
@@ -35,6 +40,7 @@ public class SignInService {
   private final AccessTokenIssuer accessTokens;
   private final RefreshTokens refreshTokens;
   private final EmailVerifications verifications;
+  private final TransactionOperations transactions;
 
   /**
    * Sign-up and sign-in.
@@ -47,6 +53,7 @@ public class SignInService {
    * @param accessTokens issues the access token
    * @param refreshTokens starts, refreshes and ends sessions
    * @param verifications sends the verification link, or the notice to an existing account
+   * @param transactions runs a sign-up, and runs it again after losing a race for the address
    */
   @SuppressWarnings("java:S107") // Each collaborator is a separate concern of sign-up and sign-in.
   public SignInService(
@@ -57,7 +64,8 @@ public class SignInService {
       AuthenticationManager authenticationManager,
       AccessTokenIssuer accessTokens,
       RefreshTokens refreshTokens,
-      EmailVerifications verifications) {
+      EmailVerifications verifications,
+      TransactionOperations transactions) {
     this.users = users;
     this.accounts = accounts;
     this.passwordPolicy = passwordPolicy;
@@ -66,30 +74,43 @@ public class SignInService {
     this.accessTokens = accessTokens;
     this.refreshTokens = refreshTokens;
     this.verifications = verifications;
+    this.transactions = transactions;
   }
 
   /**
    * Creates a customer account in the request's tenant and emails it a link to confirm the address
    * (KAN-241). A taken email changes nothing and looks the same to the caller; only the account's
    * owner is told, by email, that someone tried. The password is checked and hashed either way, so
-   * the two cases take the same time.
+   * the two cases take the same time. When two sign-ups for one address arrive together, the
+   * database lets one win; the other runs again, finds the account and gets the same answer.
    *
    * @param email the email to sign in with
    * @param password the chosen password
    * @param name the name people read
    * @throws DomainException when the password breaks the policy
    */
-  @Transactional
   public void register(String email, String password, String name) {
     passwordPolicy.check(password);
     String hash = passwordEncoder.encode(password);
+    try {
+      transactions.executeWithoutResult(status -> signUp(email, hash, name));
+    } catch (DataIntegrityViolationException e) {
+      if (!UniqueConstraints.violates(e, EMAIL_CONSTRAINT)) {
+        throw e;
+      }
+      transactions.executeWithoutResult(status -> signUp(email, hash, name));
+    }
+  }
+
+  private void signUp(String email, String hash, String name) {
     String normalized = User.normalizeEmail(email);
     Optional<User> existing = users.findByEmail(normalized);
     if (existing.isPresent()) {
       verifications.signUpAttempted(existing.get());
       return;
     }
-    verifications.signedUp(users.save(new User(normalized, hash, name.strip(), Role.CUSTOMER)));
+    verifications.signedUp(
+        users.saveAndFlush(new User(normalized, hash, name.strip(), Role.CUSTOMER)));
   }
 
   /**
