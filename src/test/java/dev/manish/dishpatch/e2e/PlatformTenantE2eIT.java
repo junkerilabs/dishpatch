@@ -13,11 +13,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
  * An operator opens a tenant, suspends it and brings it back; the storefront follows each change on
- * its next request (KAN-156).
+ * its next request (KAN-156). Once archived, nothing of it can be changed (KAN-276).
  */
 class PlatformTenantE2eIT extends ApiE2eTest {
 
@@ -109,5 +110,24 @@ class PlatformTenantE2eIT extends ApiE2eTest {
         .jsonPath("$.status")
         .isEqualTo("ACTIVE");
     visitor.get("/api/v1/client-config").expectStatus().isOk();
+
+    operator
+        .send(
+            HttpMethod.POST,
+            "/api/v1/platform/tenants/%s/archive".formatted(id),
+            null,
+            headers -> headers.setIfMatch("\"2\""))
+        .expectStatus()
+        .isOk();
+    operator
+        .post(
+            "/api/v1/platform/tenants/%s/domains".formatted(id),
+            Map.of("domain", "late-%s".formatted(domain)))
+        .expectStatus()
+        .isEqualTo(HttpStatus.CONFLICT)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("TENANT_ARCHIVED");
+    operator.get("/api/v1/platform/tenants/%s".formatted(id)).expectStatus().isOk();
   }
 }

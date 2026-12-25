@@ -98,9 +98,9 @@ public class CheckoutController {
         accessToken == null
             // The guest has no account, so the order's link is what lets them pay for it and see
             // it again (KAN-229).
-            ? OrderResponse.forGuest(placed.detail())
+            ? OrderResponse.withoutStaff(placed.detail())
                 .withGuestToken(links.issueLink(placed.detail().order().id()))
-            : OrderResponse.of(placed.detail()));
+            : OrderResponse.withoutStaff(placed.detail()));
   }
 
   private static OrderCustomer customer(PlaceOrderRequest request, Jwt accessToken) {

@@ -15,6 +15,9 @@ public enum TenancyErrorCode implements ErrorCode {
   /** The tenant exists but is suspended. */
   TENANT_SUSPENDED(HttpStatus.FORBIDDEN, "Tenant suspended"),
 
+  /** An operator changes something of a tenant that is archived; it must be reactivated first. */
+  TENANT_ARCHIVED(HttpStatus.CONFLICT, "Tenant archived"),
+
   /** The caller's access token belongs to a different tenant from the one the request names. */
   TENANT_MISMATCH(HttpStatus.FORBIDDEN, "Tenant mismatch");
 
