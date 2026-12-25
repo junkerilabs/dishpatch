@@ -24,6 +24,20 @@ class SupplyChainControlsTest {
         .containsPattern("(?m)^distributionSha256Sum=[0-9a-f]{64}$");
   }
 
+  /**
+   * The pinned checksum is the .zip's. Without unzip the wrapper fetches the .tar.gz, whose
+   * checksum differs, so an image build that downloads Maven would always be refused.
+   */
+  @Test
+  void imageBuild_downloadsTheZipTheChecksumIsFor() throws IOException {
+    assertThat(Files.readString(Path.of(".mvn/wrapper/maven-wrapper.properties")))
+        .containsPattern("(?m)^distributionUrl=\\S+-bin\\.zip$");
+    String dockerfile = Files.readString(Path.of("Dockerfile"));
+    assertThat(dockerfile.indexOf("install -y --no-install-recommends unzip"))
+        .isPositive()
+        .isLessThan(dockerfile.indexOf("./mvnw"));
+  }
+
   @Test
   void ci_testsTheWrappersChecksumCheck() throws IOException {
     assertThat(Files.readString(Path.of(".github/workflows/ci.yml")))

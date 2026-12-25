@@ -9,6 +9,12 @@ FROM scratch AS maven-home
 
 FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:a14f6874e06bff96fbb3eba067a30fdb3581cf6ec59e1666b0e32b8635242138 AS build
 WORKDIR /workspace
+# The Maven wrapper checks the SHA-256 of the .zip it downloads, but fetches the .tar.gz instead,
+# which has another checksum, when unzip is missing, as it is from this base image (KAN-289).
+# Only the build stage has it; nothing from it reaches the final image.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/*
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY config/ config/
