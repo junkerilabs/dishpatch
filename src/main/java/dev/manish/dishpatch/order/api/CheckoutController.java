@@ -73,7 +73,11 @@ public class CheckoutController {
           """
           An online order needs a total a card can be charged: a total above zero but below the \
           currency's smallest card charge (0.50 USD) is refused with ORDER_BELOW_CARD_MINIMUM. A \
-          total of zero needs no payment, so the order goes to the restaurant at once.\
+          total of zero needs no payment, so the order goes to the restaurant at once.
+
+          A guest's order needs a Turnstile token (action guest-order) once the bot check at \
+          checkout is switched on; a storefront can send it from today. A signed-in customer \
+          never needs one.\
           """)
   @ApiResponse(
       responseCode = "201",
