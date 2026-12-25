@@ -218,6 +218,31 @@ class EmailChangeIT {
   }
 
   @Test
+  void refusedRequests_keepTheEarlierLinkWorking() throws Exception {
+    String token = requestAndAwaitToken();
+    String accessToken = accessToken(login(oldEmail).andReturn());
+
+    requestChange(accessToken, TestData.email(), TestData.password())
+        .andExpect(status().isUnprocessableContent());
+    requestChange(accessToken, oldEmail, password).andExpect(status().isUnprocessableContent());
+
+    confirm(token).andExpect(status().isNoContent());
+  }
+
+  /** If the earlier link kept working, it would tell the caller that the address has an account. */
+  @Test
+  void request_forAnAddressWithAnAccount_cancelsTheEarlierLinkLikeAnyOther() throws Exception {
+    String token = requestAndAwaitToken();
+    String taken = TestData.email();
+    saveUser(taken);
+
+    requestChange(accessToken(login(oldEmail).andReturn()), taken, password)
+        .andExpect(status().isAccepted());
+
+    confirm(token).andExpect(status().isUnprocessableContent());
+  }
+
+  @Test
   void request_withoutSigningIn_isRefused() throws Exception {
     mvc.perform(
             post("/api/v1/me/email")

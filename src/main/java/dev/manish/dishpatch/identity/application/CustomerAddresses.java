@@ -22,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public class CustomerAddresses {
 
+  /** The most addresses one customer may save (KAN-277). */
+  static final int MAX_ADDRESSES = 50;
+
   private final CustomerAddressRepository addresses;
   private final UserRepository users;
 
@@ -68,13 +71,23 @@ public class CustomerAddresses {
    * @param makeDefault whether it should be the default; the first address always is
    * @return the saved address
    * @throws DomainException with {@link IdentityErrorCode#INVALID_CREDENTIALS} when the account is
-   *     gone or no longer active, so the customer signs in again
+   *     gone or no longer active, so the customer signs in again, or {@link
+   *     IdentityErrorCode#ADDRESS_LIMIT_REACHED} when they already saved the most they may
    */
   @Transactional
   public SavedAddress create(UUID userId, AddressDetails details, boolean makeDefault) {
+    // One customer's changes run one after another, so two at once can't both pass the limit or
+    // both become the default.
+    users.lockById(userId);
     if (users.findByIdAndStatus(userId, UserStatus.ACTIVE).isEmpty()) {
       throw new DomainException(
           IdentityErrorCode.INVALID_CREDENTIALS, "Sign in again to continue.");
+    }
+    if (addresses.countByUserId(userId) >= MAX_ADDRESSES) {
+      throw new DomainException(
+          IdentityErrorCode.ADDRESS_LIMIT_REACHED,
+          "You have %d saved addresses, the most you may; remove one first."
+              .formatted(MAX_ADDRESSES));
     }
     boolean isDefault = makeDefault || !addresses.existsByUserIdAndDefaultAddressTrue(userId);
     if (isDefault) {
@@ -99,6 +112,7 @@ public class CustomerAddresses {
   @Transactional
   public SavedAddress update(
       UUID userId, UUID id, IfMatch precondition, AddressDetails details, boolean makeDefault) {
+    users.lockById(userId);
     CustomerAddress address = load(userId, id);
     precondition.check(address.getVersion());
     if (makeDefault && !address.isDefault()) {

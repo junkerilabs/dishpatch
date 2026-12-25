@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionOperations;
 
 class SignInServiceTest {
 
@@ -43,19 +44,20 @@ class SignInServiceTest {
           mock(AuthenticationManager.class),
           mock(AccessTokenIssuer.class),
           refreshTokens,
-          verifications);
+          verifications,
+          TransactionOperations.withoutTransaction());
 
   @Test
   void register_newEmail_savesCustomerAndSendsTheVerificationLink() {
     String email = TestData.email();
     when(passwordEncoder.encode(any())).thenReturn("{noop}x");
     when(users.findByEmail(email)).thenReturn(Optional.empty());
-    when(users.save(any())).thenAnswer(call -> call.getArgument(0));
+    when(users.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 
     service.register(email, TestData.password(), TestData.fullName());
 
     ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
-    verify(users).save(saved.capture());
+    verify(users).saveAndFlush(saved.capture());
     assertThat(saved.getValue().getRoles()).containsExactly(Role.CUSTOMER);
     assertThat(saved.getValue().getEmailVerifiedAt()).isEmpty();
     verify(verifications).signedUp(saved.getValue());
@@ -70,7 +72,7 @@ class SignInServiceTest {
 
     service.register(email, TestData.password(), TestData.fullName());
 
-    verify(users, never()).save(any());
+    verify(users, never()).saveAndFlush(any());
     verify(verifications).signUpAttempted(owner);
     verify(verifications, never()).signedUp(any());
   }

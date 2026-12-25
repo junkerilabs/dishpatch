@@ -13836,6 +13836,16 @@
               }
             }
           },
+          "422" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The customer already saved the most addresses they may"
+          },
           "500" : {
             "content" : {
               "application/problem+json" : {

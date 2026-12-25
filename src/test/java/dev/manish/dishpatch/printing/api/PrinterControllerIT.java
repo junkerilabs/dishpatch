@@ -310,6 +310,17 @@ class PrinterControllerIT {
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("NOT_FOUND"))
         .andExpect(matchesContract());
+    assertThat(
+            jdbc.sql(
+                    """
+                    select action from audit_events
+                    where tenant_id = ? and target_type = 'printer' and target_id = ?
+                    order by created_at, id
+                    """)
+                .params(owner.id(), id)
+                .query(String.class)
+                .list())
+        .containsExactly("PRINTER_ADDED", "PRINTER_REMOVED");
   }
 
   @Test

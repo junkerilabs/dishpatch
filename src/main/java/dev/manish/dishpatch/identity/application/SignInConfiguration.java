@@ -78,7 +78,8 @@ public class SignInConfiguration {
         manager,
         accessTokens,
         refreshTokens,
-        verifications);
+        verifications,
+        transactions);
   }
 
   /**
