@@ -170,7 +170,7 @@ class OrderListPlansIT {
           JdbcTemplate sql = new JdbcTemplate(owner);
           UUID tenant = UUID.randomUUID();
           UUID location = saveBusyRestaurant(sql, tenant);
-          sql.execute("ANALYZE orders");
+          sql.execute("ANALYZE orders, order_items");
           sql.execute("SET LOCAL enable_seqscan = off");
           return query.plan(sql, tenant, location);
         });
@@ -181,7 +181,10 @@ class OrderListPlansIT {
     List<String> plan(JdbcTemplate sql, UUID tenant, UUID location);
   }
 
-  /** Saves a restaurant with eight locations and a thousand orders each; returns one location. */
+  /**
+   * Saves a restaurant with eight locations and a thousand orders of one line each; returns one
+   * location.
+   */
   private static UUID saveBusyRestaurant(JdbcTemplate sql, UUID tenant) {
     sql.update(
         "INSERT INTO tenants (id, slug, name) VALUES (?, ?, 'Plans')",
@@ -208,7 +211,36 @@ class OrderListPlansIT {
          WHERE l.tenant_id = ?
         """,
         tenant);
+    saveOrderLines(sql, tenant);
     return sql.queryForObject(
         "SELECT id FROM locations WHERE tenant_id = ? ORDER BY slug LIMIT 1", UUID.class, tenant);
+  }
+
+  /** Gives each order a line, so the planner doesn't take the lines for an almost empty table. */
+  private static void saveOrderLines(JdbcTemplate sql, UUID tenant) {
+    UUID category = UUID.randomUUID();
+    sql.update(
+        "INSERT INTO menu_categories (id, tenant_id, name, sort_order) VALUES (?, ?, 'Momo', 0)",
+        category,
+        tenant);
+    UUID item = UUID.randomUUID();
+    sql.update(
+        """
+        INSERT INTO menu_items (id, tenant_id, category_id, name, price, sort_order)
+        VALUES (?, ?, ?, 'Momo', 10, 0)
+        """,
+        item,
+        tenant,
+        category);
+    sql.update(
+        """
+        INSERT INTO order_items (id, tenant_id, order_id, line_number, menu_item_id, item_name,
+                                 item_price, unit_price, quantity, line_total)
+        SELECT gen_random_uuid(), o.tenant_id, o.id, 1, ?, 'Momo', 10, 10, 1, 10
+          FROM orders o
+         WHERE o.tenant_id = ?
+        """,
+        item,
+        tenant);
   }
 }
