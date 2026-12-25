@@ -280,6 +280,10 @@ read it at `GET /api/v1/audit-events`.
   secrets in an event.
 - Sign-ins, lockouts, reused refresh tokens, password and role changes, disabled users and
   requests refused to a signed-in caller are already recorded. Anonymous refusals are not.
+- What a customer pays or reads is recorded with the change: menu, location and choice prices
+  (`MENU_PRICE_CHANGED`, old and new price), reviews added, hidden, shown or removed, removed
+  printers and order-email settings (KAN-274, KAN-282). An event names a review by its rating,
+  source and date, never by the reviewer.
 - Rows are never updated or deleted: database triggers refuse it. Retention and archiving are
   future work (the future improvements epic).
 

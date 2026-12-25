@@ -303,6 +303,42 @@ class MenuItemsIT {
   }
 
   @Test
+  void priceChanges_areAudited_andOtherChangesAreNot() {
+    MenuItem dal = create(owner, shared, null, "Dal");
+    MenuItem renamed =
+        as(() ->
+            items.update(owner, dal.getId(), ifMatch(dal.getVersion()), change("Dal fry", null)));
+    as(() ->
+        items.update(owner, dal.getId(), ifMatch(renamed.getVersion()), change(null, "11.00")));
+    for (BigDecimal price : Arrays.asList(new BigDecimal("8.00"), new BigDecimal("8.0"))) {
+      as(() ->
+          items.setLocationSettings(
+              owner, dal.getId(), main, new LocationSettings(price, null, null)));
+    }
+    as(() -> {
+      items.clearLocationSettings(owner, dal.getId(), main);
+      return null;
+    });
+
+    assertThat(
+            JdbcClient.create(dataSource)
+                .sql(
+                    """
+                    select detail from audit_events
+                    where tenant_id = ? and action = 'MENU_PRICE_CHANGED' and target_id = ?
+                      and actor_id = ?
+                    order by created_at, id
+                    """)
+                .params(tenants.owner().getId(), dal.getId().toString(), owner.userId())
+                .query(String.class)
+                .list())
+        .containsExactly(
+            "Dal fry. Price: 9.5 to 11",
+            "Dal fry at location %s. Price: none to 8".formatted(main),
+            "Dal fry at location %s. Price: 8 to none".formatted(main));
+  }
+
+  @Test
   void otherTenantsItemOrCategory_isNotFound() {
     UUID otherCategory =
         TwoTenants.as(tenants.other(), () -> categories.create(owner, null, "Theirs", "")).getId();
@@ -338,6 +374,15 @@ class MenuItemsIT {
   private MenuItem create(StaffMember staff, UUID category, UUID location, String name) {
     return as(() ->
         items.create(staff, new ItemDraft(category, location, name, "", PRICE, List.of(), null)));
+  }
+
+  private static ItemChanges change(String name, String price) {
+    return new ItemChanges(
+        Optional.ofNullable(name),
+        Optional.empty(),
+        Optional.ofNullable(price).map(BigDecimal::new),
+        Optional.empty(),
+        Optional.empty());
   }
 
   private List<String> positions() {
